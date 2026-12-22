@@ -11,7 +11,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 3b accepted. Ta
 | 2b | CCR-2 in the contracts, and the preview import rule | accepted at 06b8928 |
 | 3 | CCR-3, FakeClock and a scriptable, call-recording fake per protocol | accepted at a56b976 |
 | 3b | CCR-4 (output changed since the hearing check) and two stricter fakes | accepted at 9ee0347 |
-| 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | changes requested at b9e5d18 (round 3) |
+| 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | changes requested at 0c93684 (round 4) |
 | 5 | Conformance suites: SleepSignalSource, SleepHistoryProvider, NightPlanning, CueControlling | proposed |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | proposed |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | proposed |
@@ -916,6 +916,32 @@ unreported by empty stand-in suites; the real suites have not run against them y
 
 There are 75 planted faults. Nothing else is asked for; further ideas go to a later task.
 
+### Task 4: CHANGES REQUESTED at 0c93684, round 4 (2026-12-21)
+- Verifier: Shared 75 of 75 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 75 planted faults caught.
+- Reviewer: CHANGES NEEDED. The 1 s watch can end while the check is still below -80, so a check that starts at
+  -100 and rises by 15 dB per second passes, and so does one that stalls at -90. The four round 4 items are done.
+- Cause: the manager's CCR-7 put no limit on the time below -80. Rejected: listing the gap in the log only, because a
+  fast rise ends up in the ceiling; and waiting up to 16 s for a slow start, because every run would pay for it.
+- The manager ran the suites at 0c93684 against four new faults: all four unreported. With a trial fix on a scratch
+  copy, all 24 hearing faults were caught and the correct checks passed, in 3 of 3 runs.
+- Paths: nothing outside the task's list.
+
+#### Task 4, round 5: added criteria (manager)
+
+One item: `hearing.fadesIn` follows CCR-7 item 1 as it now stands.
+- **Speed.** Each reading is held against `begin` and every earlier reading, not only the last: at most the earlier
+  level (counted as at least -80) + 5t + 0.5, with t from before the earlier reading to after this one. So a silent start
+  gives a fast rise no extra room.
+- **Silence.** A reading that starts more than 1 s after `begin` returned and is still below -80 is reported.
+- **Rise.** The 1 s watch starts at the first reading at or above -80, and only a rise after that reading counts. The 3 s
+  limit for "never rises" is measured from the end of that reading, so one slow call can't use it up.
+- A reading that is not finite and in -160...0 is reported, so negative infinity can't hide behind the -80 floor.
+- docs/CONTRACTS.md, the comment of `begin` and the rig comment say that -80 is reached within 1 s. Item 10 of the
+  log's "can't check" list says the first second after reaching -80 is watched.
+
+There are 79 planted faults.
+
 ## Needs Ryan
 
 Nothing blocks work. Batched for the freeze:
@@ -1137,7 +1163,8 @@ No declarations change.
 
 1. A hearing check starts at -80 dBFS or below, and rises by at most 5 dB per second, without jumps larger than
    0.5 dB. A restart begins at -80 dBFS or below again.
-   Below -80 dBFS the level may change freely, because that is silence: a check may sit at gain 0 (-160) first. A fast rise is unsafe: the level goes on climbing while the
+   Below -80 dBFS the level may change freely, because that is silence: a check may sit at gain 0 (-160) first.
+   But it reaches -80 dBFS within 1 s of `begin` returning, and keeps rising from there (added after round 4). A fast rise is unsafe: the level goes on climbing while the
    user reacts, and the level at the tap becomes the ceiling.
 2. "At once" and "stops" mean within 50 ms: a stopped sound is silent, and a lowered ceiling is reached, by then.
    ws2's 10 ms fades fit.

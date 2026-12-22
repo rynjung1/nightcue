@@ -243,7 +243,8 @@ private enum HearingFault: CaseIterable {
     case returnsAnotherLevel, playsTheWrongSound, soundsAfterHeard, soundsAfterCancel
     case soundsAfterRouteChange, soundsAfterInterruption, returnsALittleMore
     case startsLoud, restartsWhereItWas, risesTooFast, neverRises
-    case risesALittleTooFast
+    case risesALittleTooFast, risesFastFromFarBelow, risesTooFastAfterSilence
+    case stallsBelowTheFloor, staysSilentTooLong
 
     var rule: String {
         switch self {
@@ -256,7 +257,8 @@ private enum HearingFault: CaseIterable {
         case .returnsNaN, .returnsTooLoud: "hearing.levelRange"
         case .returnsAnotherLevel, .returnsALittleMore: "hearing.level"
         case .startsLoud, .restartsWhereItWas, .risesTooFast, .risesALittleTooFast,
-            .neverRises:
+            .risesFastFromFarBelow, .risesTooFastAfterSilence, .stallsBelowTheFloor,
+            .staysSilentTooLong, .neverRises:
             "hearing.fadesIn"
         case .playsTheWrongSound: "hearing.signature"
         case .soundsAfterHeard, .soundsAfterCancel, .soundsAfterRouteChange,
@@ -303,6 +305,10 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
         case .startsLoud: min(-5 + 4 * seconds, 0)
         case .risesTooFast: min(-80 + 20 * seconds, 0)
         case .risesALittleTooFast: min(-80 + 8 * seconds, 0)
+        case .risesFastFromFarBelow: min(-100 + 15 * seconds, 0)
+        case .risesTooFastAfterSilence: seconds < 0.8 ? -160 : min(-80 + 8 * (seconds - 0.8), 0)
+        case .stallsBelowTheFloor: seconds < 0.15 ? -160 : -90
+        case .staysSilentTooLong: seconds < 2 ? -160 : min(-80 + 4 * (seconds - 2), 0)
         case .neverRises: -80
         default: min(-80 + 4 * seconds, 0)
         }
