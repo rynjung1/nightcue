@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 5c accepted. Task 6 is with the implementer.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 6 accepted. Task 7 is being prepared.
 
 ## Tasks
 
@@ -16,7 +16,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 5c accepted. Ta
 | 5a | Conformance suite: CueControlling | accepted at 4fafdf2 (round 1) |
 | 5b | Conformance suite: NightPlanning | accepted at 8f6d815 (round 1) |
 | 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider; three carried-over faults | accepted at d5155f8 (round 1) |
-| 6 | Xcode project: app, widget extension, capabilities, shared scheme | sent |
+| 6 | Xcode project: app, widget extension, capabilities, shared scheme | accepted at 87047fe (round 1) |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | proposed |
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | proposed |
 
@@ -1423,8 +1423,17 @@ script. Without D32 the fakes test fails.
 **Out of scope.** Signing and running on the iPhone, CI (task 7), the composition root, real widgets, App Intents.
 **Main risk.** A setting that works on the simulator but is missing or wrong in the Release app for the iPhone.
 
-**Disk.** Ryan, 2026-12-22: the manager deletes scratch builds after every review, and stops and tells Ryan if less than 20 GB
-is free.
+**Disk.** Ryan, 2026-12-22: the manager deletes scratch builds after every review, and stops and tells Ryan if less than 15 GB
+is free (first 20, lowered by Ryan the same day).
+
+### Task 6: ACCEPTED at 87047fe, round 1 (2026-12-22)
+- Verifier, at 29892b6: scheme Nightcue 2 of 2; `test_task6_project.py` 8 of 8, no fakes in the Release app; Shared 90 of
+  90 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts 15 of 15 and 4 of 4; import check
+  and strict lint exit 0. 87047fe changes only the lint command in CLAUDE.md and the log; that command exits 0.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- For task 7: widen the team ID test to other spellings; move the remaining made-up dates of 2027-01-15 to the past; CI
+  tests in Debug only, as the tests can't compile in Release (D32).
+- For the first iPhone build (Phase B): read the entitlements out of the signed app and extension.
 
 ## Needs Ryan
 
