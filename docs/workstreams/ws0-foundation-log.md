@@ -134,6 +134,19 @@ plain value), and any API that isn't in the document. If something looks missing
 **Main risk.** A type compiles but can't be used from another module, or the document and the
 code disagree in a detail nobody spots by eye.
 
+#### Task 2 plan (implementer)
+
+- **Approach.** Apply CCR-1 to docs/CONTRACTS.md first, then write the code from it, in five files by
+  topic: Study, Sound, Sleep, Night, Protocols. The document's comments become doc comments.
+- **Doc comments** say only what CONTRACTS.md and ARCHITECTURE.md already say. Where the contract is
+  silent (ordering, range bounds, missing ids), I will list the question in the report, not answer it in a comment.
+- **Unit tests.** Every hand-written initializer puts each argument in its own property, and
+  `SignatureID` and `DBFS` have the JSON shape that logged nights will depend on.
+- **Files.** `Sources/NightcueCore/`, `Tests/NightcueCoreTests/`, docs/CONTRACTS.md,
+  docs/ARCHITECTURE.md, this log.
+- **What could go wrong.** Two swapped same-typed arguments (`start`/`end`) compile and survive a
+  round trip, and doc comments could quietly add rules to the contract.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed

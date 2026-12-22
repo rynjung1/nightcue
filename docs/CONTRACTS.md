@@ -17,6 +17,7 @@ public typealias SubjectID = UUID
 
 public struct SignatureID: RawRepresentable, Hashable, Codable, Sendable {
     public var rawValue: String            // e.g. "sig-03"
+    public init(rawValue: String) { self.rawValue = rawValue }
 }
 
 public enum StudyApp: String, Codable, Sendable, CaseIterable {
@@ -76,7 +77,7 @@ public struct NightPlan: Codable, Sendable {
     public var controlSignature: SignatureID // used on adaptation nights
     public var cueWindow: ClosedRange<TimeInterval> // seconds after sleep onset; default 900...10_800
     public var cueInterval: TimeInterval   // default 10
-    public var maxCueTime: TimeInterval    // default 1_800 (30 min of cueing)
+    public var maxCueTime: TimeInterval    // default 1_800 (30 min of cueing); cue time = cues × cueInterval
     public var ceiling: DBFS               // from tonight's hearing check; never exceeded
 }
 
@@ -98,6 +99,11 @@ public enum AudioEvent: Sendable, Equatable {
     case routeChanged                      // earbuds unplugged, Bluetooth dropped, speaker change
     case interruptionBegan                 // alarm, call, Siri
     case interruptionEnded
+}
+
+public enum NightAudioError: Error, Equatable, Sendable {
+    case notRunning                        // no night in progress
+    case invalidCeilingReduction           // negative, NaN or infinite: would raise or corrupt it
 }
 
 public enum StopReason: String, Codable, Sendable {
@@ -133,6 +139,12 @@ public struct NightSummary: Codable, Sendable {
     public var stops: [StopReason]
     public var healthStages: [SleepStageInterval]   // empty if no tracker wrote stages
 }
+
+public struct SelfCheckScore: Hashable, Codable, Sendable {
+    public var subjectID: SubjectID
+    public var date: Date
+    public var score: Double               // 0...1, share of practice problems correct
+}
 ```
 
 ## Protocols
@@ -147,6 +159,7 @@ public protocol SubjectStore: Sendable {
     func all() async throws -> [Subject]
     func save(_ subject: Subject) async throws
     func delete(_ id: SubjectID) async throws
+    func deleteAll() async throws
 }
 
 public protocol StudySessionStore: Sendable {
@@ -154,11 +167,20 @@ public protocol StudySessionStore: Sendable {
     func finish(_ id: UUID, at time: Date) async throws
     func assign(subject: SubjectID, to session: UUID, confirmed: Bool) async throws
     func sessions(from: Date, to: Date) async throws -> [StudySession]
+    func deleteAll() async throws
 }
 
 public protocol NightLogStore: Sendable {
     func save(_ summary: NightSummary) async throws
     func nights(last count: Int) async throws -> [NightSummary]
+    func deleteAll() async throws
+}
+
+public protocol SelfCheckStore: Sendable {
+    /// Saving the same subject and date again replaces the score.
+    func save(_ score: SelfCheckScore) async throws
+    func scores(from: Date, to: Date) async throws -> [SelfCheckScore]
+    func deleteAll() async throws
 }
 
 // MARK: Audio (implemented by NightcueAudio, ws2)
@@ -172,6 +194,10 @@ public protocol NightAudioEngine: Sendable {
     func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws
     /// Plays one cue, clamped to the ceiling.
     func play(signature: SignatureID, level: DBFS) async throws
+    /// Lowers tonight's ceiling and returns the new one. Applies at once, including to a cue that
+    /// is already sounding. Throws, leaving the ceiling unchanged, if `decibels` is negative or not
+    /// finite. Only the next `beginNight`, with a new hearing check, can set a higher ceiling.
+    func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS
     func stopCues() async
     func endNight() async
     func events() -> AsyncStream<AudioEvent>
@@ -208,9 +234,12 @@ public protocol CueControlling: Sendable {
 ```
 
 ## Invariants every implementation and fake must respect
-1. A `.play` action's level is ≤ `plan.ceiling`; NightAudioEngine clamps again.
+1. A `.play` level is at most the current ceiling: `plan.ceiling` minus every `.lowerCeiling`
+   emitted so far tonight. NightAudioEngine lowers its own ceiling to match, clamps again, and
+   never raises it during a night.
 2. No `.play` outside `plan.cueWindow` (measured from `sleepOnset`) or before onset is known.
-3. Total cue time per night ≤ `plan.maxCueTime`; gap between cues ≥ `plan.cueInterval`.
+3. Cues per night × `plan.cueInterval` ≤ `plan.maxCueTime` (defaults: 180 cues); gap between cue
+   starts ≥ `plan.cueInterval`. Control cues on an adaptation night count too.
 4. `stirring == true`, `signalOK == false`, `.routeChanged` or `.interruptionBegan` produce
    `.stopCues` in the same call.
 5. Only signatures of subjects studied that day (or the control signature on an adaptation night)

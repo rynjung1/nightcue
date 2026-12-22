@@ -19,7 +19,7 @@ built and tested in parallel against fakes, then wired together in the app shell
 | NightcueCore | Shared | ws0 | Foundation only | Types and protocols in docs/CONTRACTS.md |
 | NightcueTestSupport | Shared | ws0 | Foundation only | A fake for every protocol, conformance test suites, fake clock |
 | NightcuePolicy | Shared | ws4 | Foundation only | NightPlanner, CueController, NightTuner, ReplaySimulator |
-| NightcueSessions | Features | ws1 | SwiftData, App Intents, WidgetKit | Stores, study session rules, intents, widgets and Control Center controls |
+| NightcueSessions | Features | ws1 | SwiftData, App Intents, WidgetKit | Stores (SubjectStore, StudySessionStore, NightLogStore, SelfCheckStore), study session rules, intents, widgets and Control Center controls |
 | NightcueAudio | Features | ws2 | AVFoundation | Audio session owner: study loop, night engine, hearing check, mic levels |
 | NightcueSensing | Features | ws3 | HealthKit, UIKit notifications | Sleep onset and sleep estimates from mic levels and phone use; Health sleep stages |
 | NightcueUI | Features | ws5 | SwiftUI, Swift Charts | Onboarding, subjects, today, start-night flow, morning report, settings |
@@ -65,9 +65,11 @@ so it is tested on the simulator.
    the NightSummary is saved; NightTuner adjusts tomorrow's window; UI shows the report.
 
 ## Safety layers for night sound
-1. CueController never emits a level above `plan.ceiling` and stops on stirring, signal loss,
+1. CueController never emits a level above tonight's current ceiling, which starts at
+   `plan.ceiling` and can only go down during the night. It stops on stirring, signal loss,
    route change, or interruption.
-2. NightAudioEngine clamps every cue to the ceiling it was given in `beginNight`.
+2. NightAudioEngine clamps every cue to its own ceiling. That starts at the value given in
+   `beginNight`, and `lowerCeiling` can only lower it during the night.
 3. On any audio route change (earbuds disconnect) the engine stops all cues immediately, before
    reporting the event.
 4. Ceiling comes from tonight's hearing check, never from a stored or default value.
