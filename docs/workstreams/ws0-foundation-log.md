@@ -793,6 +793,35 @@ A check that starts a hair under -160 passes.
 
 **Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
 
+#### Task 4b report, round 2 (implementer), code at 34c4d86
+
+**Files.** `Sources/NightcueTestSupport/AudioConformance.swift`; ConformanceSuiteTests.swift; this log.
+
+**Ran at 34c4d86**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 75 tests passed, 0 warnings, 39 s |
+| The same tests with `--sanitize=thread` | exit 0, 75 tests passed, no reports |
+| Repeat runs without four slow tests | 3 normal and 3 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+All three items are done, and all 83 planted faults are still caught.
+1. A new `engine.noise` check changes the output during an interruption, ends the interruption, then changes the output
+   again. The noise must be off after each step. Two planted faults: noise that returns when that interruption ends, and
+   noise that returns on the second change. Both are caught.
+2. The rise is judged at each reading again. From 3 s after the check reaches -80, any reading that is back at the first
+   level is reported. One planted fault: a check that rises for 2 s, then stays at -80. It is caught.
+3. The comment of `isNoisePlaying` says that the noise counts as playing once `beginNight` has returned.
+
+**Gap, narrower than before.** A check that stops rising, or falls but stays above its first level, goes unreported.
+
+**Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
