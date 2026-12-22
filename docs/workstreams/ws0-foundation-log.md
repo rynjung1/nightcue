@@ -831,6 +831,45 @@ All three items are done, and all 83 planted faults are still caught.
 - **What could go wrong.** Rules the contract doesn't state. So any stop reason is accepted, and cues after a route change
   or during an interruption are left to ws4's own tests.
 
+#### Task 5a report (implementer), code at 44038f4
+
+**Files.** New: `Sources/NightcueTestSupport/CueConformance.swift` and `Tests/NightcueCoreTests/CueSuiteTests.swift`. Changed: this
+log.
+
+**Ran at 44038f4**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 81 tests passed, 0 warnings, 39 s |
+| The same tests with `--sanitize=thread` | exit 0, 81 tests passed, no reports |
+| Repeat runs of the cue tests only | 5 normal and 5 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 20 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+All five criteria are met. All 19 planted faults are caught, and both correct controllers pass. The suite itself takes under a
+second. I planted five more faults, all caught: two cues in one call, a level below -160, the control sound on a normal night,
+a cue in answer to the end of an interruption, and a controller that blocks. A controller that lowers the ceiling just
+after each cue passes.
+
+**Choices the text left open**
+- Every invariant is checked literally. A controller must therefore answer stirring, signal loss, a route change and an
+  interruption with a stop even before onset, or when no cue has played. ws4's brief says "on stirring while cueing", so
+  its first version may fail here.
+- Any stop reason is accepted.
+- An event has no time that the controller can see. A cue given in answer to an event is judged at the event's real time.
+- The suite stops at the first night that can't be run, and reports `cue.plays`. The limit is 10 s for a night of up to
+  2,500 calls.
+
+**What the suite doesn't cover**
+1. Invariant 5: whether the plan holds only subjects studied that day. That is the planner's job (5b).
+2. Invariant 6: the clock and I/O. Two runs a moment apart must match, but a rule that depends on the date, for example,
+   would pass.
+3. The engine's half of invariants 1, 4 and 7, which the engine suite checks.
+4. An onset that is revised or lost during the night, a plan with nothing to cue, and a plan with invalid values.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
