@@ -218,6 +218,38 @@ updated for this task.
 - **What could go wrong.** The script and the Swift compiler disagree on where a branch ends. I will
   compare them on odd spellings such as comments inside directives.
 
+#### Task 2b report (implementer), code at 5349077
+
+**Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md (safety layer 2, and rule 2 to match CLAUDE.md),
+`Sources/NightcueCore/` Night, Protocols, Sound and Study, `Packages/Features/Package.swift`,
+`scripts/check-imports.sh`, this log. No new unit tests: the only code added is error cases.
+
+**Ran at 5349077**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 14 tests passed, 0 warnings |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 11 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**Main risk, tested before the commit on the same script.** I compared check-imports.sh with swiftc:
+- 400 random files with nested `#if` blocks: no import the script accepts was compiled without
+  `DEBUG`, and every verdict matched criterion 5.
+- 13 odd spellings (comments inside directives, `#else` in mid-line, CRLF and CR line ends): no leaks. In two,
+  the script accepts a file that swiftc refuses to compile, so nothing can ship.
+
+**Not verified.** Linux (not run); a real Release app build (task 6).
+
+**Known gaps in CCR-2**
+1. Finite levels below -160 break the `DBFS` rule, but `.invalidLevel` covers only NaN, infinite and above 0.
+   I followed the text. Should `beginNight` and `play` also reject, say, -200?
+2. `HearingCheck.begin` while a check is already running isn't covered.
+3. Rule 3 in CLAUDE.md says Core changes need a CCR approved by Ryan. Parts B to F were adopted under D13, which
+   CLAUDE.md doesn't mention. I am asking Ryan to confirm.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
