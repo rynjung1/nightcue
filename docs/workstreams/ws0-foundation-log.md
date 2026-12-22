@@ -147,6 +147,38 @@ code disagree in a detail nobody spots by eye.
 - **What could go wrong.** Two swapped same-typed arguments (`start`/`end`) compile and survive a
   round trip, and doc comments could quietly add rules to the contract.
 
+#### Task 2 report (implementer), code at dfe5e7a
+
+**Files.** docs/CONTRACTS.md and docs/ARCHITECTURE.md (CCR-1); `Sources/NightcueCore/` Study, Sound,
+Sleep, Night and Protocols; `Tests/NightcueCoreTests/` InitializerTests and LoggedFormatTests; both
+placeholders removed; this log.
+
+**Ran at dfe5e7a**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 13 tests passed, 0 warnings |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `test_task1_packages.py -v` | 12 of 12 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings as in task 1 |
+| `scripts/check-imports.sh` | exit 0, 11 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**Not verified.** Linux (not run). Nothing in this task needs a device.
+
+**Where the contract is silent.** I left these out of the doc comments. Tasks 3 to 5 need answers.
+1. `HearingCheck.heard()` can't throw, so what does it return if no check is running? That value
+   becomes the night's ceiling. An optional or throwing result would change the contract, so this
+   one should be settled before the freeze.
+2. `NightAudioEngine.play` with no night in progress: does it throw `.notRunning`?
+3. `events()` and `micLevels()`: does each call get its own stream, and when does it finish?
+4. `from`/`to` ranges: are the ends included, and does a session count by its start or by overlap?
+5. Are results from `all`, `sessions`, `scores`, `nights` and `stages` ordered, and which way?
+6. `finish`, `assign` and `delete` with an unknown id: throw or do nothing?
+7. Does saving a `Subject` with the same id, or a `NightSummary` for the same night, replace the old one?
+
+Q6 (loudness of silence) is still open, so the `DBFS` comment doesn't mention it.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
