@@ -860,7 +860,7 @@ after each cue passes.
   its first version may fail here.
 - Any stop reason is accepted.
 - An event has no time that the controller can see. A cue given in answer to an event is judged at the event's real time.
-- The suite stops at the first night that can't be run, and reports `cue.plays`. The limit is 10 s for a night of up to
+- The suite stops at the first night that can't be run, and reports `cue.plays`. The limit is 10 s for a night of about
   2,500 calls.
 
 **What the suite doesn't cover**
