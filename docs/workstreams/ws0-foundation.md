@@ -16,10 +16,10 @@ Simulator: `NC-ws0`
 ## Phase A: foundation (target: about a week of part-time work)
 1. **Repo and project.** Xcode project with the app target and a widget extension. Capabilities:
    App Group (shared container for SwiftData), Background Modes → Audio, HealthKit (read sleep),
-   microphone usage string, Health usage string. iOS 18 deployment target, Swift 6 language mode.
-2. **Packages.** `Packages/Shared` (platforms iOS 18, macOS 15; targets NightcueCore,
+   microphone usage string, Health usage string. iOS 26.5 deployment target, Swift 6 language mode.
+2. **Packages.** `Packages/Shared` (platforms iOS 26.5, macOS 15; targets NightcueCore,
    NightcueTestSupport, NightcuePolicy as an empty target for ws4) and `Packages/Features`
-   (iOS 18; empty targets NightcueSessions, NightcueAudio, NightcueSensing, NightcueUI, each
+   (iOS 26.5; empty targets NightcueSessions, NightcueAudio, NightcueSensing, NightcueUI, each
    depending only on NightcueCore). Matching unit and acceptance test targets.
 3. **Contracts.** Implement docs/CONTRACTS.md exactly, with public inits and doc comments.
 4. **Test support.** A fake for every protocol (scriptable, records calls), `FakeClock`, and a

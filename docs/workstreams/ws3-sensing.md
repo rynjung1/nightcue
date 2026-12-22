@@ -7,7 +7,8 @@ reads Apple Health sleep stages each morning so the system can check itself.
 - `Packages/Features/Sources/NightcueSensing/`
 - `Packages/Features/Tests/NightcueSensingTests/` (implementer)
 - `Packages/Features/Tests/NightcueSensingAcceptanceTests/` (manager)
-- `Spikes/S3-stirring/`, `Fixtures/nights/` (synthetic or Ryan-approved recordings of levels only)
+- `Spikes/S3-stirring/`, `Fixtures/nights/` (synthetic only)
+- `Fixtures/private/` (gitignored: anything recorded on a real night; never committed)
 - Logs: `docs/workstreams/ws3-sensing-log.md`
 
 Depends on: NightcueCore only (mic levels arrive as `AsyncStream<MicLevelSample>`).
@@ -16,8 +17,10 @@ Simulator: `NC-ws3`
 ## Delivers
 1. **Spike S3 (uses S2's recordings or its own throwaway recorder).** Three nights of mic RMS levels
    with pink noise playing, plus Health sleep stages from Ryan's tracker if he wears one. Can
-   rustling/turning over be separated from steady noise? Output: level-only JSON fixtures for ws4's
-   replay simulator, and a recommended stirring threshold.
+   rustling/turning over be separated from steady noise? Output: a recommended stirring threshold,
+   and synthetic level-only JSON fixtures in `Fixtures/nights/` for ws4's replay simulator.
+   The repo is public: real-night data, including level-only recordings, stays in
+   `Fixtures/private/`. Log conclusions only, not the recorded data.
 2. **StirringDetector** (pure): from MicLevelSample stream, flags stirring when level rises above a
    rolling baseline by a threshold for a minimum duration; ignores windows with `cuePlaying`.
 3. **SleepOnsetDetector** (pure): onset = start of the first 10 minutes after lights out with no
