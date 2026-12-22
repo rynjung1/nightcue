@@ -75,20 +75,25 @@ public protocol StudySoundPlayer: Sendable {
 /// Plays the night's pink noise and cues, and measures microphone levels.
 public protocol NightAudioEngine: Sendable {
     /// Starts pink noise and the mic tap. `ceiling` is enforced for every cue.
-    /// During a night it throws `.alreadyRunning` and changes nothing. If `ceiling` or `noiseLevel` is
-    /// NaN, infinite or above 0 it throws `.invalidLevel` and does not start.
+    /// During a night it throws `.alreadyRunning` and changes nothing, even if a level is also bad.
+    /// Otherwise, if `ceiling` or `noiseLevel` is NaN, infinite or above 0, it throws `.invalidLevel`
+    /// and does not start. A finite level below -160 counts as -160. If it throws, open streams stay
+    /// open.
     func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws
-    /// Plays one cue, clamped to the ceiling. Throws and plays nothing if no night is in progress
-    /// (`.notRunning`) or `level` is NaN, infinite or above 0 (`.invalidLevel`).
+    /// Plays one cue, clamped to the ceiling. Throws `.notRunning` if no night is in progress, even if
+    /// `level` is also bad. Otherwise throws `.invalidLevel` if `level` is NaN, infinite or above 0.
+    /// Plays nothing if it throws. A finite level below -160 counts as -160.
     func play(signature: SignatureID, level: DBFS) async throws
     /// Lowers tonight's ceiling and returns the new one. Applies at once, including to a cue that
-    /// is already sounding. Throws, leaving the ceiling unchanged, if `decibels` is negative or not
-    /// finite. Stops at -160. Only the next night's `beginNight`, with a new hearing check, can set
-    /// a higher ceiling.
+    /// is already sounding. Throws `.notRunning` if no night is in progress, even if `decibels` is also
+    /// bad. Otherwise throws `.invalidCeilingReduction`, leaving the ceiling unchanged, if `decibels`
+    /// is negative or not finite. Stops at -160. Only the next night's `beginNight`, with a new
+    /// hearing check, can set a higher ceiling.
     func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS
     /// Stops all cues.
     func stopCues() async
-    /// Ends the night and finishes every stream from `events()` and `micLevels()`.
+    /// Ends the night and finishes every open stream from `events()` and `micLevels()`, even when no
+    /// night is in progress.
     func endNight() async
     /// Route changes and interruptions. Each call returns its own stream, carrying values from that
     /// moment on. May be called before `beginNight`. Finishes at `endNight`.
@@ -100,7 +105,8 @@ public protocol NightAudioEngine: Sendable {
 
 /// Finds the quietest level the user can hear tonight, which becomes the night's ceiling.
 public protocol HearingCheck: Sendable {
-    /// Starts a slow fade-in of the signature from silence.
+    /// Starts a slow fade-in of the signature from silence. While a check is running, restarts from
+    /// silence with the new signature.
     func begin(signature: SignatureID, source: SoundSource) async throws
     /// User tapped "I hear it": stops and returns the level at that moment, finite and in -160...0.
     /// Throws `.notRunning` if no check is in progress, including after `cancel()` or a second tap.
