@@ -162,7 +162,7 @@ private struct MadeUpDay: Sendable {
 
 /// 18:00 local time, a quarter of a second past, so that a planner which drops fractions is caught.
 private let evening =
-    Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000)) + 18 * 3_600 + 0.25
+    Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_700_000_000)) + 18 * 3_600 + 0.25
 
 private let deletedSubject = UUID()
 

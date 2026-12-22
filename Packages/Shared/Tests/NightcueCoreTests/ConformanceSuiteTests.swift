@@ -7,7 +7,7 @@ import Testing
 // rules those don't reach, and check that correct code which differs from the fakes still passes.
 
 private struct Refused: Error {}
-private let start = Date(timeIntervalSince1970: 1_800_000_000)
+private let start = Date(timeIntervalSince1970: 1_700_000_000)
 private func level(_ value: Double) -> DBFS { DBFS(value: value) }
 
 // MARK: Audio

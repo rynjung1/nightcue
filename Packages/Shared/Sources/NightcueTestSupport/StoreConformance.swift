@@ -4,7 +4,7 @@ import Foundation
 import NightcueCore
 
 /// Not a whole second, so that a store which drops fractions is caught. A `Double` holds .25 exactly.
-private let base = Date(timeIntervalSince1970: 1_800_000_000.25)
+private let base = Date(timeIntervalSince1970: 1_700_000_000.25)
 private let minute: TimeInterval = 60
 private let hour: TimeInterval = 3_600
 private let sigA = SignatureID(rawValue: "sig-01")

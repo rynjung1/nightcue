@@ -266,7 +266,7 @@ private enum Moment {
     case stirring, signalLost, stirringWithoutSignal, lightSleep
 }
 
-private let lightsOut = Date(timeIntervalSince1970: 1_800_000_000.25)
+private let lightsOut = Date(timeIntervalSince1970: 1_700_000_000.25)
 /// The user falls asleep 20 minutes after lights out.
 private let onset = lightsOut + 1_200
 

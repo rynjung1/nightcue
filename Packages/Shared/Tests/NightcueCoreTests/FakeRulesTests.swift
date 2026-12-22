@@ -6,7 +6,7 @@ import Testing
 // Contract rules that FakesTests.swift, the manager's acceptance test, does not reach.
 
 private struct Boom: Error {}
-private let start = Date(timeIntervalSince1970: 1_800_000_000)
+private let start = Date(timeIntervalSince1970: 1_700_000_000)
 private let sigA = SignatureID(rawValue: "sig-a")
 private let sigB = SignatureID(rawValue: "sig-b")
 private let control = SignatureID(rawValue: "sig-control")

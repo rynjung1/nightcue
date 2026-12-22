@@ -138,7 +138,7 @@ public struct FakeAudioRig: AudioConformanceRig {
     public func feedMicrophone(_ input: MicrophoneInput) async {
         fake.send(
             MicLevelSample(
-                time: Date(timeIntervalSince1970: 1_800_000_000),
+                time: Date(timeIntervalSince1970: 1_700_000_000),
                 rms: level(input == .silence ? -160 : 0), cuePlaying: fake.sounding != nil))
     }
 }
