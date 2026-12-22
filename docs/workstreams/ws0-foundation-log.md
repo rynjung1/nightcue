@@ -880,6 +880,43 @@ after each cue passes.
 - **What could go wrong.** Rules the contract doesn't state. A planner that always adapts must pass, so the suite can't
   require any cueing.
 
+#### Task 5b report (implementer), code at 8a423df
+
+**Files.** New: `Sources/NightcueTestSupport/PlanConformance.swift` and `Tests/NightcueCoreTests/PlanSuiteTests.swift`. Changed: this
+log.
+
+**Ran at 8a423df**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 85 tests passed, 0 warnings, 39 s |
+| The same tests with `--sanitize=thread` | exit 0, 85 tests passed, no reports |
+| Repeat runs of the plan tests only | 10 normal and 10 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 21 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+All five criteria are met. All 13 planted faults are caught, and `SimplePlanner` passes in both modes. A second correct
+planner of mine, close to ws4's brief, passes too: it adapts on the first night and after a week off, needs 10 minutes of
+study, and lets subjects take turns as the control. I planted eight more faults, all caught.
+
+**Choices the text left open**
+- `plan.returns` is an extra rule name, for a planner that can't be made or doesn't answer within 3 s.
+- One day has a session of a deleted subject. If it is cued, `plan.signature` reports it, because no sound can be its own.
+- The weights may sum to 1 within 0.000001, for rounding.
+- `plan.deterministic` compares two calls on one planner, with all the other days in between, and a new planner.
+
+**What the suite doesn't cover**
+1. A planner that always adapts passes, but then the rules about cued subjects prove nothing. ws4's own tests must show
+   that it cues.
+2. The cue window: an endless one passes. The contract gives no limit, but invariant 2 then limits only the start.
+3. Whether the control sound differs from every subject's sound.
+4. A subject cued twice in one plan, if the weights still sum to 1.
+5. Sessions from another day. The suite passes only that day's, as docs/ARCHITECTURE.md says.
+6. The clock and I/O (invariant 6), beyond comparing plans made a moment apart.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
