@@ -7,320 +7,387 @@ import Testing
 // must report under the right rule.
 
 private func level(_ value: Double) -> DBFS { DBFS(value: value) }
+private let firstSound = SignatureID(rawValue: "sig-01")
 
 @Test(.timeLimit(.minutes(1))) func fakesPassTheAudioSuites() async {
-    #expect(await NightAudioEngineConformance.run { FakeAudioRig() } == [])
-    #expect(await HearingCheckConformance.run { FakeAudioRig() } == [])
-    #expect(await StudySoundPlayerConformance.run { FakeStudySoundRig() } == [])
+  #expect(await NightAudioEngineConformance.run { FakeAudioRig() } == [])
+  #expect(await HearingCheckConformance.run { FakeAudioRig() } == [])
+  #expect(await StudySoundPlayerConformance.run { FakeStudySoundRig() } == [])
 }
 
 // MARK: Night engine
 
 private enum EngineFault: CaseIterable {
-    case doesNotClamp, soundingCueStaysLoud, returnsOldCeiling, goesBelowTheFloor
-    case acceptsNegativeReduction, acceptsBadCue, acceptsBadCeiling, playsWithoutANight
-    case restartsANight, checksValuesFirst, reportsBeforeStopping, playsAfterRouteChange
-    case playsDuringInterruption, startsWithAStaleCheck, sharesOneStream, neverFinishesStreams
-    case sendsInfiniteSilence, ignoresStopCues
+  case doesNotClamp, soundingCueStaysLoud, returnsOldCeiling, goesBelowTheFloor
+  case acceptsNegativeReduction, acceptsBadCue, acceptsBadCeiling, playsWithoutANight
+  case restartsANight, checksValuesFirst, reportsBeforeStopping, playsAfterRouteChange
+  case playsDuringInterruption, startsWithAStaleCheck, sharesOneStream, neverFinishesStreams
+  case sendsInfiniteSilence, ignoresStopCues, resumesAfterAnInterruption
+  case refusedRestartStopsTheCue, refusedRestartUnblocksCues, refusedRestartClosesStreams
+  case alwaysPlaysTheFirstSound, sendsSamplesAboveZero, reactsToRouteNotifications
 
-    var rule: String {
-        switch self {
-        case .doesNotClamp: "engine.clamp"
-        case .soundingCueStaysLoud: "engine.soundingCueDrops"
-        case .returnsOldCeiling: "engine.lowerCeiling"
-        case .goesBelowTheFloor: "engine.floor"
-        case .acceptsNegativeReduction: "engine.invalidReduction"
-        case .acceptsBadCue, .acceptsBadCeiling: "engine.invalidLevel"
-        case .playsWithoutANight: "engine.notRunning"
-        case .restartsANight: "engine.alreadyRunning"
-        case .checksValuesFirst: "engine.errorOrder"
-        case .reportsBeforeStopping: "engine.stopBeforeReport"
-        case .playsAfterRouteChange: "engine.routeBlocks"
-        case .playsDuringInterruption: "engine.interruptionBlocks"
-        case .startsWithAStaleCheck: "engine.hearingCheckNeeded"
-        case .sharesOneStream: "engine.independentStreams"
-        case .neverFinishesStreams: "engine.streamsFinish"
-        case .sendsInfiniteSilence: "engine.micLevelRange"
-        case .ignoresStopCues: "engine.stopCues"
-        }
+  var rule: String {
+    switch self {
+    case .doesNotClamp: "engine.clamp"
+    case .soundingCueStaysLoud: "engine.soundingCueDrops"
+    case .returnsOldCeiling: "engine.lowerCeiling"
+    case .goesBelowTheFloor: "engine.floor"
+    case .acceptsNegativeReduction: "engine.invalidReduction"
+    case .acceptsBadCue, .acceptsBadCeiling: "engine.invalidLevel"
+    case .refusedRestartStopsTheCue, .refusedRestartUnblocksCues: "engine.alreadyRunning"
+    case .refusedRestartClosesStreams: "engine.streamsStayOpen"
+    case .alwaysPlaysTheFirstSound: "engine.signature"
+    case .reactsToRouteNotifications: "engine.ignoresRouteNotifications"
+    case .playsWithoutANight: "engine.notRunning"
+    case .restartsANight: "engine.alreadyRunning"
+    case .checksValuesFirst: "engine.errorOrder"
+    case .reportsBeforeStopping: "engine.stopBeforeReport"
+    case .playsAfterRouteChange: "engine.routeBlocks"
+    case .playsDuringInterruption, .resumesAfterAnInterruption: "engine.interruptionBlocks"
+    case .startsWithAStaleCheck: "engine.hearingCheckNeeded"
+    case .sharesOneStream: "engine.independentStreams"
+    case .neverFinishesStreams: "engine.streamsFinish"
+    case .sendsInfiniteSilence, .sendsSamplesAboveZero: "engine.micLevelRange"
+    case .ignoresStopCues: "engine.stopCues"
     }
+  }
 }
 
-/// Wraps the fake engine and is its own rig. `heard` replaces the level the probe reports.
+/// Wraps the fake engine and is its own rig. `sounding` is what the probe reports.
 private actor BrokenEngineRig: AudioConformanceRig {
-    private final class Engine: NightAudioEngine {
-        let fault: EngineFault
-        let base: FakeNightAudioEngine
-        let shared: AsyncStream<AudioEvent>
-        let rig: @Sendable (DBFS?) async -> Void
-        let routeChanged: @Sendable () async -> Bool
+  private final class Engine: NightAudioEngine {
+    let fault: EngineFault
+    let base: FakeNightAudioEngine
+    let shared: AsyncStream<AudioEvent>
+    let streams = StreamBox()
+    let rig: RigBox
 
-        init(
-            fault: EngineFault, base: FakeNightAudioEngine,
-            rig: @escaping @Sendable (DBFS?) async -> Void,
-            routeChanged: @escaping @Sendable () async -> Bool
-        ) {
-            self.fault = fault
-            self.base = base
-            self.rig = rig
-            self.routeChanged = routeChanged
-            shared = base.events()
-        }
+    init(
+      fault: EngineFault, base: FakeNightAudioEngine, rig: RigBox
+    ) {
+      self.fault = fault
+      self.base = base
+      self.rig = rig
 
-        func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws {
-            do {
-                try await base.beginNight(source: source, noiseLevel: noiseLevel, ceiling: ceiling)
-            } catch NightAudioError.invalidLevel where fault == .acceptsBadCeiling {
-            } catch NightAudioError.alreadyRunning where fault == .restartsANight {
-            } catch NightAudioError.hearingCheckNeeded where fault == .startsWithAStaleCheck {}
-        }
-
-        func play(signature: SignatureID, level: DBFS) async throws {
-            if fault == .checksValuesFirst, !level.value.isFinite {
-                throw NightAudioError.invalidLevel
-            }
-            do {
-                try await base.play(signature: signature, level: level)
-                await rig(fault == .doesNotClamp ? level : base.soundingLevel)
-            } catch NightAudioError.invalidLevel where fault == .acceptsBadCue {
-            } catch NightAudioError.notRunning where fault == .playsWithoutANight {
-            } catch NightAudioError.cuesBlocked {
-                let wasRoute = await routeChanged()
-                let ignored =
-                    wasRoute ? EngineFault.playsAfterRouteChange : .playsDuringInterruption
-                guard fault == ignored else { throw NightAudioError.cuesBlocked }
-                await rig(level)
-            }
-        }
-
-        func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS {
-            let before = base.ceiling
-            do {
-                let after = try await base.lowerCeiling(byDecibels: decibels)
-                if fault != .soundingCueStaysLoud { await rig(base.soundingLevel) }
-                guard let before else { return after }
-                if fault == .returnsOldCeiling { return before }
-                if fault == .goesBelowTheFloor { return DBFS(value: before.value - decibels) }
-                return after
-            } catch NightAudioError.invalidCeilingReduction where fault == .acceptsNegativeReduction
-            {
-                return before ?? DBFS(value: -160)
-            }
-        }
-
-        func stopCues() async {
-            await base.stopCues()
-            if fault != .ignoresStopCues { await rig(nil) }
-        }
-
-        func endNight() async {
-            await base.endNight()
-            await rig(nil)
-        }
-
-        func events() -> AsyncStream<AudioEvent> {
-            switch fault {
-            case .sharesOneStream: shared
-            case .neverFinishesStreams: AsyncStream { _ in }
-            default: base.events()
-            }
-        }
-
-        func micLevels() -> AsyncStream<MicLevelSample> { base.micLevels() }
+      shared = base.events()
     }
 
-    nonisolated let engine: any NightAudioEngine
-    nonisolated let hearingCheck: any HearingCheck
-    private let fault: EngineFault
-    private let base: FakeNightAudioEngine
-    private var sounding: DBFS?
-    private var routeChanged = false
-
-    init(fault: EngineFault) {
-        let base = FakeNightAudioEngine()
-        self.fault = fault
-        self.base = base
-        hearingCheck = FakeHearingCheck(levelWhenHeard: DBFS(value: -40), engine: base)
-        let box = WeakRig()
-        engine = Engine(
-            fault: fault, base: base, rig: { await box.rig?.set($0) },
-            routeChanged: { await box.rig?.routeChanged ?? false })
-        box.rig = self
+    func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws {
+      do {
+        try await base.beginNight(source: source, noiseLevel: noiseLevel, ceiling: ceiling)
+      } catch NightAudioError.invalidLevel where fault == .acceptsBadCeiling {
+      } catch NightAudioError.alreadyRunning {
+        switch fault {
+        case .restartsANight: return
+        case .refusedRestartStopsTheCue: await rig.rig?.set(nil)
+        case .refusedRestartUnblocksCues: await rig.rig?.unblock()
+        case .refusedRestartClosesStreams: streams.finish()
+        default: break
+        }
+        throw NightAudioError.alreadyRunning
+      } catch NightAudioError.hearingCheckNeeded where fault == .startsWithAStaleCheck {}
     }
 
-    private func set(_ level: DBFS?) { sounding = level }
-
-    func soundingCueLevel() async -> DBFS? { sounding }
-
-    func changeOutputDevice() async {
-        routeChanged = true
-        if fault != .reportsBeforeStopping { sounding = nil }
-        base.send(.routeChanged)
+    func play(signature: SignatureID, level: DBFS) async throws {
+      if fault == .checksValuesFirst, !level.value.isFinite {
+        throw NightAudioError.invalidLevel
+      }
+      do {
+        try await base.play(signature: signature, level: level)
+        let played = fault == .alwaysPlaysTheFirstSound ? firstSound : signature
+        let actual = fault == .doesNotClamp ? level : base.soundingLevel ?? level
+        await rig.rig?.set(SoundingSound(signature: played, level: actual))
+      } catch NightAudioError.invalidLevel where fault == .acceptsBadCue {
+      } catch NightAudioError.notRunning where fault == .playsWithoutANight {
+      } catch NightAudioError.cuesBlocked {
+        let wasRoute = await rig.rig?.routeChanged ?? false
+        let unblocked = await rig.rig?.unblocked ?? false
+        let ignored =
+          wasRoute ? EngineFault.playsAfterRouteChange : .playsDuringInterruption
+        guard fault == ignored || unblocked else { throw NightAudioError.cuesBlocked }
+        await rig.rig?.set(SoundingSound(signature: signature, level: level))
+      }
     }
 
-    func beginInterruption() async {
-        if fault != .reportsBeforeStopping { sounding = nil }
-        base.send(.interruptionBegan)
+    func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS {
+      let before = base.ceiling
+      do {
+        let after = try await base.lowerCeiling(byDecibels: decibels)
+        if fault != .soundingCueStaysLoud { await rig.rig?.drop(to: base.soundingLevel) }
+        guard let before else { return after }
+        if fault == .returnsOldCeiling { return before }
+        if fault == .goesBelowTheFloor { return DBFS(value: before.value - decibels) }
+        return after
+      } catch NightAudioError.invalidCeilingReduction where fault == .acceptsNegativeReduction {
+        return before ?? DBFS(value: -160)
+      }
     }
 
-    func endInterruption() async { base.send(.interruptionEnded) }
-
-    func feedSilenceToMicrophone() async {
-        let silence = fault == .sendsInfiniteSilence ? -Double.infinity : -160
-        base.send(
-            MicLevelSample(
-                time: Date(timeIntervalSince1970: 0), rms: DBFS(value: silence), cuePlaying: false))
+    func stopCues() async {
+      await base.stopCues()
+      if fault != .ignoresStopCues { await rig.rig?.set(nil) }
     }
+
+    func endNight() async {
+      await base.endNight()
+      await rig.rig?.set(nil)
+    }
+
+    func events() -> AsyncStream<AudioEvent> {
+      switch fault {
+      case .sharesOneStream: shared
+      case .neverFinishesStreams: AsyncStream { _ in }
+      case .refusedRestartClosesStreams: streams.follow(base.events())
+      default: base.events()
+      }
+    }
+
+    func micLevels() -> AsyncStream<MicLevelSample> { base.micLevels() }
+  }
+
+  nonisolated let engine: any NightAudioEngine
+  nonisolated let hearingCheck: any HearingCheck
+  private let fault: EngineFault
+  private let base: FakeNightAudioEngine
+  private var sounding: SoundingSound?
+  private var beforeInterruption: SoundingSound?
+  private(set) var routeChanged = false
+  private(set) var unblocked = false
+
+  init(fault: EngineFault) {
+    let base = FakeNightAudioEngine()
+    self.fault = fault
+    self.base = base
+    hearingCheck = FakeHearingCheck(levelWhenHeard: DBFS(value: -40), engine: base)
+    let box = RigBox()
+    engine = Engine(fault: fault, base: base, rig: box)
+    box.rig = self
+  }
+
+  func set(_ sound: SoundingSound?) { sounding = sound }
+  func drop(to level: DBFS?) { if let level { sounding?.level = level } }
+  func unblock() { unblocked = true }
+
+  func soundingCue() async -> SoundingSound? { sounding }
+  func soundingHearingCheck() async -> SoundingSound? { nil }
+
+  func notifyRouteWithoutChange() async {
+    if fault == .reactsToRouteNotifications { await changeOutputDevice() }
+  }
+
+  func changeOutputDevice() async {
+    routeChanged = true
+    if fault != .reportsBeforeStopping { sounding = nil }
+    base.send(.routeChanged)
+  }
+
+  func beginInterruption() async {
+    beforeInterruption = sounding
+    if fault != .reportsBeforeStopping { sounding = nil }
+    base.send(.interruptionBegan)
+  }
+
+  func endInterruption() async {
+    if fault == .resumesAfterAnInterruption { sounding = beforeInterruption }
+    base.send(.interruptionEnded)
+  }
+
+  func feedMicrophone(_ input: MicrophoneInput) async {
+    let value: Double =
+      switch input {
+      case .silence: fault == .sendsInfiniteSilence ? -.infinity : -160
+      case .fullScale: fault == .sendsSamplesAboveZero ? 3 : 0
+      }
+    base.send(
+      MicLevelSample(
+        time: Date(timeIntervalSince1970: 0), rms: DBFS(value: value),
+        cuePlaying: sounding != nil))
+  }
 }
 
 /// Lets the engine reach its rig, which doesn't exist yet when the engine is made. Written once,
 /// before the rig is shared.
-private final class WeakRig: @unchecked Sendable {
-    weak var rig: BrokenEngineRig?
+private final class RigBox: @unchecked Sendable {
+  weak var rig: BrokenEngineRig?
+}
+
+/// Streams that can be finished while the fake engine's night goes on. The lock guards the list.
+private final class StreamBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var open: [AsyncStream<AudioEvent>.Continuation] = []
+
+  func follow(_ source: AsyncStream<AudioEvent>) -> AsyncStream<AudioEvent> {
+    let (stream, continuation) = AsyncStream.makeStream(of: AudioEvent.self)
+    lock.withLock { open.append(continuation) }
+    Task {
+      for await event in source { continuation.yield(event) }
+      continuation.finish()
+    }
+    return stream
+  }
+  func finish() { lock.withLock { for stream in open { stream.finish() } } }
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: EngineFault.allCases)
 private func engineSuiteCatches(_ fault: EngineFault) async {
-    let found = await NightAudioEngineConformance.run { BrokenEngineRig(fault: fault) }
-    #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
+  let found = await NightAudioEngineConformance.run { BrokenEngineRig(fault: fault) }
+  #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
 }
 
 // MARK: Hearing check
 
 private enum HearingFault: CaseIterable {
-    case answersWithoutACheck, answersTwice, survivesCancel, survivesRouteChange
-    case survivesInterruption, startsDuringInterruption, returnsNaN, returnsTooLoud
+  case answersWithoutACheck, answersTwice, survivesCancel, survivesRouteChange
+  case survivesInterruption, startsDuringInterruption, returnsNaN, returnsTooLoud
+  case returnsAnotherLevel, playsTheWrongSound, soundsAfterHeard, soundsAfterCancel
+  case soundsAfterRouteChange, soundsAfterInterruption
 
-    var rule: String {
-        switch self {
-        case .answersWithoutACheck: "hearing.notRunning"
-        case .answersTwice: "hearing.oncePerCheck"
-        case .survivesCancel: "hearing.cancel"
-        case .survivesRouteChange: "hearing.routeCancels"
-        case .survivesInterruption: "hearing.interruptionCancels"
-        case .startsDuringInterruption: "hearing.interrupted"
-        case .returnsNaN, .returnsTooLoud: "hearing.levelRange"
-        }
+  var rule: String {
+    switch self {
+    case .answersWithoutACheck: "hearing.notRunning"
+    case .answersTwice: "hearing.oncePerCheck"
+    case .survivesCancel: "hearing.cancel"
+    case .survivesRouteChange: "hearing.routeCancels"
+    case .survivesInterruption: "hearing.interruptionCancels"
+    case .startsDuringInterruption: "hearing.interrupted"
+    case .returnsNaN, .returnsTooLoud: "hearing.levelRange"
+    case .returnsAnotherLevel: "hearing.level"
+    case .playsTheWrongSound: "hearing.signature"
+    case .soundsAfterHeard, .soundsAfterCancel, .soundsAfterRouteChange,
+      .soundsAfterInterruption:
+      "hearing.stops"
     }
+  }
 }
 
 private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
-    private enum Last { case nothing, began, heard, cancelled, routeChanged, interrupted }
+  private enum Last { case nothing, began, heard, cancelled, routeChanged, interrupted }
 
-    nonisolated let engine: any NightAudioEngine
-    nonisolated var hearingCheck: any HearingCheck { self }
-    private let fake: FakeNightAudioEngine
-    private let base: FakeHearingCheck
-    private let fault: HearingFault
-    private var last = Last.nothing
+  nonisolated let engine: any NightAudioEngine
+  nonisolated var hearingCheck: any HearingCheck { self }
+  private let fake: FakeNightAudioEngine
+  private let base: FakeHearingCheck
+  private let fault: HearingFault
+  private var last = Last.nothing
+  private var sounding: SoundingSound?
 
-    init(fault: HearingFault) {
-        let fake = FakeNightAudioEngine()
-        self.fault = fault
-        self.fake = fake
-        engine = fake
-        let level: Double =
-            switch fault {
-            case .returnsNaN: .nan
-            case .returnsTooLoud: 3
-            default: -40
-            }
-        base = FakeHearingCheck(levelWhenHeard: DBFS(value: level), engine: fake)
-    }
+  init(fault: HearingFault) {
+    let fake = FakeNightAudioEngine()
+    self.fault = fault
+    self.fake = fake
+    engine = fake
+    let level: Double =
+      switch fault {
+      case .returnsNaN: .nan
+      case .returnsTooLoud: 3
+      case .returnsAnotherLevel: -30
+      default: -40
+      }
+    base = FakeHearingCheck(levelWhenHeard: DBFS(value: level), engine: fake)
+  }
 
-    func begin(signature: SignatureID, source: SoundSource) async throws {
-        do {
-            try await base.begin(signature: signature, source: source)
-        } catch HearingCheckError.interrupted where fault == .startsDuringInterruption {}
-        last = .began
-    }
+  func begin(signature: SignatureID, source: SoundSource) async throws {
+    sounding = nil
+    do {
+      try await base.begin(signature: signature, source: source)
+    } catch HearingCheckError.interrupted where fault == .startsDuringInterruption {}
+    sounding = SoundingSound(
+      signature: fault == .playsTheWrongSound ? firstSound : signature, level: level(-40))
+    last = .began
+  }
 
-    func heard() async throws -> DBFS {
-        let before = last
-        last = .heard
-        do {
-            return try await base.heard()
-        } catch HearingCheckError.notRunning {
-            switch (fault, before) {
-            case (.answersWithoutACheck, .nothing), (.answersTwice, .heard),
-                (.survivesCancel, .cancelled), (.survivesRouteChange, .routeChanged),
-                (.survivesInterruption, .interrupted):
-                return DBFS(value: -40)
-            default: throw HearingCheckError.notRunning
-            }
-        }
+  func heard() async throws -> DBFS {
+    let before = last
+    last = .heard
+    if fault != .soundsAfterHeard { sounding = nil }
+    do {
+      return try await base.heard()
+    } catch HearingCheckError.notRunning {
+      switch (fault, before) {
+      case (.answersWithoutACheck, .nothing), (.answersTwice, .heard),
+        (.survivesCancel, .cancelled), (.survivesRouteChange, .routeChanged),
+        (.survivesInterruption, .interrupted):
+        return DBFS(value: -40)
+      default: throw HearingCheckError.notRunning
+      }
     }
+  }
 
-    func cancel() async {
-        await base.cancel()
-        last = .cancelled
-    }
+  func cancel() async {
+    await base.cancel()
+    last = .cancelled
+    if fault != .soundsAfterCancel { sounding = nil }
+  }
 
-    func soundingCueLevel() async -> DBFS? { fake.soundingLevel }
-    func changeOutputDevice() async {
-        fake.send(.routeChanged)
-        last = .routeChanged
-    }
-    func beginInterruption() async {
-        fake.send(.interruptionBegan)
-        last = .interrupted
-    }
-    func endInterruption() async { fake.send(.interruptionEnded) }
-    func feedSilenceToMicrophone() async {}
+  func soundingCue() async -> SoundingSound? { nil }
+  func soundingHearingCheck() async -> SoundingSound? { sounding }
+  func notifyRouteWithoutChange() async {}
+  func changeOutputDevice() async {
+    fake.send(.routeChanged)
+    last = .routeChanged
+    if fault != .soundsAfterRouteChange { sounding = nil }
+  }
+  func beginInterruption() async {
+    fake.send(.interruptionBegan)
+    last = .interrupted
+    if fault != .soundsAfterInterruption { sounding = nil }
+  }
+  func endInterruption() async { fake.send(.interruptionEnded) }
+  func feedMicrophone(_ input: MicrophoneInput) async {}
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: HearingFault.allCases)
 private func hearingSuiteCatches(_ fault: HearingFault) async {
-    let found = await HearingCheckConformance.run { BrokenHearingRig(fault: fault) }
-    #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
+  let found = await HearingCheckConformance.run { BrokenHearingRig(fault: fault) }
+  #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
 }
 
 // MARK: Study player
 
 private struct BrokenPlayerRig: StudySoundRig, StudySoundPlayer {
-    enum Fault: CaseIterable {
-        case neverStarts, neverStops
-        var rule: String { self == .neverStarts ? "player.start" : "player.stop" }
-    }
-    let fault: Fault
-    let base = FakeStudySoundPlayer()
-    var player: any StudySoundPlayer { self }
+  enum Fault: CaseIterable {
+    case neverStarts, neverStops
+    var rule: String { self == .neverStarts ? "player.start" : "player.stop" }
+  }
+  let fault: Fault
+  let base = FakeStudySoundPlayer()
+  var player: any StudySoundPlayer { self }
 
-    func start(signature: SignatureID, mode: ListeningMode) async throws {
-        if fault != .neverStarts { try await base.start(signature: signature, mode: mode) }
-    }
-    func stop() async { if fault != .neverStops { await base.stop() } }
-    func playingSignature() async -> SignatureID? { base.playing }
+  func start(signature: SignatureID, mode: ListeningMode) async throws {
+    if fault != .neverStarts { try await base.start(signature: signature, mode: mode) }
+  }
+  func stop() async { if fault != .neverStops { await base.stop() } }
+  func playingSignature() async -> SignatureID? { base.playing }
 }
 
 @Test(arguments: BrokenPlayerRig.Fault.allCases)
 private func playerSuiteCatches(_ fault: BrokenPlayerRig.Fault) async {
-    let found = await StudySoundPlayerConformance.run { BrokenPlayerRig(fault: fault) }
-    #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
+  let found = await StudySoundPlayerConformance.run { BrokenPlayerRig(fault: fault) }
+  #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
 }
 
 // MARK: The fakes, for CCR-5 and a case the task 3b review found untested
 
 @Test func aRouteChangeDuringANightRefusesTheNextNight() async throws {
-    let engine = FakeNightAudioEngine()
+  let engine = FakeNightAudioEngine()
+  try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
+  engine.send(.routeChanged)
+  await engine.endNight()
+  await #expect(throws: NightAudioError.hearingCheckNeeded) {
     try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
-    engine.send(.routeChanged)
-    await engine.endNight()
-    await #expect(throws: NightAudioError.hearingCheckNeeded) {
-        try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
-    }
+  }
 }
 
 @Test func aHearingCheckCannotStartDuringAnInterruption() async throws {
-    let engine = FakeNightAudioEngine()
-    let hearing = FakeHearingCheck(levelWhenHeard: level(-40), engine: engine)
-    let signature = SignatureID(rawValue: "sig-01")
-    engine.send(.interruptionBegan)
-    await #expect(throws: HearingCheckError.interrupted) {
-        try await hearing.begin(signature: signature, source: .earbuds)
-    }
-    engine.send(.interruptionEnded)
-    await #expect(throws: HearingCheckError.notRunning) { try await hearing.heard() }
+  let engine = FakeNightAudioEngine()
+  let hearing = FakeHearingCheck(levelWhenHeard: level(-40), engine: engine)
+  let signature = SignatureID(rawValue: "sig-01")
+  engine.send(.interruptionBegan)
+  await #expect(throws: HearingCheckError.interrupted) {
     try await hearing.begin(signature: signature, source: .earbuds)
-    #expect(try await hearing.heard() == level(-40))
+  }
+  engine.send(.interruptionEnded)
+  await #expect(throws: HearingCheckError.notRunning) { try await hearing.heard() }
+  try await hearing.begin(signature: signature, source: .earbuds)
+  #expect(try await hearing.heard() == level(-40))
 }

@@ -11,7 +11,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 3b accepted. Ta
 | 2b | CCR-2 in the contracts, and the preview import rule | accepted at 06b8928 |
 | 3 | CCR-3, FakeClock and a scriptable, call-recording fake per protocol | accepted at a56b976 |
 | 3b | CCR-4 (output changed since the hearing check) and two stricter fakes | accepted at 9ee0347 |
-| 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | sent |
+| 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | changes requested at 1d656d1 |
 | 5 | Conformance suites: SleepSignalSource, SleepHistoryProvider, NightPlanning, CueControlling | proposed |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | proposed |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | proposed |
@@ -487,6 +487,28 @@ something only the fakes do.
 - **What could go wrong.** A check that can never fail. I will plant extra faults for the rules that the acceptance
   tests don't cover.
 
+#### Task 4, round 2: added criteria (manager)
+
+Each number is an item in the change request.
+1. **CCR-6** is in docs/CONTRACTS.md, the doc comments and the fakes.
+2. **Rig.** Its members become: `soundingCue()` and `soundingHearingCheck()`, both returning
+   `SoundingSound?` (signature and level); `feedMicrophone(_:)` with `.silence` or `.fullScale`; and
+   `notifyRouteWithoutChange()`. The rest stay. The doc comments define "level" so that a real rig can
+   match it to 0.01 dB: the total gain applied to the signature, in dBFS as `play` means it, not an
+   RMS measurement of the waveform. During a fade-in or a ramp, report the level it is going to;
+   once a stop has begun, report nil.
+3. **Engine and hearing suites** catch the 13 new audio faults. They also cover: a refused `beginNight`
+   (`.alreadyRunning` and `.hearingCheckNeeded`) keeps streams open and changes nothing, including a sounding cue and
+   blocked cues; if `beginNight` throws during an interruption, no night is running; events reach streams opened
+   before `beginNight` and on a second night; a late mic stream gets no earlier samples; a night on `.speaker`.
+4. **Store suites** catch the 5 new store faults. Dates have fractions that a `Double` holds exactly, such as
+   .25; a night has several cues, stops and stages; one saved night has nil `sleepOnset` and `uncuedControl`;
+   the usual order begin, assign, finish keeps the subject.
+5. **Blocked threads.** Code that blocks its thread for good can't stop a suite from finishing or stop other suites
+   from working (`suitesSurviveCodeThatBlocksItsThread`).
+
+The suites and rigs must report all 68 planted faults (the 50 and 18 new ones).
+
 #### Task 4 report (implementer), code at c3b7f02
 
 **Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md, `Sources/NightcueCore/` Protocols and Sound (CCR-5);
@@ -608,6 +630,9 @@ report in 3 of 3 runs, with correct results; passing the value through a lock gi
 - **D21. CCR-5 adopted** by the manager under D13.
 - **D22. Broken implementations live in the manager's acceptance tests**, not in NightcueTestSupport, so nobody
   builds against one by mistake. Rejected: shipping them beside the fakes.
+- **D23. The rig measures the hearing check's sound.** The ceiling comes from that sound, so a wrong level or a
+  sound that never stops is a safety fault. Rejected: leaving it to ws2's device checklist, which runs once.
+- **D24. CCR-6 adopted** by the manager under D13.
 
 ## Reviews
 
@@ -669,6 +694,19 @@ report in 3 of 3 runs, with correct results; passing the value through a lock gi
 - Most likely remaining fault, a route change slipping in while `heard()` clears the refusal: the check and
   the clearing happen under one engine lock, and a 300-round race test covers it.
 - The implementer's two gaps: D20 and CCR-5.
+
+### Task 4: CHANGES REQUESTED at 1d656d1 (2026-12-21)
+- Verifier: Shared 70 of 70, 3 clean thread sanitizer runs, 20 clean repeats (one at a time, because SwiftPM
+  locks the build folder); Features 8 of 8; scripts 15 of 15 and 4 of 4; import check and strict lint
+  exit 0. No compiler warnings.
+- Reviewer: CHANGES NEEDED. Broken code that would pass: a cue that resumes after an interruption, a hearing
+  check that keeps sounding, refused starts with side effects, stores that lose fractions, cue order
+  or subjects. Correct code that could fail: levels measured on a real waveform, and replacement of a sounding cue,
+  which the contract didn't state. Blocked threads could hang a suite.
+- Paths: nothing outside the task's list.
+- The manager read both suites and missed these. The planted faults were too few, which is why the reviewer's list
+  is now 18 more of them. They compile, and go unreported by empty stand-in suites; the real suites
+  have not run against them yet.
 
 ## Needs Ryan
 
@@ -869,3 +907,20 @@ Why: the fade-in could climb while the user can't hear it, then return loud when
 Rejected: starting the check and waiting, because the user can't tell why nothing is playing.
 
 **Affects:** ws2 and ws5.
+
+### CCR-6: one sound at a time, and stopped means stopped (adopted by the manager, D24)
+
+1. `play` during a sounding cue replaces it. Two cues never sound together, because their sum could pass the
+   ceiling. Rejected: letting the first finish, which would delay cues in a way Policy can't see.
+2. A cue stopped by an interruption, a route change or `stopCues` never resumes. Only a new `play` makes sound.
+3. `StudySoundPlayer.start` while a signature loops replaces it.
+4. The hearing check's sound stops at `heard()`, `cancel()`, a change of output device, an interruption, and a
+   `begin` that throws. It never resumes. A new `begin` replaces it.
+5. `heard()` returns the level that was sounding at that moment, as `play` means levels.
+6. A route notification without a change of output device has no effect: no event, no stopped or blocked cue, no
+   cancelled check, no new check needed.
+7. A refused `beginNight` changes nothing about a night in progress: its cue, ceiling, blocked state and streams.
+
+No declarations change.
+
+**Affects:** ws2 (all), ws5 (4) and the ws0 coordinator (2, 7).

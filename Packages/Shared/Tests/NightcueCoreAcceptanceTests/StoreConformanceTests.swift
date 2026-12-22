@@ -7,202 +7,257 @@ import Testing
 // must report under the right rule.
 
 @Test func fakeStoresPassTheirSuites() async {
-    #expect(await SubjectStoreConformance.run { FakeSubjectStore() } == [])
-    #expect(await StudySessionStoreConformance.run { FakeStudySessionStore() } == [])
-    #expect(await NightLogStoreConformance.run { FakeNightLogStore() } == [])
-    #expect(await SelfCheckStoreConformance.run { FakeSelfCheckStore() } == [])
+  #expect(await SubjectStoreConformance.run { FakeSubjectStore() } == [])
+  #expect(await StudySessionStoreConformance.run { FakeStudySessionStore() } == [])
+  #expect(await NightLogStoreConformance.run { FakeNightLogStore() } == [])
+  #expect(await SelfCheckStoreConformance.run { FakeSelfCheckStore() } == [])
 }
 
 private struct Unexpected: Error {}
 
-private struct BrokenSubjects: SubjectStore {
-    enum Fault: CaseIterable {
-        case keepsOld, refusesUnknownDelete, ignoresDelete, ignoresDeleteAll
-        var rule: String {
-            switch self {
-            case .keepsOld: "subject.replace"
-            case .refusesUnknownDelete: "subject.deleteUnknown"
-            case .ignoresDelete: "subject.delete"
-            case .ignoresDeleteAll: "subject.deleteAll"
-            }
-        }
-    }
-    let fault: Fault
-    let base = FakeSubjectStore()
+private func wholeSeconds(_ date: Date) -> Date {
+  Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
+}
 
-    func all() async throws -> [Subject] { try await base.all() }
-    func save(_ subject: Subject) async throws {
-        if fault == .keepsOld, try await base.all().contains(where: { $0.id == subject.id }) {
-            return
-        }
-        try await base.save(subject)
+private struct BrokenSubjects: SubjectStore {
+  enum Fault: CaseIterable {
+    case keepsOld, refusesUnknownDelete, ignoresDelete, ignoresDeleteAll
+    var rule: String {
+      switch self {
+      case .keepsOld: "subject.replace"
+      case .refusesUnknownDelete: "subject.deleteUnknown"
+      case .ignoresDelete: "subject.delete"
+      case .ignoresDeleteAll: "subject.deleteAll"
+      }
     }
-    func delete(_ id: SubjectID) async throws {
-        if fault == .ignoresDelete { return }
-        if fault == .refusesUnknownDelete,
-            try await !base.all().contains(where: { $0.id == id })
-        {
-            throw Unexpected()
-        }
-        try await base.delete(id)
+  }
+  let fault: Fault
+  let base = FakeSubjectStore()
+
+  func all() async throws -> [Subject] { try await base.all() }
+  func save(_ subject: Subject) async throws {
+    if fault == .keepsOld, try await base.all().contains(where: { $0.id == subject.id }) {
+      return
     }
-    func deleteAll() async throws { if fault != .ignoresDeleteAll { try await base.deleteAll() } }
+    try await base.save(subject)
+  }
+  func delete(_ id: SubjectID) async throws {
+    if fault == .ignoresDelete { return }
+    if fault == .refusesUnknownDelete,
+      try await !base.all().contains(where: { $0.id == id })
+    {
+      throw Unexpected()
+    }
+    try await base.delete(id)
+  }
+  func deleteAll() async throws { if fault != .ignoresDeleteAll { try await base.deleteAll() } }
 }
 
 @Test(arguments: BrokenSubjects.Fault.allCases)
 private func subjectSuiteCatches(_ fault: BrokenSubjects.Fault) async {
-    let found = await SubjectStoreConformance.run { BrokenSubjects(fault: fault) }
-    #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
+  let found = await SubjectStoreConformance.run { BrokenSubjects(fault: fault) }
+  #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
 }
 
 private struct BrokenSessions: StudySessionStore {
-    enum Fault: CaseIterable {
-        case includesEnd, excludesStart, newestFirst, finishesOnce, ignoresUnknown
-        case allowsEndBeforeStart, neverConfirms, ignoresDeleteAll
-        var rule: String {
-            switch self {
-            case .includesEnd, .excludesStart: "session.range"
-            case .newestFirst: "session.order"
-            case .finishesOnce: "session.finishReplaces"
-            case .ignoresUnknown: "session.unknownID"
-            case .allowsEndBeforeStart: "session.endBeforeStart"
-            case .neverConfirms: "session.assign"
-            case .ignoresDeleteAll: "session.deleteAll"
-            }
-        }
+  enum Fault: CaseIterable {
+    case includesEnd, excludesStart, newestFirst, finishesOnce, ignoresUnknown
+    case allowsEndBeforeStart, neverConfirms, ignoresDeleteAll
+    case dropsFractionsOfSeconds, finishErasesTheSubject
+    var rule: String {
+      switch self {
+      case .includesEnd, .excludesStart: "session.range"
+      case .newestFirst: "session.order"
+      case .finishesOnce: "session.finishReplaces"
+      case .ignoresUnknown: "session.unknownID"
+      case .allowsEndBeforeStart: "session.endBeforeStart"
+      case .neverConfirms: "session.assign"
+      case .ignoresDeleteAll: "session.deleteAll"
+      case .dropsFractionsOfSeconds: "session.begin"
+      case .finishErasesTheSubject: "session.finish"
+      }
     }
-    let fault: Fault
-    let base = FakeStudySessionStore()
+  }
+  let fault: Fault
+  let base = FakeStudySessionStore()
 
-    func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession {
-        try await base.begin(app: app, mode: mode, at: time)
+  func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession {
+    try await base.begin(app: app, mode: mode, at: time)
+  }
+  func finish(_ id: UUID, at time: Date) async throws {
+    let known = try await base.sessions(from: .distantPast, to: .distantFuture)
+    if fault == .finishesOnce, known.contains(where: { $0.id == id && $0.end != nil }) {
+      return
     }
-    func finish(_ id: UUID, at time: Date) async throws {
-        let known = try await base.sessions(from: .distantPast, to: .distantFuture)
-        if fault == .finishesOnce, known.contains(where: { $0.id == id && $0.end != nil }) {
-            return
-        }
-        do {
-            try await base.finish(id, at: time)
-        } catch StoreError.notFound where fault == .ignoresUnknown {
-        } catch StoreError.endBeforeStart where fault == .allowsEndBeforeStart {}
+    do {
+      if fault == .finishErasesTheSubject, known.contains(where: { $0.id == id }) {
+        try await base.assign(subject: UUID(), to: id, confirmed: false)
+      }
+      try await base.finish(id, at: time)
+    } catch StoreError.notFound where fault == .ignoresUnknown {
+    } catch StoreError.endBeforeStart where fault == .allowsEndBeforeStart {}
+  }
+  func assign(subject: SubjectID, to session: UUID, confirmed: Bool) async throws {
+    do {
+      try await base.assign(
+        subject: subject, to: session, confirmed: confirmed && fault != .neverConfirms)
+    } catch StoreError.notFound where fault == .ignoresUnknown {}
+  }
+  func sessions(from: Date, to: Date) async throws -> [StudySession] {
+    let found = try await base.sessions(
+      from: fault == .excludesStart ? from.addingTimeInterval(0.001) : from,
+      to: fault == .includesEnd ? to.addingTimeInterval(0.001) : to)
+    if fault == .dropsFractionsOfSeconds {
+      return found.map {
+        var session = $0
+        session.start = wholeSeconds(session.start)
+        return session
+      }
     }
-    func assign(subject: SubjectID, to session: UUID, confirmed: Bool) async throws {
-        do {
-            try await base.assign(
-                subject: subject, to: session, confirmed: confirmed && fault != .neverConfirms)
-        } catch StoreError.notFound where fault == .ignoresUnknown {}
-    }
-    func sessions(from: Date, to: Date) async throws -> [StudySession] {
-        let found = try await base.sessions(
-            from: fault == .excludesStart ? from.addingTimeInterval(0.001) : from,
-            to: fault == .includesEnd ? to.addingTimeInterval(0.001) : to)
-        return fault == .newestFirst ? found.reversed() : found
-    }
-    func deleteAll() async throws { if fault != .ignoresDeleteAll { try await base.deleteAll() } }
+    return fault == .newestFirst ? found.reversed() : found
+  }
+  func deleteAll() async throws { if fault != .ignoresDeleteAll { try await base.deleteAll() } }
 }
 
 @Test(arguments: BrokenSessions.Fault.allCases)
 private func sessionSuiteCatches(_ fault: BrokenSessions.Fault) async {
-    let found = await StudySessionStoreConformance.run { BrokenSessions(fault: fault) }
-    #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
+  let found = await StudySessionStoreConformance.run { BrokenSessions(fault: fault) }
+  #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
 }
 
 private struct BrokenNights: NightLogStore {
-    enum Fault: CaseIterable {
-        case keepsOld, newestFirst, returnsEarliest, countIgnoresSign, ignoresDeleteAll
-        var rule: String {
-            switch self {
-            case .keepsOld: "night.replace"
-            case .newestFirst: "night.order"
-            case .returnsEarliest: "night.latest"
-            case .countIgnoresSign: "night.nonPositiveCount"
-            case .ignoresDeleteAll: "night.deleteAll"
-            }
-        }
+  enum Fault: CaseIterable {
+    case keepsOld, newestFirst, returnsEarliest, countIgnoresSign, ignoresDeleteAll
+    case dropsFractionsOfSeconds, reversesCues, refusesANightWithoutSleep
+    var rule: String {
+      switch self {
+      case .keepsOld: "night.replace"
+      case .newestFirst: "night.order"
+      case .returnsEarliest: "night.latest"
+      case .countIgnoresSign: "night.nonPositiveCount"
+      case .ignoresDeleteAll: "night.deleteAll"
+      case .dropsFractionsOfSeconds, .reversesCues, .refusesANightWithoutSleep: "night.save"
+      }
     }
-    let fault: Fault
-    let base = FakeNightLogStore()
+  }
+  let fault: Fault
+  let base = FakeNightLogStore()
 
-    func save(_ summary: NightSummary) async throws {
-        if fault == .keepsOld,
-            try await base.nights(last: .max).contains(where: {
-                $0.plan.night == summary.plan.night
-            })
-        {
-            return
-        }
-        try await base.save(summary)
+  func save(_ summary: NightSummary) async throws {
+    if fault == .keepsOld,
+      try await base.nights(last: .max).contains(where: {
+        $0.plan.night == summary.plan.night
+      })
+    {
+      return
     }
-    func nights(last count: Int) async throws -> [NightSummary] {
-        let all = try await base.nights(last: .max)
-        switch fault {
-        case .newestFirst: return try await base.nights(last: count).reversed()
-        case .returnsEarliest: return Array(all.prefix(max(0, count)))
-        case .countIgnoresSign where count <= 0: return all
-        default: return try await base.nights(last: count)
-        }
+    if fault == .refusesANightWithoutSleep, summary.sleepOnset == nil { throw Unexpected() }
+    var summary = summary
+    if fault == .reversesCues { summary.cues.reverse() }
+    if fault == .dropsFractionsOfSeconds {
+      for index in summary.cues.indices {
+        summary.cues[index].time = wholeSeconds(summary.cues[index].time)
+      }
     }
-    func deleteAll() async throws { if fault != .ignoresDeleteAll { try await base.deleteAll() } }
+    try await base.save(summary)
+  }
+  func nights(last count: Int) async throws -> [NightSummary] {
+    let all = try await base.nights(last: .max)
+    switch fault {
+    case .newestFirst: return try await base.nights(last: count).reversed()
+    case .returnsEarliest: return Array(all.prefix(max(0, count)))
+    case .countIgnoresSign where count <= 0: return all
+    default: return try await base.nights(last: count)
+    }
+  }
+  func deleteAll() async throws { if fault != .ignoresDeleteAll { try await base.deleteAll() } }
 }
 
 @Test(arguments: BrokenNights.Fault.allCases)
 private func nightSuiteCatches(_ fault: BrokenNights.Fault) async {
-    let found = await NightLogStoreConformance.run { BrokenNights(fault: fault) }
-    #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
+  let found = await NightLogStoreConformance.run { BrokenNights(fault: fault) }
+  #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
 }
 
 private struct BrokenScores: SelfCheckStore {
-    enum Fault: CaseIterable {
-        case keepsOld, includesEnd, excludesStart, newestFirst, ignoresDeleteAll
-        var rule: String {
-            switch self {
-            case .keepsOld: "score.replace"
-            case .includesEnd, .excludesStart: "score.range"
-            case .newestFirst: "score.order"
-            case .ignoresDeleteAll: "score.deleteAll"
-            }
-        }
+  enum Fault: CaseIterable {
+    case keepsOld, includesEnd, excludesStart, newestFirst, ignoresDeleteAll
+    var rule: String {
+      switch self {
+      case .keepsOld: "score.replace"
+      case .includesEnd, .excludesStart: "score.range"
+      case .newestFirst: "score.order"
+      case .ignoresDeleteAll: "score.deleteAll"
+      }
     }
-    let fault: Fault
-    let base = FakeSelfCheckStore()
+  }
+  let fault: Fault
+  let base = FakeSelfCheckStore()
 
-    func save(_ score: SelfCheckScore) async throws {
-        let all = try await base.scores(from: .distantPast, to: .distantFuture)
-        if fault == .keepsOld,
-            all.contains(where: { $0.subjectID == score.subjectID && $0.date == score.date })
-        {
-            return
-        }
-        try await base.save(score)
+  func save(_ score: SelfCheckScore) async throws {
+    let all = try await base.scores(from: .distantPast, to: .distantFuture)
+    if fault == .keepsOld,
+      all.contains(where: { $0.subjectID == score.subjectID && $0.date == score.date })
+    {
+      return
     }
-    func scores(from: Date, to: Date) async throws -> [SelfCheckScore] {
-        let found = try await base.scores(
-            from: fault == .excludesStart ? from.addingTimeInterval(0.001) : from,
-            to: fault == .includesEnd ? to.addingTimeInterval(0.001) : to)
-        return fault == .newestFirst ? found.reversed() : found
-    }
-    func deleteAll() async throws { if fault != .ignoresDeleteAll { try await base.deleteAll() } }
+    try await base.save(score)
+  }
+  func scores(from: Date, to: Date) async throws -> [SelfCheckScore] {
+    let found = try await base.scores(
+      from: fault == .excludesStart ? from.addingTimeInterval(0.001) : from,
+      to: fault == .includesEnd ? to.addingTimeInterval(0.001) : to)
+    return fault == .newestFirst ? found.reversed() : found
+  }
+  func deleteAll() async throws { if fault != .ignoresDeleteAll { try await base.deleteAll() } }
 }
 
 @Test(arguments: BrokenScores.Fault.allCases)
 private func scoreSuiteCatches(_ fault: BrokenScores.Fault) async {
-    let found = await SelfCheckStoreConformance.run { BrokenScores(fault: fault) }
-    #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
+  let found = await SelfCheckStoreConformance.run { BrokenScores(fault: fault) }
+  #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
 }
 
 /// Fails every call, as a store with a broken database would.
 private struct DeadStore: SubjectStore, SelfCheckStore {
-    func all() async throws -> [Subject] { throw Unexpected() }
-    func save(_ subject: Subject) async throws { throw Unexpected() }
-    func save(_ score: SelfCheckScore) async throws { throw Unexpected() }
-    func scores(from: Date, to: Date) async throws -> [SelfCheckScore] { throw Unexpected() }
-    func delete(_ id: SubjectID) async throws { throw Unexpected() }
-    func deleteAll() async throws { throw Unexpected() }
+  func all() async throws -> [Subject] { throw Unexpected() }
+  func save(_ subject: Subject) async throws { throw Unexpected() }
+  func save(_ score: SelfCheckScore) async throws { throw Unexpected() }
+  func scores(from: Date, to: Date) async throws -> [SelfCheckScore] { throw Unexpected() }
+  func delete(_ id: SubjectID) async throws { throw Unexpected() }
+  func deleteAll() async throws { throw Unexpected() }
 }
 
 @Test func aStoreThatAlwaysThrowsIsReportedNotSkipped() async {
-    #expect(await SubjectStoreConformance.run { DeadStore() } != [])
-    #expect(await SelfCheckStoreConformance.run { DeadStore() } != [])
-    #expect(await SubjectStoreConformance.run { throw Unexpected() } != [])
+  #expect(await SubjectStoreConformance.run { DeadStore() } != [])
+  #expect(await SelfCheckStoreConformance.run { DeadStore() } != [])
+  #expect(await SubjectStoreConformance.run { throw Unexpected() } != [])
+}
+
+/// Blocks its thread in every call, as a deadlocked lock would. Cancelling has no effect.
+private final class BlockingStore: SubjectStore {
+  let gate = DispatchSemaphore(value: 0)
+
+  /// Lets every blocked thread go, so that it doesn't outlive the test.
+  func release() { for _ in 0..<100 { gate.signal() } }
+
+  private func block() { gate.wait() }
+  func all() async throws -> [Subject] {
+    block()
+    return []
+  }
+  func save(_ subject: Subject) async throws { block() }
+  func delete(_ id: SubjectID) async throws { block() }
+  func deleteAll() async throws { block() }
+}
+
+@Test(.timeLimit(.minutes(1))) func suitesSurviveCodeThatBlocksItsThread() async {
+  // Together these block more threads than the machine has cores.
+  let store = BlockingStore()
+  defer { store.release() }
+  await withTaskGroup(of: [Violation].self) { group in
+    for _ in 0..<4 { group.addTask { await SubjectStoreConformance.run { store } } }
+    for await found in group { #expect(found != []) }
+  }
+  #expect(await SelfCheckStoreConformance.run { FakeSelfCheckStore() } == [])
 }
