@@ -970,6 +970,27 @@ finishes its stream, and one answers on a real-time timer.
 
 **Not verified.** Linux (not run). The suites against ws3's real code, which doesn't exist yet.
 
+### Task 6: Xcode project
+
+**Plan (implementer)**
+
+*Approach.* A hand-written `Nightcue.xcodeproj` (no generator, so no new tool). `App/`, `WidgetExtension/` and
+`Tests/AppAcceptanceTests/` are folders that Xcode keeps in step with the disk, so adding a Swift file later doesn't change
+the project file. Both local packages are referenced by path. Shared settings sit at project level, so the three targets
+can't drift apart. `Config/Base.xcconfig` is the base of both configurations and includes `Local.xcconfig` only if it exists.
+
+*Files.* New: `Nightcue.xcodeproj` with the shared scheme, `App/`, `WidgetExtension/`, `Config/Base.xcconfig`. Changed:
+every file in `NightcueTestSupport` (`#if DEBUG`, D32), the date in `SleepConformance.swift`, `.swift-format`, `.gitignore`
+and the Verify commands in `CLAUDE.md`. `Config/`, `.swift-format` and `.gitignore` aren't in the brief's list of owned
+paths, but D32, D33 and the spec ask for them.
+
+*What could go wrong.*
+- Info.plist or the Python scripts get copied into a bundle, because the folders are synchronized. They are excluded.
+- A capability reaches Debug but not Release. Both use the same plist and entitlements files, and I read the built apps.
+- The app compiles without really linking a module, because the modules are empty. I check the link step.
+- `swift test` loses suites if `DEBUG` isn't set there. The count must stay at 90.
+- Little disk space: one shared build folder, checked before each full build and deleted at the end.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
