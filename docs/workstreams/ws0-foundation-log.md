@@ -405,6 +405,38 @@ completed check.
   FakeRulesTests, this log.
 - **What could go wrong.** An event that lands between `heard()` checking and clearing; the single step prevents it.
 
+#### Task 3b report (implementer), code at aa1f931
+
+**Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md, `Sources/NightcueCore/` Protocols and Sound (CCR-4);
+`Sources/NightcueTestSupport/` FakeAudio and FakeStores; FakeRulesTests.swift (4 new tests); this log. All
+doc comment blocks in the contracts with a line over 100 characters are rewrapped, not only `lowerCeiling`.
+
+**Ran at aa1f931**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 53 tests passed, 0 warnings |
+| The same tests with `--sanitize=thread` | exit 0, 53 tests passed, no reports |
+| The same tests, 40 repeat runs | 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 16 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**Main risk.** The check may call the engine, but the engine never calls the check, so the locks have one order.
+A new test races `heard()` against a route change 300 times per run; the night was refused every time.
+Other new tests show that a failed `heard()`, an unlinked check, and a check linked to another engine don't clear
+the refusal.
+
+**Not verified.** Linux (not run). Telling a real output change from other route notifications (ws2).
+
+**Known gaps in the contract**
+1. If no hearing check has ever completed, for example just after the app starts, `beginNight` is allowed: CCR-4 only
+   covers a change since the last check. The rule that every night needs a new check still relies on the
+   coordinator. Refusing until a first check completes would be stricter.
+2. `HearingCheck.begin` while an interruption is still going on isn't covered. The fake allows it.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
