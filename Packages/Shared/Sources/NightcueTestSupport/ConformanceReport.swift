@@ -106,35 +106,41 @@ final class Report: Sendable {
 
     /// Returns the result of `call`, or throws `TimedOut`. At the limit the call is cancelled and
     /// left behind, so one that ignores cancellation can't hang the suite.
+    ///
+    /// The result travels through the lock, not the continuation. Both are safe, but the thread
+    /// sanitizer reports a false data race on values that a continuation hands over.
     private func limited<Value: Sendable>(
         _ call: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
+        let outcome = Locked<Result<Value, any Error>?>(nil)
         let timer = Locked<Task<Void, Never>?>(nil)
-        defer { timer.withLock { $0?.cancel() } }
-        return try await withCheckedThrowingContinuation { continuation in
-            // Whichever task takes the continuation first resumes it; the other finds nil.
-            let waiting = Locked<CheckedContinuation<Value, any Error>?>(continuation)
-            let take: @Sendable () -> CheckedContinuation<Value, any Error>? = {
-                waiting.withLock { held in
-                    defer { held = nil }
-                    return held
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            // The first result wins and resumes the continuation; a later one is dropped.
+            let settle: @Sendable (Result<Value, any Error>) -> Void = { result in
+                let isFirst = outcome.withLock { held in
+                    guard held == nil else { return false }
+                    held = result
+                    return true
                 }
+                if isFirst { continuation.resume() }
             }
             let work = Task {
                 do {
-                    let value = try await call()
-                    take()?.resume(returning: value)
+                    settle(.success(try await call()))
                 } catch {
-                    take()?.resume(throwing: error)
+                    settle(.failure(error))
                 }
             }
             let timeout = Task {
                 try? await Task.sleep(for: Self.timeLimit)
-                guard !Task.isCancelled, let continuation = take() else { return }
+                guard !Task.isCancelled else { return }
+                settle(.failure(TimedOut()))
                 work.cancel()
-                continuation.resume(throwing: TimedOut())
             }
             timer.withLock { $0 = timeout }
         }
+        timer.withLock { $0?.cancel() }
+        guard let result = outcome.withLock({ $0 }) else { throw TimedOut() }
+        return try result.get()
     }
 }
