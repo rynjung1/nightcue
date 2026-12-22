@@ -675,7 +675,8 @@ engine that differs from the fakes now rises at exactly 5 dB per second in 0.5 d
 **How each item was done**
 1. CCR-7 is in the comments of `begin` and `lowerCeiling` and in invariant 8. `FakeHearingCheck(risingBy:engine:)` is new;
    `levelWhenHeard` behaves as before.
-2. `hearing.fadesIn` applies the limit to every reading, against -80 and against the reading before. It must see a rise
+2. `hearing.fadesIn` applies the limit to the first reading against -80, and to each later one only against the reading
+   before. (Corrected in round 4: this said that every reading was held against -80.) It must see a rise
    within 3 s. `hearing.level` uses the formula from item 2, with 0.01 dB allowed below for rounding.
 3. `playingSignatures()` lists every loop, so the same signature can appear twice.
 4. The rig comments state 30 s or looping, and 50 ms.

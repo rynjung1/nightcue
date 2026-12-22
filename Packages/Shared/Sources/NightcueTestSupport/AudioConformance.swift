@@ -37,7 +37,8 @@ public enum MicrophoneInput: Equatable, Sendable, CaseIterable {
 /// A level is the total gain applied to the signature, in dBFS as `NightAudioEngine.play` means it:
 /// a signature played at -45 dBFS with nothing else done to it has the level -45, whatever its
 /// waveform. Multiply the gains of every stage it passes through, as they are set in the audio
-/// graph, and convert: `20 * log10(gain)`. Don't measure the waveform; its RMS and peak depend on
+/// graph, and convert: `20 * log10(gain)`. Report a gain of 0 as -160, because the formula gives
+/// negative infinity. Don't measure the waveform; its RMS and peak depend on
 /// the recording. Don't return the level that was asked for either, or the suites check nothing.
 /// Levels must be right to 0.01 dB.
 ///
@@ -774,7 +775,6 @@ private func describe(_ sound: SoundingSound?) -> String {
     sound.map { "\($0.signature.rawValue) at \($0.level.value) dBFS" } ?? "no sound"
 }
 
-/// A rig with the steps that the engine checks share. Every step reports `rule` if it goes wrong.
 /// Runs `body`, then `cleanUp`, also if `body` throws, so that no sound is left playing.
 private func cleaningUp(
     _ body: () async throws -> Void, with cleanUp: () async -> Void
@@ -788,12 +788,16 @@ private func cleaningUp(
     await cleanUp()
 }
 
+/// A hearing check starts here or below, in dBFS. Below this its level may change freely.
+private let checkFloor = -80.0
+
 /// The most that a hearing check may rise in a time, in decibels: 5 per second, in steps of up to 0.5.
 ///
 /// Measure the time from before the first call to after the last, so that a slow machine can't make a
 /// correct check fail.
 private func highestRise(in time: Duration) -> Double { 5 * (time / .seconds(1)) + 0.5 }
 
+/// A rig with the steps that the engine checks share. Every step reports `rule` if it goes wrong.
 private struct Bench: Sendable {
     let rig: any AudioConformanceRig
     let report: Report
@@ -925,13 +929,15 @@ private struct Bench: Sendable {
     }
 
     /// Begins a check and follows its sound for at least a second. It must start at -80 or below, and
-    /// rise, but never faster than allowed.
+    /// rise, but never faster than allowed, neither since `begin` nor since the reading before. Below
+    /// -80 the level may change freely.
     func watchRise(
         _ rule: String, _ what: String, _ signature: SignatureID, _ source: SoundSource
     ) async throws {
         let clock = ContinuousClock()
-        // The last level known, and a time before it was reached.
-        var (last, lastAt) = (-80.0, clock.now)
+        let began = clock.now
+        // The last level known, at least the floor, and a time before it was reached.
+        var (last, lastAt) = (checkFloor, began)
         var first: (level: Double, at: ContinuousClock.Instant)?
         try await beginCheck(rule, signature, source: source)
         while true {
@@ -940,16 +946,20 @@ private struct Bench: Sendable {
                 report.fail(rule, "\(what): expected its sound, but got no sound")
                 throw GroupStopped()
             }
-            let limit = last + highestRise(in: clock.now - lastAt)
+            let end = clock.now
+            let limit = min(
+                checkFloor + highestRise(in: end - began), last + highestRise(in: end - lastAt))
             // Written so that NaN is reported.
             guard level <= limit else {
                 report.fail(rule, "\(what): expected at most \(limit) dBFS, but got \(level)")
                 return
             }
-            (last, lastAt) = (level, now)
+            (last, lastAt) = (max(level, checkFloor), now)
             if let first {
                 let watched = now - first.at
-                let hasRisen = level > first.level + Report.tolerance
+                // Going from silence to the floor is no rise if the check then stays there.
+                let from = level < checkFloor ? first.level : max(first.level, checkFloor)
+                let hasRisen = level > from + Report.tolerance
                 if hasRisen, watched >= .seconds(1) { return }
                 if watched >= .seconds(3) {
                     report.fail(
@@ -1088,7 +1098,7 @@ public enum HearingCheckConformance {
                     return
                 }
                 let heard = try await bench.hear(rule).value
-                let limit = before + highestRise(in: clock.now - reading)
+                let limit = max(before, checkFloor) + highestRise(in: clock.now - reading)
                 bench.report.expect(
                     rule, "heard() with \(source), sounding at \(before) just before",
                     heard >= before - Report.tolerance && heard <= limit,

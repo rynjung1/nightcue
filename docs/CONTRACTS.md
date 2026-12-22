@@ -261,13 +261,13 @@ public protocol NightAudioEngine: Sendable {
 }
 
 public protocol HearingCheck: Sendable {
-    /// Starts a slow fade-in of the signature from silence: it starts at -80 dBFS or below and
-    /// rises by at most 5 dB per second, without jumps larger than 0.5 dB. While a check is
-    /// running, restarts from -80 dBFS or below with the new signature. If it throws, no check is
-    /// in progress, including one that was already running. Throws `.interrupted` while an
-    /// interruption is in progress. A change of output device, or an interruption, cancels a
-    /// running check; a route notification without a change does not. The sound stops whenever the
-    /// check ends, and never resumes.
+    /// Starts a slow fade-in of the signature from silence: it starts at -80 dBFS or below, where
+    /// the level may change freely, and from -80 it rises by at most 5 dB per second, without jumps
+    /// larger than 0.5 dB. While a check is running, restarts from -80 dBFS or below with the new
+    /// signature. If it throws, no check is in progress, including one that was already running.
+    /// Throws `.interrupted` while an interruption is in progress. A change of output device, or an
+    /// interruption, cancels a running check; a route notification without a change does not. The
+    /// sound stops whenever the check ends, and never resumes.
     func begin(signature: SignatureID, source: SoundSource) async throws
     /// User tapped "I hear it": stops the sound and returns the level that was sounding at that
     /// moment, as `play` means levels, finite and in -160...0. Throws `.notRunning` if no check is
