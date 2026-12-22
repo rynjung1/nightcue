@@ -251,8 +251,12 @@ public final class FakeNightAudioEngine: NightAudioEngine {
     }
 
     /// Notes that a linked hearing check has begun. Pass the result to `completeHearingCheck`.
-    fileprivate func beginHearingCheck() -> Int {
-        state.withLock { $0.cancellingEvents }
+    /// Throws `.interrupted` while an interruption is in progress.
+    fileprivate func beginHearingCheck() throws -> Int {
+        try state.withLock {
+            guard !$0.interrupted else { throw HearingCheckError.interrupted }
+            return $0.cancellingEvents
+        }
     }
 
     /// Accepts a heard level, unless an event has cancelled the check since it began. One step under
@@ -275,8 +279,8 @@ public final class FakeNightAudioEngine: NightAudioEngine {
 /// A ``HearingCheck`` in which the user always hears the sound at the same level.
 ///
 /// Link it to a ``FakeNightAudioEngine`` to share one sound output, as the real ones do: that
-/// engine's route changes and interruptions cancel a running check, and a completed check lets the
-/// engine start a night again.
+/// engine's route changes and interruptions cancel a running check, no check can start during an
+/// interruption, and a completed check lets the engine start a night again.
 public final class FakeHearingCheck: HearingCheck {
     /// A call the check received.
     public enum Call: Equatable, Sendable {
@@ -318,12 +322,13 @@ public final class FakeHearingCheck: HearingCheck {
         state.withLock { $0.log.failNext(with: error) }
     }
 
-    /// Starts a check, or restarts one that is running.
+    /// Starts a check, or restarts one that is running. Throws `.interrupted` if the linked engine is
+    /// in an interruption.
     public func begin(signature: SignatureID, source: SoundSource) async throws {
         try state.withLock {
             $0.running = false
             try $0.log.recordThrowing(.begin(signature: signature, source: source))
-            $0.begun = engine?.beginHearingCheck() ?? 0
+            $0.begun = try engine?.beginHearingCheck() ?? 0
             $0.running = true
         }
     }

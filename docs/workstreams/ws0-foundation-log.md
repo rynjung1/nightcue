@@ -473,6 +473,20 @@ unreported, but has not seen a real suite catch them. If a fault can't be caught
 **Main risk.** A suite passes a broken implementation, or fails a correct real one because it assumes
 something only the fakes do.
 
+#### Task 4 plan (implementer)
+
+- **Approach.** CCR-5 first. Then one small internal helper, `Report`, that every suite uses. It runs each call to the
+  code under test with a time limit, and turns a wrong result, a wrong error or a timeout into a Violation.
+- **Time limit.** The call runs in its own task and is abandoned at the limit, so code that ignores cancellation
+  can't hang the suite. A crash inside the code under test can't be caught in the same process.
+- **Not assuming fake behaviour.** Levels are compared within 0.01 dB. Streams are read one after another after
+  `endNight`. Order is checked only where the contract promises it. Rig comments state what ws2 must do.
+- **Files.** `Sources/NightcueTestSupport/` ConformanceReport, StoreConformance, AudioConformance and FakeAudio;
+  `Sources/NightcueCore/Protocols.swift` and Sound; `Tests/NightcueCoreTests/`; docs/CONTRACTS.md;
+  docs/ARCHITECTURE.md; this log.
+- **What could go wrong.** A check that can never fail. I will plant extra faults for the rules that the acceptance
+  tests don't cover.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed

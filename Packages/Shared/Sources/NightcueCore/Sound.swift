@@ -70,4 +70,6 @@ public enum NightAudioError: Error, Equatable, Sendable {
 public enum HearingCheckError: Error, Equatable, Sendable {
     /// No check is in progress.
     case notRunning
+    /// An interruption is in progress: a call or an alarm has the audio.
+    case interrupted
 }
