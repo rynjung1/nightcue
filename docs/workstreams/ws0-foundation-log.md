@@ -1,13 +1,13 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Task 1 is with the implementer.
+Status: Ryan approved the Phase A plan on 2026-12-21. Task 1 accepted. Task 2 is with the implementer.
 
 ## Tasks
 
 | # | Task | Status |
 | --- | --- | --- |
-| 1 | Both packages with all targets and test targets, format config, make-simulators.sh, sideways-import check | sent |
-| 2 | NightcueCore: docs/CONTRACTS.md as code, with approved fixes from CCR-1 | CCR-1 approved; starts after task 1 is accepted |
+| 1 | Both packages with all targets and test targets, format config, make-simulators.sh, sideways-import check | accepted at a03fcd1 |
+| 2 | NightcueCore: docs/CONTRACTS.md as code, with approved fixes from CCR-1 | sent |
 | 3 | FakeClock and a scriptable, call-recording fake per protocol | proposed |
 | 4 | Conformance suites: 3 stores, StudySoundPlayer, NightAudioEngine, HearingCheck | proposed |
 | 5 | Conformance suites: SleepSignalSource, SleepHistoryProvider, NightPlanning, CueControlling | proposed |
@@ -102,6 +102,38 @@ Commit 810dbea (the brief updates) is the manager's.
 3. Criterion 7 also stops NightcueTestSupport from importing `Testing`. If the task 4 and 5
    conformance suites use `#expect`, the rule needs an exception.
 
+### Task 2: NightcueCore contracts
+
+**Goal.** docs/CONTRACTS.md, with CCR-1 applied, exists as compiling code that other modules can use.
+
+**Acceptance criteria**
+1. docs/CONTRACTS.md contains every CCR-1 change: the new types, protocol members, the
+   `maxCueTime` comment, and the new wording of invariants 1 and 3.
+2. Safety layers 1 and 2 in docs/ARCHITECTURE.md say the ceiling can only go down during a night,
+   in both CueController and the engine. NightcueSessions' store list includes SelfCheckStore.
+3. The document's Swift blocks compile as they stand. (`SignatureID` therefore has to show its
+   public `init(rawValue:)`.)
+4. NightcueCore's public API equals the document's: same declarations and conformances, nothing extra.
+5. Every struct has a public memberwise initializer, with labels in declaration order.
+6. Every type, protocol and protocol requirement has a doc comment. The notes in the
+   document's trailing comments (units, ranges, defaults, nil meaning) are carried into the code.
+7. Core imports only Foundation. The placeholder source is gone.
+8. `swift test --package-path Packages/Shared` passes with zero warnings. The Features tests,
+   `check-imports.sh`, strict lint and the task 1 acceptance tests still pass.
+
+**Acceptance tests.** `NightcueCoreAcceptanceTests/ContractsTests.swift` and
+`python3 Tests/AppAcceptanceTests/Scripts/test_task2_contracts.py -v`. Until the types exist,
+`swift test` fails to compile; that is expected.
+
+**Paths.** `Packages/Shared/Sources/NightcueCore/`, `Packages/Shared/Tests/NightcueCoreTests/`,
+`docs/CONTRACTS.md`, `docs/ARCHITECTURE.md`.
+
+**Out of scope.** Fakes, FakeClock, conformance suites, validation inside value types (`DBFS` stays a
+plain value), and any API that isn't in the document. If something looks missing, report it.
+
+**Main risk.** A type compiles but can't be used from another module, or the document and the
+code disagree in a detail nobody spots by eye.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
@@ -121,9 +153,25 @@ Commit 810dbea (the brief updates) is the manager's.
 - **D8. No real-night data in the repo** (Ryan), including level-only recordings. The repo is
   public. It goes in the gitignored `Fixtures/private/`. ws3's brief says so.
 
+- **D9. Conformance suites import only Foundation** and return the violations they find; the
+  calling test expects an empty list. Rejected: letting NightcueTestSupport import `Testing`,
+  which would pull a test framework into any app build that uses the fakes for previews.
+- **D10. CI runs `check-imports.sh` and the acceptance scripts** (task 7). The implementer showed that
+  an undeclared sideways import builds when the other module is already built. Rejected: running
+  the check only by hand.
+
 ## Reviews
 
-None yet.
+### Task 1: ACCEPTED at a03fcd1 (2026-12-21)
+- Verifier: Shared 4 of 4 tests, Features 8 of 8 from a full build, acceptance 12 of 12, import
+  check and strict lint exit 0. No compiler warnings. Features prints 8 "Metadata extraction
+  skipped" lines from Apple's App Intents tool; accepted, since criterion 5 covers only Shared.
+- Reviewer: PASS, no material findings.
+- Paths: nothing outside the task's allowed list.
+- Most likely remaining fault, a forbidden import that slips past the script: tried 9 disguised
+  imports, 1 file with imports only in comments and strings, and a 40,000-line file. All correct.
+- Implementer's gap 2 (feature sources can import NightcueTestSupport) waits on Q5, planned for
+  task 3. Gap 3 is settled by D9.
 
 ## Needs Ryan
 
@@ -138,6 +186,12 @@ None yet.
   - Rejected: a separate previews target. It keeps fakes out by structure, but moves previews away
     from their views and forces view access to widen beyond `internal`.
   - If approved: added to task 3, with the ws0 and ws5 briefs and CLAUDE.md rule 2 updated to match.
+
+- Q6 (needed before the freeze): what is the loudness of pure silence? `20 * log10(0)` is minus infinity, and
+  JSONEncoder throws on it (tested), so one silent mic window could stop a night's levels from
+  being saved. Manager's recommendation: add "always finite; digital silence is -160" to the
+  `DBFS` comment, with a conformance check on `micLevels()`. Rejected: clamping inside `DBFS`, which
+  would hide bad values from the safety checks.
 
 ## Contract Change Requests
 
