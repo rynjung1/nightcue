@@ -51,6 +51,22 @@ module's Sources folder and each `<Module>Tests` folder. Later owners replace th
 **Main risk.** SwiftPM may let an undeclared import compile when the other module is already
 built, so target dependencies alone don't prove rule 2. The script has to catch it.
 
+#### Task 1 plan (implementer)
+
+- **Approach.** Two manifests at tools version 6.0 (Swift 6 mode by default, no per-target
+  overrides). Placeholders are comment-only sources and one empty Swift Testing test per unit target.
+- **check-imports.sh.** Bash wrapper around Perl (present on macOS and Linux CI). It blanks out
+  comments and string literals first, then looks at every `import` anywhere in the file, not only at
+  line starts. It reports `file:line`, and exits 2 if it finds nothing to scan, so a wrong path can't pass.
+- **make-simulators.sh.** Reads `simctl list -j`, creates only missing names, and never deletes. If an
+  `NC-wsN` name exists with the wrong runtime or type, it stops and says so instead of changing it.
+- **.swift-format.** 4 spaces (as in CONTRACTS.md), 100 columns, and the no-force-unwrap and
+  no-force-try rules turned on, to back hard rule 4.
+- **Files.** Both Package.swift, `scripts/check-imports.sh`, `scripts/make-simulators.sh`,
+  `.swift-format`, one placeholder per Sources and `<Module>Tests` folder, this log.
+- **What could go wrong.** Undeclared sideways imports may compile (I will test this), the
+  generated Features scheme may have another name, and odd import spellings may slip past the script.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
