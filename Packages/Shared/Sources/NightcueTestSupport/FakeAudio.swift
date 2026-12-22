@@ -1,6 +1,20 @@
 import Foundation
 import NightcueCore
 
+/// A sound at the output: which signature, and how loud.
+public struct SoundingSound: Equatable, Sendable {
+    /// The signature that is sounding.
+    public var signature: SignatureID
+    /// Its level, as `NightAudioEngine.play` means levels.
+    public var level: DBFS
+
+    /// Creates a sound from its parts.
+    public init(signature: SignatureID, level: DBFS) {
+        self.signature = signature
+        self.level = level
+    }
+}
+
 /// A ``StudySoundPlayer`` that makes no sound and shows what it would be playing.
 public final class FakeStudySoundPlayer: StudySoundPlayer {
     /// A call the player received.
@@ -88,7 +102,8 @@ public final class FakeNightAudioEngine: NightAudioEngine {
 
     private struct Night: Sendable {
         var ceiling: DBFS
-        var soundingLevel: DBFS?
+        var sounding: SoundingSound?
+        var soundingLevel: DBFS? { sounding?.level }
         var routeChanged = false
     }
 
@@ -120,6 +135,9 @@ public final class FakeNightAudioEngine: NightAudioEngine {
     /// The level of the cue sounding now; nil if there is none.
     public var soundingLevel: DBFS? { state.withLock { $0.night?.soundingLevel } }
 
+    /// The cue sounding now; nil if there is none.
+    public var sounding: SoundingSound? { state.withLock { $0.night?.sounding } }
+
     /// The current ceiling; nil if no night is in progress.
     public var ceiling: DBFS? { state.withLock { $0.night?.ceiling } }
 
@@ -139,12 +157,12 @@ public final class FakeNightAudioEngine: NightAudioEngine {
         state.withLock {
             switch event {
             case .routeChanged:
-                $0.night?.soundingLevel = nil
+                $0.night?.sounding = nil
                 $0.night?.routeChanged = true
                 $0.checkNeeded = true
                 $0.cancellingEvents += 1
             case .interruptionBegan:
-                $0.night?.soundingLevel = nil
+                $0.night?.sounding = nil
                 $0.interrupted = true
                 $0.cancellingEvents += 1
             case .interruptionEnded:
@@ -187,7 +205,7 @@ public final class FakeNightAudioEngine: NightAudioEngine {
             guard var night = $0.night else { throw NightAudioError.notRunning }
             guard !$0.interrupted, !night.routeChanged else { throw NightAudioError.cuesBlocked }
             let clamped = min(try Self.checked(level), night.ceiling)
-            night.soundingLevel = clamped
+            night.sounding = SoundingSound(signature: signature, level: clamped)
             $0.night = night
             $0.played.append(PlayedCue(signature: signature, level: clamped))
         }
@@ -203,7 +221,7 @@ public final class FakeNightAudioEngine: NightAudioEngine {
             }
             let lowered = DBFS(value: max(night.ceiling.value - decibels, -160))
             night.ceiling = lowered
-            night.soundingLevel = night.soundingLevel.map { min($0, lowered) }
+            if let level = night.soundingLevel { night.sounding?.level = min(level, lowered) }
             $0.night = night
             return lowered
         }
@@ -213,7 +231,7 @@ public final class FakeNightAudioEngine: NightAudioEngine {
     public func stopCues() async {
         state.withLock {
             $0.log.record(.stopCues)
-            $0.night?.soundingLevel = nil
+            $0.night?.sounding = nil
         }
     }
 
@@ -259,6 +277,11 @@ public final class FakeNightAudioEngine: NightAudioEngine {
         }
     }
 
+    /// Whether no event has cancelled the check since it began.
+    fileprivate func isCurrentHearingCheck(_ begun: Int) -> Bool {
+        state.withLock { $0.cancellingEvents == begun }
+    }
+
     /// Accepts a heard level, unless an event has cancelled the check since it began. One step under
     /// the lock, so an event can't slip in between and have its refusal cleared.
     fileprivate func completeHearingCheck(_ begun: Int) -> Bool {
@@ -294,7 +317,8 @@ public final class FakeHearingCheck: HearingCheck {
 
     private struct State: Sendable {
         var log = CallLog<Call>()
-        var running = false
+        /// The signature of the check in progress; nil if there is none.
+        var running: SignatureID?
         /// What the linked engine returned when the check began.
         var begun = 0
     }
@@ -322,14 +346,25 @@ public final class FakeHearingCheck: HearingCheck {
         state.withLock { $0.log.failNext(with: error) }
     }
 
+    /// The check's sound; nil if no check is in progress. This check doesn't fade in: it sounds at
+    /// `levelWhenHeard` from the start.
+    public var sounding: SoundingSound? {
+        state.withLock {
+            guard let signature = $0.running,
+                engine?.isCurrentHearingCheck($0.begun) ?? true
+            else { return nil }
+            return SoundingSound(signature: signature, level: levelWhenHeard)
+        }
+    }
+
     /// Starts a check, or restarts one that is running. Throws `.interrupted` if the linked engine is
     /// in an interruption.
     public func begin(signature: SignatureID, source: SoundSource) async throws {
         try state.withLock {
-            $0.running = false
+            $0.running = nil
             try $0.log.recordThrowing(.begin(signature: signature, source: source))
             $0.begun = try engine?.beginHearingCheck() ?? 0
-            $0.running = true
+            $0.running = signature
         }
     }
 
@@ -337,8 +372,8 @@ public final class FakeHearingCheck: HearingCheck {
     public func heard() async throws -> DBFS {
         try state.withLock {
             try $0.log.recordThrowing(.heard)
-            guard $0.running else { throw HearingCheckError.notRunning }
-            $0.running = false
+            guard $0.running != nil else { throw HearingCheckError.notRunning }
+            $0.running = nil
             if let engine, !engine.completeHearingCheck($0.begun) {
                 throw HearingCheckError.notRunning
             }
@@ -350,7 +385,7 @@ public final class FakeHearingCheck: HearingCheck {
     public func cancel() async {
         state.withLock {
             $0.log.record(.cancel)
-            $0.running = false
+            $0.running = nil
         }
     }
 }

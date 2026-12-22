@@ -509,6 +509,18 @@ Each number is an item in the change request.
 
 The suites and rigs must report all 68 planted faults (the 50 and 18 new ones).
 
+#### Task 4 plan, round 2 (implementer)
+
+- **CCR-6** goes into the member comments, a new invariant 8, and safety layer 3.
+- **Rig.** Levels are applied gain. One exception to "report the level a ramp is going to": the hearing check's own slow
+  rise, where the probe must report the level reached now. Otherwise item 5 of CCR-6 can't be checked.
+- **`heard()` against the probe.** A real rise goes on between the reading and the tap, so `heard()` may be up to 3 dB
+  above the last reading, taken half a second into the check, and never below it.
+- **Blocked threads.** Each call to the code under test runs on a task executor that gives every job its own Dispatch
+  thread, and the timeout runs on a Dispatch timer. Neither needs the cooperative pool.
+- **What could go wrong.** Code that blocks inside its own detached task still uses up the shared pool, which no
+  suite can prevent.
+
 #### Task 4 report (implementer), code at c3b7f02
 
 **Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md, `Sources/NightcueCore/` Protocols and Sound (CCR-5);

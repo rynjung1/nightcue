@@ -26,7 +26,7 @@ private struct TimedOut: Error {}
 /// Collects violations, and runs every call to the code under test with a time limit.
 final class Report: Sendable {
     /// How long one call, or one wait for a stream, may take.
-    static let timeLimit = Duration.seconds(3)
+    static let timeLimit: TimeInterval = 3
     /// How far apart two levels may be and still count as equal, in decibels. Real engines convert
     /// to linear gain and back.
     static let tolerance = 0.01
@@ -61,7 +61,7 @@ final class Report: Sendable {
         do {
             return try await limited(call)
         } catch is TimedOut {
-            fail(rule, "\(what): expected it to finish, but it took over \(Self.timeLimit)")
+            fail(rule, "\(what): expected it to finish, but it took over \(Self.timeLimit) s")
         } catch {
             fail(rule, "\(what): expected success, but it threw \(error)")
         }
@@ -77,7 +77,7 @@ final class Report: Sendable {
             let value = try await limited(call)
             fail(rule, "\(what): expected it to throw \(expected), but it returned \(value)")
         } catch is TimedOut {
-            fail(rule, "\(what): expected \(expected), but it took over \(Self.timeLimit)")
+            fail(rule, "\(what): expected \(expected), but it took over \(Self.timeLimit) s")
             throw GroupStopped()
         } catch {
             if error as? Failure != expected {
@@ -105,7 +105,7 @@ final class Report: Sendable {
     }
 
     /// Returns the result of `call`, or throws `TimedOut`. At the limit the call is cancelled and
-    /// left behind, so one that ignores cancellation can't hang the suite.
+    /// left behind, so one that ignores cancellation, or blocks its thread, can't hang the suite.
     ///
     /// The result travels through the lock, not the continuation. Both are safe, but the thread
     /// sanitizer reports a false data race on values that a continuation hands over.
@@ -113,7 +113,7 @@ final class Report: Sendable {
         _ call: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         let outcome = Locked<Result<Value, any Error>?>(nil)
-        let timer = Locked<Task<Void, Never>?>(nil)
+        let timer = DispatchSource.makeTimerSource(queue: Self.timers)
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             // The first result wins and resumes the continuation; a later one is dropped.
             let settle: @Sendable (Result<Value, any Error>) -> Void = { result in
@@ -124,23 +124,41 @@ final class Report: Sendable {
                 }
                 if isFirst { continuation.resume() }
             }
-            let work = Task {
+            let work = Task(executorPreference: OwnThreadExecutor.shared) {
                 do {
                     settle(.success(try await call()))
                 } catch {
                     settle(.failure(error))
                 }
             }
-            let timeout = Task {
-                try? await Task.sleep(for: Self.timeLimit)
-                guard !Task.isCancelled else { return }
+            timer.setEventHandler {
                 settle(.failure(TimedOut()))
                 work.cancel()
             }
-            timer.withLock { $0 = timeout }
+            timer.schedule(deadline: .now() + Self.timeLimit)
+            timer.activate()
         }
-        timer.withLock { $0?.cancel() }
+        timer.cancel()
         guard let result = outcome.withLock({ $0 }) else { throw TimedOut() }
         return try result.get()
+    }
+
+    private static let timers = DispatchQueue(label: "nightcue.conformance.timers")
+}
+
+/// Runs each job on a thread that Dispatch provides for it alone.
+///
+/// Swift's own pool has one thread per core. Code under test that blocks its thread would use them up
+/// and stop every other task in the process, including the one that reports the timeout. A new
+/// serial queue always gets a thread, up to the system's limit of several hundred. The code under
+/// test inherits this executor, except in detached tasks that it makes itself.
+private final class OwnThreadExecutor: TaskExecutor {
+    static let shared = OwnThreadExecutor()
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        DispatchQueue(label: "nightcue.conformance.call").async {
+            job.runSynchronously(on: self.asUnownedTaskExecutor())
+        }
     }
 }

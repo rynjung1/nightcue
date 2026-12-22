@@ -16,6 +16,9 @@ private enum AudioFault: CaseIterable {
     case none, playsTooQuietly, remembersLastNightsCeiling, closesStreamsOnAFailedStart
     case neverSaysCuePlaying, sharesOneMicStream, demandsACheckAfterAnInterruption
     case cannotLowerDuringAnInterruption, refusesToRestartACheck
+    case refusesSpeakers, hasStreamsOnlyOnTheFirstNight, replaysOldSamples
+    case startsDespiteAnError, closesStreamsWhenACheckIsNeeded
+    case notificationCancelsTheCheck, keepsTheOldCheckSound, hearsTooQuietly
 
     var rule: String? {
         switch self {
@@ -27,14 +30,21 @@ private enum AudioFault: CaseIterable {
         case .sharesOneMicStream: "engine.independentStreams"
         case .demandsACheckAfterAnInterruption: "engine.hearingCheckNeeded"
         case .cannotLowerDuringAnInterruption: "engine.interruptionBlocks"
-        case .refusesToRestartACheck: "hearing.restart"
+        case .refusesToRestartACheck, .keepsTheOldCheckSound: "hearing.restart"
+        case .refusesSpeakers: "engine.speaker"
+        case .hasStreamsOnlyOnTheFirstNight: "engine.streamsEveryNight"
+        case .replaysOldSamples: "engine.independentStreams"
+        case .startsDespiteAnError: "engine.interruptionBlocks"
+        case .closesStreamsWhenACheckIsNeeded: "engine.streamsStayOpen"
+        case .notificationCancelsTheCheck: "hearing.ignoresRouteNotifications"
+        case .hearsTooQuietly: "hearing.level"
         }
     }
 }
 
 /// With `.none`, a correct engine that differs from the fake as a real one might: levels pass
-/// through linear gain, silence has no level, a night can't start during an interruption, and the
-/// microphone also picks up the room.
+/// through linear gain, silence has no level, a night can't start during an interruption, the
+/// microphone also picks up the room, and the hearing check's sound rises by 2 dB per second.
 private actor VariantRig: AudioConformanceRig {
     private final class Engine: NightAudioEngine {
         let rig: VariantRig
@@ -46,13 +56,20 @@ private actor VariantRig: AudioConformanceRig {
             sharedMic = base.micLevels()
         }
         func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws {
+            if rig.fault == .refusesSpeakers, source != .earbuds { throw Refused() }
             let ceiling = try await rig.willBegin(ceiling)
             do {
                 try await base.beginNight(source: source, noiseLevel: noiseLevel, ceiling: ceiling)
             } catch {
-                if rig.fault == .closesStreamsOnAFailedStart { await base.endNight() }
+                let isStale = error as? NightAudioError == .hearingCheckNeeded
+                if rig.fault == .closesStreamsOnAFailedStart
+                    || rig.fault == .closesStreamsWhenACheckIsNeeded && isStale
+                {
+                    await base.endNight()
+                }
                 throw error
             }
+            if rig.fault == .startsDespiteAnError, await rig.interrupted { throw Refused() }
         }
         func play(signature: SignatureID, level: DBFS) async throws {
             let quieter = rig.fault == .playsTooQuietly ? 5.0 : 0
@@ -66,9 +83,21 @@ private actor VariantRig: AudioConformanceRig {
         }
         func stopCues() async { await base.stopCues() }
         func endNight() async { await base.endNight() }
-        func events() -> AsyncStream<AudioEvent> { base.events() }
+        func events() -> AsyncStream<AudioEvent> {
+            if rig.fault == .hasStreamsOnlyOnTheFirstNight, base.calls.contains(.endNight) {
+                return AsyncStream { $0.finish() }
+            }
+            return base.events()
+        }
         func micLevels() -> AsyncStream<MicLevelSample> {
-            rig.fault == .sharesOneMicStream ? sharedMic : base.micLevels()
+            // The fake engine holds the shared stream open, so a replayed sample goes to all.
+            if rig.fault == .replaysOldSamples {
+                defer {
+                    base.send(MicLevelSample(time: start, rms: level(0), cuePlaying: false))
+                }
+                return base.micLevels()
+            }
+            return rig.fault == .sharesOneMicStream ? sharedMic : base.micLevels()
         }
     }
 
@@ -80,8 +109,13 @@ private actor VariantRig: AudioConformanceRig {
                 throw Refused()
             }
             try await base.begin(signature: signature, source: source)
+            await rig.checkBegan(signature)
         }
-        func heard() async throws -> DBFS { try await base.heard() }
+        func heard() async throws -> DBFS {
+            let risen = await rig.risenLevel()
+            _ = try await base.heard()
+            return DBFS(value: risen.value - (rig.fault == .hearsTooQuietly ? 5 : 0))
+        }
         func cancel() async { await base.cancel() }
     }
 
@@ -91,6 +125,8 @@ private actor VariantRig: AudioConformanceRig {
     private var lastCeiling: DBFS?
     var interrupted = false
     private var wasInterrupted = false
+    private var checkBeganAt = ContinuousClock.now
+    private var firstCheckSound: SignatureID?
 
     init(fault: AudioFault) {
         self.fault = fault
@@ -105,16 +141,37 @@ private actor VariantRig: AudioConformanceRig {
         if fault == .demandsACheckAfterAnInterruption, wasInterrupted {
             throw NightAudioError.hearingCheckNeeded
         }
-        if interrupted, base.ceiling == nil { throw Refused() }
+        if interrupted, base.ceiling == nil, fault != .startsDespiteAnError { throw Refused() }
         defer { lastCeiling = ceiling }
         guard fault == .remembersLastNightsCeiling, let lastCeiling else { return ceiling }
         return min(lastCeiling, ceiling)
     }
 
-    func soundingCueLevel() async -> DBFS? {
-        guard let value = base.soundingLevel?.value, value > -160 else { return nil }
-        let gain = Float(pow(10, value / 20))
-        return level(20 * log10(Double(gain)))
+    func soundingCue() async -> SoundingSound? {
+        guard var sound = base.sounding, sound.level.value > -160 else { return nil }
+        let gain = Float(pow(10, sound.level.value / 20))
+        sound.level = level(20 * log10(Double(gain)))
+        return sound
+    }
+    private func checkBegan(_ signature: SignatureID) {
+        checkBeganAt = .now
+        firstCheckSound = firstCheckSound ?? signature
+    }
+    private func risenLevel() -> DBFS {
+        level(-70 + 2 * ((ContinuousClock.now - checkBeganAt) / .seconds(1)))
+    }
+    func soundingHearingCheck() async -> SoundingSound? {
+        guard var sound = check.sounding else { return nil }
+        sound.level = risenLevel()
+        if fault == .keepsTheOldCheckSound, let firstCheckSound {
+            sound.signature = firstCheckSound
+        }
+        return sound
+    }
+    func notifyRouteWithoutChange() async {
+        guard fault == .notificationCancelsTheCheck else { return }
+        base.send(.interruptionBegan)
+        base.send(.interruptionEnded)
     }
     func changeOutputDevice() async { base.send(.routeChanged) }
     func beginInterruption() async {
@@ -126,9 +183,10 @@ private actor VariantRig: AudioConformanceRig {
         interrupted = false
         base.send(.interruptionEnded)
     }
-    func feedSilenceToMicrophone() async {
-        let sounding = base.soundingLevel != nil && fault != .neverSaysCuePlaying
-        for (value, cue) in [(-52.3, false), (-160, sounding), (-48.9, false)] {
+    func feedMicrophone(_ input: MicrophoneInput) async {
+        let sounding = base.sounding != nil && fault != .neverSaysCuePlaying
+        let fed = input == .silence ? -160.0 : -0.001
+        for (value, cue) in [(-52.3, false), (fed, sounding), (-48.9, false)] {
             base.send(MicLevelSample(time: start, rms: level(value), cuePlaying: cue))
         }
     }
@@ -350,11 +408,13 @@ private struct HangingRig: AudioConformanceRig {
     let base = FakeAudioRig()
     var engine: any NightAudioEngine { base.engine }
     var hearingCheck: any HearingCheck { base.hearingCheck }
-    func soundingCueLevel() async -> DBFS? { await base.soundingCueLevel() }
+    func soundingCue() async -> SoundingSound? { await base.soundingCue() }
+    func soundingHearingCheck() async -> SoundingSound? { await base.soundingHearingCheck() }
+    func notifyRouteWithoutChange() async { await base.notifyRouteWithoutChange() }
     func changeOutputDevice() async { await hang() }
     func beginInterruption() async { await base.beginInterruption() }
     func endInterruption() async { await base.endInterruption() }
-    func feedSilenceToMicrophone() async { await base.feedSilenceToMicrophone() }
+    func feedMicrophone(_ input: MicrophoneInput) async { await base.feedMicrophone(input) }
 }
 
 @Test(.timeLimit(.minutes(1))) func aCallThatNeverReturnsIsReportedAndLeftBehind() async {
@@ -363,6 +423,6 @@ private struct HangingRig: AudioConformanceRig {
     let found = await SubjectStoreConformance.run { HangingStore() }
     #expect(found.map(\.rule) == ["subject.deleteAll"])
     let hearing = await HearingCheckConformance.run { HangingRig() }
-    #expect(hearing.map(\.rule) == ["hearing.routeCancels"])
+    #expect(hearing.map(\.rule) == ["hearing.stops", "hearing.routeCancels"])
     #expect(clock.now - began < .seconds(20))
 }

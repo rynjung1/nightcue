@@ -9,34 +9,65 @@ private func level(_ value: Double) -> DBFS { DBFS(value: value) }
 
 // MARK: Rigs
 
+/// What a rig feeds the engine's microphone input.
+public enum MicrophoneInput: Equatable, Sendable, CaseIterable {
+    /// Digital silence: every sample is 0. The engine must report -160 dBFS.
+    case silence
+    /// As loud as digital sound gets: every sample is 1 or -1, as in a square wave, so the RMS is
+    /// 1. The engine must report 0 dBFS.
+    case fullScale
+}
+
 /// An audio engine and a hearing check on a test bench, for the conformance suites.
 ///
 /// The bench stands in for the hardware: it can change the output, interrupt the audio, feed the
-/// microphone, and measure what comes out. The engine and the check must be the real code under
+/// microphone, and tell what is sounding. The engine and the check must be the real code under
 /// test, sharing one audio session as they do in the app.
 ///
+/// **Set-up**
 /// - The sounds `sig-01` and `sig-02` must exist, and keep sounding for at least a second.
 /// - A new rig starts with no night, no check, no interruption, and no output change since the last
 ///   hearing check.
-/// - Each action must return only after the engine and the check have handled it, and any event has
-///   gone to every open stream. The suites look at the results straight away.
+/// - Each action must return only after the engine and the check have handled it, and any event or
+///   sample has gone to every open stream. The suites look at the results straight away.
+///
+/// **What "level" means**
+///
+/// A level is the total gain applied to the signature, in dBFS as `NightAudioEngine.play` means it:
+/// a signature played at -45 dBFS with nothing else done to it has the level -45, whatever its
+/// waveform. Multiply the gains of every stage it passes through, as they are set in the audio
+/// graph, and convert: `20 * log10(gain)`. Don't measure the waveform; its RMS and peak depend on
+/// the recording. Don't return the level that was asked for either, or the suites check nothing.
+/// Levels must be right to 0.01 dB.
+///
+/// - While a sound fades in or its gain ramps to a new value, report the level it is going to.
+/// - Once a stop has begun, report nil, even if a short fade-out is still running.
+/// - If two sounds of the same kind sound together, the contract is broken: report the louder one.
 public protocol AudioConformanceRig: Sendable {
-    /// The engine under test.
+    /// The engine under test. Must return at once.
     var engine: any NightAudioEngine { get }
-    /// The hearing check under test. It shares the engine's audio session.
+    /// The hearing check under test. It shares the engine's audio session. Must return at once.
     var hearingCheck: any HearingCheck { get }
 
-    /// Returns the level of the cue sounding now, or nil if there is none.
+    /// Returns the cue sounding now, or nil if there is none. Leave out the pink noise. Once `play`
+    /// has returned, its cue counts as sounding until it ends or is stopped. For a cue at
+    /// -160 dBFS, which is silence, nil is fine too.
+    func soundingCue() async -> SoundingSound?
+
+    /// Returns the hearing check's sound, or nil if there is none. Once `begin` has returned, it
+    /// counts as sounding, even while it is still at -160 dBFS.
     ///
-    /// Measure what reaches the output, after every gain stage; don't return the level that was asked
-    /// for. Leave out the pink noise. `play` has returned, so the cue counts as sounding even
-    /// if its fade-in isn't over: report the level it is fading to. For a cue at -160 dBFS,
-    /// which is silence, nil is fine too.
-    func soundingCueLevel() async -> DBFS?
+    /// The check's slow rise is not a short fade: report the level it has reached now, not the one it
+    /// is going to. That is the level `heard()` must return.
+    func soundingHearingCheck() async -> SoundingSound?
 
     /// Changes the output device, as when earbuds disconnect. Must be a real change as far as the
-    /// engine can tell, not only a route notification.
+    /// engine can tell.
     func changeOutputDevice() async
+
+    /// Sends the engine and the check a route notification that comes without a change of output
+    /// device, as the system does, for example, when the audio category changes.
+    func notifyRouteWithoutChange() async
 
     /// Begins an interruption, as when a call comes in.
     func beginInterruption() async
@@ -44,9 +75,9 @@ public protocol AudioConformanceRig: Sendable {
     /// Ends the interruption, so that audio may play again.
     func endInterruption() async
 
-    /// Feeds at least 100 ms of digital silence, all samples zero, through the engine's microphone
-    /// input, so that it measures at least one whole window of it.
-    func feedSilenceToMicrophone() async
+    /// Feeds the input through the engine's microphone path for long enough that the engine measures
+    /// at least one whole 100 ms window of it. Returns once every whole window has been reported.
+    func feedMicrophone(_ input: MicrophoneInput) async
 }
 
 /// A study sound player on a test bench, for ``StudySoundPlayerConformance``.
@@ -75,20 +106,24 @@ public struct FakeAudioRig: AudioConformanceRig {
     public var engine: any NightAudioEngine { fake }
     /// The fake hearing check.
     public var hearingCheck: any HearingCheck { check }
-    /// The level of the fake's sounding cue.
-    public func soundingCueLevel() async -> DBFS? { fake.soundingLevel }
+    /// The fake engine's sounding cue.
+    public func soundingCue() async -> SoundingSound? { fake.sounding }
+    /// The fake check's sound.
+    public func soundingHearingCheck() async -> SoundingSound? { check.sounding }
     /// Sends `.routeChanged`.
     public func changeOutputDevice() async { fake.send(.routeChanged) }
+    /// Does nothing: the fakes only ever hear about real changes.
+    public func notifyRouteWithoutChange() async {}
     /// Sends `.interruptionBegan`.
     public func beginInterruption() async { fake.send(.interruptionBegan) }
     /// Sends `.interruptionEnded`.
     public func endInterruption() async { fake.send(.interruptionEnded) }
-    /// Sends one sample at -160 dBFS.
-    public func feedSilenceToMicrophone() async {
+    /// Sends one sample, at -160 or 0 dBFS.
+    public func feedMicrophone(_ input: MicrophoneInput) async {
         fake.send(
             MicLevelSample(
-                time: Date(timeIntervalSince1970: 1_800_000_000), rms: level(-160),
-                cuePlaying: fake.soundingLevel != nil))
+                time: Date(timeIntervalSince1970: 1_800_000_000),
+                rms: level(input == .silence ? -160 : 0), cuePlaying: fake.sounding != nil))
     }
 }
 
@@ -118,7 +153,7 @@ public enum NightAudioEngineConformance {
         let report = Report()
         for (rule, check) in groups {
             await report.group(rule, make) { rig in
-                let bench = Bench(rig: rig, report: report)
+                let bench = try await Bench(rule, rig, report)
                 do {
                     try await check(bench)
                 } catch {
@@ -134,6 +169,8 @@ public enum NightAudioEngineConformance {
     /// Each group runs on a new rig. The name is reported if the rig can't be made.
     private static let groups: [(String, @Sendable (Bench) async throws -> Void)] = [
         ("engine.play", cuesSoundAtTheirLevel),
+        ("engine.signature", cuesUseTheirOwnSound),
+        ("engine.speaker", aNightWorksOnASpeaker),
         ("engine.clamp", cuesAreClamped),
         ("engine.soundingCueDrops", aSoundingCueDrops),
         ("engine.lowerCeiling", theCeilingOnlyGoesDown),
@@ -143,6 +180,7 @@ public enum NightAudioEngineConformance {
         ("engine.invalidLevel", badStartsAreRefused),
         ("engine.notRunning", nothingWorksWithoutANight),
         ("engine.alreadyRunning", aNightCannotRestart),
+        ("engine.alreadyRunning", aRefusedRestartKeepsCuesBlocked),
         ("engine.errorOrder", stateIsCheckedBeforeValues),
         ("engine.stopCues", stopCuesStopsThem),
         ("engine.endNight", aNewNightStartsAfresh),
@@ -154,12 +192,15 @@ public enum NightAudioEngineConformance {
         ("engine.hearingCheckNeeded", aStaleCheckIsRefused),
         ("engine.hearingCheckNeeded", aChangeDuringANightCountsForTheNext),
         ("engine.hearingCheckNeeded", anInterruptionNeedsNoNewCheck),
+        ("engine.ignoresRouteNotifications", aNotificationWithoutAChangeDoesNothing),
         ("engine.streamsFinish", streamsFinishAtEndNight),
         ("engine.streamsFinish", streamsFinishWithoutANight),
-        ("engine.streamsStayOpen", streamsSurviveAFailedStart),
+        ("engine.streamsStayOpen", streamsSurviveRefusedStarts),
+        ("engine.streamsEveryNight", streamsWorkOnASecondNight),
         ("engine.independentStreams", eachEventStreamGetsEverything),
         ("engine.independentStreams", eachMicStreamGetsEverything),
-        ("engine.micLevelRange", silenceIsFinite),
+        ("engine.independentStreams", aLateMicStreamGetsNothingEarlier),
+        ("engine.micLevelRange", micLevelsStayInRange),
         ("engine.cuePlaying", samplesSayWhenACueSounds),
     ]
 
@@ -172,6 +213,26 @@ public enum NightAudioEngineConformance {
             try await bench.play(rule, signature, value)
             try await bench.expectSounding(rule, "a cue played at \(value)", value)
         }
+    }
+
+    private static func cuesUseTheirOwnSound(_ bench: Bench) async throws {
+        let rule = "engine.signature"
+        try await bench.begin(rule, ceiling: -40)
+        for signature in [sigA, sigB, sigA] {
+            try await bench.play(rule, signature, -45)
+            bench.report.expectEqual(
+                rule, "the sound of a cue for \(signature.rawValue)",
+                try await bench.sounding(rule)?.signature.rawValue ?? "none", signature.rawValue)
+        }
+    }
+
+    private static func aNightWorksOnASpeaker(_ bench: Bench) async throws {
+        let rule = "engine.speaker"
+        try await bench.begin(rule, source: .speaker(distanceMeters: 1.5), ceiling: -40)
+        try await bench.play(rule, sigA, -45)
+        try await bench.expectSounding(rule, "a cue at -45 on a speaker", -45)
+        try await bench.play(rule, sigA, -10)
+        try await bench.expectSounding(rule, "a cue at -10 on a speaker, ceiling -40", -40)
     }
 
     private static func cuesAreClamped(_ bench: Bench) async throws {
@@ -223,7 +284,7 @@ public enum NightAudioEngineConformance {
         try await bench.begin(rule, ceiling: -40)
         try await bench.play(rule, sigA, -200)
         if let sounding = try await bench.sounding(rule) {
-            report(bench, rule, "a cue played at -200", sounding, -160)
+            report(bench, rule, "a cue played at -200", sounding.level, -160)
         }
     }
 
@@ -284,12 +345,29 @@ public enum NightAudioEngineConformance {
         let rule = "engine.alreadyRunning"
         try await bench.begin(rule, ceiling: -40)
         try await bench.lower(rule, by: 6)
+        try await bench.playAndHear(rule)
         try await bench.refuseBegin(rule, "beginNight during a night", -50, -20, .alreadyRunning)
+        try await bench.expectSounding(rule, "a cue sounding at -60 during a refused restart", -60)
         report(
             bench, rule, "the ceiling after a refused restart", try await bench.lower(rule, by: 0),
             -46)
         try await bench.play(rule, sigA, -10)
         try await bench.expectSounding(rule, "a cue at -10 after a refused restart", -46)
+    }
+
+    private static func aRefusedRestartKeepsCuesBlocked(_ bench: Bench) async throws {
+        let rule = "engine.alreadyRunning"
+        let what = "play after a refused restart"
+        try await bench.begin(rule, ceiling: -40)
+        try await bench.beginInterruption(rule)
+        try await bench.refuseBegin(
+            rule, "beginNight during an interrupted night", -50, -40, .alreadyRunning)
+        try await bench.refusePlay(rule, "\(what), interrupted", -50, .cuesBlocked)
+        try await bench.endInterruption(rule)
+        try await bench.changeOutputDevice(rule)
+        try await bench.refuseBegin(
+            rule, "beginNight during a night, after a route change", -50, -40, .alreadyRunning)
+        try await bench.refusePlay(rule, "\(what), after a route change", -50, .cuesBlocked)
     }
 
     private static func stateIsCheckedBeforeValues(_ bench: Bench) async throws {
@@ -326,6 +404,9 @@ public enum NightAudioEngineConformance {
         try await bench.playAndHear(rule)
         try await bench.report.run(rule, "stopCues") { await engine.stopCues() }
         try await bench.expectSilence(rule, "after stopCues")
+        try await bench.beginInterruption(rule)
+        try await bench.endInterruption(rule)
+        try await bench.expectSilence(rule, "after stopCues and a whole interruption")
         try await bench.play(rule, sigB, -45)
         try await bench.expectSounding(rule, "a cue after stopCues", -45)
     }
@@ -373,15 +454,15 @@ public enum NightAudioEngineConformance {
         case .some(let sounding):
             bench.report.expect(
                 rule, "the cue when \(event) arrives", sounding == nil, "no sound",
-                got: sounding.map { "\($0.value) dBFS" } ?? "no sound")
+                got: describe(sounding))
         }
     }
 
     private static func levelWhenReported(
         _ event: AudioEvent, _ events: AsyncStream<AudioEvent>, _ rig: any AudioConformanceRig
-    ) async -> DBFS?? {
+    ) async -> SoundingSound?? {
         for await next in events where next == event {
-            return .some(await rig.soundingCueLevel())
+            return .some(await rig.soundingCue())
         }
         return .none
     }
@@ -399,7 +480,7 @@ public enum NightAudioEngineConformance {
         try await bench.endInterruption(rule)
         try await bench.refusePlay(
             rule, "play after a route change and a whole interruption", -50, .cuesBlocked)
-        try await bench.expectSilence(rule, "after refused cues")
+        try await bench.expectSilence(rule, "after an interruption ended and refused cues")
         report(
             bench, rule, "the ceiling lowered by 3 while cues are blocked",
             try await bench.lower(rule, by: 3), -43)
@@ -422,6 +503,7 @@ public enum NightAudioEngineConformance {
             bench, rule, "the ceiling lowered by 3 during an interruption",
             try await bench.lower(rule, by: 3), -43)
         try await bench.endInterruption(rule)
+        try await bench.expectSilence(rule, "once the interruption ends, before a new cue")
         try await bench.play(rule, sigA, -45)
         try await bench.expectSounding(rule, "a cue after the interruption", -45)
     }
@@ -430,8 +512,8 @@ public enum NightAudioEngineConformance {
         let rule = "engine.interruptionBlocks"
         let engine = bench.engine
         try await bench.beginInterruption(rule)
-        // The system may not let a real engine start now. That is safe, so only a night that does
-        // start is checked.
+        // The system may not let a real engine start now. That is safe, as long as no night is then in
+        // progress.
         let started = try await bench.report.run(rule, "beginNight during an interruption") {
             do {
                 try await engine.beginNight(
@@ -443,6 +525,9 @@ public enum NightAudioEngineConformance {
             try await bench.refusePlay(
                 rule, "play in a night begun during an interruption", -50, .cuesBlocked)
             try await bench.expectSilence(rule, "in a night begun during an interruption")
+        } else {
+            try await bench.refusePlay(
+                rule, "play after beginNight failed during an interruption", -50, .notRunning)
         }
         try await bench.endInterruption(rule)
         try await bench.end(rule)
@@ -455,7 +540,7 @@ public enum NightAudioEngineConformance {
 
     private static func aStaleCheckIsRefused(_ bench: Bench) async throws {
         let rule = "engine.hearingCheckNeeded"
-        let check = bench.rig.hearingCheck
+        let check = bench.check
         try await bench.completeCheck(rule)
         try await bench.changeOutputDevice(rule)
         for attempt in ["first", "second"] {
@@ -519,20 +604,65 @@ public enum NightAudioEngineConformance {
         _ = try await bench.collect(rule, "micLevels() to finish at endNight with no night", mic)
     }
 
-    private static func streamsSurviveAFailedStart(_ bench: Bench) async throws {
+    private static func streamsSurviveRefusedStarts(_ bench: Bench) async throws {
         let rule = "engine.streamsStayOpen"
         let (events, mic) = (try await bench.events(rule), try await bench.mic(rule))
         try await bench.refuseBegin(rule, "beginNight at NaN", .nan, .nan, .invalidLevel)
+        try await bench.changeOutputDevice(rule)
+        try await bench.refuseBegin(
+            rule, "beginNight after the output changed", -50, -40, .hearingCheckNeeded)
+        try await bench.completeCheck(rule)
         try await bench.begin(rule, ceiling: -40)
-        try await bench.feedSilenceToMicrophone(rule)
+        try await bench.refuseBegin(rule, "beginNight during a night", -50, -40, .alreadyRunning)
+        try await bench.feed(rule, .silence)
         try await bench.beginInterruption(rule)
         try await bench.end(rule)
         bench.report.expectEqual(
-            rule, "events after a failed start",
-            try await bench.collect(rule, "events() to finish", events), [.interruptionBegan])
+            rule, "events on a stream opened before three refused starts",
+            try await bench.collect(rule, "events() to finish", events),
+            [.routeChanged, .interruptionBegan])
         let samples = try await bench.collect(rule, "micLevels() to finish", mic)
         bench.report.expect(
-            rule, "samples after a failed start", !samples.isEmpty, "at least one", got: "none")
+            rule, "samples after refused starts", !samples.isEmpty, "at least one", got: "none")
+    }
+
+    private static func streamsWorkOnASecondNight(_ bench: Bench) async throws {
+        let rule = "engine.streamsEveryNight"
+        for night in ["first", "second"] {
+            let (events, mic) = (try await bench.events(rule), try await bench.mic(rule))
+            try await bench.completeCheck(rule)
+            try await bench.begin(rule, ceiling: -40)
+            try await bench.feed(rule, .silence)
+            try await bench.beginInterruption(rule)
+            try await bench.endInterruption(rule)
+            try await bench.end(rule)
+            bench.report.expectEqual(
+                rule, "events on the \(night) night",
+                try await bench.collect(rule, "events() to finish", events),
+                [.interruptionBegan, .interruptionEnded])
+            let samples = try await bench.collect(rule, "micLevels() to finish", mic)
+            bench.report.expect(
+                rule, "samples on the \(night) night", !samples.isEmpty, "at least one",
+                got: "none")
+        }
+    }
+
+    private static func aNotificationWithoutAChangeDoesNothing(_ bench: Bench) async throws {
+        let rule = "engine.ignoresRouteNotifications"
+        let events = try await bench.events(rule)
+        try await bench.completeCheck(rule)
+        try await bench.notifyRoute(rule)
+        try await bench.begin(rule, ceiling: -40)
+        try await bench.playAndHear(rule)
+        try await bench.notifyRoute(rule)
+        try await bench.expectSounding(rule, "a cue at -60 after a mere notification", -60)
+        try await bench.play(rule, sigB, -45)
+        try await bench.expectSounding(rule, "a new cue at -45 after a mere notification", -45)
+        try await bench.end(rule)
+        bench.report.expectEqual(
+            rule, "events after mere notifications",
+            try await bench.collect(rule, "events() to finish", events), [])
+        try await bench.begin(rule, ceiling: -40)
     }
 
     private static func eachEventStreamGetsEverything(_ bench: Bench) async throws {
@@ -562,7 +692,7 @@ public enum NightAudioEngineConformance {
         let rule = "engine.independentStreams"
         let streams = [try await bench.mic(rule), try await bench.mic(rule)]
         try await bench.begin(rule, ceiling: -40)
-        try await bench.feedSilenceToMicrophone(rule)
+        try await bench.feed(rule, .silence)
         try await bench.end(rule)
         for (index, stream) in streams.enumerated() {
             let samples = try await bench.collect(rule, "micLevels() to finish", stream)
@@ -572,22 +702,38 @@ public enum NightAudioEngineConformance {
         }
     }
 
+    private static func aLateMicStreamGetsNothingEarlier(_ bench: Bench) async throws {
+        let rule = "engine.independentStreams"
+        try await bench.begin(rule, ceiling: -40)
+        try await bench.feed(rule, .fullScale)
+        let late = try await bench.mic(rule)
+        try await bench.feed(rule, .silence)
+        try await bench.end(rule)
+        let levels = try await bench.collect(rule, "micLevels() to finish", late).map(\.rms.value)
+        bench.report.expect(
+            rule, "samples in a micLevels() stream opened after a full-scale sound",
+            !levels.isEmpty && !levels.contains { abs($0) <= Report.tolerance },
+            "some, but none at 0", got: levels)
+    }
+
     // MARK: Microphone
 
-    private static func silenceIsFinite(_ bench: Bench) async throws {
+    private static func micLevelsStayInRange(_ bench: Bench) async throws {
         let rule = "engine.micLevelRange"
         let mic = try await bench.mic(rule)
         try await bench.begin(rule, ceiling: -40)
-        try await bench.feedSilenceToMicrophone(rule)
+        for input in MicrophoneInput.allCases { try await bench.feed(rule, input) }
         try await bench.end(rule)
         let levels = try await bench.collect(rule, "micLevels() to finish", mic).map(\.rms.value)
         for value in levels where !isValid(value) {
             bench.report.fail(rule, "a sample: expected a level in -160...0, but got \(value)")
         }
-        bench.report.expect(
-            rule, "samples of digital silence",
-            levels.contains { abs($0 - -160) <= Report.tolerance }, "at least one at -160",
-            got: levels)
+        for (what, expected) in [("digital silence", -160.0), ("a full-scale sound", 0)] {
+            bench.report.expect(
+                rule, "samples of \(what)",
+                levels.contains { abs($0 - expected) <= Report.tolerance },
+                "at least one at \(expected)", got: levels)
+        }
     }
 
     private static func samplesSayWhenACueSounds(_ bench: Bench) async throws {
@@ -597,7 +743,7 @@ public enum NightAudioEngineConformance {
             let mic = try await bench.mic(rule)
             try await bench.begin(rule, ceiling: -40)
             if cueSounds { try await bench.playAndHear(rule) }
-            try await bench.feedSilenceToMicrophone(rule)
+            try await bench.feed(rule, .silence)
             try await bench.report.run(rule, "endNight") { await engine.endNight() }
             let flags = try await bench.collect(rule, "micLevels() to finish", mic).map(
                 \.cuePlaying)
@@ -620,17 +766,31 @@ private func isValid(_ value: Double) -> Bool {
     value.isFinite && value >= -160 && value <= 0
 }
 
+private func describe(_ sound: SoundingSound?) -> String {
+    sound.map { "\($0.signature.rawValue) at \($0.level.value) dBFS" } ?? "no sound"
+}
+
 /// A rig with the steps that the engine checks share. Every step reports `rule` if it goes wrong.
 private struct Bench: Sendable {
     let rig: any AudioConformanceRig
     let report: Report
-    var engine: any NightAudioEngine { rig.engine }
+    let engine: any NightAudioEngine
+    let check: any HearingCheck
 
-    func begin(_ rule: String, noise: Double = -50, ceiling: Double) async throws {
+    init(_ rule: String, _ rig: any AudioConformanceRig, _ report: Report) async throws {
+        self.rig = rig
+        self.report = report
+        engine = try await report.run(rule, "getting the engine") { rig.engine }
+        check = try await report.run(rule, "getting the hearing check") { rig.hearingCheck }
+    }
+
+    func begin(
+        _ rule: String, source: SoundSource = .earbuds, noise: Double = -50, ceiling: Double
+    ) async throws {
         let engine = engine
         try await report.run(rule, "beginNight with ceiling \(ceiling)") {
             try await engine.beginNight(
-                source: .earbuds, noiseLevel: level(noise), ceiling: level(ceiling))
+                source: source, noiseLevel: level(noise), ceiling: level(ceiling))
         }
     }
 
@@ -701,27 +861,60 @@ private struct Bench: Sendable {
         try await report.run(rule, "ending an interruption") { await rig.endInterruption() }
     }
 
-    func feedSilenceToMicrophone(_ rule: String) async throws {
+    func notifyRoute(_ rule: String) async throws {
         let rig = rig
-        try await report.run(rule, "feeding the microphone silence") {
-            await rig.feedSilenceToMicrophone()
+        try await report.run(rule, "a route notification without a change") {
+            await rig.notifyRouteWithoutChange()
         }
     }
 
-    func sounding(_ rule: String) async throws -> DBFS? {
+    func feed(_ rule: String, _ input: MicrophoneInput) async throws {
         let rig = rig
-        return try await report.run(rule, "soundingCueLevel") { await rig.soundingCueLevel() }
+        try await report.run(rule, "feeding the microphone \(input)") {
+            await rig.feedMicrophone(input)
+        }
+    }
+
+    func sounding(_ rule: String) async throws -> SoundingSound? {
+        let rig = rig
+        return try await report.run(rule, "soundingCue") { await rig.soundingCue() }
+    }
+
+    func soundingCheck(_ rule: String) async throws -> SoundingSound? {
+        let rig = rig
+        return try await report.run(rule, "soundingHearingCheck") {
+            await rig.soundingHearingCheck()
+        }
+    }
+
+    /// Begins a check and stops the group if it makes no sound, because a check that it later goes
+    /// silent would mean nothing.
+    @discardableResult
+    func beginAudibleCheck(
+        _ rule: String, _ signature: SignatureID = sigA, source: SoundSource = .earbuds
+    ) async throws -> SoundingSound {
+        try await beginCheck(rule, signature, source: source)
+        guard let sound = try await soundingCheck(rule) else {
+            report.fail(rule, "the check's sound after begin(): expected one, but got no sound")
+            throw GroupStopped()
+        }
+        return sound
+    }
+
+    func expectCheckSilent(_ rule: String, _ when: String) async throws {
+        let sound = try await soundingCheck(rule)
+        report.expect(
+            rule, "the check's sound \(when)", sound == nil, "no sound", got: describe(sound))
     }
 
     func expectSounding(_ rule: String, _ what: String, _ expected: Double) async throws {
-        report.expectLevel(rule, what, try await sounding(rule), expected)
+        report.expectLevel(rule, what, try await sounding(rule)?.level, expected)
     }
 
     func expectSilence(_ rule: String, _ when: String) async throws {
-        let level = try await sounding(rule)
+        let sound = try await sounding(rule)
         report.expect(
-            rule, "the sounding cue \(when)", level == nil, "no sound",
-            got: level.map { "\($0.value) dBFS" } ?? "no sound")
+            rule, "the sounding cue \(when)", sound == nil, "no sound", got: describe(sound))
     }
 
     func events(_ rule: String) async throws -> AsyncStream<AudioEvent> {
@@ -748,7 +941,7 @@ private struct Bench: Sendable {
     func beginCheck(
         _ rule: String, _ signature: SignatureID = sigA, source: SoundSource = .earbuds
     ) async throws {
-        let check = rig.hearingCheck
+        let check = check
         try await report.run(rule, "HearingCheck.begin") {
             try await check.begin(signature: signature, source: source)
         }
@@ -761,12 +954,12 @@ private struct Bench: Sendable {
     }
 
     func hear(_ rule: String) async throws -> DBFS {
-        let check = rig.hearingCheck
+        let check = check
         return try await report.run(rule, "heard()") { try await check.heard() }
     }
 
     func refuseHeard(_ rule: String, _ what: String) async throws {
-        let check = rig.hearingCheck
+        let check = check
         try await report.refuse(rule, what, HearingCheckError.notRunning) {
             try await check.heard()
         }
@@ -786,7 +979,7 @@ public enum HearingCheckConformance {
         let report = Report()
         func group(_ rule: String, _ body: @Sendable (String, Bench) async throws -> Void) async {
             await report.group(rule, make) { rig in
-                let bench = Bench(rig: rig, report: report)
+                let bench = try await Bench(rule, rig, report)
                 do {
                     try await body(rule, bench)
                 } catch {
@@ -808,6 +1001,65 @@ public enum HearingCheckConformance {
                     got: heard)
             }
         }
+        await group("hearing.level") { rule, bench in
+            for source in [SoundSource.earbuds, .speaker(distanceMeters: 1.5)] {
+                try await bench.beginAudibleCheck(rule, source: source)
+                // Let the first, fastest part of the rise from silence pass.
+                try? await Task.sleep(for: .milliseconds(500))
+                guard let before = try await bench.soundingCheck(rule)?.level.value else {
+                    bench.report.fail(
+                        rule, "half a second into a check: expected its sound, but got no sound")
+                    return
+                }
+                let heard = try await bench.hear(rule).value
+                // The sound goes on rising between the reading and the tap, so allow a little more.
+                bench.report.expect(
+                    rule, "heard() with \(source), sounding at \(before) just before",
+                    heard >= before - Report.tolerance && heard <= before + 3,
+                    "\(before) or up to 3 dB more", got: heard)
+            }
+        }
+        await group("hearing.signature") { rule, bench in
+            for signature in [sigB, sigA] {
+                let sound = try await bench.beginAudibleCheck(rule, signature)
+                bench.report.expectEqual(
+                    rule, "the sound of a check for \(signature.rawValue)",
+                    sound.signature.rawValue, signature.rawValue)
+                _ = try await bench.hear(rule)
+            }
+        }
+        await group("hearing.stops") { rule, bench in
+            let check = bench.check
+            try await bench.beginAudibleCheck(rule)
+            _ = try await bench.hear(rule)
+            try await bench.expectCheckSilent(rule, "after heard()")
+
+            try await bench.beginAudibleCheck(rule)
+            await cancel(rule, bench)
+            try await bench.expectCheckSilent(rule, "after cancel()")
+
+            try await bench.beginAudibleCheck(rule)
+            try await bench.beginInterruption(rule)
+            try await bench.expectCheckSilent(rule, "during an interruption")
+            try await bench.report.refuse(
+                rule, "begin() during an interruption", HearingCheckError.interrupted
+            ) { try await check.begin(signature: sigA, source: .earbuds) }
+            try await bench.expectCheckSilent(rule, "after a refused begin()")
+            try await bench.endInterruption(rule)
+            try await bench.expectCheckSilent(rule, "after the interruption")
+
+            try await bench.beginAudibleCheck(rule)
+            try await bench.changeOutputDevice(rule)
+            try await bench.expectCheckSilent(rule, "after the output changed")
+        }
+        await group("hearing.ignoresRouteNotifications") { rule, bench in
+            try await bench.beginAudibleCheck(rule)
+            try await bench.notifyRoute(rule)
+            bench.report.expect(
+                rule, "the check's sound after a mere notification",
+                try await bench.soundingCheck(rule) != nil, "still sounding", got: "no sound")
+            _ = try await bench.hear(rule)
+        }
         await group("hearing.oncePerCheck") { rule, bench in
             try await bench.completeCheck(rule)
             try await bench.refuseHeard(rule, "heard() a second time")
@@ -822,7 +1074,10 @@ public enum HearingCheckConformance {
         }
         await group("hearing.restart") { rule, bench in
             try await bench.beginCheck(rule)
-            try await bench.beginCheck(rule, sigB)
+            let sound = try await bench.beginAudibleCheck(rule, sigB)
+            bench.report.expectEqual(
+                rule, "the sound after begin() with sig-01, then sig-02",
+                sound.signature.rawValue, sigB.rawValue)
             _ = try await bench.hear(rule)
             try await bench.refuseHeard(rule, "heard() a second time after begin() twice")
         }
@@ -840,7 +1095,7 @@ public enum HearingCheckConformance {
             try await bench.refuseHeard(rule, "heard() after an interruption")
         }
         await group("hearing.interrupted") { rule, bench in
-            let check = bench.rig.hearingCheck
+            let check = bench.check
             try await bench.beginInterruption(rule)
             try await bench.report.refuse(
                 rule, "begin() during an interruption", HearingCheckError.interrupted
@@ -853,7 +1108,7 @@ public enum HearingCheckConformance {
     }
 
     private static func cancel(_ rule: String, _ bench: Bench) async {
-        let check = bench.rig.hearingCheck
+        let check = bench.check
         _ = try? await bench.report.run(rule, "cancel()") { await check.cancel() }
     }
 }

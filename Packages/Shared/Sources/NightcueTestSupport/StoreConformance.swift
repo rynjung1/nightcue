@@ -1,7 +1,8 @@
 import Foundation
 import NightcueCore
 
-private let base = Date(timeIntervalSince1970: 1_800_000_000)
+/// Not a whole second, so that a store which drops fractions is caught. A `Double` holds .25 exactly.
+private let base = Date(timeIntervalSince1970: 1_800_000_000.25)
 private let minute: TimeInterval = 60
 private let hour: TimeInterval = 3_600
 private let sigA = SignatureID(rawValue: "sig-01")
@@ -168,6 +169,23 @@ public enum StudySessionStoreConformance {
             expected.end = base + 30 * minute
             report.expectEqual(
                 rule, "sessions after finish", try await all(rule, store), [expected])
+
+            // The usual order: the subject is known before the session ends.
+            let second = try await report.run(rule, "begin") {
+                try await store.begin(app: .goodNotes, mode: .overMusic, at: base + hour)
+            }
+            let subject = UUID()
+            try await report.run(rule, "assign") {
+                try await store.assign(subject: subject, to: second.id, confirmed: true)
+            }
+            try await finish(rule, store, second, after: 40.5)
+            var changed = second
+            changed.subjectID = subject
+            changed.subjectConfirmed = true
+            changed.end = base + hour + 40.5 * minute
+            report.expectEqual(
+                rule, "a session after begin, assign and finish",
+                try await all(rule, store).first { $0.id == second.id }, changed)
         }
         await report.group("session.finishReplaces", make) { store in
             let rule = "session.finishReplaces"
@@ -314,10 +332,21 @@ public enum NightLogStoreConformance {
             report.expectEqual("night.empty", "nights on a new store", dates(found), [])
         }
         await report.group("night.save", make) { store in
-            try await save("night.save", store, [one])
-            let found = try await last("night.save", store, 1)
-            report.expectEqual(
-                "night.save", "the stored night", found.map(json), [json(one)])
+            // Without sleep: no onset, no uncued control, and nothing played.
+            var sleepless = two
+            sleepless.sleepOnset = nil
+            sleepless.plan.uncuedControl = nil
+            sleepless.plan.isAdaptationNight = true
+            sleepless.plan.cued = []
+            sleepless.cues = []
+            sleepless.stops = []
+            sleepless.healthStages = []
+            for (what, night) in [("a full night", one), ("a night without sleep", sleepless)] {
+                try await save("night.save", store, [night])
+                let found = try await last("night.save", store, 1)
+                report.expectEqual(
+                    "night.save", "\(what), as stored", found.map(json), [json(night)])
+            }
         }
         await report.group("night.replace", make) { store in
             var again = two
@@ -386,9 +415,14 @@ public enum NightLogStoreConformance {
             lightsOut: onset - 600, sleepOnset: onset,
             cues: [
                 CueEvent(
-                    time: onset + 1_000, signatureID: sigA, level: DBFS(value: -45), pDeep: 0.875)
+                    time: onset + 1_000, signatureID: sigA, level: DBFS(value: -45), pDeep: 0.875),
+                CueEvent(
+                    time: onset + 1_010.5, signatureID: sigB, level: DBFS(value: -45.5),
+                    pDeep: 0.9375),
+                CueEvent(
+                    time: onset + 1_021.25, signatureID: sigA, level: DBFS(value: -48), pDeep: 1),
             ],
-            stops: [.stirring, .windowEnded],
+            stops: [.stirring, .windowEnded, .stirring],
             healthStages: [
                 SleepStageInterval(start: onset, end: onset + 900, stage: .core),
                 SleepStageInterval(start: onset + 900, end: onset + 2_700, stage: .deep),

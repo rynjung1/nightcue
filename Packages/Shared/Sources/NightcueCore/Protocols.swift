@@ -69,7 +69,7 @@ public protocol SelfCheckStore: Sendable {
 
 /// Plays a subject's signature while the user studies.
 public protocol StudySoundPlayer: Sendable {
-    /// Starts looping a signature.
+    /// Starts looping a signature, in place of any that is already looping.
     func start(signature: SignatureID, mode: ListeningMode) async throws
     /// Stops the loop.
     func stop() async
@@ -78,10 +78,11 @@ public protocol StudySoundPlayer: Sendable {
 /// Plays the night's pink noise and cues, and measures microphone levels.
 public protocol NightAudioEngine: Sendable {
     /// Starts pink noise and the mic tap. `ceiling` is enforced for every cue. During a night it
-    /// throws `.alreadyRunning` and changes nothing, even if a level is also bad. Otherwise, if the
-    /// output device has changed since the last completed hearing check, during a night or not, it
-    /// throws `.hearingCheckNeeded` until `heard()` returns a level again; starting or cancelling a
-    /// check doesn't count. Otherwise, if `ceiling` or `noiseLevel` is NaN, infinite or above 0, it
+    /// throws `.alreadyRunning`, even if a level is also bad, and changes nothing about that night:
+    /// its cue, ceiling, blocked state and streams. Otherwise, if the output device has changed
+    /// since the last completed hearing check, during a night or not, it throws
+    /// `.hearingCheckNeeded` until `heard()` returns a level again; starting or cancelling a check
+    /// doesn't count. Otherwise, if `ceiling` or `noiseLevel` is NaN, infinite or above 0, it
     /// throws `.invalidLevel` and does not start. A finite level below -160 counts as -160. If it
     /// throws, open streams stay open, and unless the error is `.alreadyRunning`, no night is in
     /// progress. `ceiling` always comes from a new hearing check.
@@ -89,7 +90,8 @@ public protocol NightAudioEngine: Sendable {
     /// Plays one cue, clamped to the ceiling. Throws, and plays nothing, for the first of these
     /// that applies: `.notRunning` if no night is in progress; `.cuesBlocked` after an interruption
     /// begins, until it ends, or after a route change, for the rest of the night; `.invalidLevel`
-    /// if `level` is NaN, infinite or above 0. A finite level below -160 counts as -160.
+    /// if `level` is NaN, infinite or above 0. A finite level below -160 counts as -160. Replaces a
+    /// cue that is still sounding, so two never sound together.
     func play(signature: SignatureID, level: DBFS) async throws
     /// Lowers tonight's ceiling and returns the new one. Applies at once, including to a cue that
     /// is already sounding. Throws `.notRunning` if no night is in progress, even if `decibels` is
@@ -97,14 +99,16 @@ public protocol NightAudioEngine: Sendable {
     /// `decibels` is negative or not finite. Still works while cues are blocked. Stops at -160.
     /// Only the next night's `beginNight`, with a new hearing check, can set a higher ceiling.
     func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS
-    /// Stops all cues.
+    /// Stops all cues. A stopped cue never resumes; only a new `play` makes sound.
     func stopCues() async
     /// Ends the night and finishes every open stream from `events()` and `micLevels()`, even when
     /// no night is in progress.
     func endNight() async
     /// Route changes and interruptions. The engine stops cues before it reports `.routeChanged` or
-    /// `.interruptionBegan`. Each call returns its own stream, carrying values from that moment on.
-    /// May be called before `beginNight`. Finishes at `endNight`.
+    /// `.interruptionBegan`, and a stopped cue never resumes. A route notification without a change
+    /// of output device has no effect and is not reported. Each call returns its own stream,
+    /// carrying values from that moment on. May be called before `beginNight`. Finishes at
+    /// `endNight`.
     func events() -> AsyncStream<AudioEvent>
     /// Microphone levels, always finite and in -160...0. Each call returns its own stream, carrying
     /// values from that moment on. May be called before `beginNight`. Finishes at `endNight`.
@@ -116,13 +120,15 @@ public protocol HearingCheck: Sendable {
     /// Starts a slow fade-in of the signature from silence. While a check is running, restarts from
     /// silence with the new signature. If it throws, no check is in progress, including one that
     /// was already running. Throws `.interrupted` while an interruption is in progress. A change of
-    /// output device, or an interruption, cancels a running check.
+    /// output device, or an interruption, cancels a running check; a route notification without a
+    /// change does not. The sound stops whenever the check ends, and never resumes.
     func begin(signature: SignatureID, source: SoundSource) async throws
-    /// User tapped "I hear it": stops and returns the level at that moment, finite and in -160...0.
-    /// Throws `.notRunning` if no check is in progress, including after `cancel()`, a second tap, a
-    /// change of output device or an interruption.
+    /// User tapped "I hear it": stops the sound and returns the level that was sounding at that
+    /// moment, as `play` means levels, finite and in -160...0. Throws `.notRunning` if no check is
+    /// in progress, including after `cancel()`, a second tap, a change of output device or an
+    /// interruption.
     func heard() async throws -> DBFS
-    /// Stops the check without a result.
+    /// Stops the check and its sound, without a result.
     func cancel() async
 }
 
