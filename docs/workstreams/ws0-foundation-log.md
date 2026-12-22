@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 5c accepted. Task 6 is being prepared.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 5c accepted. Task 6 is with the implementer.
 
 ## Tasks
 
@@ -16,7 +16,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 5c accepted. Ta
 | 5a | Conformance suite: CueControlling | accepted at 4fafdf2 (round 1) |
 | 5b | Conformance suite: NightPlanning | accepted at 8f6d815 (round 1) |
 | 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider; three carried-over faults | accepted at d5155f8 (round 1) |
-| 6 | Xcode project: app, widget extension, capabilities, shared scheme | proposed |
+| 6 | Xcode project: app, widget extension, capabilities, shared scheme | sent |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | proposed |
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | proposed |
 
@@ -1043,6 +1043,11 @@ finishes its stream, and one answers on a real-time timer.
   already refuses those cues with `.cuesBlocked`. ws4's brief asks for the route change part, so ws4's own tests cover it.
 - **D31. Push after every commit** (Ryan, 2026-12-21). Manager and implementer both push the workstream branch after each
   commit, not only after an accepted task. `main` still changes only through the reviewed PR at the freeze.
+- **D32. Test support is compiled only in Debug** (`#if DEBUG` around the contents of each file). Otherwise the Release
+  app contains every fake, because NightcueUI depends on the module for previews: seen in a trial build, 2026-12-22.
+  Rejected: a separate package for previews, which means more to maintain and changes the module layout.
+- **D33. The Apple team ID stays out of the repo**, in `Config/Local.xcconfig`, ignored by git and included only if it exists.
+  Rejected: the ID in the project file, as the repo is public.
 
 ## Reviews
 
@@ -1337,6 +1342,32 @@ them. Whether the estimate stream finishes: the contract doesn't say, so don't r
 - Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
 - A source that stamps estimates with the clock would be reported until 2027-01-15, the date of the made-up night. ws3's
   brief now says to use the samples' times. Task 6 moves the made-up date to the past.
+
+### Task 6: Xcode project (spec)
+
+**Goal.** An app that builds, runs on the simulator and holds every capability the other workstreams need. No features.
+
+**Criteria**
+1. `Nightcue.xcodeproj` with the shared scheme `Nightcue`, the app (`com.rynjung.nightcue`, sources in `App/`), a WidgetKit
+   extension (an ID below the app's, sources in `WidgetExtension/`), and a test target `AppAcceptanceTests` that runs inside
+   the app and contains `Tests/AppAcceptanceTests/AppAcceptanceTests.swift`. iOS 26.5, Swift 6 mode, iPhone.
+2. App: App Group `group.com.rynjung.nightcue`, HealthKit, background audio only, and purpose texts for the microphone and
+   for reading Health data. Extension: the same App Group, no HealthKit.
+3. The app links NightcueCore and the four feature modules; the extension links NightcueSessions. Both show only a
+   placeholder.
+4. The Release app contains no fakes (D32). `swift test` still runs every suite.
+5. The team ID isn't in the repo (D33). Both builds work without it.
+6. The made-up night in SleepConformance.swift is dated in the past (carried over from 5c).
+7. No warnings except the known App Intents one. All Verify commands pass, now including scheme Nightcue; strict lint also
+   covers `App` and `WidgetExtension`.
+
+**Tests.** `AppAcceptanceTests.swift` and `Scripts/test_task6_project.py`. All pass on a throwaway project, about 20 s for the
+script. Without D32 the fakes test fails.
+**Out of scope.** Signing and running on the iPhone, CI (task 7), the composition root, real widgets, App Intents.
+**Main risk.** A setting that works on the simulator but is missing or wrong in the Release app for the iPhone.
+
+**Disk.** Ryan, 2026-12-22: the manager deletes scratch builds after every review, and stops and tells Ryan if less than 20 GB
+is free.
 
 ## Needs Ryan
 
