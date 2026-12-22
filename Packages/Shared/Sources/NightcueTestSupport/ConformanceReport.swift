@@ -1,0 +1,140 @@
+import Foundation
+import NightcueCore
+
+/// A contract rule that an implementation broke, as found by a conformance suite.
+public struct Violation: Equatable, Sendable, CustomStringConvertible {
+    /// The rule's name, for example "engine.clamp".
+    public var rule: String
+    /// What was expected and what happened.
+    public var detail: String
+
+    /// Creates a violation from its parts.
+    public init(rule: String, detail: String) {
+        self.rule = rule
+        self.detail = detail
+    }
+
+    /// The rule and the detail on one line.
+    public var description: String { "\(rule): \(detail)" }
+}
+
+/// Ends the current group of checks. Whatever caused it has already been reported.
+struct GroupStopped: Error {}
+
+private struct TimedOut: Error {}
+
+/// Collects violations, and runs every call to the code under test with a time limit.
+final class Report: Sendable {
+    /// How long one call, or one wait for a stream, may take.
+    static let timeLimit = Duration.seconds(3)
+    /// How far apart two levels may be and still count as equal, in decibels. Real engines convert
+    /// to linear gain and back.
+    static let tolerance = 0.01
+
+    private let found = Locked<[Violation]>([])
+
+    var violations: [Violation] { found.withLock { $0 } }
+
+    func fail(_ rule: String, _ detail: String) {
+        found.withLock { $0.append(Violation(rule: rule, detail: detail)) }
+    }
+
+    /// Runs one group of checks on a fresh subject. `rule` is reported if it can't be made.
+    func group<Subject: Sendable>(
+        _ rule: String, _ make: @escaping @Sendable () async throws -> Subject,
+        _ body: (Subject) async throws -> Void
+    ) async {
+        do {
+            try await body(try await run(rule, "making the implementation to test", make))
+        } catch is GroupStopped {
+        } catch {
+            fail(rule, "unexpected error: \(error)")
+        }
+    }
+
+    /// Runs a call that must succeed. If it throws or takes too long, reports `rule` and ends the
+    /// group, because later checks would build on it.
+    @discardableResult
+    func run<Value: Sendable>(
+        _ rule: String, _ what: String, _ call: @escaping @Sendable () async throws -> Value
+    ) async throws -> Value {
+        do {
+            return try await limited(call)
+        } catch is TimedOut {
+            fail(rule, "\(what): expected it to finish, but it took over \(Self.timeLimit)")
+        } catch {
+            fail(rule, "\(what): expected success, but it threw \(error)")
+        }
+        throw GroupStopped()
+    }
+
+    /// Runs a call that must throw `expected`.
+    func refuse<Failure: Error & Equatable, Value: Sendable>(
+        _ rule: String, _ what: String, _ expected: Failure,
+        _ call: @escaping @Sendable () async throws -> Value
+    ) async throws {
+        do {
+            let value = try await limited(call)
+            fail(rule, "\(what): expected it to throw \(expected), but it returned \(value)")
+        } catch is TimedOut {
+            fail(rule, "\(what): expected \(expected), but it took over \(Self.timeLimit)")
+            throw GroupStopped()
+        } catch {
+            if error as? Failure != expected {
+                fail(rule, "\(what): expected it to throw \(expected), but it threw \(error)")
+            }
+        }
+    }
+
+    func expect(_ rule: String, _ what: String, _ holds: Bool, _ expected: String, got: Any) {
+        if !holds { fail(rule, "\(what): expected \(expected), but got \(got)") }
+    }
+
+    func expectEqual<Value: Equatable>(
+        _ rule: String, _ what: String, _ got: Value, _ expected: Value
+    ) {
+        expect(rule, what, got == expected, "\(expected)", got: got)
+    }
+
+    func expectLevel(_ rule: String, _ what: String, _ got: DBFS?, _ expected: Double) {
+        // NaN is never within the tolerance, so it is reported.
+        let isClose = got.map { abs($0.value - expected) <= Self.tolerance } ?? false
+        expect(
+            rule, what, isClose, "\(expected) dBFS",
+            got: got.map { "\($0.value) dBFS" } ?? "no sound")
+    }
+
+    /// Returns the result of `call`, or throws `TimedOut`. At the limit the call is cancelled and
+    /// left behind, so one that ignores cancellation can't hang the suite.
+    private func limited<Value: Sendable>(
+        _ call: @escaping @Sendable () async throws -> Value
+    ) async throws -> Value {
+        let timer = Locked<Task<Void, Never>?>(nil)
+        defer { timer.withLock { $0?.cancel() } }
+        return try await withCheckedThrowingContinuation { continuation in
+            // Whichever task takes the continuation first resumes it; the other finds nil.
+            let waiting = Locked<CheckedContinuation<Value, any Error>?>(continuation)
+            let take: @Sendable () -> CheckedContinuation<Value, any Error>? = {
+                waiting.withLock { held in
+                    defer { held = nil }
+                    return held
+                }
+            }
+            let work = Task {
+                do {
+                    let value = try await call()
+                    take()?.resume(returning: value)
+                } catch {
+                    take()?.resume(throwing: error)
+                }
+            }
+            let timeout = Task {
+                try? await Task.sleep(for: Self.timeLimit)
+                guard !Task.isCancelled, let continuation = take() else { return }
+                work.cancel()
+                continuation.resume(throwing: TimedOut())
+            }
+            timer.withLock { $0 = timeout }
+        }
+    }
+}
