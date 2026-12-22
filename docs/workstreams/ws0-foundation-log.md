@@ -697,6 +697,36 @@ engine that differs from the fakes now rises at exactly 5 dB per second in 0.5 d
 
 **Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
 
+#### Task 4 report, round 4 (implementer), code at db8cd8a
+
+**Files.** docs/CONTRACTS.md and `Sources/NightcueCore/Protocols.swift` (CCR-7 item 1 as clarified, comment only);
+`Sources/NightcueTestSupport/AudioConformance.swift`; ConformanceSuiteTests.swift; this log.
+
+**Ran at db8cd8a**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 75 tests passed, 0 warnings, 24 s |
+| The same tests with `--sanitize=thread` | exit 0, 75 tests passed, no reports |
+| Repeat runs without the four slow tests | 6 normal and 6 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+All four items are done. All 75 planted faults are caught, and `aCheckThatStartsAtZeroGainPasses` passes.
+
+**Two things beyond the text of item 1, both because a check may now start at gain 0**
+- `hearing.level` had the same fault: a check still at -160 when read would have been reported if it reached -80 before
+  `heard()`. It now counts a reading below -80 as -80 too. No test covers this case.
+- Going from -160 to -80 and staying there doesn't count as rising. I planted that fault, and it is caught.
+
+**What the suites can't check, added to round 3's list**
+10. Only the first second or so of a rise is watched. A check that speeds up later goes unreported.
+11. A jump of 0.5 to about 1 dB goes unreported.
+12. A `begin` or `start` that passes its time limit may still make sound after the clean-up.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
