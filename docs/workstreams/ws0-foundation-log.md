@@ -650,6 +650,52 @@ and the timeout is a Dispatch timer.
 - **What could go wrong.** A slow machine: every limit uses a time measured around the calls, so a delay only makes
   the suite more lenient.
 
+#### Task 4 report, round 3 (implementer), code at 3e0e693
+
+**Files.** docs/CONTRACTS.md and `Sources/NightcueCore/Protocols.swift` (CCR-7, comments only);
+`Sources/NightcueTestSupport/` AudioConformance, ConformanceReport and FakeAudio; ConformanceSuiteTests.swift; this log.
+
+**Ran at 3e0e693**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 74 tests passed, 0 warnings, 24 s |
+| The same tests with `--sanitize=thread` | exit 0, 74 tests passed, no reports |
+| Repeat runs without the four slow tests | 10 normal and 8 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**All 74 planted faults are caught as written.** I added four more, all caught: a check that jumps by 6 dB, one that starts loud
+only on a speaker, one that starts where the last check ended, and a player that loops the same sound twice. My correct
+engine that differs from the fakes now rises at exactly 5 dB per second in 0.5 dB steps, the most CCR-7 allows, and passes.
+
+**How each item was done**
+1. CCR-7 is in the comments of `begin` and `lowerCeiling` and in invariant 8. `FakeHearingCheck(risingBy:engine:)` is new;
+   `levelWhenHeard` behaves as before.
+2. `hearing.fadesIn` applies the limit to every reading, against -80 and against the reading before. It must see a rise
+   within 3 s. `hearing.level` uses the formula from item 2, with 0.01 dB allowed below for rounding.
+3. `playingSignatures()` lists every loop, so the same signature can appear twice.
+4. The rig comments state 30 s or looping, and 50 ms.
+5. `make` gets 10 s. A test checks that every group cancels its check, ends its night or stops its player last, also when
+   groups give up early.
+
+**What the suites can't check** (replaces the list from round 2)
+1. `heard()` may be up to 0.5 dB plus 5 dB per second of measured time too high. On a slow machine that allowance grows, so
+   a small error can go unreported there.
+2. A restart that goes on from the old level, if the check rose by less than about 0.5 dB before it.
+3. The 50 ms limit: the rig reports where a ramp is going, and nil once a stop has begun. ws2 needs its own test.
+4. The pink noise, and that the study sound leaves other music playing.
+5. An engine that reports an event first and stops the cue a moment later; the reader needs a moment to look.
+6. Time stamps and the 100 ms spacing of microphone samples.
+7. Code that blocks inside detached tasks of its own, which use Swift's shared pool.
+8. Code that blocks the main thread. Other code that needs the main thread then stops too.
+9. A crash in the code under test, which ends the test run.
+
+**Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
