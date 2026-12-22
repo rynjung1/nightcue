@@ -587,6 +587,59 @@ report in 3 of 3 runs, with correct results; passing the value through a lock gi
 
 **Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
 
+#### Task 4 report, round 2 (implementer), code at 2931781
+
+**Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md and `Sources/NightcueCore/Protocols.swift` (CCR-6, comments only);
+`Sources/NightcueTestSupport/` AudioConformance, ConformanceReport, FakeAudio and StoreConformance;
+ConformanceSuiteTests.swift; this log.
+
+**Ran at 2931781**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 71 tests passed, 0 warnings, 24 s |
+| The same tests with `--sanitize=thread` | exit 0, 71 tests passed, no reports |
+| Repeat runs without the three slow tests | 20 normal and 15 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**All 68 planted faults are caught as written**, and `suitesSurviveCodeThatBlocksItsThread` passes. I planted 8 more for
+new checks that the 68 don't reach; all are caught. My correct engine that differs from the fakes now also has a hearing check
+that rises by 2 dB per second, and passes.
+
+**New rules**
+
+| Suite | Rules |
+| --- | --- |
+| Engine | `signature`; `speaker`; `ignoresRouteNotifications`; `streamsEveryNight` |
+| Engine, wider | `alreadyRunning`: the sounding cue goes on and blocked cues stay blocked; `streamsStayOpen`: after all three refusals; `interruptionBlocks`: no resuming, and no night after a failed start; `independentStreams`: no earlier samples on a late mic stream; `micLevelRange`: also at full scale |
+| Hearing | `level`; `signature`; `stops`; `ignoresRouteNotifications`; `restart` also checks the sound |
+| Stores | `session.begin`, `session.finish` and `night.save` are stricter, as in item 4 |
+
+**One departure from item 2, please check.** For a ramp, item 2 says to report the level it is going to. The hearing check's
+slow rise is itself a ramp, and CCR-6 item 5 wants the level sounding at that moment. So `soundingHearingCheck()`
+reports the level reached now; `soundingCue()` follows item 2. The rig's comments say so.
+
+**Blocked threads.** Each call to the code under test runs on a task executor that gives every job its own Dispatch thread,
+and the timeout is a Dispatch timer.
+
+**What the suites still can't check**
+1. `heard()` may be up to 3 dB above the last reading, because the sound goes on rising in between. A smaller error
+   upward goes unreported. An error downward is caught from 0.01 dB.
+2. That the hearing check starts from silence: the fakes don't fade, and the rise has no agreed speed.
+3. The pink noise, and that the study sound loops and leaves other music playing.
+4. A cue that stops just after its event is reported; the reader needs a moment to look.
+5. Time stamps and the 100 ms spacing of microphone samples.
+6. Code that blocks inside detached tasks of its own. Those use Swift's shared pool, which a suite can't protect.
+7. A crash in the code under test, which ends the test run.
+
+**Known gap.** The Shared tests take 24 s, because tests that wait for the 3 s limit several times dominate.
+
+**Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
