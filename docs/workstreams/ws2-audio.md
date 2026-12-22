@@ -32,7 +32,7 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    a route change. Handle media services reset.
 5. **HearingCheck:** slow fade-in from silence; `heard()` returns the level, or throws if
    no check is running; works for earbuds and speaker. A change of output device or an interruption cancels a running
-   check. If the output device has changed since the last completed check, `beginNight` throws
+   check, and `begin` throws `.interrupted` while an interruption is in progress. If the output device has changed since the last completed check, `beginNight` throws
    `.hearingCheckNeeded`. Route notifications that don't change the device (for example, our own
    category change) must not count; the researcher confirms how to tell them apart.
 6. **Starting level guess** for each SoundSource (about 6 dB more per doubling of distance) used

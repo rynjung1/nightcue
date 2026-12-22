@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 3 accepted. Task 3b is with the implementer.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 3b accepted. Task 4 is with the implementer.
 
 ## Tasks
 
@@ -10,8 +10,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 3 accepted. Tas
 | 2 | NightcueCore: docs/CONTRACTS.md as code, with approved fixes from CCR-1 | accepted at cf6c9d2 |
 | 2b | CCR-2 in the contracts, and the preview import rule | accepted at 06b8928 |
 | 3 | CCR-3, FakeClock and a scriptable, call-recording fake per protocol | accepted at a56b976 |
-| 3b | CCR-4 (output changed since the hearing check) and two stricter fakes | sent |
-| 4 | Conformance suites: 3 stores, StudySoundPlayer, NightAudioEngine, HearingCheck | proposed |
+| 3b | CCR-4 (output changed since the hearing check) and two stricter fakes | accepted at 9ee0347 |
+| 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | sent |
 | 5 | Conformance suites: SleepSignalSource, SleepHistoryProvider, NightPlanning, CueControlling | proposed |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | proposed |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | proposed |
@@ -437,6 +437,42 @@ the refusal.
    coordinator. Refusing until a first check completes would be stricter.
 2. `HearingCheck.begin` while an interruption is still going on isn't covered. The fake allows it.
 
+### Task 4: conformance suites for the stores and audio
+
+**Goal.** ws1 and ws2 can run one call against their real code and learn which contract rules it breaks.
+
+**Acceptance criteria**
+1. docs/CONTRACTS.md, NightcueCore and FakeHearingCheck (when linked) carry CCR-5; document and code match.
+2. Seven suites in NightcueTestSupport, named and called as in the acceptance tests:
+   `<Protocol>Conformance.run { make }`, returning `[Violation]`, empty when all is well. `Violation` is
+   Equatable and Sendable, with `rule` and `detail`, where `detail` says what was expected and what happened.
+3. Suites reach real sound output only through `AudioConformanceRig` and `StudySoundRig`, whose members are
+   those used in the acceptance tests. Their doc comments tell ws2 exactly what each member must do.
+   `FakeAudioRig` and `FakeStudySoundRig` implement them for the fakes.
+4. The fakes pass every suite. Each of the 50 planted faults is reported under the rule named beside it.
+5. The suites check every rule the contract states for these protocols, including any the planted faults
+   miss. The log lists rule names and what each covers, and any rule that can't be checked.
+6. A suite never hangs, crashes or traps on a broken implementation. Waits have a time limit, a few
+   seconds at most, and running out of time is a violation. An unexpected error is a violation, not a skip.
+7. Each group of checks makes a fresh store or rig, and ends any night it began, so that suites work on
+   real storage and a real engine.
+8. The StudySessionStore suite must also pass on ws1's real store, which has rules of its own. So: sessions
+   last at least 10 minutes and less than 2 hours, starts are at least 1 hour apart, each session is finished
+   before the next begins, and neighbouring sessions use different apps.
+9. Only Foundation and NightcueCore imported (D9). Doc comments on all public API. All Verify commands
+   and acceptance tests pass, with zero warnings in Shared, also under the thread sanitizer.
+
+**Acceptance tests.** `StoreConformanceTests.swift`, `AudioConformanceTests.swift` and
+`test_task2_contracts.py`. The manager compiled them against empty stand-in suites, where all 50 faults go
+unreported, but has not seen a real suite catch them. If a fault can't be caught as written, say so.
+
+**Paths.** As task 3.
+
+**Out of scope.** Suites for sensing and policy (task 5). Real rigs (ws2).
+
+**Main risk.** A suite passes a broken implementation, or fails a correct real one because it assumes
+something only the fakes do.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
@@ -485,6 +521,13 @@ the refusal.
 - **D18. CCR-4 adopted** by the manager under D13: a safety gap found by the implementer in task 3.
 - **D19. SelfCheckScore.date is not validated.** ws5 sets it to the start of the local day. Rejected: an
   error or rounding in the store, because the store doesn't know which time zone the user meant.
+- **D20. The engine does not demand a hearing check before the first night.** It refuses only after an output
+  change (CCR-4). The coordinator has no other source for a ceiling, and Phase B tests that it runs a
+  new check every night. Rejected: refusing until a check completes, which adds state to the engine for a
+  mistake only the coordinator can make.
+- **D21. CCR-5 adopted** by the manager under D13.
+- **D22. Broken implementations live in the manager's acceptance tests**, not in NightcueTestSupport, so nobody
+  builds against one by mistake. Rejected: shipping them beside the fakes.
 
 ## Reviews
 
@@ -537,6 +580,15 @@ the refusal.
 - Most likely remaining fault, a fake more forgiving than the contract: read the engine, hearing check,
   policy and sensing fakes and part of the stores; error order and stop-before-report are right.
 - The implementer's four choices are accepted. Its safety gap became CCR-4.
+
+### Task 3b: ACCEPTED at 9ee0347 (2026-12-21)
+- Verifier: Shared 53 of 53, then 20 clean repeats, and clean under the thread sanitizer; Features 8 of 8;
+  scripts 15 of 15 and 4 of 4; import check and strict lint exit 0. No compiler warnings.
+- Reviewer: PASS. Its missing test (a route change during a night refuses the next one) is added to the
+  task 4 acceptance tests.
+- Most likely remaining fault, a route change slipping in while `heard()` clears the refusal: the check and
+  the clearing happen under one engine lock, and a 300-round race test covers it.
+- The implementer's two gaps: D20 and CCR-5.
 
 ## Needs Ryan
 
@@ -723,3 +775,17 @@ Rejected: leaving it to the UI or the coordinator, because a ceiling measured on
 speaker if either one missed the event.
 
 **Affects:** ws2 (all), ws5 (1, 3) and the ws0 coordinator (1).
+
+### CCR-5: no hearing check during an interruption (adopted by the manager, D21)
+
+`HearingCheck.begin` throws `.interrupted` while an interruption is in progress, and then no check is in
+progress. It can start again after the interruption ends.
+
+```swift
+case interrupted                       // added to HearingCheckError: a call or alarm has the audio
+```
+
+Why: the fade-in could climb while the user can't hear it, then return loud when the call ends.
+Rejected: starting the check and waiting, because the user can't tell why nothing is playing.
+
+**Affects:** ws2 and ws5.

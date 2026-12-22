@@ -86,6 +86,7 @@ class Contracts(unittest.TestCase):
             "NightAudioError.alreadyRunning",
             "NightAudioError.invalidLevel",
             "HearingCheckError.notRunning",
+            "HearingCheckError.interrupted",
             "StoreError.notFound",
             "StoreError.endBeforeStart",
             "NightAudioError.cuesBlocked",
