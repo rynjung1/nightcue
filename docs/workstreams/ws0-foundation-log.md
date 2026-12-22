@@ -1013,12 +1013,7 @@ The manager tried the tests against a trial suite on a scratch copy: all 83 faul
 - **Closed (2026-12-21).** Ryan confirmed to the manager directly: CCR-2 parts B to G and CCR-3 to CCR-7 are approved, the
   new wording of CLAUDE.md rule 3 is approved (Q8), and the pink noise stops when the output changes (Q7).
 
-Nothing blocks work. Batched for the freeze:
-- Q7: when the earbuds drop mid-night, should the pink noise stop too? The plan only says cues stop, so
-  the noise could move to the phone speaker. Manager's recommendation: stop it.
-- Q8: CLAUDE.md rule 3 still says Ryan approves every Core change. Suggested wording: "After the
-  `v0-contracts` tag, NightcueCore changes need a Contract Change Request approved by Ryan. Before
-  it, the ws0 manager may decide and log them."
+Nothing is open.
 
 ## Contract Change Requests
 
