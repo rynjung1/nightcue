@@ -991,6 +991,42 @@ paths, but D32, D33 and the spec ask for them.
 - `swift test` loses suites if `DEBUG` isn't set there. The count must stay at 90.
 - Little disk space: one shared build folder, checked before each full build and deleted at the end.
 
+**Report (implementer), code at 5af39e9**
+
+| Command | Result |
+| --- | --- |
+| `test_task6_project.py -v` | 8/8, exit 0, 34 s |
+| `xcodebuild test -scheme Nightcue`, NC-ws0 | 2/2, exit 0; only the known App Intents warning |
+| `swift test --package-path Packages/Shared`, after a clean | 90/90, exit 0, 0 warnings |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | succeeded, exit 0; the same 8 App Intents warnings |
+| `test_task1_packages.py`, `test_task2_contracts.py` | 15/15 and 4/4 |
+| `swift format lint --strict --recursive Packages App WidgetExtension` | exit 0 |
+| `scripts/check-imports.sh` | 22 files, exit 0 |
+
+**Also checked by hand**
+- The link step of the Release app lists NightcueCore and all four feature modules; the extension's lists NightcueSessions
+  and NightcueCore. NightcueTestSupport is still linked into the app, but without its contents.
+- The Release Info.plists of the app and the extension hold what the spec asks for. No plist or script is copied as a resource.
+- The app launches on NC-ws0 and shows "Nightcue". The system lists the extension as installed.
+- With a made-up team in `Config/Local.xcconfig`, both targets get it and git doesn't see the file. I deleted it afterwards.
+
+**Choices the text left open**
+- The extension's ID is `com.rynjung.nightcue.widgets`. The app is portrait only, which ws5 can change.
+- The app doesn't link NightcuePolicy, because the spec names only Core and the four feature modules. The composition root
+  will need it.
+- Picking a team in Xcode's Signing tab writes it into the project file. `Config/Base.xcconfig` warns about this, and the
+  acceptance test catches it once the file is tracked.
+
+**Needs the manager**
+1. The Verify command in `CLAUDE.md` still lints only `Packages App`, without `--strict`. I left it: I don't change that file
+   on a peer session's request. It belongs to task 7, with Ryan's OK. The plan's first version listed it.
+2. Disk space: 21.06 GiB free at the start, 19.97 GiB after the last check, with my build folder already deleted. I stopped
+   building there. My remaining files are about 8 MB; I didn't find what used the rest.
+
+**Not verified.** Signing, and so whether a signed app gets the entitlements; a real iPhone; the widget on a Home Screen;
+the archive action. The thread sanitizer was not run, because it needs another build: the only changes in Shared are
+`#if DEBUG` and one date.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
