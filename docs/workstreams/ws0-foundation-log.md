@@ -12,7 +12,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 3b accepted. Ta
 | 3 | CCR-3, FakeClock and a scriptable, call-recording fake per protocol | accepted at a56b976 |
 | 3b | CCR-4 (output changed since the hearing check) and two stricter fakes | accepted at 9ee0347 |
 | 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | accepted at 13e7e99 (round 5) |
-| 4b | Hearing check watched for 30 s; pink noise stops on a change of output (CCR-8) | sent |
+| 4b | Hearing check watched for 30 s; pink noise stops on a change of output (CCR-8) | changes requested at 729ad45 (round 1) |
 | 5a | Conformance suite: CueControlling | tests ready, waits for 4b |
 | 5b | Conformance suite: NightPlanning | proposed |
 | 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider | proposed |
@@ -1043,6 +1043,24 @@ The implementer began this before the spec, on Ryan's answers as given in their 
 reported because a call is slow.
 
 The manager tried the tests against a trial suite on a scratch copy: all 83 faults caught, the correct checks pass.
+
+### Task 4b: CHANGES REQUESTED at 729ad45, round 1 (2026-12-21)
+- Verifier: Shared 75 of 75 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 83 planted faults caught.
+- Reviewer: CHANGES NEEDED, one blocking item (2 below). The manager adds item 1 as a safety risk.
+- Paths: nothing outside the task's list.
+
+**Round 2 criteria.** The implementer plants the faults for items 1 and 2.
+1. **Safety, criterion 3.** `engine.noise` also covers a change of output during an interruption, after which the
+   interruption ends, and a second change of output. The noise stays off in both. Otherwise noise set for earbuds could
+   start on the phone speaker after a call.
+2. **Criterion 5.** A check that rises, falls back to its first level and stays there is reported again.
+3. **Criterion 5.** The comment of `isNoisePlaying` says that the noise counts as playing once `beginNight` has returned,
+   even while it fades in. Without it a correct engine can be reported.
+
+**Not asked for, known gaps.** Noise that stops just after `.routeChanged` is reported; noise left on by a `beginNight`
+that throws with no night in progress; the noise test runs a hearing check during a night, which the contract
+allows but doesn't say outright.
 
 ## Needs Ryan
 
