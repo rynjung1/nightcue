@@ -928,6 +928,48 @@ study, and lets subjects take turns as the control. I planted eight more faults,
   first; short signal losses just after a cue.
 - **What could go wrong.** A correct source that uses a real-time timer; it gets 10 s to answer.
 
+#### Task 5c report (implementer), code at a175d1b
+
+**Files.** New: `Sources/NightcueTestSupport/SleepConformance.swift` and `Tests/NightcueCoreTests/SleepSuiteTests.swift`. Changed:
+AudioConformance.swift and CueConformance.swift (the carried-over faults), and this log.
+
+**Ran at a175d1b**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 90 tests passed, 0 warnings, 40 s |
+| The same tests with `--sanitize=thread` | exit 0, 90 tests passed, no reports |
+| Repeat runs of 9 quick tests, mostly cue and sleep | 15 normal and 8 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 22 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+All five criteria are met. All 130 planted faults are caught, and the fakes and correct variants pass. I planted seven more, all
+caught: three sources and four histories. Two unusual but correct sources pass: one answers every 20 minutes and never
+finishes its stream, and one answers on a real-time timer.
+
+**The three carried-over faults**
+- `noiseReturnsOnReconnect`: the output now changes twice in a night before any interruption.
+- `measuresFromDetection`: on the night where the window ends first, onset is now detected 10 minutes late.
+- `forgetsCuesAfterSignalLoss`: the night with an estimate every 2.5 s now has three short signal losses.
+
+**Choices the text left open**
+- The samples arrive all at once, not in real time. A source has 10 s to give its first answer, and the suite stops reading
+  2 s after the last one.
+- One night has no samples. It needs no answer, but an answer must still be valid: dividing by zero samples gives NaN.
+- A provider that throws for a gap between stages breaks `history.empty` too, not only one that holds nothing.
+
+**What the suites don't cover**
+1. `signalOK`, `stirring`, and how good the estimates are.
+2. Onset before lights out, or one that changes during the night.
+3. Stages that overlap or start together, as from two trackers: the contract doesn't say how to order or merge them.
+4. A source that needs more than 10 s of real time to answer would be reported, though the contract sets no limit.
+5. A cue controller that forgets its last cue after a loss, if its cues never fall just before one of the three losses.
+
+**Not verified.** Linux (not run). The suites against ws3's real code, which doesn't exist yet.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
