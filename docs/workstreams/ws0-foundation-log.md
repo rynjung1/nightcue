@@ -822,6 +822,15 @@ All three items are done, and all 83 planted faults are still caught.
 
 **Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
 
+#### Task 5a plan (implementer)
+
+- New file `CueConformance.swift`. A night is a plan and a list of timed estimates and events. Each night runs twice on new
+  controllers; the outputs must match, and the first run is then checked action by action against the invariants.
+- Every invariant is judged from the inputs and outputs only. Each rule is reported once per night, at its first breach.
+- My own tests in `CueSuiteTests.swift`: two cues in one call, a level below -160, a controller that blocks.
+- **What could go wrong.** Rules the contract doesn't state. So any stop reason is accepted, and cues after a route change
+  or during an interruption are left to ws4's own tests.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
