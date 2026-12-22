@@ -824,6 +824,10 @@ The contract, rig comment and item 10 of the "can't check" list are updated. I k
   back. So task 5 is split in three, and a task's contract rules and planted faults are tried out before it is sent.
 - **D28. The hearing check's rise is watched for 30 s** on one check. The levels that become the ceiling are reached
   after 10 s or more. Rejected: 30 s on every check in the suite, because it finds the same faults more slowly.
+- **D29. Head for the freeze** (Ryan, 2026-12-21). From here, a contract rule is added only if it fixes a real safety hole.
+- **D30. The cue suite (5a) tests only the invariants as they stand.** The manager had planned a new invariant: the
+  controller sends no `.play` after a route change or during an interruption. It fixes no safety hole, because the engine
+  already refuses those cues with `.cuesBlocked`. ws4's brief asks for the route change part, so ws4's own tests cover it.
 
 ## Reviews
 
@@ -1006,9 +1010,8 @@ The manager tried the tests against a trial suite on a scratch copy: all 83 faul
 
 ## Needs Ryan
 
-- **Confirm to the manager (2026-12-21).** The implementer relays that Ryan approved CCR-2 parts B to G, CCR-3 to CCR-7, the
-  wording for CLAUDE.md rule 3 (Q8), and that the pink noise stops when the output changes (Q7). A relayed
-  message is not Ryan's approval, so these stay open here until Ryan says so.
+- **Closed (2026-12-21).** Ryan confirmed to the manager directly: CCR-2 parts B to G and CCR-3 to CCR-7 are approved, the
+  new wording of CLAUDE.md rule 3 is approved (Q8), and the pink noise stops when the output changes (Q7).
 
 Nothing blocks work. Batched for the freeze:
 - Q7: when the earbuds drop mid-night, should the pink noise stop too? The plan only says cues stop, so
@@ -1239,7 +1242,7 @@ No declarations change. The starting level guess in ws2's brief may set the spee
 
 **Affects:** ws2 (both), ws5 (a check may take 10 s or more to become audible, so the screen should say so).
 
-### CCR-8: the pink noise stops when the output changes (Q7; Ryan's answer as relayed, to be confirmed)
+### CCR-8: the pink noise stops when the output changes (Q7; approved by Ryan)
 
 A change of output device stops the pink noise within 50 ms, before `.routeChanged` is reported, because its level was
 set for the old output. It stays off until the next `beginNight`. The night goes on: microphone levels still arrive.
