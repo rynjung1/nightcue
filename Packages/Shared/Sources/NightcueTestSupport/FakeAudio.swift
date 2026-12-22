@@ -138,6 +138,11 @@ public final class FakeNightAudioEngine: NightAudioEngine {
     /// The cue sounding now; nil if there is none.
     public var sounding: SoundingSound? { state.withLock { $0.night?.sounding } }
 
+    /// Whether the pink noise is playing: during a night, until the output changes.
+    public var isNoisePlaying: Bool {
+        state.withLock { $0.night.map { !$0.routeChanged } ?? false }
+    }
+
     /// The current ceiling; nil if no night is in progress.
     public var ceiling: DBFS? { state.withLock { $0.night?.ceiling } }
 
@@ -149,7 +154,7 @@ public final class FakeNightAudioEngine: NightAudioEngine {
         state.withLock { $0.log.failNext(with: error) }
     }
 
-    /// Acts as the audio system: stops and blocks cues as the contract says, then delivers the event
+    /// Acts as the audio system: stops and blocks sounds as the contract says, then delivers the event
     /// to every open stream. With or without a night, a route change makes `beginNight` throw
     /// `.hearingCheckNeeded` until a ``FakeHearingCheck`` linked to this engine completes.
     public func send(_ event: AudioEvent) {

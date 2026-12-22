@@ -3,7 +3,7 @@ import NightcueCore
 import NightcueTestSupport
 import Testing
 
-// The manager's acceptance tests plant 79 faults in the conformance suites. These add faults for the
+// The manager's acceptance tests plant 83 faults in the conformance suites. These add faults for the
 // rules those don't reach, and check that correct code which differs from the fakes still passes.
 
 private struct Refused: Error {}
@@ -21,10 +21,12 @@ private enum AudioFault: CaseIterable {
     case notificationCancelsTheCheck, keepsTheOldCheckSound, hearsTooQuietly
     case jumpsUp, startsLoudOnASpeaker, nextCheckStartsWhereTheLastEnded
     case staysAtTheFloor, startsAtNegativeInfinity, speedsUpLate, fallsSilentLate
+    case noiseReturnsAfterAnInterruption, startsJustUnderTheRange
 
     var rule: String? {
         switch self {
-        case .none: nil
+        // A Float gain can put -160 a hair lower, which is no fault.
+        case .none, .startsJustUnderTheRange: nil
         case .playsTooQuietly: "engine.play"
         case .remembersLastNightsCeiling: "engine.endNight"
         case .closesStreamsOnAFailedStart: "engine.streamsStayOpen"
@@ -38,6 +40,7 @@ private enum AudioFault: CaseIterable {
         case .replaysOldSamples: "engine.independentStreams"
         case .startsDespiteAnError: "engine.interruptionBlocks"
         case .closesStreamsWhenACheckIsNeeded: "engine.streamsStayOpen"
+        case .noiseReturnsAfterAnInterruption: "engine.noise"
         case .notificationCancelsTheCheck: "hearing.ignoresRouteNotifications"
         case .hearsTooQuietly: "hearing.level"
         case .jumpsUp, .startsLoudOnASpeaker, .nextCheckStartsWhereTheLastEnded,
@@ -121,7 +124,7 @@ private actor VariantRig: AudioConformanceRig {
             let risen = await rig.risenLevel()
             _ = try await base.heard()
             await rig.checkEnded(at: risen)
-            return DBFS(value: risen.value - (rig.fault == .hearsTooQuietly ? 5 : 0))
+            return DBFS(value: max(risen.value, -160) - (rig.fault == .hearsTooQuietly ? 5 : 0))
         }
         func cancel() async { await base.cancel() }
     }
@@ -162,6 +165,12 @@ private actor VariantRig: AudioConformanceRig {
         sound.level = level(20 * log10(Double(gain)))
         return sound
     }
+    func isNoisePlaying() async -> Bool {
+        if fault == .noiseReturnsAfterAnInterruption, wasInterrupted, !interrupted {
+            return base.ceiling != nil
+        }
+        return base.isNoisePlaying
+    }
     private func checkBegan(_ signature: SignatureID, _ source: SoundSource) {
         checkBeganAt = .now
         checkStart = -80
@@ -175,6 +184,9 @@ private actor VariantRig: AudioConformanceRig {
         let seconds = (ContinuousClock.now - checkBeganAt) / .seconds(1)
         if fault == .staysAtTheFloor { return level(seconds < 0.15 ? -160 : -80) }
         if fault == .startsAtNegativeInfinity, seconds < 0.15 { return level(-.infinity) }
+        if fault == .startsJustUnderTheRange, seconds < 0.1 {
+            return level(20 * log10(Double(Float(pow(10, -160.0 / 20)))) - 1e-7)
+        }
         if fault == .speedsUpLate {
             return level(min(-80 + 2 * seconds + max(0, 8 * (seconds - 20)), 0))
         }
@@ -455,6 +467,7 @@ private struct DeafRig: AudioConformanceRig {
     var engine: any NightAudioEngine { fake }
     var hearingCheck: any HearingCheck { check }
     func soundingCue() async -> SoundingSound? { nil }
+    func isNoisePlaying() async -> Bool { fake.isNoisePlaying }
     func soundingHearingCheck() async -> SoundingSound? { nil }
     func notifyRouteWithoutChange() async {}
     func changeOutputDevice() async { fake.send(.routeChanged) }
@@ -526,6 +539,7 @@ private struct HangingRig: AudioConformanceRig {
     var engine: any NightAudioEngine { base.engine }
     var hearingCheck: any HearingCheck { base.hearingCheck }
     func soundingCue() async -> SoundingSound? { await base.soundingCue() }
+    func isNoisePlaying() async -> Bool { await base.isNoisePlaying() }
     func soundingHearingCheck() async -> SoundingSound? { await base.soundingHearingCheck() }
     func notifyRouteWithoutChange() async { await base.notifyRouteWithoutChange() }
     func changeOutputDevice() async { await hang() }

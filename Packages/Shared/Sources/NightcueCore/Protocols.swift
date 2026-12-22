@@ -108,9 +108,10 @@ public protocol NightAudioEngine: Sendable {
     /// Route changes and interruptions. The engine stops cues before it reports `.routeChanged` or
     /// `.interruptionBegan`, and a stopped cue never resumes. Before it reports `.routeChanged` it
     /// also stops the pink noise, whose level was set for the old output, and the noise stays off
-    /// until the next `beginNight`. A route notification without a change of output device has no
-    /// effect and is not reported. Each call returns its own stream, carrying values from that
-    /// moment on. May be called before `beginNight`. Finishes at `endNight`.
+    /// until the next `beginNight`. The night goes on, and microphone levels still arrive. A route
+    /// notification without a change of output device has no effect and is not reported. Each call
+    /// returns its own stream, carrying values from that moment on. May be called before
+    /// `beginNight`. Finishes at `endNight`.
     func events() -> AsyncStream<AudioEvent>
     /// Microphone levels, always finite and in -160...0. Each call returns its own stream, carrying
     /// values from that moment on. May be called before `beginNight`. Finishes at `endNight`.
