@@ -22,6 +22,8 @@ private enum AudioFault: CaseIterable {
     case jumpsUp, startsLoudOnASpeaker, nextCheckStartsWhereTheLastEnded
     case staysAtTheFloor, startsAtNegativeInfinity, speedsUpLate, fallsSilentLate
     case noiseReturnsAfterAnInterruption, startsJustUnderTheRange
+    case noiseReturnsAfterACallWithAnOutputChange, noiseReturnsOnASecondOutputChange
+    case risesThenFallsBack
 
     var rule: String? {
         switch self {
@@ -40,7 +42,10 @@ private enum AudioFault: CaseIterable {
         case .replaysOldSamples: "engine.independentStreams"
         case .startsDespiteAnError: "engine.interruptionBlocks"
         case .closesStreamsWhenACheckIsNeeded: "engine.streamsStayOpen"
-        case .noiseReturnsAfterAnInterruption: "engine.noise"
+        case .noiseReturnsAfterAnInterruption, .noiseReturnsAfterACallWithAnOutputChange,
+            .noiseReturnsOnASecondOutputChange:
+            "engine.noise"
+        case .risesThenFallsBack: "hearing.fadesIn"
         case .notificationCancelsTheCheck: "hearing.ignoresRouteNotifications"
         case .hearsTooQuietly: "hearing.level"
         case .jumpsUp, .startsLoudOnASpeaker, .nextCheckStartsWhereTheLastEnded,
@@ -135,6 +140,8 @@ private actor VariantRig: AudioConformanceRig {
     private var lastCeiling: DBFS?
     var interrupted = false
     private var wasInterrupted = false
+    private var changedDuringACall = false
+    private var outputChanges = 0
     private var checkBeganAt = ContinuousClock.now
     private var firstCheckSound: SignatureID?
     private var checkStart = -80.0
@@ -169,6 +176,12 @@ private actor VariantRig: AudioConformanceRig {
         if fault == .noiseReturnsAfterAnInterruption, wasInterrupted, !interrupted {
             return base.ceiling != nil
         }
+        if fault == .noiseReturnsAfterACallWithAnOutputChange, changedDuringACall, !interrupted {
+            return base.ceiling != nil
+        }
+        if fault == .noiseReturnsOnASecondOutputChange, outputChanges == 2 {
+            return base.ceiling != nil
+        }
         return base.isNoisePlaying
     }
     private func checkBegan(_ signature: SignatureID, _ source: SoundSource) {
@@ -187,6 +200,7 @@ private actor VariantRig: AudioConformanceRig {
         if fault == .startsJustUnderTheRange, seconds < 0.1 {
             return level(20 * log10(Double(Float(pow(10, -160.0 / 20)))) - 1e-7)
         }
+        if fault == .risesThenFallsBack, seconds > 2 { return level(-80) }
         if fault == .speedsUpLate {
             return level(min(-80 + 2 * seconds + max(0, 8 * (seconds - 20)), 0))
         }
@@ -210,7 +224,11 @@ private actor VariantRig: AudioConformanceRig {
         base.send(.interruptionBegan)
         base.send(.interruptionEnded)
     }
-    func changeOutputDevice() async { base.send(.routeChanged) }
+    func changeOutputDevice() async {
+        outputChanges += 1
+        if interrupted { changedDuringACall = true }
+        base.send(.routeChanged)
+    }
     func beginInterruption() async {
         interrupted = true
         wasInterrupted = true

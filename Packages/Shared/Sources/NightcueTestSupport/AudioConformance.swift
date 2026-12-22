@@ -58,8 +58,9 @@ public protocol AudioConformanceRig: Sendable {
     /// -160 dBFS, which is silence, nil is fine too.
     func soundingCue() async -> SoundingSound?
 
-    /// Returns whether the pink noise is at the output now. Look at what is really playing. Once a stop
-    /// has begun, return false, even if a short fade-out is still running.
+    /// Returns whether the pink noise is at the output now. Look at what is really playing. Once
+    /// `beginNight` has returned, the noise counts as playing, even while it fades in. Once a stop has
+    /// begun, return false, even if a short fade-out is still running.
     func isNoisePlaying() async -> Bool
 
     /// Returns the hearing check's sound, or nil if there is none. Once `begin` has returned, it
@@ -201,6 +202,7 @@ public enum NightAudioEngineConformance {
         ("engine.routeBlocks", aRouteChangeBlocksCuesForTheNight),
         ("engine.noise", noisePlaysUntilTheNightEnds),
         ("engine.noise", aRouteChangeStopsTheNoiseForTheNight),
+        ("engine.noise", aRouteChangeDuringACallStopsTheNoiseToo),
         ("engine.interruptionBlocks", anInterruptionBlocksCuesUntilItEnds),
         ("engine.interruptionBlocks", anEarlierInterruptionBlocksCuesToo),
         ("engine.hearingCheckNeeded", aStaleCheckIsRefused),
@@ -516,6 +518,21 @@ public enum NightAudioEngineConformance {
             rule, "samples after the output changed", !samples.isEmpty, "at least one", got: "none")
         try await bench.begin(rule, ceiling: -40)
         try await bench.expectNoise(rule, "on the night after the output changed", true)
+    }
+
+    private static func aRouteChangeDuringACallStopsTheNoiseToo(_ bench: Bench) async throws {
+        let rule = "engine.noise"
+        try await bench.begin(rule, ceiling: -40)
+        try await bench.beginInterruption(rule)
+        try await bench.changeOutputDevice(rule)
+        try await bench.expectNoise(
+            rule, "after the output changed during an interruption", false)
+        try await bench.endInterruption(rule)
+        try await bench.expectNoise(
+            rule, "once the interruption in which the output changed has ended", false)
+        // As when the earbuds connect again.
+        try await bench.changeOutputDevice(rule)
+        try await bench.expectNoise(rule, "after a second change of output", false)
     }
 
     private static func aRouteChangeBlocksCuesForTheNight(_ bench: Bench) async throws {
@@ -986,7 +1003,6 @@ private struct Bench: Sendable {
         var earlier = [(at: clock.now, level: checkFloor)]
         // The first reading at or above -80, and a time after it.
         var first: (at: ContinuousClock.Instant, level: Double)?
-        var hasRisen = false
         try await beginCheck(rule, signature, source: source)
         let returned = clock.now
         while true {
@@ -1008,12 +1024,12 @@ private struct Bench: Sendable {
             }
             earlier.append((now, max(level, checkFloor)))
             if let first {
-                hasRisen = hasRisen || level > first.level + Report.tolerance
+                let hasRisen = level > first.level + Report.tolerance
                 if hasRisen, now - first.at >= .seconds(1), now - returned >= duration { return }
                 if !hasRisen, now - first.at >= .seconds(3) {
                     report.fail(
                         rule,
-                        "\(what): expected it to rise in 3 s, but it went from "
+                        "\(what): expected it to rise within 3 s and stay up, but it went from "
                             + "\(first.level) to \(level) dBFS")
                     return
                 }
