@@ -241,7 +241,8 @@ private enum HearingFault: CaseIterable {
     case answersWithoutACheck, answersTwice, survivesCancel, survivesRouteChange
     case survivesInterruption, startsDuringInterruption, returnsNaN, returnsTooLoud
     case returnsAnotherLevel, playsTheWrongSound, soundsAfterHeard, soundsAfterCancel
-    case soundsAfterRouteChange, soundsAfterInterruption
+    case soundsAfterRouteChange, soundsAfterInterruption, returnsALittleMore
+    case startsLoud, restartsWhereItWas, risesTooFast, neverRises
 
     var rule: String {
         switch self {
@@ -252,7 +253,8 @@ private enum HearingFault: CaseIterable {
         case .survivesInterruption: "hearing.interruptionCancels"
         case .startsDuringInterruption: "hearing.interrupted"
         case .returnsNaN, .returnsTooLoud: "hearing.levelRange"
-        case .returnsAnotherLevel: "hearing.level"
+        case .returnsAnotherLevel, .returnsALittleMore: "hearing.level"
+        case .startsLoud, .restartsWhereItWas, .risesTooFast, .neverRises: "hearing.fadesIn"
         case .playsTheWrongSound: "hearing.signature"
         case .soundsAfterHeard, .soundsAfterCancel, .soundsAfterRouteChange,
             .soundsAfterInterruption:
@@ -270,21 +272,15 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
     private let base: FakeHearingCheck
     private let fault: HearingFault
     private var last = Last.nothing
-    private var sounding: SoundingSound?
+    private var sounding: SignatureID?
+    private var beganAt: ContinuousClock.Instant?
 
     init(fault: HearingFault) {
         let fake = FakeNightAudioEngine()
         self.fault = fault
         self.fake = fake
         engine = fake
-        let level: Double =
-            switch fault {
-            case .returnsNaN: .nan
-            case .returnsTooLoud: 3
-            case .returnsAnotherLevel: -30
-            default: -40
-            }
-        base = FakeHearingCheck(levelWhenHeard: DBFS(value: level), engine: fake)
+        base = FakeHearingCheck(levelWhenHeard: DBFS(value: -40), engine: fake)
     }
 
     func begin(signature: SignatureID, source: SoundSource) async throws {
@@ -292,17 +288,36 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
         do {
             try await base.begin(signature: signature, source: source)
         } catch HearingCheckError.interrupted where fault == .startsDuringInterruption {}
-        sounding = SoundingSound(
-            signature: fault == .playsTheWrongSound ? firstSound : signature, level: level(-40))
+        sounding = fault == .playsTheWrongSound ? firstSound : signature
+        if beganAt == nil || fault != .restartsWhereItWas { beganAt = .now }
         last = .began
     }
 
+    /// Rises from -80 by 4 dB per second, unless the fault says otherwise.
+    private func risen() -> Double {
+        let seconds = beganAt.map { (ContinuousClock.now - $0) / .seconds(1) } ?? 0
+        return switch fault {
+        case .startsLoud: min(-5 + 4 * seconds, 0)
+        case .risesTooFast: min(-80 + 20 * seconds, 0)
+        case .neverRises: -80
+        default: min(-80 + 4 * seconds, 0)
+        }
+    }
+
     func heard() async throws -> DBFS {
+        let level = risen()
         let before = last
         last = .heard
         if fault != .soundsAfterHeard { sounding = nil }
         do {
-            return try await base.heard()
+            _ = try await base.heard()
+            return switch fault {
+            case .returnsNaN: DBFS(value: .nan)
+            case .returnsTooLoud: DBFS(value: 3)
+            case .returnsAnotherLevel: DBFS(value: level + 10)
+            case .returnsALittleMore: DBFS(value: level + 2)
+            default: DBFS(value: level)
+            }
         } catch HearingCheckError.notRunning {
             switch (fault, before) {
             case (.answersWithoutACheck, .nothing), (.answersTwice, .heard),
@@ -321,7 +336,9 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
     }
 
     func soundingCue() async -> SoundingSound? { nil }
-    func soundingHearingCheck() async -> SoundingSound? { sounding }
+    func soundingHearingCheck() async -> SoundingSound? {
+        sounding.map { SoundingSound(signature: $0, level: DBFS(value: risen())) }
+    }
     func notifyRouteWithoutChange() async {}
     func changeOutputDevice() async {
         fake.send(.routeChanged)
@@ -347,8 +364,8 @@ private func hearingSuiteCatches(_ fault: HearingFault) async {
 
 private struct BrokenPlayerRig: StudySoundRig, StudySoundPlayer {
     enum Fault: CaseIterable {
-        case neverStarts, neverStops
-        var rule: String { self == .neverStarts ? "player.start" : "player.stop" }
+        case neverStarts, neverStops, keepsTheOldLoop
+        var rule: String { self == .neverStops ? "player.stop" : "player.start" }
     }
     let fault: Fault
     let base = FakeStudySoundPlayer()
@@ -358,7 +375,11 @@ private struct BrokenPlayerRig: StudySoundRig, StudySoundPlayer {
         if fault != .neverStarts { try await base.start(signature: signature, mode: mode) }
     }
     func stop() async { if fault != .neverStops { await base.stop() } }
-    func playingSignature() async -> SignatureID? { base.playing }
+    func playingSignatures() async -> [SignatureID] {
+        guard let playing = base.playing else { return [] }
+        return fault == .keepsTheOldLoop && playing != firstSound
+            ? [firstSound, playing] : [playing]
+    }
 }
 
 @Test(arguments: BrokenPlayerRig.Fault.allCases)

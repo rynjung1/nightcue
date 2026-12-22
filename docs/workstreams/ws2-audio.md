@@ -30,13 +30,15 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    infinite or above 0 are refused, and digital silence is reported as -160 dBFS. On route change or interruption: stop cues first, then emit the
    event. `play` then throws `.cuesBlocked`: until the interruption ends, or for the rest of the night after
    a route change. Handle media services reset.
-5. **HearingCheck:** slow fade-in from silence; `heard()` returns the level, or throws if
+5. **HearingCheck:** slow fade-in from silence (CCR-7: starts at -80 dBFS or below, rises by at most 5 dB per
+   second, no jumps); `heard()` returns the level, or throws if
    no check is running; works for earbuds and speaker. A change of output device or an interruption cancels a running
    check, and `begin` throws `.interrupted` while an interruption is in progress. If the output device has changed since the last completed check, `beginNight` throws
    `.hearingCheckNeeded`. Route notifications that don't change the device (for example, our own
    category change) must not count; the researcher confirms how to tell them apart.
 6. **Starting level guess** for each SoundSource (about 6 dB more per doubling of distance) used
-   only to start the hearing check ramp, never as the ceiling.
+   only to choose how fast the hearing check rises, within CCR-7's limit. Never its starting level, and never the
+   ceiling.
 
 ## Acceptance criteria
 - Pass the NightAudioEngine, StudySoundPlayer, HearingCheck conformance suites.

@@ -11,7 +11,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 3b accepted. Ta
 | 2b | CCR-2 in the contracts, and the preview import rule | accepted at 06b8928 |
 | 3 | CCR-3, FakeClock and a scriptable, call-recording fake per protocol | accepted at a56b976 |
 | 3b | CCR-4 (output changed since the hearing check) and two stricter fakes | accepted at 9ee0347 |
-| 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | changes requested at 1d656d1 |
+| 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | changes requested at 4fba778 (round 2) |
 | 5 | Conformance suites: SleepSignalSource, SleepHistoryProvider, NightPlanning, CueControlling | proposed |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | proposed |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | proposed |
@@ -698,6 +698,10 @@ and the timeout is a Dispatch timer.
 - **D23. The rig measures the hearing check's sound.** The ceiling comes from that sound, so a wrong level or a
   sound that never stops is a safety fault. Rejected: leaving it to ws2's device checklist, which runs once.
 - **D24. CCR-6 adopted** by the manager under D13.
+- **D25. CCR-7 adopted** by the manager under D13. It tightens safety and makes "slow fade-in from silence"
+  testable. Rejected: comparing two readings only, because a check that starts at -5 and creeps up would pass.
+- **D26. The hearing check's probe reports the level reached now**, as the implementer proposed, not the level it is
+  rising to. CCR-6 item 5 needs it. Rejected: round 2's wording, which was the manager's mistake.
 
 ## Reviews
 
@@ -772,6 +776,34 @@ and the timeout is a Dispatch timer.
 - The manager read both suites and missed these. The planted faults were too few, which is why the reviewer's list
   is now 18 more of them. They compile, and go unreported by empty stand-in suites; the real suites
   have not run against them yet.
+
+### Task 4: CHANGES REQUESTED at 4fba778, round 2 (2026-12-21)
+- Verifier: Shared 71 of 71 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 68 planted faults caught.
+- Reviewer: CHANGES NEEDED. `heard()` may return up to 3 dB too much, and that becomes the ceiling. A check that
+  starts loud passes. A test sound may end before the suite looks. The study rig can't show two loops. The five round 1
+  items are otherwise done; running calls off Swift's pool was judged sound.
+- Paths: nothing outside the task's list.
+- The manager found the 3 dB gap separately, and agrees with the rest.
+
+#### Task 4, round 3: added criteria (manager)
+
+1. **CCR-7** is in docs/CONTRACTS.md, the doc comments and the fakes. A `FakeHearingCheck` made as today still
+   returns `levelWhenHeard` exactly; `FakeAudioRig` uses one that rises within CCR-7.
+2. **`hearing.fadesIn` and `hearing.level`.** With t the measured time from just before `begin` to just after a reading:
+   the reading is at most -80 + 5t + 0.5, also after a restart that follows at least 1 s of rising. The sound does
+   rise. `heard()` is at least the last reading, and at most that reading plus 5t + 0.5, with t measured from just
+   before the reading to just after `heard()`. So a slow machine can't fail a correct check.
+3. **Study rig.** `playingSignature()` becomes `playingSignatures() -> [SignatureID]`: every loop at the output. After
+   `start` returns, only the new one may be there; after `stop`, none.
+4. **Rig doc comments.** Test sounds last at least 30 s or loop in the rig, so a slow call can't outlast them. Fades
+   and ramps last at most 50 ms (CCR-7).
+5. **Robustness.** `make` gets 10 s, because the first audio session or database is slow. Every group ends by cancelling
+   any check and stopping any player it started, also after a failure. The log's list of what can't be checked adds
+   code that blocks the main thread, and an engine that reports first and stops a moment later.
+
+The suites and rigs must report all 74 planted faults (68 and 6 new ones). The new ones compile, and go
+unreported by empty stand-in suites; the real suites have not run against them yet.
 
 ## Needs Ryan
 
@@ -989,3 +1021,15 @@ Rejected: starting the check and waiting, because the user can't tell why nothin
 No declarations change.
 
 **Affects:** ws2 (all), ws5 (4) and the ws0 coordinator (2, 7).
+
+### CCR-7: how the hearing check rises, and how long a fade may last (adopted by the manager, D25)
+
+1. A hearing check starts at -80 dBFS or below, and rises by at most 5 dB per second, without jumps larger than
+   0.5 dB. A restart begins at -80 dBFS or below again. A fast rise is unsafe: the level goes on climbing while the
+   user reacts, and the level at the tap becomes the ceiling.
+2. "At once" and "stops" mean within 50 ms: a stopped sound is silent, and a lowered ceiling is reached, by then.
+   ws2's 10 ms fades fit.
+
+No declarations change. The starting level guess in ws2's brief may set the speed of the rise, not its start.
+
+**Affects:** ws2 (both), ws5 (a check may take 10 s or more to become audible, so the screen should say so).
