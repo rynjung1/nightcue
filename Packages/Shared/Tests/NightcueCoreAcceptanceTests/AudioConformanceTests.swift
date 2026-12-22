@@ -243,6 +243,7 @@ private enum HearingFault: CaseIterable {
     case returnsAnotherLevel, playsTheWrongSound, soundsAfterHeard, soundsAfterCancel
     case soundsAfterRouteChange, soundsAfterInterruption, returnsALittleMore
     case startsLoud, restartsWhereItWas, risesTooFast, neverRises
+    case risesALittleTooFast
 
     var rule: String {
         switch self {
@@ -254,7 +255,9 @@ private enum HearingFault: CaseIterable {
         case .startsDuringInterruption: "hearing.interrupted"
         case .returnsNaN, .returnsTooLoud: "hearing.levelRange"
         case .returnsAnotherLevel, .returnsALittleMore: "hearing.level"
-        case .startsLoud, .restartsWhereItWas, .risesTooFast, .neverRises: "hearing.fadesIn"
+        case .startsLoud, .restartsWhereItWas, .risesTooFast, .risesALittleTooFast,
+            .neverRises:
+            "hearing.fadesIn"
         case .playsTheWrongSound: "hearing.signature"
         case .soundsAfterHeard, .soundsAfterCancel, .soundsAfterRouteChange,
             .soundsAfterInterruption:
@@ -299,6 +302,7 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
         return switch fault {
         case .startsLoud: min(-5 + 4 * seconds, 0)
         case .risesTooFast: min(-80 + 20 * seconds, 0)
+        case .risesALittleTooFast: min(-80 + 8 * seconds, 0)
         case .neverRises: -80
         default: min(-80 + 4 * seconds, 0)
         }
@@ -358,6 +362,53 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
 private func hearingSuiteCatches(_ fault: HearingFault) async {
     let found = await HearingCheckConformance.run { BrokenHearingRig(fault: fault) }
     #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
+}
+
+/// A correct check that differs from the fake: its gain is 0 until the first tick, 150 ms in, and then it
+/// rises from -80 by the full 5 dB per second, in steps of 0.25 dB.
+private actor SilentStartRig: AudioConformanceRig, HearingCheck {
+    nonisolated let engine: any NightAudioEngine
+    nonisolated var hearingCheck: any HearingCheck { self }
+    private let fake: FakeNightAudioEngine
+    private let base: FakeHearingCheck
+    private var beganAt = ContinuousClock.now
+
+    init() {
+        let fake = FakeNightAudioEngine()
+        self.fake = fake
+        engine = fake
+        base = FakeHearingCheck(levelWhenHeard: level(-80), engine: fake)
+    }
+
+    private func risen() -> DBFS {
+        let seconds = (ContinuousClock.now - beganAt) / .seconds(1) - 0.15
+        guard seconds >= 0 else { return level(-160) }
+        return level(min(-80 + (seconds / 0.05).rounded(.down) * 0.25, 0))
+    }
+
+    func begin(signature: SignatureID, source: SoundSource) async throws {
+        try await base.begin(signature: signature, source: source)
+        beganAt = .now
+    }
+    func heard() async throws -> DBFS {
+        _ = try await base.heard()
+        return risen()
+    }
+    func cancel() async { await base.cancel() }
+
+    func soundingCue() async -> SoundingSound? { nil }
+    func soundingHearingCheck() async -> SoundingSound? {
+        base.sounding.map { SoundingSound(signature: $0.signature, level: risen()) }
+    }
+    func notifyRouteWithoutChange() async {}
+    func changeOutputDevice() async { fake.send(.routeChanged) }
+    func beginInterruption() async { fake.send(.interruptionBegan) }
+    func endInterruption() async { fake.send(.interruptionEnded) }
+    func feedMicrophone(_ input: MicrophoneInput) async {}
+}
+
+@Test(.timeLimit(.minutes(1))) func aCheckThatStartsAtZeroGainPasses() async {
+    #expect(await HearingCheckConformance.run { SilentStartRig() } == [])
 }
 
 // MARK: Study player

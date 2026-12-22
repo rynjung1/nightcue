@@ -42,6 +42,7 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
 
 ## Acceptance criteria
 - Pass the NightAudioEngine, StudySoundPlayer, HearingCheck conformance suites.
+- A test of your own for CCR-7's 50 ms limit on fades and ramps, on rendered audio: the suites can't measure it.
 - Unit tests for dBFS ↔ linear gain conversion and clamping, and for refusing NaN, infinite and
   above-0 levels.
 - Tests prove the ceiling never rises during a night: negative, NaN and infinite reductions throw

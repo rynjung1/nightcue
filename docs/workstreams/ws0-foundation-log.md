@@ -11,7 +11,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 3b accepted. Ta
 | 2b | CCR-2 in the contracts, and the preview import rule | accepted at 06b8928 |
 | 3 | CCR-3, FakeClock and a scriptable, call-recording fake per protocol | accepted at a56b976 |
 | 3b | CCR-4 (output changed since the hearing check) and two stricter fakes | accepted at 9ee0347 |
-| 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | changes requested at 4fba778 (round 2) |
+| 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | changes requested at b9e5d18 (round 3) |
 | 5 | Conformance suites: SleepSignalSource, SleepHistoryProvider, NightPlanning, CueControlling | proposed |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | proposed |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | proposed |
@@ -861,6 +861,30 @@ engine that differs from the fakes now rises at exactly 5 dB per second in 0.5 d
 The suites and rigs must report all 74 planted faults (68 and 6 new ones). The new ones compile, and go
 unreported by empty stand-in suites; the real suites have not run against them yet.
 
+### Task 4: CHANGES REQUESTED at b9e5d18, round 3 (2026-12-21)
+- Verifier: Shared 74 of 74 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 74 planted faults caught.
+- Reviewer: CHANGES NEEDED, for `hearing.fadesIn`. The 0.5 dB allowance is given again at every reading, so a rise
+  of up to about 9.7 dB per second passes. A check that reads -160 before its first tick is reported as broken.
+- The manager confirmed both by running the real suites with a fault at 8 dB per second and a correct rig that
+  starts at gain 0. With a throwaway fix on a scratch copy, both tests and all 20 hearing faults passed in 3 of 3 runs.
+  The manager had read this code and missed both.
+- Accepted as it is: `heard()` may read up to 0.5 dB plus the measured rise too high.
+- Paths: nothing outside the task's list.
+
+#### Task 4, round 4: added criteria (manager)
+
+1. **`hearing.fadesIn`** also holds every reading to at most -80 + 5t + 0.5, with t measured from just before `begin`.
+   The limit against the reading before counts a level below -80 as -80 (CCR-7 item 1, as clarified).
+   `risesALittleTooFast` is caught and `aCheckThatStartsAtZeroGainPasses` passes.
+2. **Rig comment:** gain 0 is reported as -160, never as negative infinity.
+3. **Log.** What can't be checked adds: only the first second or so of a rise is watched; a jump of 0.5 to about
+   1 dB goes unreported; a `begin` or `start` that passes its time limit may still sound after the clean-up. The round 3
+   text for item 2 is corrected.
+4. The doc comment of `Bench` moves back to `Bench`.
+
+There are 75 planted faults. Nothing else is asked for; further ideas go to a later task.
+
 ## Needs Ryan
 
 Nothing blocks work. Batched for the freeze:
@@ -1081,7 +1105,8 @@ No declarations change.
 ### CCR-7: how the hearing check rises, and how long a fade may last (adopted by the manager, D25)
 
 1. A hearing check starts at -80 dBFS or below, and rises by at most 5 dB per second, without jumps larger than
-   0.5 dB. A restart begins at -80 dBFS or below again. A fast rise is unsafe: the level goes on climbing while the
+   0.5 dB. A restart begins at -80 dBFS or below again.
+   Below -80 dBFS the level may change freely, because that is silence: a check may sit at gain 0 (-160) first. A fast rise is unsafe: the level goes on climbing while the
    user reacts, and the level at the tap becomes the ceiling.
 2. "At once" and "stops" mean within 50 ms: a stopped sound is silent, and a lowered ceiling is reached, by then.
    ws2's 10 ms fades fit.
