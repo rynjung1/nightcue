@@ -27,6 +27,8 @@ private struct TimedOut: Error {}
 final class Report: Sendable {
     /// How long one call, or one wait for a stream, may take.
     static let timeLimit: TimeInterval = 3
+    /// How long making a new subject may take. The first audio session or database is slow.
+    static let makeTimeLimit: TimeInterval = 10
     /// How far apart two levels may be and still count as equal, in decibels. Real engines convert
     /// to linear gain and back.
     static let tolerance = 0.01
@@ -45,7 +47,9 @@ final class Report: Sendable {
         _ body: (Subject) async throws -> Void
     ) async {
         do {
-            try await body(try await run(rule, "making the implementation to test", make))
+            try await body(
+                try await run(
+                    rule, "making the implementation to test", limit: Self.makeTimeLimit, make))
         } catch is GroupStopped {
         } catch {
             fail(rule, "unexpected error: \(error)")
@@ -56,12 +60,13 @@ final class Report: Sendable {
     /// group, because later checks would build on it.
     @discardableResult
     func run<Value: Sendable>(
-        _ rule: String, _ what: String, _ call: @escaping @Sendable () async throws -> Value
+        _ rule: String, _ what: String, limit: TimeInterval = timeLimit,
+        _ call: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         do {
-            return try await limited(call)
+            return try await limited(limit, call)
         } catch is TimedOut {
-            fail(rule, "\(what): expected it to finish, but it took over \(Self.timeLimit) s")
+            fail(rule, "\(what): expected it to finish, but it took over \(limit) s")
         } catch {
             fail(rule, "\(what): expected success, but it threw \(error)")
         }
@@ -74,7 +79,7 @@ final class Report: Sendable {
         _ call: @escaping @Sendable () async throws -> Value
     ) async throws {
         do {
-            let value = try await limited(call)
+            let value = try await limited(Self.timeLimit, call)
             fail(rule, "\(what): expected it to throw \(expected), but it returned \(value)")
         } catch is TimedOut {
             fail(rule, "\(what): expected \(expected), but it took over \(Self.timeLimit) s")
@@ -110,7 +115,7 @@ final class Report: Sendable {
     /// The result travels through the lock, not the continuation. Both are safe, but the thread
     /// sanitizer reports a false data race on values that a continuation hands over.
     private func limited<Value: Sendable>(
-        _ call: @escaping @Sendable () async throws -> Value
+        _ limit: TimeInterval, _ call: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         let outcome = Locked<Result<Value, any Error>?>(nil)
         let timer = DispatchSource.makeTimerSource(queue: Self.timers)
@@ -135,7 +140,7 @@ final class Report: Sendable {
                 settle(.failure(TimedOut()))
                 work.cancel()
             }
-            timer.schedule(deadline: .now() + Self.timeLimit)
+            timer.schedule(deadline: .now() + limit)
             timer.activate()
         }
         timer.cancel()

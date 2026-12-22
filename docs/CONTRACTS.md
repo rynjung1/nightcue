@@ -237,11 +237,12 @@ public protocol NightAudioEngine: Sendable {
     /// if `level` is NaN, infinite or above 0. A finite level below -160 counts as -160. Replaces a
     /// cue that is still sounding, so two never sound together.
     func play(signature: SignatureID, level: DBFS) async throws
-    /// Lowers tonight's ceiling and returns the new one. Applies at once, including to a cue that
-    /// is already sounding. Throws `.notRunning` if no night is in progress, even if `decibels` is
-    /// also bad. Otherwise throws `.invalidCeilingReduction`, leaving the ceiling unchanged, if
-    /// `decibels` is negative or not finite. Still works while cues are blocked. Stops at -160.
-    /// Only the next night's `beginNight`, with a new hearing check, can set a higher ceiling.
+    /// Lowers tonight's ceiling and returns the new one. Applies within 50 ms, including to a cue
+    /// that is already sounding. Throws `.notRunning` if no night is in progress, even if
+    /// `decibels` is also bad. Otherwise throws `.invalidCeilingReduction`, leaving the ceiling
+    /// unchanged, if `decibels` is negative or not finite. Still works while cues are blocked.
+    /// Stops at -160. Only the next night's `beginNight`, with a new hearing check, can set a
+    /// higher ceiling.
     func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS
     /// Stops all cues. A stopped cue never resumes; only a new `play` makes sound.
     func stopCues() async
@@ -260,11 +261,13 @@ public protocol NightAudioEngine: Sendable {
 }
 
 public protocol HearingCheck: Sendable {
-    /// Starts a slow fade-in of the signature from silence. While a check is running, restarts from
-    /// silence with the new signature. If it throws, no check is in progress, including one that
-    /// was already running. Throws `.interrupted` while an interruption is in progress. A change of
-    /// output device, or an interruption, cancels a running check; a route notification without a
-    /// change does not. The sound stops whenever the check ends, and never resumes.
+    /// Starts a slow fade-in of the signature from silence: it starts at -80 dBFS or below and
+    /// rises by at most 5 dB per second, without jumps larger than 0.5 dB. While a check is
+    /// running, restarts from -80 dBFS or below with the new signature. If it throws, no check is
+    /// in progress, including one that was already running. Throws `.interrupted` while an
+    /// interruption is in progress. A change of output device, or an interruption, cancels a
+    /// running check; a route notification without a change does not. The sound stops whenever the
+    /// check ends, and never resumes.
     func begin(signature: SignatureID, source: SoundSource) async throws
     /// User tapped "I hear it": stops the sound and returns the level that was sounding at that
     /// moment, as `play` means levels, finite and in -160...0. Throws `.notRunning` if no check is
@@ -320,4 +323,5 @@ public protocol CueControlling: Sendable {
    clamped, not rejected. Levels from `micLevels()`, `heard()` and `.play` always obey the rule.
 8. Stopped means stopped, and sounds of one kind never overlap. A new cue replaces the sounding cue,
    a new study loop the old loop, and a new hearing check the old check's sound. A sound that was
-   stopped, by a call, an interruption or a route change, never resumes by itself.
+   stopped, by a call, an interruption or a route change, never resumes by itself. A stop may fade out,
+   but the sound must be silent within 50 ms.

@@ -25,7 +25,8 @@ public enum MicrophoneInput: Equatable, Sendable, CaseIterable {
 /// test, sharing one audio session as they do in the app.
 ///
 /// **Set-up**
-/// - The sounds `sig-01` and `sig-02` must exist, and keep sounding for at least a second.
+/// - The sounds `sig-01` and `sig-02` must exist, and last at least 30 seconds or loop, so that a
+///   slow call can't outlast them.
 /// - A new rig starts with no night, no check, no interruption, and no output change since the last
 ///   hearing check.
 /// - Each action must return only after the engine and the check have handled it, and any event or
@@ -42,6 +43,8 @@ public enum MicrophoneInput: Equatable, Sendable, CaseIterable {
 ///
 /// - While a sound fades in or its gain ramps to a new value, report the level it is going to.
 /// - Once a stop has begun, report nil, even if a short fade-out is still running.
+/// - Those fades and ramps may last at most 50 ms. Because of the two rules above the suites can't
+///   measure that, so the implementation needs its own test for it.
 /// - If two sounds of the same kind sound together, the contract is broken: report the louder one.
 public protocol AudioConformanceRig: Sendable {
     /// The engine under test. Must return at once.
@@ -82,14 +85,16 @@ public protocol AudioConformanceRig: Sendable {
 
 /// A study sound player on a test bench, for ``StudySoundPlayerConformance``.
 ///
-/// The sounds `sig-01` and `sig-02` must exist. A new rig plays nothing.
+/// The sounds `sig-01` and `sig-02` must exist, and last at least 30 seconds or loop. A new rig plays
+/// nothing.
 public protocol StudySoundRig: Sendable {
     /// The player under test.
     var player: any StudySoundPlayer { get }
 
-    /// Returns the signature that is looping at the output now, or nil if there is none. Look at what
-    /// is really playing; don't return the last one asked for.
-    func playingSignature() async -> SignatureID?
+    /// Returns the signature of every loop at the output now: twice if it loops twice, and none if
+    /// nothing plays. Look at what is really playing; don't return the last one asked for. Leave out
+    /// a loop whose stop has begun; its fade-out may last at most 50 ms.
+    func playingSignatures() async -> [SignatureID]
 }
 
 /// The rig for ``FakeNightAudioEngine`` and a ``FakeHearingCheck`` linked to it.
@@ -97,9 +102,9 @@ public struct FakeAudioRig: AudioConformanceRig {
     private let fake = FakeNightAudioEngine()
     private let check: FakeHearingCheck
 
-    /// Creates a rig with a new engine and a check that always hears -40 dBFS.
+    /// Creates a rig with a new engine and a check that rises from -80 dBFS by 4 dB per second.
     public init() {
-        check = FakeHearingCheck(levelWhenHeard: level(-40), engine: fake)
+        check = FakeHearingCheck(risingBy: 4, engine: fake)
     }
 
     /// The fake engine.
@@ -136,8 +141,8 @@ public struct FakeStudySoundRig: StudySoundRig {
 
     /// The fake player.
     public var player: any StudySoundPlayer { fake }
-    /// The signature the fake is playing.
-    public func playingSignature() async -> SignatureID? { fake.playing }
+    /// The signature the fake is playing, if any.
+    public func playingSignatures() async -> [SignatureID] { fake.playing.map { [$0] } ?? [] }
 }
 
 // MARK: Night engine
@@ -154,13 +159,12 @@ public enum NightAudioEngineConformance {
         for (rule, check) in groups {
             await report.group(rule, make) { rig in
                 let bench = try await Bench(rule, rig, report)
-                do {
+                try await cleaningUp {
                     try await check(bench)
-                } catch {
-                    try await bench.end("engine.endNight")
-                    throw error
+                } with: {
+                    await bench.cancelCheck(rule)
+                    _ = try? await bench.end("engine.endNight")
                 }
-                try await bench.end("engine.endNight")
             }
         }
         return report.violations
@@ -771,6 +775,25 @@ private func describe(_ sound: SoundingSound?) -> String {
 }
 
 /// A rig with the steps that the engine checks share. Every step reports `rule` if it goes wrong.
+/// Runs `body`, then `cleanUp`, also if `body` throws, so that no sound is left playing.
+private func cleaningUp(
+    _ body: () async throws -> Void, with cleanUp: () async -> Void
+) async throws {
+    do {
+        try await body()
+    } catch {
+        await cleanUp()
+        throw error
+    }
+    await cleanUp()
+}
+
+/// The most that a hearing check may rise in a time, in decibels: 5 per second, in steps of up to 0.5.
+///
+/// Measure the time from before the first call to after the last, so that a slow machine can't make a
+/// correct check fail.
+private func highestRise(in time: Duration) -> Double { 5 * (time / .seconds(1)) + 0.5 }
+
 private struct Bench: Sendable {
     let rig: any AudioConformanceRig
     let report: Report
@@ -901,6 +924,52 @@ private struct Bench: Sendable {
         return sound
     }
 
+    /// Begins a check and follows its sound for at least a second. It must start at -80 or below, and
+    /// rise, but never faster than allowed.
+    func watchRise(
+        _ rule: String, _ what: String, _ signature: SignatureID, _ source: SoundSource
+    ) async throws {
+        let clock = ContinuousClock()
+        // The last level known, and a time before it was reached.
+        var (last, lastAt) = (-80.0, clock.now)
+        var first: (level: Double, at: ContinuousClock.Instant)?
+        try await beginCheck(rule, signature, source: source)
+        while true {
+            let now = clock.now
+            guard let level = try await soundingCheck(rule)?.level.value else {
+                report.fail(rule, "\(what): expected its sound, but got no sound")
+                throw GroupStopped()
+            }
+            let limit = last + highestRise(in: clock.now - lastAt)
+            // Written so that NaN is reported.
+            guard level <= limit else {
+                report.fail(rule, "\(what): expected at most \(limit) dBFS, but got \(level)")
+                return
+            }
+            (last, lastAt) = (level, now)
+            if let first {
+                let watched = now - first.at
+                let hasRisen = level > first.level + Report.tolerance
+                if hasRisen, watched >= .seconds(1) { return }
+                if watched >= .seconds(3) {
+                    report.fail(
+                        rule,
+                        "\(what): expected it to rise in 3 s, but it went from "
+                            + "\(first.level) to \(level) dBFS")
+                    return
+                }
+            } else {
+                first = (level, now)
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    func cancelCheck(_ rule: String) async {
+        let check = check
+        _ = try? await report.run(rule, "cancel()") { await check.cancel() }
+    }
+
     func expectCheckSilent(_ rule: String, _ when: String) async throws {
         let sound = try await soundingCheck(rule)
         report.expect(
@@ -980,13 +1049,11 @@ public enum HearingCheckConformance {
         func group(_ rule: String, _ body: @Sendable (String, Bench) async throws -> Void) async {
             await report.group(rule, make) { rig in
                 let bench = try await Bench(rule, rig, report)
-                do {
+                try await cleaningUp {
                     try await body(rule, bench)
-                } catch {
-                    await cancel(rule, bench)
-                    throw error
+                } with: {
+                    await bench.cancelCheck(rule)
                 }
-                await cancel(rule, bench)
             }
         }
 
@@ -1001,22 +1068,31 @@ public enum HearingCheckConformance {
                     got: heard)
             }
         }
+        await group("hearing.fadesIn") { rule, bench in
+            try await bench.watchRise(rule, "a check on earbuds", sigA, .earbuds)
+            let speaker = SoundSource.speaker(distanceMeters: 1.5)
+            try await bench.watchRise(rule, "a check restarted on a speaker", sigB, speaker)
+            _ = try await bench.hear(rule)
+            try await bench.watchRise(rule, "a check after heard()", sigB, speaker)
+        }
         await group("hearing.level") { rule, bench in
             for source in [SoundSource.earbuds, .speaker(distanceMeters: 1.5)] {
-                try await bench.beginAudibleCheck(rule, source: source)
-                // Let the first, fastest part of the rise from silence pass.
+                try await bench.beginCheck(rule, source: source)
+                // Rise a little, so that a check which returns its starting level is caught.
                 try? await Task.sleep(for: .milliseconds(500))
+                let clock = ContinuousClock()
+                let reading = clock.now
                 guard let before = try await bench.soundingCheck(rule)?.level.value else {
                     bench.report.fail(
                         rule, "half a second into a check: expected its sound, but got no sound")
                     return
                 }
                 let heard = try await bench.hear(rule).value
-                // The sound goes on rising between the reading and the tap, so allow a little more.
+                let limit = before + highestRise(in: clock.now - reading)
                 bench.report.expect(
                     rule, "heard() with \(source), sounding at \(before) just before",
-                    heard >= before - Report.tolerance && heard <= before + 3,
-                    "\(before) or up to 3 dB more", got: heard)
+                    heard >= before - Report.tolerance && heard <= limit,
+                    "\(before) to \(limit)", got: heard)
             }
         }
         await group("hearing.signature") { rule, bench in
@@ -1035,7 +1111,7 @@ public enum HearingCheckConformance {
             try await bench.expectCheckSilent(rule, "after heard()")
 
             try await bench.beginAudibleCheck(rule)
-            await cancel(rule, bench)
+            await bench.cancelCheck(rule)
             try await bench.expectCheckSilent(rule, "after cancel()")
 
             try await bench.beginAudibleCheck(rule)
@@ -1066,9 +1142,9 @@ public enum HearingCheckConformance {
         }
         await group("hearing.cancel") { rule, bench in
             // Cancelling with no check running must be harmless.
-            await cancel(rule, bench)
+            await bench.cancelCheck(rule)
             try await bench.beginCheck(rule)
-            await cancel(rule, bench)
+            await bench.cancelCheck(rule)
             try await bench.refuseHeard(rule, "heard() after cancel()")
             try await bench.completeCheck(rule)
         }
@@ -1106,11 +1182,6 @@ public enum HearingCheckConformance {
         }
         return report.violations
     }
-
-    private static func cancel(_ rule: String, _ bench: Bench) async {
-        let check = bench.check
-        _ = try? await bench.report.run(rule, "cancel()") { await check.cancel() }
-    }
 }
 
 // MARK: Study player
@@ -1125,41 +1196,57 @@ public enum StudySoundPlayerConformance {
     ) async -> [Violation] {
         let report = Report()
 
-        @Sendable func expectPlaying(
-            _ rule: String, _ when: String, _ rig: any StudySoundRig, _ expected: SignatureID?
+        @Sendable func start(
+            _ rule: String, _ rig: any StudySoundRig, _ signature: SignatureID,
+            _ mode: ListeningMode
         ) async throws {
-            let playing = try await report.run(rule, "playingSignature") {
-                await rig.playingSignature()
+            try await report.run(rule, "start") {
+                try await rig.player.start(signature: signature, mode: mode)
             }
-            report.expectEqual(
-                rule, "the sound playing \(when)", playing?.rawValue ?? "none",
-                expected?.rawValue ?? "none")
         }
         @Sendable func stop(_ rule: String, _ rig: any StudySoundRig) async throws {
             try await report.run(rule, "stop") { await rig.player.stop() }
         }
-
-        await report.group("player.start", make) { rig in
-            let rule = "player.start"
-            for (signature, mode) in [(sigA, ListeningMode.overMusic), (sigB, .alone)] {
-                try await report.run(rule, "start") {
-                    try await rig.player.start(signature: signature, mode: mode)
-                }
-                try await expectPlaying(rule, "after start(mode: \(mode))", rig, signature)
+        @Sendable func expectPlaying(
+            _ rule: String, _ when: String, _ rig: any StudySoundRig, _ expected: [SignatureID]
+        ) async throws {
+            let playing = try await report.run(rule, "playingSignatures") {
+                await rig.playingSignatures()
             }
-            try await stop(rule, rig)
+            report.expectEqual(
+                rule, "the loops playing \(when)", playing.map(\.rawValue),
+                expected.map(\.rawValue))
         }
-        await report.group("player.stop", make) { rig in
-            let rule = "player.stop"
+        func group(
+            _ rule: String, _ body: @Sendable (String, any StudySoundRig) async throws -> Void
+        ) async {
+            await report.group(rule, make) { rig in
+                try await cleaningUp {
+                    try await body(rule, rig)
+                } with: {
+                    _ = try? await stop(rule, rig)
+                }
+            }
+        }
+
+        await group("player.start") { rule, rig in
+            // The last one starts the signature that is already looping.
+            for (signature, mode) in [
+                (sigA, ListeningMode.overMusic), (sigB, .alone), (sigB, .alone),
+            ] {
+                try await start(rule, rig, signature, mode)
+                try await expectPlaying(
+                    rule, "after start with \(signature.rawValue), \(mode)", rig, [signature])
+            }
+        }
+        await group("player.stop") { rule, rig in
             // Stopping when nothing plays must be harmless.
             try await stop(rule, rig)
             for round in ["first", "second"] {
-                try await report.run(rule, "start") {
-                    try await rig.player.start(signature: sigA, mode: .alone)
-                }
-                try await expectPlaying(rule, "after the \(round) start", rig, sigA)
+                try await start(rule, rig, sigA, .alone)
+                try await expectPlaying(rule, "after the \(round) start", rig, [sigA])
                 try await stop(rule, rig)
-                try await expectPlaying(rule, "after the \(round) stop", rig, nil)
+                try await expectPlaying(rule, "after the \(round) stop", rig, [])
             }
         }
         return report.violations

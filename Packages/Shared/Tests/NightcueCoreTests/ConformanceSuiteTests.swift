@@ -3,7 +3,7 @@ import NightcueCore
 import NightcueTestSupport
 import Testing
 
-// The manager's acceptance tests plant 50 faults in the conformance suites. These add faults for the
+// The manager's acceptance tests plant 74 faults in the conformance suites. These add faults for the
 // rules those don't reach, and check that correct code which differs from the fakes still passes.
 
 private struct Refused: Error {}
@@ -19,6 +19,7 @@ private enum AudioFault: CaseIterable {
     case refusesSpeakers, hasStreamsOnlyOnTheFirstNight, replaysOldSamples
     case startsDespiteAnError, closesStreamsWhenACheckIsNeeded
     case notificationCancelsTheCheck, keepsTheOldCheckSound, hearsTooQuietly
+    case jumpsUp, startsLoudOnASpeaker, nextCheckStartsWhereTheLastEnded
 
     var rule: String? {
         switch self {
@@ -38,13 +39,15 @@ private enum AudioFault: CaseIterable {
         case .closesStreamsWhenACheckIsNeeded: "engine.streamsStayOpen"
         case .notificationCancelsTheCheck: "hearing.ignoresRouteNotifications"
         case .hearsTooQuietly: "hearing.level"
+        case .jumpsUp, .startsLoudOnASpeaker, .nextCheckStartsWhereTheLastEnded: "hearing.fadesIn"
         }
     }
 }
 
 /// With `.none`, a correct engine that differs from the fake as a real one might: levels pass
 /// through linear gain, silence has no level, a night can't start during an interruption, the
-/// microphone also picks up the room, and the hearing check's sound rises by 2 dB per second.
+/// microphone also picks up the room, and the hearing check rises as fast as allowed, in the
+/// largest steps allowed.
 private actor VariantRig: AudioConformanceRig {
     private final class Engine: NightAudioEngine {
         let rig: VariantRig
@@ -109,11 +112,12 @@ private actor VariantRig: AudioConformanceRig {
                 throw Refused()
             }
             try await base.begin(signature: signature, source: source)
-            await rig.checkBegan(signature)
+            await rig.checkBegan(signature, source)
         }
         func heard() async throws -> DBFS {
             let risen = await rig.risenLevel()
             _ = try await base.heard()
+            await rig.checkEnded(at: risen)
             return DBFS(value: risen.value - (rig.fault == .hearsTooQuietly ? 5 : 0))
         }
         func cancel() async { await base.cancel() }
@@ -127,6 +131,8 @@ private actor VariantRig: AudioConformanceRig {
     private var wasInterrupted = false
     private var checkBeganAt = ContinuousClock.now
     private var firstCheckSound: SignatureID?
+    private var checkStart = -80.0
+    private var lastHeard: DBFS?
 
     init(fault: AudioFault) {
         self.fault = fault
@@ -153,13 +159,21 @@ private actor VariantRig: AudioConformanceRig {
         sound.level = level(20 * log10(Double(gain)))
         return sound
     }
-    private func checkBegan(_ signature: SignatureID) {
+    private func checkBegan(_ signature: SignatureID, _ source: SoundSource) {
         checkBeganAt = .now
+        checkStart = -80
+        if fault == .startsLoudOnASpeaker, source != .earbuds { checkStart = -60 }
+        if fault == .nextCheckStartsWhereTheLastEnded, let lastHeard {
+            checkStart = lastHeard.value
+        }
         firstCheckSound = firstCheckSound ?? signature
     }
     private func risenLevel() -> DBFS {
-        level(-70 + 2 * ((ContinuousClock.now - checkBeganAt) / .seconds(1)))
+        let seconds = (ContinuousClock.now - checkBeganAt) / .seconds(1)
+        let jump = fault == .jumpsUp && seconds > 0.5 ? 6.0 : 0
+        return level(min(checkStart + jump + (10 * seconds).rounded(.down) / 2, 0))
     }
+    private func checkEnded(at level: DBFS) { lastHeard = level }
     func soundingHearingCheck() async -> SoundingSound? {
         guard var sound = check.sounding else { return nil }
         sound.level = risenLevel()
@@ -386,6 +400,98 @@ private struct LossyStore: SubjectStore, NightLogStore, SelfCheckStore {
         let scores = await SelfCheckStoreConformance.run { LossyStore(fault) }
         #expect(scores.map(\.rule).contains("score.\(rule)"), "\(scores)")
     }
+}
+
+// MARK: Study player
+
+/// Starts a second loop when asked for the signature that is already playing.
+private struct LoopsTwiceRig: StudySoundRig {
+    let fake = FakeStudySoundPlayer()
+    var player: any StudySoundPlayer { fake }
+    func playingSignatures() async -> [SignatureID] {
+        guard let playing = fake.playing else { return [] }
+        let starts = fake.calls.filter {
+            if case .start(playing, _) = $0 { true } else { false }
+        }
+        return Array(repeating: playing, count: starts.count)
+    }
+}
+
+@Test func theStudySuiteCatchesASecondLoopOfTheSameSound() async {
+    let found = await StudySoundPlayerConformance.run { LoopsTwiceRig() }
+    #expect(found.map(\.rule).contains("player.start"), "\(found)")
+}
+
+// MARK: Making and cleaning up
+
+@Test(.timeLimit(.minutes(1))) func aSlowStartIsAllowed() async {
+    // Longer than the 3 s limit for other calls.
+    let found = await StudySoundPlayerConformance.run {
+        try await Task.sleep(for: .seconds(4))
+        return FakeStudySoundRig()
+    }
+    #expect(found == [])
+}
+
+/// Never hears anything, so that the suites give up on many groups while something is playing.
+private struct DeafRig: AudioConformanceRig {
+    let fake: FakeNightAudioEngine
+    let check: FakeHearingCheck
+    init() {
+        fake = FakeNightAudioEngine()
+        check = FakeHearingCheck(risingBy: 4, engine: fake)
+    }
+    var engine: any NightAudioEngine { fake }
+    var hearingCheck: any HearingCheck { check }
+    func soundingCue() async -> SoundingSound? { nil }
+    func soundingHearingCheck() async -> SoundingSound? { nil }
+    func notifyRouteWithoutChange() async {}
+    func changeOutputDevice() async { fake.send(.routeChanged) }
+    func beginInterruption() async { fake.send(.interruptionBegan) }
+    func endInterruption() async { fake.send(.interruptionEnded) }
+    func feedMicrophone(_ input: MicrophoneInput) async {}
+}
+
+/// Fails to start its second sound, and leaves the first one playing.
+private struct StubbornPlayerRig: StudySoundRig, StudySoundPlayer {
+    let fake = FakeStudySoundPlayer()
+    var player: any StudySoundPlayer { self }
+    func start(signature: SignatureID, mode: ListeningMode) async throws {
+        if fake.playing != nil { throw Refused() }
+        try await fake.start(signature: signature, mode: mode)
+    }
+    func stop() async { await fake.stop() }
+    func playingSignatures() async -> [SignatureID] { fake.playing.map { [$0] } ?? [] }
+}
+
+private actor Made<Rig: Sendable> {
+    var rigs: [Rig] = []
+    func add(_ rig: Rig) -> Rig {
+        rigs.append(rig)
+        return rig
+    }
+}
+
+@Test func everyGroupCleansUpAlsoAfterAFailure() async {
+    let forEngine = Made<DeafRig>()
+    #expect(await !NightAudioEngineConformance.run { await forEngine.add(DeafRig()) }.isEmpty)
+    let engineRigs = await forEngine.rigs
+    #expect(!engineRigs.isEmpty)
+    #expect(
+        engineRigs.allSatisfy { $0.fake.calls.last == .endNight && $0.check.calls.last == .cancel })
+
+    let forCheck = Made<DeafRig>()
+    #expect(await !HearingCheckConformance.run { await forCheck.add(DeafRig()) }.isEmpty)
+    let checkRigs = await forCheck.rigs
+    #expect(!checkRigs.isEmpty)
+    #expect(checkRigs.allSatisfy { $0.check.calls.last == .cancel })
+
+    let forPlayer = Made<StubbornPlayerRig>()
+    #expect(
+        await !StudySoundPlayerConformance.run { await forPlayer.add(StubbornPlayerRig()) }.isEmpty)
+    let playerRigs = await forPlayer.rigs
+    #expect(!playerRigs.isEmpty)
+    #expect(playerRigs.allSatisfy { $0.fake.playing == nil && $0.fake.calls.last == .stop })
 }
 
 // MARK: Hanging code

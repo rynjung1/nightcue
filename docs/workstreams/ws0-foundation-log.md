@@ -640,6 +640,16 @@ and the timeout is a Dispatch timer.
 
 **Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
 
+#### Task 4 plan, round 3 (implementer)
+
+- **CCR-7** goes into the `HearingCheck` and `lowerCeiling` comments and invariant 8. `FakeHearingCheck` gets a second
+  initializer that rises in real time; `FakeAudioRig` uses it at 4 dB per second.
+- **`hearing.fadesIn`** reads the sound about every 100 ms, on earbuds, after a restart on a speaker, and after `heard()`.
+  Every reading must be within 5t + 0.5 of -80 and of the reading before it, so jumps are caught too.
+- **Clean-up** runs after every audio and player group, in one place, also after a failure.
+- **What could go wrong.** A slow machine: every limit uses a time measured around the calls, so a delay only makes
+  the suite more lenient.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
