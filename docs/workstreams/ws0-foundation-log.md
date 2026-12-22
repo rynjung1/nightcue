@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 4b accepted. Task 5a is with the implementer.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 5a accepted. Task 5b is with the implementer.
 
 ## Tasks
 
@@ -13,8 +13,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 4b accepted. Ta
 | 3b | CCR-4 (output changed since the hearing check) and two stricter fakes | accepted at 9ee0347 |
 | 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | accepted at 13e7e99 (round 5) |
 | 4b | Hearing check watched for 30 s; pink noise stops on a change of output (CCR-8) | accepted at a445621 (round 2) |
-| 5a | Conformance suite: CueControlling | sent |
-| 5b | Conformance suite: NightPlanning | proposed |
+| 5a | Conformance suite: CueControlling | accepted at 4fafdf2 (round 1) |
+| 5b | Conformance suite: NightPlanning | sent |
 | 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider | proposed |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | proposed |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | proposed |
@@ -1167,6 +1167,41 @@ controller and checks the invariants in docs/CONTRACTS.md. ws4 will run it on th
 **Tests.** `CueConformanceTests.swift`. A trial suite on a scratch copy caught all 19 faults and passed both controllers.
 **Out of scope.** ws4's own rules (deep sleep thresholds, silence for the rest of the night after a route change, D30).
 **Main risk.** A rule the contract doesn't state, which would fail ws4's correct controller.
+
+### Task 5a: ACCEPTED at 4fafdf2, round 1 (2026-12-21)
+- Verifier: Shared 81 of 81 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 19 planted cue faults caught, and all earlier ones.
+- Reviewer: one blocking item, a missing log line, which the manager adds here: the suite doesn't check invariant 8
+  (stopped sounds stay stopped, sounds don't overlap). The engine and player suites do.
+- Paths: nothing outside the task's list.
+- ws4's brief now asks for a stop on every one of the four causes, as the contract does.
+- Carried over to task 5c, as planted faults: a controller that measures the window from when onset was detected; one
+  that forgets its last cue after a signal loss. Neither can pass the ceiling.
+
+### Task 5b: conformance suite for NightPlanning (spec)
+
+**Goal.** `NightPlanningConformance.run { planner }`, returning `[Violation]`: gives a planner made-up days and checks the
+plan. ws4 will run it on the real one.
+
+**Criteria**
+1. Same shape as the other suites: `run(_ make: @escaping @Sendable () async throws -> any NightPlanning) async`.
+2. Rules, from the contract as it stands:
+   - `plan.ceiling`, `plan.night`: exactly as given.
+   - `plan.weights`: each finite and at least 0, and they sum to 1 if anything is cued.
+   - `plan.studied`: only subjects with a session that day are cued. `plan.signature`: each with its own signature.
+   - `plan.control`: `uncuedControl` was studied that day and is not cued.
+   - `plan.adaptation`: nothing is cued on an adaptation night.
+   - `plan.limits`: `cueInterval` is finite and above 0, `maxCueTime` finite and at least 0. Otherwise invariant 3 limits
+     nothing.
+   - `plan.deterministic`: the same inputs give the same plan.
+3. The days include no sessions, one subject, several subjects, a subject never studied, and a history with earlier nights.
+4. The suite asks for nothing the contract leaves to ws4: when to adapt, minimum minutes, which subject is the control,
+   the values of the window, interval and cap. `SimplePlanner` passes in both its modes. All 13 planted faults are caught.
+5. All Verify commands pass; no warnings; doc comments on public API; the log lists what isn't covered.
+
+**Tests.** `PlanConformanceTests.swift`. A trial suite on a scratch copy caught all 13 faults and passed both planners.
+`FakeNightPlanner` returns a fixed plan by design, so it is not expected to pass.
+**Main risk.** A rule the contract doesn't state, which would fail ws4's correct planner.
 
 ## Needs Ryan
 

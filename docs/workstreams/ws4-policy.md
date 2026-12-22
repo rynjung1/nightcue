@@ -28,6 +28,8 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
      later `.play` stays at or below `plan.ceiling` minus all reductions so far tonight; resume
      only after 5 minutes without stirring.
    - On signal loss, route change, interruption: stop. After a route change, no more cues tonight.
+   - Every stirring, signal loss, route change and interruption gets a `.stopCues` in the same call, even before
+     the first cue, after the last one, or when it repeats. Never return a `.play` beside any stop.
    - Stops for good at the cue cap or window end. Cue time is counted as cues × `cueInterval`, so
      the default cap is 180 cues. Control cues on an adaptation night count too.
 3. **Optional, do last: NightTuner.** Only useful once a tracker provides Health stages (Ryan has none). From past NightSummaries with Health stages, suggest the next window offset
@@ -40,6 +42,7 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
 - No `.play` level above the current ceiling, ever.
 - No `.play` before onset, outside the window, or closer than the interval to the previous cue.
 - Cues × `cueInterval` ≤ `maxCueTime`. Same input → same output.
+- Pass the CueControlling and NightPlanning conformance suites.
 - `.stopCues` in the same call as stirring, signal loss, route change, interruption.
 - After a route change, zero `.play` for the rest of the night.
 
