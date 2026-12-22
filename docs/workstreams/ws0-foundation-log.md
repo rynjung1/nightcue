@@ -757,6 +757,42 @@ check that reads negative infinity before its first tick; it is caught.
 
 The contract, rig comment and item 10 of the "can't check" list are updated. I know of no new gaps.
 
+#### Task 4b report (implementer), code at eee09cc
+
+**Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md and `Sources/NightcueCore/Protocols.swift` (CCR-8, comments only); CLAUDE.md
+(rule 3, on Ryan's approval in this session); `Sources/NightcueTestSupport/` AudioConformance and FakeAudio;
+ConformanceSuiteTests.swift; this log.
+
+**Ran at eee09cc**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 75 tests passed, 0 warnings, 39 s |
+| The same tests with `--sanitize=thread` | exit 0, 75 tests passed, no reports |
+| Repeat runs without four slow tests | 3 normal and 3 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+All five criteria are met, and all 83 planted faults are caught. I planted three more, all caught: a check that speeds up after
+20 s, one that falls silent after 20 s, and noise that returns when an interruption ends after a change of output.
+A check that starts a hair under -160 passes.
+
+**Details**
+- `engine.noise` also checks that an interruption or a refused `beginNight` doesn't bring the noise back after a
+  change of output, and that microphone levels still arrive.
+- Test sounds in a rig must now last 60 s or loop, because the watch takes 30 s.
+- `heard()` still has to return a level in -160...0 exactly. Only the rig's reading gets the 0.01 dB.
+
+**What the suites can't check** (item 10 changes; 4 is partly covered now)
+10. The speed is watched for 30 s, on one check with earbuds. Other checks are watched for about 1 s. After the first rise, a
+    check that stops rising goes unreported: it gets no louder, so it can't raise the ceiling.
+13. The level of the pink noise, and that it stops before `.routeChanged` is reported rather than just after.
+
+**Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
