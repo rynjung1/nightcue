@@ -36,8 +36,13 @@ private let summary = NightSummary(
         SleepStageInterval(start: time, end: time.addingTimeInterval(60), stage: .deep)
     ])
 
-/// Encodes, decodes and encodes again. Equal bytes mean nothing was lost. A renamed key is caught by
-/// `aNightLoggedEarlierStillDecodes`, not here.
+/// Compares values, not bytes: a `Set` can encode its members in a different order each time.
+private func expectEqualRoundTrip<T: Codable & Equatable>(_ value: T) throws {
+    #expect(try JSONDecoder().decode(T.self, from: JSONEncoder().encode(value)) == value)
+}
+
+/// For types that are not `Equatable` and hold no `Set`. Encodes, decodes and encodes again. Equal
+/// bytes mean nothing was lost. A renamed key is caught by `aNightLoggedEarlierStillDecodes`.
 private func expectRoundTrip<T: Codable>(_ value: T) throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
@@ -47,15 +52,15 @@ private func expectRoundTrip<T: Codable>(_ value: T) throws {
 }
 
 @Test func valueTypesSurviveACodableRoundTrip() throws {
-    try expectRoundTrip(subject)
-    try expectRoundTrip(session)
+    try expectEqualRoundTrip(subject)
+    try expectEqualRoundTrip(session)
     try expectRoundTrip(summary)
-    try expectRoundTrip([SoundSource.earbuds, .speaker(distanceMeters: 1.5)])
+    try expectEqualRoundTrip([SoundSource.earbuds, .speaker(distanceMeters: 1.5)])
     try expectRoundTrip(
         MicLevelSample(time: time, rms: DBFS(value: -60), cuePlaying: true))
     try expectRoundTrip(
         SleepEstimate(time: time, sleepOnset: nil, pDeep: 0.4, stirring: false, signalOK: true))
-    try expectRoundTrip(SelfCheckScore(subjectID: subjectID, date: time, score: 0.8))
+    try expectEqualRoundTrip(SelfCheckScore(subjectID: subjectID, date: time, score: 0.8))
 }
 
 @Test func decodedNightKeepsItsValues() throws {
