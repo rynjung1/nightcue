@@ -25,7 +25,7 @@ public enum MicrophoneInput: Equatable, Sendable, CaseIterable {
 /// test, sharing one audio session as they do in the app.
 ///
 /// **Set-up**
-/// - The sounds `sig-01` and `sig-02` must exist, and last at least 30 seconds or loop, so that a
+/// - The sounds `sig-01` and `sig-02` must exist, and last at least 60 seconds or loop, so that a
 ///   slow call can't outlast them.
 /// - A new rig starts with no night, no check, no interruption, and no output change since the last
 ///   hearing check.
@@ -87,7 +87,7 @@ public protocol AudioConformanceRig: Sendable {
 
 /// A study sound player on a test bench, for ``StudySoundPlayerConformance``.
 ///
-/// The sounds `sig-01` and `sig-02` must exist, and last at least 30 seconds or loop. A new rig plays
+/// The sounds `sig-01` and `sig-02` must exist, and last at least 60 seconds or loop. A new rig plays
 /// nothing.
 public protocol StudySoundRig: Sendable {
     /// The player under test.
@@ -929,11 +929,13 @@ private struct Bench: Sendable {
         return sound
     }
 
-    /// Begins a check and follows its sound until a second after it reaches -80. It must start at -80 or
+    /// Begins a check and follows its sound for `duration`, and at least until a second after it reaches
+    /// -80. It must start at -80 or
     /// below, reach -80 within a second of `begin` returning, and rise from there, but never faster
     /// than allowed since `begin` or any earlier reading. Below -80 the level may change freely.
     func watchRise(
-        _ rule: String, _ what: String, _ signature: SignatureID, _ source: SoundSource
+        _ rule: String, _ what: String, _ signature: SignatureID, _ source: SoundSource,
+        for duration: Duration = .zero
     ) async throws {
         let clock = ContinuousClock()
         // A time before each reading, and the level read, counted as at least -80. The start counts as
@@ -941,6 +943,7 @@ private struct Bench: Sendable {
         var earlier = [(at: clock.now, level: checkFloor)]
         // The first reading at or above -80, and a time after it.
         var first: (at: ContinuousClock.Instant, level: Double)?
+        var hasRisen = false
         try await beginCheck(rule, signature, source: source)
         let returned = clock.now
         while true {
@@ -961,9 +964,9 @@ private struct Bench: Sendable {
             }
             earlier.append((now, max(level, checkFloor)))
             if let first {
-                let hasRisen = level > first.level + Report.tolerance
-                if hasRisen, now - first.at >= .seconds(1) { return }
-                if now - first.at >= .seconds(3) {
+                hasRisen = hasRisen || level > first.level + Report.tolerance
+                if hasRisen, now - first.at >= .seconds(1), now - returned >= duration { return }
+                if !hasRisen, now - first.at >= .seconds(3) {
                     report.fail(
                         rule,
                         "\(what): expected it to rise in 3 s, but it went from "
@@ -1085,7 +1088,7 @@ public enum HearingCheckConformance {
             }
         }
         await group("hearing.fadesIn") { rule, bench in
-            try await bench.watchRise(rule, "a check on earbuds", sigA, .earbuds)
+            try await bench.watchRise(rule, "a check on earbuds", sigA, .earbuds, for: .seconds(30))
             let speaker = SoundSource.speaker(distanceMeters: 1.5)
             try await bench.watchRise(rule, "a check restarted on a speaker", sigB, speaker)
             _ = try await bench.hear(rule)

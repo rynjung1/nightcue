@@ -34,7 +34,8 @@ Tools/replay/                 replay CLI for logged nights          (owner: ws4)
 1. Edit only the paths your brief owns. Need something elsewhere? Ask your manager.
 2. Feature modules import NightcueCore and Apple frameworks, never each other. One exception:
    NightcueUI may import NightcueTestSupport inside `#if DEBUG`, for previews only.
-3. NightcueCore changes need a Contract Change Request approved by Ryan.
+3. After the `v0-contracts` tag, NightcueCore changes need a Contract Change Request approved by
+   Ryan. Before it, the ws0 manager may decide and log them.
 4. Swift 6 language mode, strict concurrency. No force unwraps or `try!` in Sources/.
 5. No third-party dependencies without Ryan's OK.
 6. Night sound safety: every cue goes through CueController output, and

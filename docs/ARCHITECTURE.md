@@ -72,10 +72,11 @@ so it is tested on the simulator.
 2. NightAudioEngine clamps every cue to its own ceiling. That starts at the value given in
    `beginNight`, and `lowerCeiling` can only lower it during the night. `beginNight` is refused
    while a night is in progress, so a restart can't raise it.
-3. On any audio route change (earbuds disconnect) the engine stops all cues immediately, before
-   reporting the event, and refuses new ones for the rest of the night. An interruption does the
-   same until it ends. A stopped cue never resumes, and a new cue replaces one that is still
-   sounding, so two cues can't add up to more than the ceiling.
+3. On any audio route change (earbuds disconnect) the engine stops all cues and the pink noise
+   immediately, before reporting the event. For the rest of the night it refuses new cues and the
+   noise stays off. An interruption also stops cues, and blocks new ones until it ends. A stopped
+   cue never resumes, and a new cue replaces one that is still sounding, so two cues can't add up
+   to more than the ceiling.
 4. Ceiling comes from tonight's hearing check, never from a stored or default value. Every
    `beginNight` needs a new hearing check: the coordinator never ends and restarts a night with the
    old ceiling. If the output device has changed since the last completed check, the engine itself

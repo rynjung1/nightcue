@@ -20,7 +20,7 @@ private enum AudioFault: CaseIterable {
     case startsDespiteAnError, closesStreamsWhenACheckIsNeeded
     case notificationCancelsTheCheck, keepsTheOldCheckSound, hearsTooQuietly
     case jumpsUp, startsLoudOnASpeaker, nextCheckStartsWhereTheLastEnded
-    case staysAtTheFloor, startsAtNegativeInfinity
+    case staysAtTheFloor, startsAtNegativeInfinity, speedsUpLate, fallsSilentLate
 
     var rule: String? {
         switch self {
@@ -41,7 +41,7 @@ private enum AudioFault: CaseIterable {
         case .notificationCancelsTheCheck: "hearing.ignoresRouteNotifications"
         case .hearsTooQuietly: "hearing.level"
         case .jumpsUp, .startsLoudOnASpeaker, .nextCheckStartsWhereTheLastEnded,
-            .staysAtTheFloor, .startsAtNegativeInfinity:
+            .staysAtTheFloor, .startsAtNegativeInfinity, .speedsUpLate, .fallsSilentLate:
             "hearing.fadesIn"
         }
     }
@@ -175,12 +175,18 @@ private actor VariantRig: AudioConformanceRig {
         let seconds = (ContinuousClock.now - checkBeganAt) / .seconds(1)
         if fault == .staysAtTheFloor { return level(seconds < 0.15 ? -160 : -80) }
         if fault == .startsAtNegativeInfinity, seconds < 0.15 { return level(-.infinity) }
+        if fault == .speedsUpLate {
+            return level(min(-80 + 2 * seconds + max(0, 8 * (seconds - 20)), 0))
+        }
         let jump = fault == .jumpsUp && seconds > 0.5 ? 6.0 : 0
         return level(min(checkStart + jump + (10 * seconds).rounded(.down) / 2, 0))
     }
     private func checkEnded(at level: DBFS) { lastHeard = level }
     func soundingHearingCheck() async -> SoundingSound? {
         guard var sound = check.sounding else { return nil }
+        if fault == .fallsSilentLate, ContinuousClock.now - checkBeganAt > .seconds(20) {
+            return nil
+        }
         sound.level = risenLevel()
         if fault == .keepsTheOldCheckSound, let firstCheckSound {
             sound.signature = firstCheckSound
@@ -531,9 +537,10 @@ private struct HangingRig: AudioConformanceRig {
 @Test(.timeLimit(.minutes(1))) func aCallThatNeverReturnsIsReportedAndLeftBehind() async {
     let clock = ContinuousClock()
     let began = clock.now
-    let found = await SubjectStoreConformance.run { HangingStore() }
+    async let store = SubjectStoreConformance.run { HangingStore() }
+    async let check = HearingCheckConformance.run { HangingRig() }
+    let (found, hearing) = await (store, check)
     #expect(found.map(\.rule) == ["subject.deleteAll"])
-    let hearing = await HearingCheckConformance.run { HangingRig() }
     #expect(hearing.map(\.rule) == ["hearing.stops", "hearing.routeCancels"])
-    #expect(clock.now - began < .seconds(20))
+    #expect(clock.now - began < .seconds(55))
 }
