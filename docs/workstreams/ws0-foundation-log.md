@@ -870,6 +870,16 @@ after each cue passes.
 3. The engine's half of invariants 1, 4 and 7, which the engine suite checks.
 4. An onset that is revised or lost during the night, a plan with nothing to cue, and a plan with invalid values.
 
+#### Task 5b plan (implementer)
+
+- New file `PlanConformance.swift`. One planner plans every made-up day twice, and a second planner plans them once. All
+  three plans for a day must match, and the first is checked field by field.
+- Most days have a recent history and sessions of 25 minutes or more, because ws4's planner adapts on the first night and
+  skips short study. Otherwise its plans would cue nothing and the suite would prove little.
+- My own tests in `PlanSuiteTests.swift`: a correct planner close to ws4's brief, and faults the 13 don't reach.
+- **What could go wrong.** Rules the contract doesn't state. A planner that always adapts must pass, so the suite can't
+  require any cueing.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
