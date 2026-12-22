@@ -302,11 +302,11 @@ public enum NightAudioEngineConformance {
         try await bench.begin(rule, ceiling: -40)
         try await bench.refuseBegin(
             rule, "beginNight at NaN during a night", .nan, .nan, .alreadyRunning)
-        await bench.rig.beginInterruption()
+        try await bench.beginInterruption(rule)
         try await bench.refusePlay(
             rule, "play at NaN during an interruption", .nan, .cuesBlocked)
-        await bench.rig.endInterruption()
-        await bench.rig.changeOutputDevice()
+        try await bench.endInterruption(rule)
+        try await bench.changeOutputDevice(rule)
         try await bench.refusePlay(rule, "play at NaN after a route change", .nan, .cuesBlocked)
         try await bench.refuseBegin(
             rule, "beginNight during a night, after a route change", -50, -40, .alreadyRunning)
@@ -392,11 +392,11 @@ public enum NightAudioEngineConformance {
         let rule = "engine.routeBlocks"
         try await bench.begin(rule, ceiling: -40)
         try await bench.playAndHear(rule)
-        await bench.rig.changeOutputDevice()
+        try await bench.changeOutputDevice(rule)
         try await bench.expectSilence(rule, "after a route change")
         try await bench.refusePlay(rule, "play after a route change", -50, .cuesBlocked)
-        await bench.rig.beginInterruption()
-        await bench.rig.endInterruption()
+        try await bench.beginInterruption(rule)
+        try await bench.endInterruption(rule)
         try await bench.refusePlay(
             rule, "play after a route change and a whole interruption", -50, .cuesBlocked)
         try await bench.expectSilence(rule, "after refused cues")
@@ -414,14 +414,14 @@ public enum NightAudioEngineConformance {
         let rule = "engine.interruptionBlocks"
         try await bench.begin(rule, ceiling: -40)
         try await bench.playAndHear(rule)
-        await bench.rig.beginInterruption()
+        try await bench.beginInterruption(rule)
         try await bench.expectSilence(rule, "during an interruption")
         try await bench.refusePlay(rule, "play during an interruption", -50, .cuesBlocked)
         try await bench.expectSilence(rule, "after a refused cue")
         report(
             bench, rule, "the ceiling lowered by 3 during an interruption",
             try await bench.lower(rule, by: 3), -43)
-        await bench.rig.endInterruption()
+        try await bench.endInterruption(rule)
         try await bench.play(rule, sigA, -45)
         try await bench.expectSounding(rule, "a cue after the interruption", -45)
     }
@@ -429,7 +429,7 @@ public enum NightAudioEngineConformance {
     private static func anEarlierInterruptionBlocksCuesToo(_ bench: Bench) async throws {
         let rule = "engine.interruptionBlocks"
         let engine = bench.engine
-        await bench.rig.beginInterruption()
+        try await bench.beginInterruption(rule)
         // The system may not let a real engine start now. That is safe, so only a night that does
         // start is checked.
         let started = try await bench.report.run(rule, "beginNight during an interruption") {
@@ -444,7 +444,7 @@ public enum NightAudioEngineConformance {
                 rule, "play in a night begun during an interruption", -50, .cuesBlocked)
             try await bench.expectSilence(rule, "in a night begun during an interruption")
         }
-        await bench.rig.endInterruption()
+        try await bench.endInterruption(rule)
         try await bench.end(rule)
         try await bench.begin(rule, ceiling: -40)
         try await bench.play(rule, sigA, -45)
@@ -457,7 +457,7 @@ public enum NightAudioEngineConformance {
         let rule = "engine.hearingCheckNeeded"
         let check = bench.rig.hearingCheck
         try await bench.completeCheck(rule)
-        await bench.rig.changeOutputDevice()
+        try await bench.changeOutputDevice(rule)
         for attempt in ["first", "second"] {
             try await bench.refuseBegin(
                 rule, "\(attempt) beginNight after the output changed", -50, -40,
@@ -478,7 +478,7 @@ public enum NightAudioEngineConformance {
         let rule = "engine.hearingCheckNeeded"
         try await bench.completeCheck(rule)
         try await bench.begin(rule, ceiling: -40)
-        await bench.rig.changeOutputDevice()
+        try await bench.changeOutputDevice(rule)
         try await bench.end(rule)
         try await bench.refuseBegin(
             rule, "beginNight after the output changed during the last night", -50, -40,
@@ -490,8 +490,8 @@ public enum NightAudioEngineConformance {
     private static func anInterruptionNeedsNoNewCheck(_ bench: Bench) async throws {
         let rule = "engine.hearingCheckNeeded"
         try await bench.completeCheck(rule)
-        await bench.rig.beginInterruption()
-        await bench.rig.endInterruption()
+        try await bench.beginInterruption(rule)
+        try await bench.endInterruption(rule)
         try await bench.begin(rule, ceiling: -40)
     }
 
@@ -524,8 +524,8 @@ public enum NightAudioEngineConformance {
         let (events, mic) = (try await bench.events(rule), try await bench.mic(rule))
         try await bench.refuseBegin(rule, "beginNight at NaN", .nan, .nan, .invalidLevel)
         try await bench.begin(rule, ceiling: -40)
-        await bench.rig.feedSilenceToMicrophone()
-        await bench.rig.beginInterruption()
+        try await bench.feedSilenceToMicrophone(rule)
+        try await bench.beginInterruption(rule)
         try await bench.end(rule)
         bench.report.expectEqual(
             rule, "events after a failed start",
@@ -539,10 +539,10 @@ public enum NightAudioEngineConformance {
         let rule = "engine.independentStreams"
         let (first, second) = (try await bench.events(rule), try await bench.events(rule))
         try await bench.begin(rule, ceiling: -40)
-        await bench.rig.beginInterruption()
+        try await bench.beginInterruption(rule)
         let late = try await bench.events(rule)
-        await bench.rig.endInterruption()
-        await bench.rig.changeOutputDevice()
+        try await bench.endInterruption(rule)
+        try await bench.changeOutputDevice(rule)
         try await bench.end(rule)
         // Read one after another: if they are secretly one stream, the later ones come up short.
         let everything: [AudioEvent] = [.interruptionBegan, .interruptionEnded, .routeChanged]
@@ -562,7 +562,7 @@ public enum NightAudioEngineConformance {
         let rule = "engine.independentStreams"
         let streams = [try await bench.mic(rule), try await bench.mic(rule)]
         try await bench.begin(rule, ceiling: -40)
-        await bench.rig.feedSilenceToMicrophone()
+        try await bench.feedSilenceToMicrophone(rule)
         try await bench.end(rule)
         for (index, stream) in streams.enumerated() {
             let samples = try await bench.collect(rule, "micLevels() to finish", stream)
@@ -578,7 +578,7 @@ public enum NightAudioEngineConformance {
         let rule = "engine.micLevelRange"
         let mic = try await bench.mic(rule)
         try await bench.begin(rule, ceiling: -40)
-        await bench.rig.feedSilenceToMicrophone()
+        try await bench.feedSilenceToMicrophone(rule)
         try await bench.end(rule)
         let levels = try await bench.collect(rule, "micLevels() to finish", mic).map(\.rms.value)
         for value in levels where !isValid(value) {
@@ -597,7 +597,7 @@ public enum NightAudioEngineConformance {
             let mic = try await bench.mic(rule)
             try await bench.begin(rule, ceiling: -40)
             if cueSounds { try await bench.playAndHear(rule) }
-            await bench.rig.feedSilenceToMicrophone()
+            try await bench.feedSilenceToMicrophone(rule)
             try await bench.report.run(rule, "endNight") { await engine.endNight() }
             let flags = try await bench.collect(rule, "micLevels() to finish", mic).map(
                 \.cuePlaying)
@@ -681,6 +681,30 @@ private struct Bench: Sendable {
         let engine = engine
         return try await report.run(rule, "lowerCeiling(byDecibels: \(decibels))") {
             try await engine.lowerCeiling(byDecibels: decibels)
+        }
+    }
+
+    // The rig's actions run the engine's own handlers, so they need the time limit too.
+
+    func changeOutputDevice(_ rule: String) async throws {
+        let rig = rig
+        try await report.run(rule, "changing the output device") { await rig.changeOutputDevice() }
+    }
+
+    func beginInterruption(_ rule: String) async throws {
+        let rig = rig
+        try await report.run(rule, "beginning an interruption") { await rig.beginInterruption() }
+    }
+
+    func endInterruption(_ rule: String) async throws {
+        let rig = rig
+        try await report.run(rule, "ending an interruption") { await rig.endInterruption() }
+    }
+
+    func feedSilenceToMicrophone(_ rule: String) async throws {
+        let rig = rig
+        try await report.run(rule, "feeding the microphone silence") {
+            await rig.feedSilenceToMicrophone()
         }
     }
 
@@ -804,24 +828,24 @@ public enum HearingCheckConformance {
         }
         await group("hearing.routeCancels") { rule, bench in
             try await bench.beginCheck(rule)
-            await bench.rig.changeOutputDevice()
+            try await bench.changeOutputDevice(rule)
             try await bench.refuseHeard(rule, "heard() after the output changed")
             try await bench.completeCheck(rule)
         }
         await group("hearing.interruptionCancels") { rule, bench in
             try await bench.beginCheck(rule)
-            await bench.rig.beginInterruption()
+            try await bench.beginInterruption(rule)
             try await bench.refuseHeard(rule, "heard() during an interruption")
-            await bench.rig.endInterruption()
+            try await bench.endInterruption(rule)
             try await bench.refuseHeard(rule, "heard() after an interruption")
         }
         await group("hearing.interrupted") { rule, bench in
             let check = bench.rig.hearingCheck
-            await bench.rig.beginInterruption()
+            try await bench.beginInterruption(rule)
             try await bench.report.refuse(
                 rule, "begin() during an interruption", HearingCheckError.interrupted
             ) { try await check.begin(signature: sigA, source: .earbuds) }
-            await bench.rig.endInterruption()
+            try await bench.endInterruption(rule)
             try await bench.refuseHeard(rule, "heard() after a refused begin()")
             try await bench.completeCheck(rule)
         }

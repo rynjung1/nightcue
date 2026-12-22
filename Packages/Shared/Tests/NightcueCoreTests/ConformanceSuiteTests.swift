@@ -338,9 +338,23 @@ private struct HangingStore: SubjectStore {
     func all() async throws -> [Subject] { try await base.all() }
     func save(_ subject: Subject) async throws { try await base.save(subject) }
     func delete(_ id: SubjectID) async throws { try await base.delete(id) }
-    func deleteAll() async throws {
-        await Task.detached { try? await Task.sleep(for: .seconds(3_600)) }.value
-    }
+    func deleteAll() async throws { await hang() }
+}
+
+private func hang() async {
+    await Task.detached { try? await Task.sleep(for: .seconds(3_600)) }.value
+}
+
+/// An engine that deadlocks when the output changes.
+private struct HangingRig: AudioConformanceRig {
+    let base = FakeAudioRig()
+    var engine: any NightAudioEngine { base.engine }
+    var hearingCheck: any HearingCheck { base.hearingCheck }
+    func soundingCueLevel() async -> DBFS? { await base.soundingCueLevel() }
+    func changeOutputDevice() async { await hang() }
+    func beginInterruption() async { await base.beginInterruption() }
+    func endInterruption() async { await base.endInterruption() }
+    func feedSilenceToMicrophone() async { await base.feedSilenceToMicrophone() }
 }
 
 @Test(.timeLimit(.minutes(1))) func aCallThatNeverReturnsIsReportedAndLeftBehind() async {
@@ -348,5 +362,7 @@ private struct HangingStore: SubjectStore {
     let began = clock.now
     let found = await SubjectStoreConformance.run { HangingStore() }
     #expect(found.map(\.rule) == ["subject.deleteAll"])
+    let hearing = await HearingCheckConformance.run { HangingRig() }
+    #expect(hearing.map(\.rule) == ["hearing.routeCancels"])
     #expect(clock.now - began < .seconds(20))
 }
