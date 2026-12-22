@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 3b accepted. Task 4 is with the implementer.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 4b accepted. Task 5a is with the implementer.
 
 ## Tasks
 
@@ -12,8 +12,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 3b accepted. Ta
 | 3 | CCR-3, FakeClock and a scriptable, call-recording fake per protocol | accepted at a56b976 |
 | 3b | CCR-4 (output changed since the hearing check) and two stricter fakes | accepted at 9ee0347 |
 | 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | accepted at 13e7e99 (round 5) |
-| 4b | Hearing check watched for 30 s; pink noise stops on a change of output (CCR-8) | changes requested at 729ad45 (round 1) |
-| 5a | Conformance suite: CueControlling | tests ready, waits for 4b |
+| 4b | Hearing check watched for 30 s; pink noise stops on a change of output (CCR-8) | accepted at a445621 (round 2) |
+| 5a | Conformance suite: CueControlling | sent |
 | 5b | Conformance suite: NightPlanning | proposed |
 | 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider | proposed |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | proposed |
@@ -1090,6 +1090,33 @@ The manager tried the tests against a trial suite on a scratch copy: all 83 faul
 **Not asked for, known gaps.** Noise that stops just after `.routeChanged` is reported; noise left on by a `beginNight`
 that throws with no night in progress; the noise test runs a hearing check during a night, which the contract
 allows but doesn't say outright.
+
+### Task 4b: ACCEPTED at a445621, round 2 (2026-12-21)
+- Verifier: Shared 75 of 75 and 0 of 20 repeats failed (4 lanes at once); 3 clean thread sanitizer runs; Features 8 of 8;
+  scripts 15 of 15 and 4 of 4; import check and strict lint exit 0. All 83 planted faults caught.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- Carried over to task 5c: a second change of output in a night without a call.
+
+### Task 5a: conformance suite for CueControlling (spec)
+
+**Goal.** `CueControllingConformance.run { plan in controller }`, returning `[Violation]`: feeds made-up nights to a
+controller and checks the invariants in docs/CONTRACTS.md. ws4 will run it on the real one.
+
+**Criteria**
+1. Same shape as the other suites: `run(_ make: @escaping @Sendable (NightPlan) async throws -> any CueControlling) async`.
+2. Rules, each from an invariant as it stands: `cue.ceiling` (1, counting every `.lowerCeiling` so far, also earlier in
+   the same array), `cue.window` (2), `cue.interval` and `cue.cap` (3), `cue.stops` (4: a stop in the same call for each of the
+   four causes, and never a `.play` beside it), `cue.lowering` (4), `cue.signature` (5), `cue.deterministic` (6), `cue.level` (7).
+   `cue.plays`: a long, calm night with `pDeep` 1 has at least one cue, or the other rules prove nothing.
+3. The nights include an adaptation night, one where the cap comes first and one where the window ends first, each of the
+   four causes for a stop, and estimates closer together than half the interval.
+4. `FakeCueController(plan:)` and `CautiousController` pass. A controller may wait minutes before cueing, cue
+   less often or more quietly than allowed, and lower the ceiling. All 19 planted faults are caught.
+5. All Verify commands pass; no warnings; doc comments on public API; the log lists any invariant not covered.
+
+**Tests.** `CueConformanceTests.swift`. A trial suite on a scratch copy caught all 19 faults and passed both controllers.
+**Out of scope.** ws4's own rules (deep sleep thresholds, silence for the rest of the night after a route change, D30).
+**Main risk.** A rule the contract doesn't state, which would fail ws4's correct controller.
 
 ## Needs Ryan
 
