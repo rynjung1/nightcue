@@ -26,15 +26,18 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    10 ms fades to avoid clicks, mic tap → `micLevels()` with `cuePlaying` set when a cue overlaps.
    Clamp every cue to the current ceiling. `lowerCeiling(byDecibels:)` lowers it at once, including
    for a cue already sounding; a negative or non-finite value throws and changes nothing. Only the
-   next `beginNight` can set a higher ceiling. On route change or interruption: stop cues first, then emit the
+   next night's `beginNight` can set a higher ceiling; during a night it throws. Levels that are NaN,
+   infinite or above 0 are refused, and digital silence is reported as -160 dBFS. On route change or interruption: stop cues first, then emit the
    event. Handle media services reset.
-5. **HearingCheck:** slow fade-in from silence; `heard()` returns the level; works for earbuds and speaker.
+5. **HearingCheck:** slow fade-in from silence; `heard()` returns the level, or throws if
+   no check is running; works for earbuds and speaker.
 6. **Starting level guess** for each SoundSource (about 6 dB more per doubling of distance) used
    only to start the hearing check ramp, never as the ceiling.
 
 ## Acceptance criteria
 - Pass the NightAudioEngine, StudySoundPlayer, HearingCheck conformance suites.
-- Unit tests for dBFS ↔ linear gain conversion and clamping, including values above 0 dBFS and NaN.
+- Unit tests for dBFS ↔ linear gain conversion and clamping, and for refusing NaN, infinite and
+  above-0 levels.
 - Tests prove the ceiling never rises during a night: negative, NaN and infinite reductions throw
   and leave it unchanged, and a cue already sounding drops to the new ceiling.
 - A test proves `play` above the ceiling plays at the ceiling, and a route-change event stops cues

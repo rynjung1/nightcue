@@ -1,13 +1,14 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Task 1 accepted. Task 2 is with the implementer.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 and 2 accepted. Task 2b is with the implementer.
 
 ## Tasks
 
 | # | Task | Status |
 | --- | --- | --- |
 | 1 | Both packages with all targets and test targets, format config, make-simulators.sh, sideways-import check | accepted at a03fcd1 |
-| 2 | NightcueCore: docs/CONTRACTS.md as code, with approved fixes from CCR-1 | sent |
+| 2 | NightcueCore: docs/CONTRACTS.md as code, with approved fixes from CCR-1 | accepted at cf6c9d2 |
+| 2b | CCR-2 in the contracts, and the preview import rule | sent |
 | 3 | FakeClock and a scriptable, call-recording fake per protocol | proposed |
 | 4 | Conformance suites: 3 stores, StudySoundPlayer, NightAudioEngine, HearingCheck | proposed |
 | 5 | Conformance suites: SleepSignalSource, SleepHistoryProvider, NightPlanning, CueControlling | proposed |
@@ -179,6 +180,32 @@ placeholders removed; this log.
 
 Q6 (loudness of silence) is still open, so the `DBFS` comment doesn't mention it.
 
+### Task 2b: CCR-2 and the preview import rule
+
+**Goal.** The contracts say what happens in every case CCR-2 covers, and fakes can't leak out of previews.
+
+**Acceptance criteria**
+1. docs/CONTRACTS.md and NightcueCore carry all of CCR-2, parts A to F: the declarations, and the
+   behaviour as doc comments on the member it concerns. Document and code still match.
+2. The loudness rule, and the rule that `beginNight` can't restart a night, are also in the
+   document's invariants.
+3. docs/ARCHITECTURE.md safety layer 2 says `beginNight` is refused during a night.
+4. NightcueUI depends on NightcueCore and NightcueTestSupport. The other feature modules still depend
+   only on NightcueCore.
+5. `check-imports.sh` rejects `import NightcueTestSupport` in Sources of every feature module and
+   NightcuePolicy, except in NightcueUI inside the active branch of exactly `#if DEBUG`. Nested
+   conditions inside that branch are fine. `#else`, `#elseif`, `#if !DEBUG` and `#if DEBUG || X` are not.
+6. All Verify commands and all acceptance tests pass, with zero warnings in Shared.
+
+**Acceptance tests.** `ContractsTests.swift`, `test_task1_packages.py` and `test_task2_contracts.py`, all
+updated for this task.
+
+**Paths.** As task 2, plus `Packages/Features/Package.swift` and `scripts/check-imports.sh`.
+
+**Out of scope.** Fakes, conformance suites, validation inside `DBFS`, previews, CLAUDE.md.
+
+**Main risk.** The import check misreads nested `#if` blocks and lets a fake into a Release build.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
@@ -204,6 +231,20 @@ Q6 (loudness of silence) is still open, so the `DBFS` comment doesn't mention it
 - **D10. CI runs `check-imports.sh` and the acceptance scripts** (task 7). The implementer showed that
   an undeclared sideways import builds when the other module is already built. Rejected: running
   the check only by hand.
+- **D11. Preview rule** (Ryan, 2026-12-21; closes Q5). NightcueUI may depend on NightcueTestSupport, but the
+  import and every preview that uses a fake sit inside `#if DEBUG`. `check-imports.sh` rejects any
+  other use there and any use in the other feature modules (task 2b). Task 6 checks that a Release
+  build has no fakes. Rejected: a separate previews target, which would widen view access.
+- **D12. Loudness rule** (Ryan, 2026-12-21; closes Q6). Always finite and at most 0; digital silence is -160;
+  NaN and anything above 0 are rejected. Text and checks are in CCR-2 part A. Rejected: clamping
+  inside `DBFS`, which would hide bad values.
+- **D13. Manager decides more alone** (Ryan, 2026-12-21). The manager decides and logs technical details, safety
+  tightenings, test design, and contract gaps before the freeze, if they don't change behaviour
+  Ryan asked for. Still Ryan's: changing or removing something he decided, privacy or data in the
+  repo, money or accounts, third-party dependencies, contract changes after the freeze, and
+  two-round disagreements. Non-urgent questions wait for one batch at the freeze.
+- **D14. CCR-2 parts B to F adopted** by the manager under D13. They fill gaps or tighten safety,
+  and change nothing Ryan asked for. Reasons and rejected alternatives are in CCR-2.
 
 ## Reviews
 
@@ -218,25 +259,19 @@ Q6 (loudness of silence) is still open, so the `DBFS` comment doesn't mention it
 - Implementer's gap 2 (feature sources can import NightcueTestSupport) waits on Q5, planned for
   task 3. Gap 3 is settled by D9.
 
+### Task 2: ACCEPTED at cf6c9d2 (2026-12-21)
+- Verifier: Shared 13 of 13, Features 8 of 8, task 1 script 12 of 12, task 2 script 4 of 4, import check and
+  strict lint exit 0. Xcode hides warnings from Shared in the Features build, so the manager also
+  built Shared directly for the iOS simulator: no warnings.
+- Reviewer: PASS. Its two wording points became CCR-2 part F. Its missing test, a fixed JSON night
+  that must still decode, is now in ContractsTests.swift.
+- Paths: nothing outside the task's list.
+- Most likely remaining fault, a contract note lost or changed in the code comments: compared every
+  trailing note with the sources; none missing.
+
 ## Needs Ryan
 
-- Q5 (needed before the ws5 pair starts): ws5's brief wants previews that run on fakes, but ws0's brief lets NightcueUI
-  depend only on NightcueCore. Task 1 follows the stricter rule for now.
-  - Ryan's lean: NightcueUI may depend on NightcueTestSupport for previews only.
-  - Manager's recommendation: agree, with a guard. The import and every preview that uses a fake sit
-    inside `#if DEBUG`; `check-imports.sh` rejects any other use in NightcueUI and any use in the other
-    feature modules; task 6 checks that a Release app build contains no fakes. The guard matters
-    because the package dependency itself is not limited to previews, and a fake engine or store in
-    the real app would fail silently.
-  - Rejected: a separate previews target. It keeps fakes out by structure, but moves previews away
-    from their views and forces view access to widen beyond `internal`.
-  - If approved: added to task 3, with the ws0 and ws5 briefs and CLAUDE.md rule 2 updated to match.
-
-- Q6 (needed before the freeze): what is the loudness of pure silence? `20 * log10(0)` is minus infinity, and
-  JSONEncoder throws on it (tested), so one silent mic window could stop a night's levels from
-  being saved. Manager's recommendation: add "always finite; digital silence is -160" to the
-  `DBFS` comment, with a conformance check on `micLevels()`. Rejected: clamping inside `DBFS`, which
-  would hide bad values from the safety checks.
+Nothing open. Non-urgent questions are batched here for the freeze.
 
 ## Contract Change Requests
 
@@ -294,3 +329,67 @@ because a self-check can happen on a day with no logged night.
 
 **Follow-up:** the ws1, ws2, ws4 and ws5 briefs are updated. Task 2 updates docs/CONTRACTS.md, the
 safety layers in docs/ARCHITECTURE.md and the code together.
+
+### CCR-2: close the behaviour gaps before the freeze
+
+Part A is Ryan's rule (D12). Parts B to F were decided by the manager under D13. Sources:
+the implementer's task 2 report (gaps 1 to 7) and the manager's review.
+
+**A. Loudness (approved).** `DBFS` comment: "Finite and in -160...0. 0 is full scale; digital silence is
+-160." `DBFS` stays a plain value, so the boundaries do the rejecting:
+- `beginNight` throws `.invalidLevel` for a bad ceiling or noise level and does not start.
+- `play` throws `.invalidLevel` for NaN, infinite or above 0, and plays nothing. A valid level above the
+  ceiling is still clamped, not rejected.
+- `lowerCeiling` stops at -160.
+- Conformance suites check every level from `micLevels()`, `heard()` and `.play`.
+
+**B. No way to raise the ceiling by restarting.** `beginNight` during a night throws `.alreadyRunning` and
+changes nothing. `play` with no night in progress throws `.notRunning`.
+
+```swift
+// added to NightAudioError
+case alreadyRunning                    // beginNight during a night
+case invalidLevel                      // NaN, infinite or above 0
+```
+
+**C. The hearing check cannot invent a ceiling.** `heard()` becomes throwing. It throws `.notRunning` if no
+check is in progress, including after `cancel()` or a second tap.
+
+```swift
+public enum HearingCheckError: Error, Equatable, Sendable {
+    case notRunning                    // no check in progress
+}
+func heard() async throws -> DBFS      // was: async -> DBFS
+```
+
+Rejected: returning an optional, because `heard() ?? someDefault` is easy to write and breaks
+safety layer 4 (never a default ceiling).
+
+**D. Audio streams.** Each call to `events()` or `micLevels()` returns its own stream, carrying values from
+that moment on. Calling before `beginNight` is allowed, so no early event is missed. Streams finish
+at `endNight`. Rejected: one shared stream, where two readers would each see only some events.
+
+**E. Stores.**
+- Ranges include `from` and exclude `to`. Sessions count by start, scores by date, and sleep stages by
+  overlap, returned uncut.
+- Sessions, scores, stages and nights come back oldest first. `nights(last:)` is the latest `count`,
+  oldest first. `SubjectStore.all()` has no promised order.
+- `delete` with an unknown id does nothing. `finish` and `assign` with an unknown session throw
+  `StoreError.notFound`.
+- `finish` on an ended session replaces its end time. ws1 needs this to correct sessions over 2 hours.
+- Saving a subject with the same id, or a night with the same `plan.night`, replaces the old one.
+
+```swift
+public enum StoreError: Error, Equatable, Sendable {
+    case notFound                      // no session with that id
+}
+```
+
+Rejected: silently ignoring an unknown session, because lost study minutes would go unnoticed.
+
+**F. Wording the task 2 reviewer flagged.**
+- `SelfCheckScore.date` is the start of the local day of the self-check, so "same date" means the
+  same day. Rejected: the exact moment, where a second entry that day would never replace the first.
+- `NightPlan.ceiling` comment adds: "The night's starting ceiling; `lowerCeiling` can only reduce it."
+
+**Affects:** ws1 (E, F), ws2 (A to D), ws3 (A, stage ranges), ws4 (A), ws5 (C, F) and the ws0 coordinator (B, C, D).

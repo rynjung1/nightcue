@@ -60,7 +60,8 @@ class Manifests(unittest.TestCase):
         self.assertEqual(shared["NightcuePolicy"], {"NightcueCore"})
         features = dependencies("Features")
         for module in FEATURES:
-            self.assertEqual(features[module], {"NightcueCore"}, module)
+            previews = {"NightcueTestSupport"} if module == "NightcueUI" else set()
+            self.assertEqual(features[module], {"NightcueCore"} | previews, module)
 
     def test_every_module_has_unit_and_acceptance_targets(self):
         for package, modules in (
@@ -137,6 +138,42 @@ class ImportCheck(unittest.TestCase):
         for module in ("NightcueCore", "NightcueTestSupport", "NightcuePolicy"):
             for framework in ("AVFoundation", "SwiftUI", "HealthKit"):
                 self.assert_rejected("Shared", module, f"import {framework}")
+
+    def test_fakes_are_rejected_outside_debug_previews(self):
+        fake = "import NightcueTestSupport"
+        for module in FEATURES:
+            self.assert_rejected("Features", module, fake)
+            if module != "NightcueUI":
+                self.assert_rejected("Features", module, f"#if DEBUG\n{fake}\n#endif")
+        self.assert_rejected("Shared", "NightcuePolicy", f"#if DEBUG\n{fake}\n#endif")
+        for text in (
+            f"#if DEBUG\n#endif\n{fake}",
+            f"#if DEBUG\n#else\n{fake}\n#endif",
+            f"#if DEBUG\n#elseif os(iOS)\n{fake}\n#endif",
+            f"#if os(iOS)\n#elseif DEBUG\n{fake}\n#endif",
+            f"#if !DEBUG\n{fake}\n#endif",
+            f"#if DEBUG || os(iOS)\n{fake}\n#endif",
+            f"#if os(iOS)\n{fake}\n#endif",
+            f"#if DEBUG\n#if os(iOS)\n#endif\n#endif\n{fake}",
+            f"#if DEBUG\n#if os(iOS)\n#endif\n#else\n{fake}\n#endif",
+            f"// #if DEBUG\n{fake}\n// #endif",
+        ):
+            self.assert_rejected("Features", "NightcueUI", text)
+
+    def test_fakes_are_allowed_in_debug_previews(self):
+        fake = "import NightcueTestSupport"
+        for text in (
+            f"#if DEBUG\n{fake}\n#endif",
+            f"import SwiftUI\n\n  #if DEBUG // previews\n  {fake}\n  #endif",
+            f"#if DEBUG\n#if os(iOS)\n{fake}\n#endif\n#endif",
+            f"#if DEBUG\n#if os(iOS)\n#else\n#endif\n{fake}\n#endif",
+        ):
+            result = self.plant("Features", "NightcueUI", text)
+            self.assertEqual(result.returncode, 0, f"{text!r}: {result.stdout}{result.stderr}")
+
+    def test_debug_does_not_excuse_sideways_imports(self):
+        self.assert_rejected(
+            "Features", "NightcueUI", "#if DEBUG\nimport NightcueAudio\n#endif")
 
     def test_allowed_lines_pass(self):
         for package, module, line in (

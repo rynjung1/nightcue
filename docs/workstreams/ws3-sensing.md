@@ -11,7 +11,8 @@ reads Apple Health sleep stages each morning so the system can check itself.
 - `Fixtures/private/` (gitignored: anything recorded on a real night; never committed)
 - Logs: `docs/workstreams/ws3-sensing-log.md`
 
-Depends on: NightcueCore only (mic levels arrive as `AsyncStream<MicLevelSample>`).
+Depends on: NightcueCore only (mic levels arrive as `AsyncStream<MicLevelSample>`, always finite;
+digital silence is -160 dBFS).
 Simulator: `NC-ws3`
 
 ## Delivers

@@ -36,7 +36,8 @@ private let summary = NightSummary(
         SleepStageInterval(start: time, end: time.addingTimeInterval(60), stage: .deep)
     ])
 
-/// Encodes, decodes and encodes again. Equal bytes mean nothing was lost or renamed.
+/// Encodes, decodes and encodes again. Equal bytes mean nothing was lost. A renamed key is caught by
+/// `aNightLoggedEarlierStillDecodes`, not here.
 private func expectRoundTrip<T: Codable>(_ value: T) throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
@@ -66,6 +67,42 @@ private func expectRoundTrip<T: Codable>(_ value: T) throws {
     #expect(decoded.cues.first?.level == DBFS(value: -45))
     #expect(decoded.stops == [.stirring, .capReached])
     #expect(decoded.healthStages.first?.stage == .deep)
+}
+
+@Test func aNightLoggedEarlierStillDecodes() throws {
+    // Fixed text, never regenerated: if this fails, nights already on the phone are unreadable.
+    let logged = """
+        {
+          "plan": {
+            "night": 100, "isAdaptationNight": false,
+            "cued": [{
+              "subjectID": "00000000-0000-0000-0000-000000000001",
+              "signatureID": "sig-03", "weight": 1
+            }],
+            "uncuedControl": "00000000-0000-0000-0000-000000000002",
+            "controlSignature": "sig-control", "cueWindow": [900, 10800],
+            "cueInterval": 10, "maxCueTime": 1800, "ceiling": {"value": -42.5}
+          },
+          "lightsOut": 200, "sleepOnset": 300,
+          "cues": [{
+            "time": 1300, "signatureID": "sig-03", "level": {"value": -45}, "pDeep": 0.95
+          }],
+          "stops": ["stirring"],
+          "healthStages": [{"start": 400, "end": 500, "stage": "deep"}]
+        }
+        """
+    let night = try JSONDecoder().decode(NightSummary.self, from: Data(logged.utf8))
+    #expect(night.plan.night == Date(timeIntervalSinceReferenceDate: 100))
+    #expect(night.plan.cued.first?.signatureID == signature)
+    #expect(night.plan.uncuedControl?.uuidString.last == "2")
+    #expect(night.plan.controlSignature.rawValue == "sig-control")
+    #expect(night.plan.cueWindow == 900...10_800)
+    #expect(night.plan.ceiling == DBFS(value: -42.5))
+    #expect(night.lightsOut == Date(timeIntervalSinceReferenceDate: 200))
+    #expect(night.sleepOnset == Date(timeIntervalSinceReferenceDate: 300))
+    #expect(night.cues.first?.level == DBFS(value: -45))
+    #expect(night.stops == [.stirring])
+    #expect(night.healthStages.first?.stage == .deep)
 }
 
 @Test func rawValuesAreStable() {
@@ -99,6 +136,9 @@ private func expectRoundTrip<T: Codable>(_ value: T) throws {
     #expect(CueAction.stopCues(.stirring) != .stopCues(.signalLost))
     #expect(AudioEvent.interruptionBegan != .interruptionEnded)
     #expect(NightAudioError.notRunning != .invalidCeilingReduction)
+    #expect(NightAudioError.alreadyRunning != .invalidLevel)
+    #expect(HearingCheckError.notRunning == .notRunning)
+    #expect(StoreError.notFound == .notFound)
 }
 
 // MARK: Every protocol can be implemented from outside the module with exactly these members.
@@ -155,7 +195,7 @@ private struct Engine: NightAudioEngine {
 
 private struct Hearing: HearingCheck {
     func begin(signature: SignatureID, source: SoundSource) async throws {}
-    func heard() async -> DBFS { DBFS(value: -50) }
+    func heard() async throws -> DBFS { throw HearingCheckError.notRunning }
     func cancel() async {}
 }
 

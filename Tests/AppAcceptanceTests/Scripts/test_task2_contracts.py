@@ -70,7 +70,7 @@ class Contracts(unittest.TestCase):
         self.assertEqual(sorted(doc - code), [], "in CONTRACTS.md but not in the code")
         self.assertEqual(sorted(code - doc), [], "in the code but not in CONTRACTS.md")
 
-    def test_ccr_1_is_in_the_document(self):
+    def test_ccrs_are_in_the_document(self):
         paths = {".".join(s["pathComponents"]) for s in symbols(self.doc)}
         for path in (
             "NightAudioError.notRunning",
@@ -83,8 +83,14 @@ class Contracts(unittest.TestCase):
             "SelfCheckStore.save(_:)",
             "SelfCheckStore.scores(from:to:)",
             "SelfCheckScore.score",
+            "NightAudioError.alreadyRunning",
+            "NightAudioError.invalidLevel",
+            "HearingCheckError.notRunning",
+            "StoreError.notFound",
         ):
             self.assertIn(path, paths)
+        self.assertIn(
+            "HearingCheck.heard()  |  func heard() async throws -> DBFS", api(self.doc))
 
     def test_types_and_requirements_have_doc_comments(self):
         kinds = {"swift.struct", "swift.enum", "swift.protocol", "swift.method", "swift.typealias"}

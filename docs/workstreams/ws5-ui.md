@@ -12,6 +12,8 @@ Simulator: `NC-ws5`
 ## Architecture inside the module
 SwiftUI views + `@Observable` view models that take protocol dependencies in their initializer.
 No singletons, no global state. Every screen has previews with fake data.
+Previews that use fakes, and the NightcueTestSupport import, sit inside `#if DEBUG`; the import
+script enforces it.
 
 ## Delivers
 1. **Onboarding:** what the app does and doesn't do (it never reads notes); permissions (microphone,
@@ -20,13 +22,14 @@ No singletons, no global state. Every screen has previews with fake data.
 3. **Today:** today's sessions by subject and minutes; one-tap subject confirmation; manual
    Start/Stop for paper.
 4. **Start Night flow:** sound source picker (earbuds, nightstand ~0.5 m, dresser ~1 m, across the
-   room ~2 m+) → hearing check (fade-in, big "I hear it" button) → lights-out screen (dark,
+   room ~2 m+) → hearing check (fade-in, big "I hear it" button; if `heard()` throws, run the check again,
+   never fall back to a default level) → lights-out screen (dark,
    minimal, shows tonight's plan in one line, End Night button).
 5. **Morning report** with Swift Charts: minutes per subject this week; which nights each subject
    was cued; cues delivered and stops; share of cues in Health-deep sleep, or "unverified" if no
    tracker data; a quick self-check entry (practice-problem score per subject) for cued vs uncued,
-   saved through `SelfCheckStore` as a 0 to 1 share correct. A second entry for the same subject
-   and date replaces the first.
+   saved through `SelfCheckStore` as a 0 to 1 share correct, dated to the start of the local day.
+   A second entry for the same subject that day replaces the first.
 6. **Settings:** default sound source, max cue time (≤ 30 min; cues × `cueInterval`), delete all data
    (calls `deleteAll()` on all four stores, after a confirmation).
 

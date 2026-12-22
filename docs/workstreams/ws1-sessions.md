@@ -18,7 +18,8 @@ Simulator: `NC-ws1`
    playing. Result decides the day flow; report it before task 2.
 2. **SwiftData store in the App Group container** implementing SubjectStore, StudySessionStore,
    NightLogStore, SelfCheckStore. `deleteAll()` on each store removes everything that store
-   holds. Saving a self-check score for the same subject and date replaces the old one.
+   holds. Saving a self-check score for the same subject and date (start of the local day)
+   replaces the old one. Ranges, order, unknown ids and repeat saves follow docs/CONTRACTS.md.
    Survives relaunch; readable from the widget extension.
 3. **Session rules** (pure functions with FakeClock, fully unit-tested):
    - Ignore sessions shorter than 5 minutes.

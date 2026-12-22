@@ -20,7 +20,8 @@ Simulator: `NC-ws0`
 2. **Packages.** `Packages/Shared` (platforms iOS 26.5, macOS 15; targets NightcueCore,
    NightcueTestSupport, NightcuePolicy as an empty target for ws4) and `Packages/Features`
    (iOS 26.5; empty targets NightcueSessions, NightcueAudio, NightcueSensing, NightcueUI, each
-   depending only on NightcueCore). Matching unit and acceptance test targets.
+   depending only on NightcueCore, except that NightcueUI also depends on NightcueTestSupport for
+   `#if DEBUG` previews). Matching unit and acceptance test targets.
 3. **Contracts.** Implement docs/CONTRACTS.md exactly, with public inits and doc comments.
 4. **Test support.** A fake for every protocol (scriptable, records calls), `FakeClock`, and a
    conformance test suite per protocol that real implementations can run (for example
