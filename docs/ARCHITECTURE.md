@@ -73,8 +73,11 @@ so it is tested on the simulator.
    `beginNight`, and `lowerCeiling` can only lower it during the night. `beginNight` is refused
    while a night is in progress, so a restart can't raise it.
 3. On any audio route change (earbuds disconnect) the engine stops all cues immediately, before
-   reporting the event.
-4. Ceiling comes from tonight's hearing check, never from a stored or default value.
+   reporting the event, and refuses new ones for the rest of the night. An interruption does the
+   same until it ends.
+4. Ceiling comes from tonight's hearing check, never from a stored or default value. Every
+   `beginNight` needs a new hearing check: the coordinator never ends and restarts a night with the
+   old ceiling.
 
 ## Known platform risks (each has a spike in its owner's brief)
 - S1 (ws1): Starting the study loop from a Shortcuts automation while another app is in front,

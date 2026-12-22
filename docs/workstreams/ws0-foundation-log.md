@@ -311,6 +311,20 @@ rules such as the 5-minute minimum (ws1).
 **Main risk.** A fake is more forgiving than the contract, so code that passes against it fails
 with the real engine.
 
+#### Task 3 plan (implementer)
+
+- **Approach.** CCR-3 first, in document and code together. Then the fakes, in files by module: clock, stores,
+  audio, sensing, policy. Each is a final class around one small lock type, the only
+  `@unchecked Sendable`; FakeCueController and FakeSleepSignalSource are structs.
+- **Order of checks** in a throwing call: record, scripted failure, state errors, value errors, effect.
+- **Engine events.** State changes and delivery happen under one lock, so no reader can see an event while a
+  cue still sounds, and every stream gets the same order.
+- **Unit tests** cover rules FakesTests.swift doesn't: cap, weights, adaptation night, unknown onset, signal
+  loss, a scripted failure during a night, use from many tasks.
+- **Files.** `Sources/NightcueTestSupport/`, `Sources/NightcueCore/`, `Tests/NightcueCoreTests/`,
+  docs/CONTRACTS.md, docs/ARCHITECTURE.md, this log.
+- **What could go wrong.** A fake that is laxer than the contract, or a deadlock between the lock and a stream.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed

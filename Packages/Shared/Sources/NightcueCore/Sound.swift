@@ -59,6 +59,8 @@ public enum NightAudioError: Error, Equatable, Sendable {
     case alreadyRunning
     /// A level was NaN, infinite or above 0.
     case invalidLevel
+    /// Cues are blocked: the audio is interrupted, or the route has changed tonight.
+    case cuesBlocked
 }
 
 /// Why a ``HearingCheck`` refused a request.

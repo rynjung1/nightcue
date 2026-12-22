@@ -109,6 +109,7 @@ public enum NightAudioError: Error, Equatable, Sendable {
     case invalidCeilingReduction           // negative, NaN or infinite: would raise or corrupt it
     case alreadyRunning                    // beginNight during a night
     case invalidLevel                      // NaN, infinite or above 0
+    case cuesBlocked                       // interrupted, or route changed
 }
 
 public enum HearingCheckError: Error, Equatable, Sendable {
@@ -117,6 +118,7 @@ public enum HearingCheckError: Error, Equatable, Sendable {
 
 public enum StoreError: Error, Equatable, Sendable {
     case notFound                          // no session with that id
+    case endBeforeStart                    // end time is before the start
 }
 
 public enum StopReason: String, Codable, Sendable {
@@ -125,7 +127,7 @@ public enum StopReason: String, Codable, Sendable {
 
 public enum CueAction: Sendable, Equatable {
     case play(SignatureID, level: DBFS)
-    case lowerCeiling(byDecibels: Double)
+    case lowerCeiling(byDecibels: Double)  // always finite and at least 0
     case stopCues(StopReason)
 }
 
@@ -181,7 +183,8 @@ public protocol SubjectStore: Sendable {
 public protocol StudySessionStore: Sendable {
     func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession
     /// Ends a session. If it has already ended, replaces its end time.
-    /// Throws `StoreError.notFound` if the session is unknown.
+    /// Throws `StoreError.notFound` if the session is unknown. Throws `StoreError.endBeforeStart`, and
+    /// changes nothing, if `time` is before the session's start.
     func finish(_ id: UUID, at time: Date) async throws
     /// Sets a session's subject. `confirmed` is false for a guess.
     /// Throws `StoreError.notFound` if the session is unknown.
@@ -194,7 +197,7 @@ public protocol StudySessionStore: Sendable {
 public protocol NightLogStore: Sendable {
     /// Saves a night, replacing any with the same `plan.night`.
     func save(_ summary: NightSummary) async throws
-    /// Returns the latest `count` nights, oldest first.
+    /// Returns the latest `count` nights, oldest first. Returns nothing if `count` is 0 or less.
     func nights(last count: Int) async throws -> [NightSummary]
     func deleteAll() async throws
 }
@@ -218,24 +221,27 @@ public protocol NightAudioEngine: Sendable {
     /// During a night it throws `.alreadyRunning` and changes nothing, even if a level is also bad.
     /// Otherwise, if `ceiling` or `noiseLevel` is NaN, infinite or above 0, it throws `.invalidLevel`
     /// and does not start. A finite level below -160 counts as -160. If it throws, open streams stay
-    /// open.
+    /// open, and unless the error is `.alreadyRunning`, no night is in progress. `ceiling` always comes
+    /// from a new hearing check.
     func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws
-    /// Plays one cue, clamped to the ceiling. Throws `.notRunning` if no night is in progress, even if
-    /// `level` is also bad. Otherwise throws `.invalidLevel` if `level` is NaN, infinite or above 0.
-    /// Plays nothing if it throws. A finite level below -160 counts as -160.
+    /// Plays one cue, clamped to the ceiling. Throws, and plays nothing, for the first of these that
+    /// applies: `.notRunning` if no night is in progress; `.cuesBlocked` after an interruption begins,
+    /// until it ends, or after a route change, for the rest of the night; `.invalidLevel` if `level` is
+    /// NaN, infinite or above 0. A finite level below -160 counts as -160.
     func play(signature: SignatureID, level: DBFS) async throws
     /// Lowers tonight's ceiling and returns the new one. Applies at once, including to a cue that
     /// is already sounding. Throws `.notRunning` if no night is in progress, even if `decibels` is also
     /// bad. Otherwise throws `.invalidCeilingReduction`, leaving the ceiling unchanged, if `decibels`
-    /// is negative or not finite. Stops at -160. Only the next night's `beginNight`, with a new
+    /// is negative or not finite. Still works while cues are blocked. Stops at -160. Only the next night's `beginNight`, with a new
     /// hearing check, can set a higher ceiling.
     func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS
     func stopCues() async
     /// Ends the night and finishes every open stream from `events()` and `micLevels()`, even when no
     /// night is in progress.
     func endNight() async
-    /// Route changes and interruptions. Each call returns its own stream, carrying values from that
-    /// moment on. May be called before `beginNight`. Finishes at `endNight`.
+    /// Route changes and interruptions. The engine stops cues before it reports `.routeChanged` or
+    /// `.interruptionBegan`. Each call returns its own stream, carrying values from that moment on.
+    /// May be called before `beginNight`. Finishes at `endNight`.
     func events() -> AsyncStream<AudioEvent>
     /// Microphone levels, always finite and in -160...0. Each call returns its own stream, carrying
     /// values from that moment on. May be called before `beginNight`. Finishes at `endNight`.
@@ -244,7 +250,8 @@ public protocol NightAudioEngine: Sendable {
 
 public protocol HearingCheck: Sendable {
     /// Starts a slow fade-in of the signature from silence. While a check is running, restarts from
-    /// silence with the new signature.
+    /// silence with the new signature. If it throws, no check is in progress, including one that was
+    /// already running.
     func begin(signature: SignatureID, source: SoundSource) async throws
     /// User tapped "I hear it": stops and returns the level at that moment, finite and in -160...0.
     /// Throws `.notRunning` if no check is in progress, including after `cancel()` or a second tap.
@@ -258,8 +265,8 @@ public protocol SleepSignalSource: Sendable {
 }
 
 public protocol SleepHistoryProvider: Sendable {
-    /// Returns the stages that overlap the range, uncut and oldest first. Includes `from`, excludes
-    /// `to`. Empty if no tracker wrote any.
+    /// Returns the stages that overlap the range (`end > from && start < to`), uncut and oldest first.
+    /// Empty if no tracker wrote any.
     func stages(from: Date, to: Date) async throws -> [SleepStageInterval]
 }
 
@@ -277,20 +284,21 @@ public protocol CueControlling: Sendable {
 
 ## Invariants every implementation and fake must respect
 1. A `.play` level is at most the current ceiling: `plan.ceiling` minus every `.lowerCeiling`
-   emitted so far tonight, but not below -160. NightAudioEngine lowers its own ceiling to match, clamps again, and
-   never raises it during a night. `beginNight` cannot restart a night to get around this: while
-   one is in progress it throws `.alreadyRunning` and changes nothing.
+   emitted so far tonight, but not below -160. NightAudioEngine lowers its own ceiling to match,
+   clamps again, and never raises it during a night. `beginNight` cannot restart a night to get
+   around this: while one is in progress it throws `.alreadyRunning` and changes nothing.
 2. No `.play` outside `plan.cueWindow` (measured from `sleepOnset`) or before onset is known.
 3. Cues per night × `plan.cueInterval` ≤ `plan.maxCueTime` (defaults: 180 cues); gap between cue
    starts ≥ `plan.cueInterval`. Control cues on an adaptation night count too.
 4. `stirring == true`, `signalOK == false`, `.routeChanged` or `.interruptionBegan` produce
-   `.stopCues` in the same call.
+   `.stopCues` in the same call. A returned array with `.stopCues` never contains `.play`, and
+   `.lowerCeiling` is always finite and at least 0.
 5. Only signatures of subjects studied that day (or the control signature on an adaptation night)
    are ever played.
 6. Same inputs, same outputs: Policy uses no randomness, no system clock, no I/O.
-7. Every level is finite and in -160...0; digital silence is -160. `DBFS` does not check this, so the
-   boundaries do: `beginNight` and `play` throw `.invalidLevel` for NaN, infinite or above 0 and
+7. Every level is finite and in -160...0; digital silence is -160. `DBFS` does not check this, so
+   the boundaries do: `beginNight` and `play` throw `.invalidLevel` for NaN, infinite or above 0 and
    start or play nothing, count a finite level below -160 as -160, and `lowerCeiling` stops at -160.
-   State is checked before values: `.alreadyRunning` and `.notRunning` win over errors about a bad
-   number. A valid cue level above the ceiling is
-   clamped, not rejected. Levels from `micLevels()`, `heard()` and `.play` always obey the rule.
+   State is checked before values: `.alreadyRunning`, `.notRunning` and `.cuesBlocked` win over
+   errors about a bad number. A valid cue level above the ceiling is clamped, not rejected. Levels
+   from `micLevels()`, `heard()` and `.play` always obey the rule.

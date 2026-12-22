@@ -67,7 +67,7 @@ public enum StopReason: String, Codable, Sendable {
 public enum CueAction: Sendable, Equatable {
     /// Play one cue at a level.
     case play(SignatureID, level: DBFS)
-    /// Lower tonight's ceiling by this many decibels.
+    /// Lower tonight's ceiling by this many decibels. Always finite and at least 0.
     case lowerCeiling(byDecibels: Double)
     /// Stop cues, for this reason.
     case stopCues(StopReason)
