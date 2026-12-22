@@ -723,7 +723,7 @@ All four items are done. All 75 planted faults are caught, and `aCheckThatStarts
 - Going from -160 to -80 and staying there doesn't count as rising. I planted that fault, and it is caught.
 
 **What the suites can't check, added to round 3's list**
-10. Only the first second or so of a rise is watched. A check that speeds up later goes unreported.
+10. Only the first second or so after the check reaches -80 is watched. A check that speeds up later goes unreported.
 11. A jump of 0.5 to about 1 dB goes unreported.
 12. A `begin` or `start` that passes its time limit may still make sound after the clean-up.
 

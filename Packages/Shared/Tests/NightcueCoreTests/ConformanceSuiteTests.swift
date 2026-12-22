@@ -3,7 +3,7 @@ import NightcueCore
 import NightcueTestSupport
 import Testing
 
-// The manager's acceptance tests plant 75 faults in the conformance suites. These add faults for the
+// The manager's acceptance tests plant 79 faults in the conformance suites. These add faults for the
 // rules those don't reach, and check that correct code which differs from the fakes still passes.
 
 private struct Refused: Error {}
@@ -20,7 +20,7 @@ private enum AudioFault: CaseIterable {
     case startsDespiteAnError, closesStreamsWhenACheckIsNeeded
     case notificationCancelsTheCheck, keepsTheOldCheckSound, hearsTooQuietly
     case jumpsUp, startsLoudOnASpeaker, nextCheckStartsWhereTheLastEnded
-    case staysAtTheFloor
+    case staysAtTheFloor, startsAtNegativeInfinity
 
     var rule: String? {
         switch self {
@@ -41,7 +41,7 @@ private enum AudioFault: CaseIterable {
         case .notificationCancelsTheCheck: "hearing.ignoresRouteNotifications"
         case .hearsTooQuietly: "hearing.level"
         case .jumpsUp, .startsLoudOnASpeaker, .nextCheckStartsWhereTheLastEnded,
-            .staysAtTheFloor:
+            .staysAtTheFloor, .startsAtNegativeInfinity:
             "hearing.fadesIn"
         }
     }
@@ -174,6 +174,7 @@ private actor VariantRig: AudioConformanceRig {
     private func risenLevel() -> DBFS {
         let seconds = (ContinuousClock.now - checkBeganAt) / .seconds(1)
         if fault == .staysAtTheFloor { return level(seconds < 0.15 ? -160 : -80) }
+        if fault == .startsAtNegativeInfinity, seconds < 0.15 { return level(-.infinity) }
         let jump = fault == .jumpsUp && seconds > 0.5 ? 6.0 : 0
         return level(min(checkStart + jump + (10 * seconds).rounded(.down) / 2, 0))
     }

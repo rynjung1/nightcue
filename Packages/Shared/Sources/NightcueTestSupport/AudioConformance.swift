@@ -62,7 +62,8 @@ public protocol AudioConformanceRig: Sendable {
     /// counts as sounding, even while it is still at -160 dBFS.
     ///
     /// The check's slow rise is not a short fade: report the level it has reached now, not the one it
-    /// is going to. That is the level `heard()` must return.
+    /// is going to. That is the level `heard()` must return. It may be below -80 dBFS at first, but must
+    /// reach -80 within 1 s of `begin` returning.
     func soundingHearingCheck() async -> SoundingSound?
 
     /// Changes the output device, as when earbuds disconnect. Must be a real change as far as the
@@ -928,18 +929,20 @@ private struct Bench: Sendable {
         return sound
     }
 
-    /// Begins a check and follows its sound for at least a second. It must start at -80 or below, and
-    /// rise, but never faster than allowed, neither since `begin` nor since the reading before. Below
-    /// -80 the level may change freely.
+    /// Begins a check and follows its sound until a second after it reaches -80. It must start at -80 or
+    /// below, reach -80 within a second of `begin` returning, and rise from there, but never faster
+    /// than allowed since `begin` or any earlier reading. Below -80 the level may change freely.
     func watchRise(
         _ rule: String, _ what: String, _ signature: SignatureID, _ source: SoundSource
     ) async throws {
         let clock = ContinuousClock()
-        let began = clock.now
-        // The last level known, at least the floor, and a time before it was reached.
-        var (last, lastAt) = (checkFloor, began)
-        var first: (level: Double, at: ContinuousClock.Instant)?
+        // A time before each reading, and the level read, counted as at least -80. The start counts as
+        // a reading of -80.
+        var earlier = [(at: clock.now, level: checkFloor)]
+        // The first reading at or above -80, and a time after it.
+        var first: (at: ContinuousClock.Instant, level: Double)?
         try await beginCheck(rule, signature, source: source)
+        let returned = clock.now
         while true {
             let now = clock.now
             guard let level = try await soundingCheck(rule)?.level.value else {
@@ -947,29 +950,32 @@ private struct Bench: Sendable {
                 throw GroupStopped()
             }
             let end = clock.now
-            let limit = min(
-                checkFloor + highestRise(in: end - began), last + highestRise(in: end - lastAt))
-            // Written so that NaN is reported.
+            guard isValid(level) else {
+                report.fail(rule, "\(what): expected a level in -160...0, but got \(level)")
+                return
+            }
+            let limit = earlier.map { $0.level + highestRise(in: end - $0.at) }.min() ?? checkFloor
             guard level <= limit else {
                 report.fail(rule, "\(what): expected at most \(limit) dBFS, but got \(level)")
                 return
             }
-            (last, lastAt) = (max(level, checkFloor), now)
+            earlier.append((now, max(level, checkFloor)))
             if let first {
-                let watched = now - first.at
-                // Going from silence to the floor is no rise if the check then stays there.
-                let from = level < checkFloor ? first.level : max(first.level, checkFloor)
-                let hasRisen = level > from + Report.tolerance
-                if hasRisen, watched >= .seconds(1) { return }
-                if watched >= .seconds(3) {
+                let hasRisen = level > first.level + Report.tolerance
+                if hasRisen, now - first.at >= .seconds(1) { return }
+                if now - first.at >= .seconds(3) {
                     report.fail(
                         rule,
                         "\(what): expected it to rise in 3 s, but it went from "
                             + "\(first.level) to \(level) dBFS")
                     return
                 }
-            } else {
-                first = (level, now)
+            } else if level >= checkFloor - Report.tolerance {
+                first = (end, level)
+            } else if now - returned > .seconds(1) {
+                report.fail(
+                    rule, "\(what): expected it to reach -80 dBFS within 1 s, but got \(level)")
+                return
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
