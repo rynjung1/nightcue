@@ -2,6 +2,8 @@
 # Enforce the module boundaries in docs/ARCHITECTURE.md on Packages/*/Sources.
 #   - NightcueSessions, NightcueAudio, NightcueSensing, NightcueUI and NightcuePolicy
 #     never import each other.
+#   - None of those five imports NightcueTestSupport, with one exception: NightcueUI may, for
+#     previews, in the first branch of exactly `#if DEBUG` (nested conditions inside are fine).
 #   - Sources in Packages/Shared import only Foundation and NightcueCore.
 # The build alone does not guarantee this: an undeclared import can compile when the other
 # module happens to be built already.
@@ -42,6 +44,9 @@ my $skip = qr{
 
 my $kind = qr/(?:typealias|struct|class|enum|protocol|actor|let|var|func)/;
 
+# The condition is only looked at, not consumed, so nothing later on the line is skipped.
+my $directive = qr/\#(?<word>if|elseif|else|endif)\b(?=(?<condition>[^\n]*))/;
+
 my ($scanned, $violations) = (0, 0);
 
 sub check {
@@ -54,10 +59,23 @@ sub check {
     # Blank out skipped text but keep its newlines, so line numbers stay right.
     $code =~ s{$skip}{ (my $blank = $+{token}) =~ tr/\n//cd; " $blank" }ge;
 
-    while ($code =~ /(?<![\w.`])import\s+(?:$kind\s+)?`?(\w+)/g) {
-        my ($imported, $at) = ($1, $-[0]);
+    # One entry per open #if: true while in the first branch of exactly `#if DEBUG`.
+    my @debug;
+    while ($code =~ /$directive|(?<![\w.`])import\s+(?:$kind\s+)?`?(?<module>\w+)/g) {
+        my ($imported, $word, $condition, $at) = (@+{qw(module word condition)}, $-[0]);
+        if (defined $word) {
+            if    ($word eq 'if')    { push @debug, $condition =~ /\A\s+DEBUG\s*\z/ ? 1 : 0 }
+            elsif ($word eq 'endif') { pop @debug }
+            elsif (@debug)           { $debug[-1] = 0 }
+            next;
+        }
         my $reason;
-        if ($imported ne $module && $isolated{$module} && $isolated{$imported}) {
+        if ($imported eq 'NightcueTestSupport' && $isolated{$module}) {
+            next if $module eq 'NightcueUI' && grep { $_ } @debug;
+            $reason = $module eq 'NightcueUI'
+                ? 'NightcueUI may import NightcueTestSupport only inside #if DEBUG'
+                : "$module may not import NightcueTestSupport";
+        } elsif ($imported ne $module && $isolated{$module} && $isolated{$imported}) {
             $reason = "$module may not import $imported";
         } elsif ($package eq 'Shared' && !$shared_allowed{$imported}) {
             $reason = "Shared sources may import only Foundation and NightcueCore, not $imported";

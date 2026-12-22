@@ -8,13 +8,19 @@ public protocol NightcueClock: Sendable {
 
 // MARK: Data (implemented by NightcueSessions, ws1)
 
+/// Why a store refused a request.
+public enum StoreError: Error, Equatable, Sendable {
+    /// No session has that id.
+    case notFound
+}
+
 /// Stores the user's subjects.
 public protocol SubjectStore: Sendable {
-    /// Returns every subject.
+    /// Returns every subject, in no promised order.
     func all() async throws -> [Subject]
-    /// Saves a subject.
+    /// Saves a subject, replacing any with the same id.
     func save(_ subject: Subject) async throws
-    /// Deletes one subject.
+    /// Deletes one subject. Does nothing if the id is unknown.
     func delete(_ id: SubjectID) async throws
     /// Deletes every subject.
     func deleteAll() async throws
@@ -24,11 +30,13 @@ public protocol SubjectStore: Sendable {
 public protocol StudySessionStore: Sendable {
     /// Starts a session and returns it.
     func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession
-    /// Ends a session.
+    /// Ends a session. If it has already ended, replaces its end time.
+    /// Throws `StoreError.notFound` if the session is unknown.
     func finish(_ id: UUID, at time: Date) async throws
     /// Sets a session's subject. `confirmed` is false for a guess.
+    /// Throws `StoreError.notFound` if the session is unknown.
     func assign(subject: SubjectID, to session: UUID, confirmed: Bool) async throws
-    /// Returns the sessions in a time range.
+    /// Returns the sessions that start in the range, oldest first. Includes `from`, excludes `to`.
     func sessions(from: Date, to: Date) async throws -> [StudySession]
     /// Deletes every session.
     func deleteAll() async throws
@@ -36,9 +44,9 @@ public protocol StudySessionStore: Sendable {
 
 /// Stores the record of each night.
 public protocol NightLogStore: Sendable {
-    /// Saves a night.
+    /// Saves a night, replacing any with the same `plan.night`.
     func save(_ summary: NightSummary) async throws
-    /// Returns the latest nights, at most `count`.
+    /// Returns the latest `count` nights, oldest first.
     func nights(last count: Int) async throws -> [NightSummary]
     /// Deletes every night.
     func deleteAll() async throws
@@ -48,7 +56,7 @@ public protocol NightLogStore: Sendable {
 public protocol SelfCheckStore: Sendable {
     /// Saves a score. Saving the same subject and date again replaces the score.
     func save(_ score: SelfCheckScore) async throws
-    /// Returns the scores in a time range.
+    /// Returns the scores dated in the range, oldest first. Includes `from`, excludes `to`.
     func scores(from: Date, to: Date) async throws -> [SelfCheckScore]
     /// Deletes every score.
     func deleteAll() async throws
@@ -67,20 +75,26 @@ public protocol StudySoundPlayer: Sendable {
 /// Plays the night's pink noise and cues, and measures microphone levels.
 public protocol NightAudioEngine: Sendable {
     /// Starts pink noise and the mic tap. `ceiling` is enforced for every cue.
+    /// During a night it throws `.alreadyRunning` and changes nothing. If `ceiling` or `noiseLevel` is
+    /// NaN, infinite or above 0 it throws `.invalidLevel` and does not start.
     func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws
-    /// Plays one cue, clamped to the ceiling.
+    /// Plays one cue, clamped to the ceiling. Throws and plays nothing if no night is in progress
+    /// (`.notRunning`) or `level` is NaN, infinite or above 0 (`.invalidLevel`).
     func play(signature: SignatureID, level: DBFS) async throws
     /// Lowers tonight's ceiling and returns the new one. Applies at once, including to a cue that
     /// is already sounding. Throws, leaving the ceiling unchanged, if `decibels` is negative or not
-    /// finite. Only the next `beginNight`, with a new hearing check, can set a higher ceiling.
+    /// finite. Stops at -160. Only the next night's `beginNight`, with a new hearing check, can set
+    /// a higher ceiling.
     func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS
     /// Stops all cues.
     func stopCues() async
-    /// Ends the night.
+    /// Ends the night and finishes every stream from `events()` and `micLevels()`.
     func endNight() async
-    /// Route changes and interruptions, as they happen.
+    /// Route changes and interruptions. Each call returns its own stream, carrying values from that
+    /// moment on. May be called before `beginNight`. Finishes at `endNight`.
     func events() -> AsyncStream<AudioEvent>
-    /// Microphone levels, one per 100 ms window.
+    /// Microphone levels, always finite and in -160...0. Each call returns its own stream, carrying
+    /// values from that moment on. May be called before `beginNight`. Finishes at `endNight`.
     func micLevels() -> AsyncStream<MicLevelSample>
 }
 
@@ -88,8 +102,9 @@ public protocol NightAudioEngine: Sendable {
 public protocol HearingCheck: Sendable {
     /// Starts a slow fade-in of the signature from silence.
     func begin(signature: SignatureID, source: SoundSource) async throws
-    /// User tapped "I hear it": stops and returns the level at that moment.
-    func heard() async -> DBFS
+    /// User tapped "I hear it": stops and returns the level at that moment, finite and in -160...0.
+    /// Throws `.notRunning` if no check is in progress, including after `cancel()` or a second tap.
+    func heard() async throws -> DBFS
     /// Stops the check without a result.
     func cancel() async
 }
@@ -104,7 +119,8 @@ public protocol SleepSignalSource: Sendable {
 
 /// Reads sleep stages recorded by a sleep tracker.
 public protocol SleepHistoryProvider: Sendable {
-    /// Returns the stages in a time range; empty if no tracker wrote any.
+    /// Returns the stages that overlap the range, uncut and oldest first. Includes `from`, excludes
+    /// `to`. Empty if no tracker wrote any.
     func stages(from: Date, to: Date) async throws -> [SleepStageInterval]
 }
 

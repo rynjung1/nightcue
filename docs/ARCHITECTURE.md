@@ -32,6 +32,7 @@ so it is tested on the simulator.
 ## Rules that make parallel work safe
 1. **One owner per path.** The brief lists owned paths. The reviewer flags any change outside them.
 2. **No sideways imports.** Feature modules depend on NightcueCore only. They meet in the app shell.
+   One exception: NightcueUI may import NightcueTestSupport inside `#if DEBUG`, for previews only.
 3. **Frozen contracts.** After WS0 tags `v0-contracts`, Core changes go through a Contract
    Change Request (CCR) in the requesting workstream's log, approved by Ryan, made by ws0,
    announced to every workstream.
@@ -69,7 +70,8 @@ so it is tested on the simulator.
    `plan.ceiling` and can only go down during the night. It stops on stirring, signal loss,
    route change, or interruption.
 2. NightAudioEngine clamps every cue to its own ceiling. That starts at the value given in
-   `beginNight`, and `lowerCeiling` can only lower it during the night.
+   `beginNight`, and `lowerCeiling` can only lower it during the night. `beginNight` is refused
+   while a night is in progress, so a restart can't raise it.
 3. On any audio route change (earbuds disconnect) the engine stops all cues immediately, before
    reporting the event.
 4. Ceiling comes from tonight's hearing check, never from a stored or default value.

@@ -206,6 +206,18 @@ updated for this task.
 
 **Main risk.** The import check misreads nested `#if` blocks and lets a fake into a Release build.
 
+#### Task 2b plan (implementer)
+
+- **Approach.** Change the document and code together, with the same behaviour text on each member.
+  The loudness rule becomes invariant 7; the no-restart rule joins invariant 1.
+- **Import check.** Walk imports and `#if`/`#elseif`/`#else`/`#endif` in one pass, after comments and
+  strings are blanked, with a stack of open blocks. An import counts as debug-only if any open block
+  is in its first branch and its condition is exactly `DEBUG`. Anything unusual is rejected.
+- **Files.** `Sources/NightcueCore/`, docs/CONTRACTS.md, docs/ARCHITECTURE.md (also rule 2, to match
+  CLAUDE.md), `Packages/Features/Package.swift`, `scripts/check-imports.sh`, this log.
+- **What could go wrong.** The script and the Swift compiler disagree on where a branch ends. I will
+  compare them on odd spellings such as comments inside directives.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed

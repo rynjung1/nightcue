@@ -54,7 +54,8 @@ public struct StudySession: Identifiable, Hashable, Codable, Sendable {
 }
 
 public struct DBFS: Hashable, Comparable, Codable, Sendable {
-    public var value: Double               // ≤ 0; 0 is full scale
+    public var value: Double               // Finite and in -160...0. 0 is full scale;
+                                           // digital silence is -160. Not validated here.
     public static func < (a: DBFS, b: DBFS) -> Bool { a.value < b.value }
 }
 
@@ -78,7 +79,9 @@ public struct NightPlan: Codable, Sendable {
     public var cueWindow: ClosedRange<TimeInterval> // seconds after sleep onset; default 900...10_800
     public var cueInterval: TimeInterval   // default 10
     public var maxCueTime: TimeInterval    // default 1_800 (30 min of cueing); cue time = cues × cueInterval
-    public var ceiling: DBFS               // from tonight's hearing check; never exceeded
+    public var ceiling: DBFS               // from tonight's hearing check; never exceeded. The
+                                           // night's starting ceiling; `lowerCeiling` can only
+                                           // reduce it.
 }
 
 public struct MicLevelSample: Codable, Sendable {
@@ -104,6 +107,16 @@ public enum AudioEvent: Sendable, Equatable {
 public enum NightAudioError: Error, Equatable, Sendable {
     case notRunning                        // no night in progress
     case invalidCeilingReduction           // negative, NaN or infinite: would raise or corrupt it
+    case alreadyRunning                    // beginNight during a night
+    case invalidLevel                      // NaN, infinite or above 0
+}
+
+public enum HearingCheckError: Error, Equatable, Sendable {
+    case notRunning                        // no check in progress
+}
+
+public enum StoreError: Error, Equatable, Sendable {
+    case notFound                          // no session with that id
 }
 
 public enum StopReason: String, Codable, Sendable {
@@ -142,7 +155,7 @@ public struct NightSummary: Codable, Sendable {
 
 public struct SelfCheckScore: Hashable, Codable, Sendable {
     public var subjectID: SubjectID
-    public var date: Date
+    public var date: Date                  // start of the local day of the self-check
     public var score: Double               // 0...1, share of practice problems correct
 }
 ```
@@ -156,22 +169,32 @@ public protocol NightcueClock: Sendable {
 
 // MARK: Data (implemented by NightcueSessions, ws1)
 public protocol SubjectStore: Sendable {
+    /// Returns every subject, in no promised order.
     func all() async throws -> [Subject]
+    /// Saves a subject, replacing any with the same id.
     func save(_ subject: Subject) async throws
+    /// Deletes one subject. Does nothing if the id is unknown.
     func delete(_ id: SubjectID) async throws
     func deleteAll() async throws
 }
 
 public protocol StudySessionStore: Sendable {
     func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession
+    /// Ends a session. If it has already ended, replaces its end time.
+    /// Throws `StoreError.notFound` if the session is unknown.
     func finish(_ id: UUID, at time: Date) async throws
+    /// Sets a session's subject. `confirmed` is false for a guess.
+    /// Throws `StoreError.notFound` if the session is unknown.
     func assign(subject: SubjectID, to session: UUID, confirmed: Bool) async throws
+    /// Returns the sessions that start in the range, oldest first. Includes `from`, excludes `to`.
     func sessions(from: Date, to: Date) async throws -> [StudySession]
     func deleteAll() async throws
 }
 
 public protocol NightLogStore: Sendable {
+    /// Saves a night, replacing any with the same `plan.night`.
     func save(_ summary: NightSummary) async throws
+    /// Returns the latest `count` nights, oldest first.
     func nights(last count: Int) async throws -> [NightSummary]
     func deleteAll() async throws
 }
@@ -179,6 +202,7 @@ public protocol NightLogStore: Sendable {
 public protocol SelfCheckStore: Sendable {
     /// Saving the same subject and date again replaces the score.
     func save(_ score: SelfCheckScore) async throws
+    /// Returns the scores dated in the range, oldest first. Includes `from`, excludes `to`.
     func scores(from: Date, to: Date) async throws -> [SelfCheckScore]
     func deleteAll() async throws
 }
@@ -191,24 +215,34 @@ public protocol StudySoundPlayer: Sendable {
 
 public protocol NightAudioEngine: Sendable {
     /// Starts pink noise and the mic tap. `ceiling` is enforced for every cue.
+    /// During a night it throws `.alreadyRunning` and changes nothing. If `ceiling` or `noiseLevel` is
+    /// NaN, infinite or above 0 it throws `.invalidLevel` and does not start.
     func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws
-    /// Plays one cue, clamped to the ceiling.
+    /// Plays one cue, clamped to the ceiling. Throws and plays nothing if no night is in progress
+    /// (`.notRunning`) or `level` is NaN, infinite or above 0 (`.invalidLevel`).
     func play(signature: SignatureID, level: DBFS) async throws
     /// Lowers tonight's ceiling and returns the new one. Applies at once, including to a cue that
     /// is already sounding. Throws, leaving the ceiling unchanged, if `decibels` is negative or not
-    /// finite. Only the next `beginNight`, with a new hearing check, can set a higher ceiling.
+    /// finite. Stops at -160. Only the next night's `beginNight`, with a new hearing check, can set
+    /// a higher ceiling.
     func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS
     func stopCues() async
+    /// Ends the night and finishes every stream from `events()` and `micLevels()`.
     func endNight() async
+    /// Route changes and interruptions. Each call returns its own stream, carrying values from that
+    /// moment on. May be called before `beginNight`. Finishes at `endNight`.
     func events() -> AsyncStream<AudioEvent>
+    /// Microphone levels, always finite and in -160...0. Each call returns its own stream, carrying
+    /// values from that moment on. May be called before `beginNight`. Finishes at `endNight`.
     func micLevels() -> AsyncStream<MicLevelSample>
 }
 
 public protocol HearingCheck: Sendable {
     /// Starts a slow fade-in of the signature from silence.
     func begin(signature: SignatureID, source: SoundSource) async throws
-    /// User tapped "I hear it": stops and returns the level at that moment.
-    func heard() async -> DBFS
+    /// User tapped "I hear it": stops and returns the level at that moment, finite and in -160...0.
+    /// Throws `.notRunning` if no check is in progress, including after `cancel()` or a second tap.
+    func heard() async throws -> DBFS
     func cancel() async
 }
 
@@ -218,6 +252,8 @@ public protocol SleepSignalSource: Sendable {
 }
 
 public protocol SleepHistoryProvider: Sendable {
+    /// Returns the stages that overlap the range, uncut and oldest first. Includes `from`, excludes
+    /// `to`. Empty if no tracker wrote any.
     func stages(from: Date, to: Date) async throws -> [SleepStageInterval]
 }
 
@@ -236,7 +272,8 @@ public protocol CueControlling: Sendable {
 ## Invariants every implementation and fake must respect
 1. A `.play` level is at most the current ceiling: `plan.ceiling` minus every `.lowerCeiling`
    emitted so far tonight. NightAudioEngine lowers its own ceiling to match, clamps again, and
-   never raises it during a night.
+   never raises it during a night. `beginNight` cannot restart a night to get around this: while
+   one is in progress it throws `.alreadyRunning` and changes nothing.
 2. No `.play` outside `plan.cueWindow` (measured from `sleepOnset`) or before onset is known.
 3. Cues per night × `plan.cueInterval` ≤ `plan.maxCueTime` (defaults: 180 cues); gap between cue
    starts ≥ `plan.cueInterval`. Control cues on an adaptation night count too.
@@ -245,3 +282,7 @@ public protocol CueControlling: Sendable {
 5. Only signatures of subjects studied that day (or the control signature on an adaptation night)
    are ever played.
 6. Same inputs, same outputs: Policy uses no randomness, no system clock, no I/O.
+7. Every level is finite and in -160...0; digital silence is -160. `DBFS` does not check this, so the
+   boundaries do: `beginNight` and `play` throw `.invalidLevel` for NaN, infinite or above 0 and
+   start or play nothing, and `lowerCeiling` stops at -160. A valid cue level above the ceiling is
+   clamped, not rejected. Levels from `micLevels()`, `heard()` and `.play` always obey the rule.

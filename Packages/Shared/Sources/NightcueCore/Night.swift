@@ -36,7 +36,8 @@ public struct NightPlan: Codable, Sendable {
     /// The most cue time per night, in seconds. Default 1_800 (30 min of cueing).
     /// Cue time = cues × ``cueInterval``.
     public var maxCueTime: TimeInterval
-    /// The loudest a cue may be, from tonight's hearing check; never exceeded.
+    /// The loudest a cue may be, from tonight's hearing check; never exceeded. The night's starting
+    /// ceiling; `lowerCeiling` can only reduce it.
     public var ceiling: DBFS
 
     /// Creates a plan from its parts.

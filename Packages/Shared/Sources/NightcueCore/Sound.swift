@@ -2,7 +2,7 @@ import Foundation
 
 /// A loudness in dBFS (decibels relative to full scale).
 public struct DBFS: Hashable, Comparable, Codable, Sendable {
-    /// At most 0; 0 is full scale.
+    /// Finite and in -160...0. 0 is full scale; digital silence is -160. Not validated here.
     public var value: Double
 
     /// Creates a level. The value is stored as given, without validation.
@@ -55,4 +55,14 @@ public enum NightAudioError: Error, Equatable, Sendable {
     case notRunning
     /// The reduction was negative, NaN or infinite, which would raise or corrupt the ceiling.
     case invalidCeilingReduction
+    /// `beginNight` was called during a night.
+    case alreadyRunning
+    /// A level was NaN, infinite or above 0.
+    case invalidLevel
+}
+
+/// Why a ``HearingCheck`` refused a request.
+public enum HearingCheckError: Error, Equatable, Sendable {
+    /// No check is in progress.
+    case notRunning
 }

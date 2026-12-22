@@ -106,7 +106,7 @@ public struct StudySession: Identifiable, Hashable, Codable, Sendable {
 public struct SelfCheckScore: Hashable, Codable, Sendable {
     /// The subject checked.
     public var subjectID: SubjectID
-    /// The date of the self-check.
+    /// Start of the local day of the self-check.
     public var date: Date
     /// 0...1, share of practice problems correct.
     public var score: Double
