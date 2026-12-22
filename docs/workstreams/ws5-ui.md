@@ -22,7 +22,8 @@ script enforces it.
 3. **Today:** today's sessions by subject and minutes; one-tap subject confirmation; manual
    Start/Stop for paper.
 4. **Start Night flow:** sound source picker (earbuds, nightstand ~0.5 m, dresser ~1 m, across the
-   room ~2 m+) → hearing check (fade-in, big "I hear it" button; if `heard()` throws, run the check again,
+   room ~2 m+) → hearing check (fade-in, big "I hear it" button; if `heard()` or starting the night
+   throws because the sound output changed, explain and run the check again,
    never fall back to a default level) → lights-out screen (dark,
    minimal, shows tonight's plan in one line, End Night button).
 5. **Morning report** with Swift Charts: minutes per subject this week; which nights each subject

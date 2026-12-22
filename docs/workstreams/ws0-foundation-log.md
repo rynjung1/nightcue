@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1, 2 and 2b accepted. Task 3 is with the implementer.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 3 accepted. Task 3b is with the implementer.
 
 ## Tasks
 
@@ -9,7 +9,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1, 2 and 2b accepted
 | 1 | Both packages with all targets and test targets, format config, make-simulators.sh, sideways-import check | accepted at a03fcd1 |
 | 2 | NightcueCore: docs/CONTRACTS.md as code, with approved fixes from CCR-1 | accepted at cf6c9d2 |
 | 2b | CCR-2 in the contracts, and the preview import rule | accepted at 06b8928 |
-| 3 | CCR-3, FakeClock and a scriptable, call-recording fake per protocol | sent |
+| 3 | CCR-3, FakeClock and a scriptable, call-recording fake per protocol | accepted at a56b976 |
+| 3b | CCR-4 (output changed since the hearing check) and two stricter fakes | sent |
 | 4 | Conformance suites: 3 stores, StudySoundPlayer, NightAudioEngine, HearingCheck | proposed |
 | 5 | Conformance suites: SleepSignalSource, SleepHistoryProvider, NightPlanning, CueControlling | proposed |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | proposed |
@@ -364,6 +365,34 @@ removed); `Tests/NightcueCoreTests/FakeRulesTests.swift` (13 tests); this log.
 2. `SelfCheckScore.date` must be the start of the local day, but no error is defined for other times. The fake
    stores the date as given, so it won't catch a caller that forgets.
 
+### Task 3b: CCR-4 and stricter fakes
+
+**Goal.** A ceiling measured on one output can never start a night on another.
+
+**Acceptance criteria**
+1. docs/CONTRACTS.md, NightcueCore and docs/ARCHITECTURE.md safety layer 4 carry all of CCR-4, and the
+   document and code still match. The long `lowerCeiling` comment line is wrapped.
+2. FakeNightAudioEngine refuses `beginNight` as CCR-4 says. `send(.routeChanged)` counts at any time, with or
+   without a night.
+3. `FakeHearingCheck(levelWhenHeard:engine:)` takes an optional FakeNightAudioEngine (default nil). When linked,
+   that engine's events cancel a running check, and `heard()` clears the engine's refusal. Unlinked,
+   it behaves as today.
+4. FakeStudySessionStore returns sessions with equal starts in the order they began.
+5. FakeSubjectStore.all() returns two or more subjects in an order that differs from the order saved.
+   The order is the same every time, so tests don't become flaky.
+6. All Verify commands and acceptance tests pass, with zero warnings in Shared, and the Shared tests
+   pass under the thread sanitizer.
+
+**Acceptance tests.** `FakesTests.swift` (22 tests; one task 3 test now needs a linked check) and
+`test_task2_contracts.py`.
+
+**Paths.** As task 3.
+
+**Out of scope.** Conformance suites, and telling real route changes apart (ws2).
+
+**Main risk.** The two linked fakes deadlock, or a refusal is cleared by something other than a
+completed check.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
@@ -409,6 +438,9 @@ removed); `Tests/NightcueCoreTests/FakeRulesTests.swift` (13 tests); this log.
   could play on the phone speaker after the earbuds drop, and four smaller gaps.
 - **D17. FakeCueController has two modes:** a script, or a minimal controller that obeys the invariants
   for a given plan. Rejected: script only, because it could never pass the task 5 suite.
+- **D18. CCR-4 adopted** by the manager under D13: a safety gap found by the implementer in task 3.
+- **D19. SelfCheckScore.date is not validated.** ws5 sets it to the start of the local day. Rejected: an
+  error or rounding in the store, because the store doesn't know which time zone the user meant.
 
 ## Reviews
 
@@ -452,6 +484,15 @@ removed); `Tests/NightcueCoreTests/FakeRulesTests.swift` (13 tests); this log.
 - Manager's own fault, found by the implementer: an acceptance test compared encoded bytes of a
   `Set` and failed in 23 of 60 runs. Fixed in 06b8928; 100 clean runs. Earlier passes of
   that one test were luck; the code under test was correct.
+
+### Task 3: ACCEPTED at a56b976 (2026-12-21)
+- Verifier: Shared 44 of 44, then 20 clean repeats, and clean under the thread sanitizer; Features 8 of 8;
+  scripts 15 of 15 and 4 of 4; import check and strict lint exit 0. No compiler warnings.
+- Reviewer: PASS, no fake breaks a rule. Its findings 1 to 3 are in task 3b. Finding 4 (scripted
+  levels pass through unchecked) is intended: tasks 4 and 5 need fakes that can send bad levels.
+- Most likely remaining fault, a fake more forgiving than the contract: read the engine, hearing check,
+  policy and sensing fakes and part of the stores; error order and stop-before-report are right.
+- The implementer's four choices are accepted. Its safety gap became CCR-4.
 
 ## Needs Ryan
 
@@ -619,3 +660,22 @@ case endBeforeStart                    // added to StoreError: end time is befor
 ```
 
 **Affects:** ws1 (5), ws2 (1, 3), ws3 (2), ws4 (4), ws5 (3) and the ws0 coordinator (1, 3, 6).
+
+### CCR-4: the output must not change after the hearing check (adopted by the manager, D18)
+
+1. If the output device has changed since the last completed hearing check, `beginNight` throws
+   `.hearingCheckNeeded`, until `heard()` returns a level again. Starting or cancelling a check doesn't
+   count. A route change during a night also counts for the next night.
+2. It is a state error: checked after `.alreadyRunning` and before `.invalidLevel`.
+3. A change of output device, or an interruption, cancels a running hearing check, so `heard()` throws
+   `.notRunning`.
+4. Only a real change of output device counts, not every route notification.
+
+```swift
+case hearingCheckNeeded                // added to NightAudioError: output changed since the check
+```
+
+Rejected: leaving it to the UI or the coordinator, because a ceiling measured on earbuds could then reach a
+speaker if either one missed the event.
+
+**Affects:** ws2 (all), ws5 (1, 3) and the ws0 coordinator (1).

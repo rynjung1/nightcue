@@ -89,6 +89,7 @@ class Contracts(unittest.TestCase):
             "StoreError.notFound",
             "StoreError.endBeforeStart",
             "NightAudioError.cuesBlocked",
+            "NightAudioError.hearingCheckNeeded",
         ):
             self.assertIn(path, paths)
         self.assertIn(

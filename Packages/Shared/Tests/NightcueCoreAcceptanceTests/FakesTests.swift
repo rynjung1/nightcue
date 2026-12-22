@@ -89,6 +89,27 @@ private func estimate(_ seconds: TimeInterval, stirring: Bool = false) -> SleepE
     #expect(try await store.sessions(from: .distantPast, to: .distantFuture) == [])
 }
 
+@Test func sessionsWithTheSameStartKeepTheirOrder() async throws {
+    let store = FakeStudySessionStore()
+    var ids: [UUID] = []
+    for _ in 0..<20 {
+        ids.append(try await store.begin(app: .paper, mode: .alone, at: start).id)
+    }
+    #expect(try await store.sessions(from: start, to: at(1)).map(\.id) == ids)
+}
+
+@Test func subjectsDoNotComeBackInTheOrderTheyWereSaved() async throws {
+    // The contract promises no order, so the fake exposes callers that forget to sort.
+    let subjects = ["A", "B", "C"].map {
+        Subject(id: UUID(), name: $0, signatureID: signature, studyApps: [], schedule: [])
+    }
+    let store = FakeSubjectStore()
+    for subject in subjects { try await store.save(subject) }
+    let all = try await store.all()
+    #expect(Set(all) == Set(subjects))
+    #expect(all != subjects)
+}
+
 @Test func nightStoreKeepsTheLatestOldestFirst() async throws {
     let store = FakeNightLogStore()
     for day in [2.0, 1, 3] { try await store.save(makeSummary(night: at(day * 86_400))) }
@@ -226,9 +247,53 @@ private func estimate(_ seconds: TimeInterval, stirring: Bool = false) -> SleepE
     }
     #expect(try await engine.lowerCeiling(byDecibels: 3) == level(-43))
     await engine.endNight()
+    let hearing = FakeHearingCheck(levelWhenHeard: level(-40), engine: engine)
+    try await hearing.begin(signature: signature, source: .earbuds)
+    _ = try await hearing.heard()
     try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
     try await engine.play(signature: signature, level: level(-45))
     #expect(engine.played.count == 3)
+}
+
+@Test func aRouteChangeSinceTheHearingCheckRefusesTheNight() async throws {
+    let engine = FakeNightAudioEngine()
+    let hearing = FakeHearingCheck(levelWhenHeard: level(-40), engine: engine)
+    try await hearing.begin(signature: signature, source: .earbuds)
+    let ceiling = try await hearing.heard()
+    engine.send(.routeChanged)
+    for attempt in [ceiling, ceiling, level(.nan)] {
+        await #expect(throws: NightAudioError.hearingCheckNeeded) {
+            try await engine.beginNight(
+                source: .earbuds, noiseLevel: level(-50), ceiling: attempt)
+        }
+    }
+    // Starting or cancelling a check is not enough; only a heard level counts.
+    try await hearing.begin(signature: signature, source: .earbuds)
+    await hearing.cancel()
+    await #expect(throws: NightAudioError.hearingCheckNeeded) {
+        try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: ceiling)
+    }
+    #expect(engine.ceiling == nil)
+    try await hearing.begin(signature: signature, source: .earbuds)
+    _ = try await hearing.heard()
+    try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: ceiling)
+    await #expect(throws: NightAudioError.alreadyRunning) {
+        engine.send(.routeChanged)
+        try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: ceiling)
+    }
+}
+
+@Test func aRouteChangeOrInterruptionCancelsARunningHearingCheck() async throws {
+    for event in [AudioEvent.routeChanged, .interruptionBegan] {
+        let engine = FakeNightAudioEngine()
+        let hearing = FakeHearingCheck(levelWhenHeard: level(-40), engine: engine)
+        try await hearing.begin(signature: signature, source: .earbuds)
+        engine.send(event)
+        engine.send(.interruptionEnded)
+        await #expect(throws: HearingCheckError.notRunning) { try await hearing.heard() }
+        try await hearing.begin(signature: signature, source: .earbuds)
+        #expect(try await hearing.heard() == level(-40))
+    }
 }
 
 @Test func engineStreamsAreIndependentAndFinishAtEndNight() async throws {
@@ -339,5 +404,11 @@ private func estimate(_ seconds: TimeInterval, stirring: Bool = false) -> SleepE
     #expect(controller.handle(estimate(920, stirring: true)).contains(.stopCues(.stirring)))
     #expect(controller.handle(.interruptionBegan).contains(.stopCues(.interrupted)))
     #expect(controller.handle(.routeChanged).contains(.stopCues(.routeChanged)))
+    #expect(controller.handle(estimate(2_000)) == [])
+}
+
+@Test func plannedControllerStaysSilentAfterARouteChangeAlone() {
+    var controller = FakeCueController(plan: makePlan())
+    #expect(controller.handle(.routeChanged) == [.stopCues(.routeChanged)])
     #expect(controller.handle(estimate(2_000)) == [])
 }
