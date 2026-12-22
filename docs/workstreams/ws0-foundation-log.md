@@ -515,7 +515,7 @@ something only the fakes do.
 - Repeat runs without the two slow tests: 40 normal and 30 with the thread sanitizer, 0 failures.
 
 **A false race report, fixed.** An earlier version passed results through a checked continuation, and the thread
-sanitizer reported data races in one run of three. A 20-line program with only a plain continuation gives the same
+sanitizer reported data races in one run of two. A 20-line program with only a plain continuation gives the same
 report in 3 of 3 runs, with correct results; passing the value through a lock gives none. The suites now use the lock.
 
 **Rules and what they cover**
