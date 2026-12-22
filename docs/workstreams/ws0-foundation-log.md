@@ -1027,6 +1027,24 @@ paths, but D32, D33 and the spec ask for them.
 the archive action. The thread sanitizer was not run, because it needs another build: the only changes in Shared are
 `#if DEBUG` and one date.
 
+### Task 7: CI
+
+**Plan (implementer)**
+
+*Approach.* One workflow with two jobs, each on its own `macos-26` machine. `shared` runs the Shared tests with warnings as
+errors, lint, the import check and the scripts for tasks 1, 2 and 7. `ios` makes the simulators, then runs the Features and
+Nightcue tests and the script for task 6. Inside a job everything runs one after another, because the timing tests
+shouldn't compete with a build. Every check is its own step, so a failure names what broke. A newer push to a pull request
+cancels the older run.
+
+*Files.* New: `.github/workflows/ci.yml`. Changed: the date in the Audio, Cue, Plan and Store suites, `FakeRulesTests.swift`
+and `ConformanceSuiteTests.swift`.
+
+*What could go wrong.*
+- A check runs but can't fail. I show one real failure on a throwaway branch and read which step failed.
+- Timing tests fail on a slower machine. I report the run and don't change the limits.
+- `-warnings-as-errors` breaks on something that only warns on GitHub's machine.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
