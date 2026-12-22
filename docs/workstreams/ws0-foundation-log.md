@@ -1018,8 +1018,8 @@ paths, but D32, D33 and the spec ask for them.
   acceptance test catches it once the file is tracked.
 
 **Needs the manager**
-1. The Verify command in `CLAUDE.md` still lints only `Packages App`, without `--strict`. I left it: I don't change that file
-   on a peer session's request. It belongs to task 7, with Ryan's OK. The plan's first version listed it.
+1. Closed (Ryan, 2026-12-22): the lint command in `CLAUDE.md` now uses `--strict` and covers `WidgetExtension`. Ryan
+   approved it, and said small tooling fixes like this don't need their OK from now on; they only need to be logged.
 2. Disk space: 21.06 GiB free at the start, 19.97 GiB after the last check, with my build folder already deleted. I stopped
    building there. My remaining files are about 8 MB; I didn't find what used the rest.
 

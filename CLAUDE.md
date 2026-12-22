@@ -50,7 +50,7 @@ Tools/replay/                 replay CLI for logged nights          (owner: ws4)
 swift test --package-path Packages/Shared
 xcodebuild test -scheme Features-Package -destination 'platform=iOS Simulator,name=<your simulator>' (from Packages/Features)
 xcodebuild test -scheme Nightcue -destination 'platform=iOS Simulator,name=<your simulator>'
-swift format lint --recursive Packages App
+swift format lint --strict --recursive Packages App WidgetExtension
 ```
 Each workstream uses its own simulator (named in its brief) so parallel test runs
 don't collide.
