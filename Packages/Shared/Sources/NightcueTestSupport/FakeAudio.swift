@@ -1,3 +1,5 @@
+#if DEBUG
+
 import Foundation
 import NightcueCore
 
@@ -404,3 +406,5 @@ public final class FakeHearingCheck: HearingCheck {
         }
     }
 }
+
+#endif

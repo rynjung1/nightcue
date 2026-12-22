@@ -1,3 +1,5 @@
+#if DEBUG
+
 import Foundation
 import NightcueCore
 
@@ -73,3 +75,5 @@ public final class FakeSleepHistoryProvider: SleepHistoryProvider {
         return stages.filter { $0.end > from && $0.start < to }
     }
 }
+
+#endif

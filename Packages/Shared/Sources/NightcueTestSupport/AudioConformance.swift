@@ -1,3 +1,5 @@
+#if DEBUG
+
 import Foundation
 import NightcueCore
 
@@ -1341,3 +1343,5 @@ public enum StudySoundPlayerConformance {
         return report.violations
     }
 }
+
+#endif

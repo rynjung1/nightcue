@@ -1,3 +1,5 @@
+#if DEBUG
+
 import Foundation
 import NightcueCore
 
@@ -310,3 +312,5 @@ private func makePlan(
         controlSignature: SignatureID(rawValue: "sig-control"), cueWindow: window,
         cueInterval: interval, maxCueTime: maxCueTime, ceiling: DBFS(value: ceiling))
 }
+
+#endif

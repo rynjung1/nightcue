@@ -1,3 +1,5 @@
+#if DEBUG
+
 import Foundation
 import NightcueCore
 
@@ -195,3 +197,5 @@ private func pastNight(daysAgo: Int, _ index: Int) -> NightSummary {
         ],
         stops: [.windowEnded], healthStages: [])
 }
+
+#endif

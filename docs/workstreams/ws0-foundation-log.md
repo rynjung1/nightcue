@@ -980,8 +980,8 @@ the project file. Both local packages are referenced by path. Shared settings si
 can't drift apart. `Config/Base.xcconfig` is the base of both configurations and includes `Local.xcconfig` only if it exists.
 
 *Files.* New: `Nightcue.xcodeproj` with the shared scheme, `App/`, `WidgetExtension/`, `Config/Base.xcconfig`. Changed:
-every file in `NightcueTestSupport` (`#if DEBUG`, D32), the date in `SleepConformance.swift`, `.swift-format`, `.gitignore`
-and the Verify commands in `CLAUDE.md`. `Config/`, `.swift-format` and `.gitignore` aren't in the brief's list of owned
+every file in `NightcueTestSupport` (`#if DEBUG`, D32), the date in `SleepConformance.swift`, `.swift-format` and
+`.gitignore`. `Config/`, `.swift-format` and `.gitignore` aren't in the brief's list of owned
 paths, but D32, D33 and the spec ask for them.
 
 *What could go wrong.*

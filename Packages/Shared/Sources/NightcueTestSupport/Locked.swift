@@ -1,3 +1,5 @@
+#if DEBUG
+
 import Foundation
 
 /// A value that only one task at a time can touch.
@@ -40,3 +42,5 @@ struct CallLog<Call: Sendable>: Sendable {
         if !failures.isEmpty { throw failures.removeFirst() }
     }
 }
+
+#endif

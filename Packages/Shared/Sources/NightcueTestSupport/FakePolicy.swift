@@ -1,3 +1,5 @@
+#if DEBUG
+
 import Foundation
 import NightcueCore
 
@@ -150,3 +152,5 @@ private struct PlanFollower: Sendable {
         return behind.firstIndex(of: most)
     }
 }
+
+#endif

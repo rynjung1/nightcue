@@ -9,6 +9,9 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 
+# Apple team ID; Config/Base.xcconfig includes it if it exists
+Config/Local.xcconfig
+
 # Never commit real recordings or health exports (bundled signature sounds are fine)
 Spikes/**/recordings/
 Fixtures/private/

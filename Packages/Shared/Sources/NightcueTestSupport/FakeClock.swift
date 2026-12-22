@@ -1,3 +1,5 @@
+#if DEBUG
+
 import Foundation
 import NightcueCore
 
@@ -23,3 +25,5 @@ public final class FakeClock: NightcueClock {
         time.withLock { $0 = now }
     }
 }
+
+#endif

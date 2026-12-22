@@ -1,3 +1,5 @@
+#if DEBUG
+
 import Foundation
 import NightcueCore
 
@@ -167,3 +169,5 @@ private final class OwnThreadExecutor: TaskExecutor {
         }
     }
 }
+
+#endif

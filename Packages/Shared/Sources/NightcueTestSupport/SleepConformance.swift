@@ -1,3 +1,5 @@
+#if DEBUG
+
 import Foundation
 import NightcueCore
 
@@ -132,7 +134,7 @@ private struct MicNight: Sendable {
     }
 }
 
-private let nightStart = Date(timeIntervalSince1970: 1_800_000_000.25)
+private let nightStart = Date(timeIntervalSince1970: 1_700_000_000.25)
 private func level(_ value: Double) -> DBFS { DBFS(value: value) }
 
 // MARK: Sleep history
@@ -237,3 +239,5 @@ public enum SleepHistoryProviderConformance {
         (100, 120, .unknown), (180, 185, .awake), (10, 40, .core),
     ].map { SleepStageInterval(start: nightStart + $0 * 60, end: nightStart + $1 * 60, stage: $2) }
 }
+
+#endif

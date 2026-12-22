@@ -1,3 +1,5 @@
+#if DEBUG
+
 import Foundation
 import NightcueCore
 
@@ -315,3 +317,5 @@ public final class FakeSelfCheckStore: SelfCheckStore {
         }
     }
 }
+
+#endif

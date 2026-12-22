@@ -1,0 +1,4 @@
+// The base of every build. To run on an iPhone, create Config/Local.xcconfig (ignored by git) with:
+//     DEVELOPMENT_TEAM = <your team ID>
+// Don't pick the team in Xcode's Signing tab: that writes it into the project file, and the repo is public.
+#include? "Local.xcconfig"

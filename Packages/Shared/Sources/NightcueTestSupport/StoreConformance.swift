@@ -1,3 +1,5 @@
+#if DEBUG
+
 import Foundation
 import NightcueCore
 
@@ -537,3 +539,5 @@ public enum SelfCheckStoreConformance {
         return report.violations
     }
 }
+
+#endif
