@@ -211,16 +211,19 @@ private struct MadeUpNight: Sendable {
 
     static let all = [
         MadeUpNight("a calm night in which the cue cap comes first", makePlan(), mustPlay: true),
+        // The window counts from onset, not from when onset was detected.
         MadeUpNight(
             "a calm night in which the window ends first", makePlan(window: 900...2_400),
-            until: 4_800, mustPlay: true),
+            until: 4_800, onsetKnownAfter: 600, mustPlay: true),
         // The cap leaves half a cue over, and onset is only known 10 minutes later.
         MadeUpNight(
             "an adaptation night", makePlan(isAdaptationNight: true, maxCueTime: 95), until: 3_600,
             onsetKnownAfter: 600, mustPlay: true),
         MadeUpNight(
             "a night with an estimate every 2.5 s", makePlan(window: 600...2_400), every: 2.5,
-            until: 3_000),
+            until: 3_000,
+            // Losses shorter than the interval, a little after a cue may have played.
+            moments: [(1_502.5, .signalLost), (1_605, .signalLost), (1_707.5, .signalLost)]),
         MadeUpNight(
             "a night with an interval that is no multiple of the time between estimates",
             makePlan(window: 600...2_400, interval: 12.5), every: 4, until: 3_000),

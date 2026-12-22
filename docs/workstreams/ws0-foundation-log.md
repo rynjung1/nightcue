@@ -917,6 +917,17 @@ study, and lets subjects take turns as the control. I planted eight more faults,
 5. Sessions from another day. The suite passes only that day's, as docs/ARCHITECTURE.md says.
 6. The clock and I/O (invariant 6), beyond comparing plans made a moment apart.
 
+#### Task 5c plan (implementer)
+
+- New file `SleepConformance.swift` with both suites, and `SleepSuiteTests.swift` with my own tests.
+- **Estimates.** Three made-up nights go in at once, not in real time: a calm one, a restless one with a gap, and one
+  without samples. The suite reads until the stream finishes or goes quiet, because it may never finish.
+- **History.** Each stage that comes back is matched to the one it came from, so that a cut stage, a missing one and a wrong
+  order are told apart. No stages overlap or start together, because the contract doesn't say how to order those.
+- **Carried over.** A second change of output before the interruption; late detection on the night where the window ends
+  first; short signal losses just after a cue.
+- **What could go wrong.** A correct source that uses a real-time timer; it gets 10 s to answer.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed

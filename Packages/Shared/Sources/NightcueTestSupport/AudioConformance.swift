@@ -501,7 +501,9 @@ public enum NightAudioEngineConformance {
         try await bench.expectNoise(rule, "before the output changes", true)
         try await bench.changeOutputDevice(rule)
         try await bench.expectNoise(rule, "after the output changed", false)
-        // None of these may bring it back.
+        // None of these may bring it back. First, a change as when the earbuds connect again.
+        try await bench.changeOutputDevice(rule)
+        try await bench.expectNoise(rule, "after the output changed twice", false)
         try await bench.beginInterruption(rule)
         try await bench.endInterruption(rule)
         try await bench.expectNoise(rule, "after the output changed and an interruption", false)
