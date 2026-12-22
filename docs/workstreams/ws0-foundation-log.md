@@ -893,6 +893,8 @@ All three items are done, and all 83 planted faults are still caught.
 - **D30. The cue suite (5a) tests only the invariants as they stand.** The manager had planned a new invariant: the
   controller sends no `.play` after a route change or during an interruption. It fixes no safety hole, because the engine
   already refuses those cues with `.cuesBlocked`. ws4's brief asks for the route change part, so ws4's own tests cover it.
+- **D31. Push after every commit** (Ryan, 2026-12-21). Manager and implementer both push the workstream branch after each
+  commit, not only after an accepted task. `main` still changes only through the reviewed PR at the freeze.
 
 ## Reviews
 

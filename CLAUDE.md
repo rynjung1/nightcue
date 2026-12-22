@@ -62,5 +62,6 @@ don't collide.
 - Bring in main only at a task boundary: `git merge origin/main`.
 
 ## Pushing to GitHub
-- After the manager accepts a task, the manager pushes the workstream branch: `git push -u origin HEAD`.
+- Push the workstream branch after every commit: `git push -u origin HEAD`. This applies to the manager and
+  the implementer, and to every commit, including logs and acceptance tests.
 - Work reaches `main` only through a pull request that ws0 reviews and merges.
