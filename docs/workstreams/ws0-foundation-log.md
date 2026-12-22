@@ -325,6 +325,45 @@ with the real engine.
   docs/CONTRACTS.md, docs/ARCHITECTURE.md, this log.
 - **What could go wrong.** A fake that is laxer than the contract, or a deadlock between the lock and a stream.
 
+#### Task 3 report (implementer), code at feefee5
+
+**Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md and `Sources/NightcueCore/` Night, Protocols and Sound (CCR-3);
+`Sources/NightcueTestSupport/` Locked, FakeClock, FakeStores, FakeAudio, FakeSensing and FakePolicy (placeholder
+removed); `Tests/NightcueCoreTests/FakeRulesTests.swift` (13 tests); this log.
+
+**Ran at feefee5**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 44 tests passed, 0 warnings |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 16 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**Extra checks, before the commit, on the same sources**
+- The Shared tests under the thread sanitizer: 44 passed, no reports.
+- 50 repeat runs of the Shared tests: 0 failures.
+- NightcueTestSupport's symbol graph has no public symbol without a doc comment.
+
+**Not verified.** Linux (not run). How the real audio system behaves (ws2's device spike).
+
+**Choices to check**
+1. An interruption that began before `beginNight`, or in an earlier night, still blocks cues until it ends. I read
+   "until `.interruptionEnded`" literally, which is the stricter reading.
+2. A scripted `beginNight` failure during a night ends that night, unless the error is `.alreadyRunning`. This follows
+   CCR-3 item 3.
+3. Stores can start with data, for example `FakeSubjectStore(subjects:)`, and so can the sleep history. The spec
+   doesn't ask for it in the stores; I added it for ws5's previews.
+4. A plan with an invalid ceiling makes the planned FakeCueController play nothing.
+
+**Known gaps in the contract**
+1. If the earbuds drop between the hearing check and `beginNight`, nothing blocks cues, although the ceiling was
+   measured on the old route. CCR-3 only covers a route change during a night, and the fake follows it.
+2. `SelfCheckScore.date` must be the start of the local day, but no error is defined for other times. The fake
+   stores the date as given, so it won't catch a caller that forgets.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
