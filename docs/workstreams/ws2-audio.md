@@ -28,7 +28,8 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    for a cue already sounding; a negative or non-finite value throws and changes nothing. Only the
    next night's `beginNight` can set a higher ceiling; during a night it throws. Levels that are NaN,
    infinite or above 0 are refused, and digital silence is reported as -160 dBFS. On route change or interruption: stop cues first, then emit the
-   event. Handle media services reset.
+   event. `play` then throws `.cuesBlocked`: until the interruption ends, or for the rest of the night after
+   a route change. Handle media services reset.
 5. **HearingCheck:** slow fade-in from silence; `heard()` returns the level, or throws if
    no check is running; works for earbuds and speaker.
 6. **Starting level guess** for each SoundSource (about 6 dB more per doubling of distance) used

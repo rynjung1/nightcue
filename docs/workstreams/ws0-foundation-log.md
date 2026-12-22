@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 and 2 accepted. Task 2b is with the implementer.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1, 2 and 2b accepted. Task 3 is with the implementer.
 
 ## Tasks
 
@@ -8,8 +8,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 and 2 accepted. Ta
 | --- | --- | --- |
 | 1 | Both packages with all targets and test targets, format config, make-simulators.sh, sideways-import check | accepted at a03fcd1 |
 | 2 | NightcueCore: docs/CONTRACTS.md as code, with approved fixes from CCR-1 | accepted at cf6c9d2 |
-| 2b | CCR-2 in the contracts, and the preview import rule | changes requested at 2a53cfd |
-| 3 | FakeClock and a scriptable, call-recording fake per protocol | proposed |
+| 2b | CCR-2 in the contracts, and the preview import rule | accepted at 06b8928 |
+| 3 | CCR-3, FakeClock and a scriptable, call-recording fake per protocol | sent |
 | 4 | Conformance suites: 3 stores, StudySoundPlayer, NightAudioEngine, HearingCheck | proposed |
 | 5 | Conformance suites: SleepSignalSource, SleepHistoryProvider, NightPlanning, CueControlling | proposed |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | proposed |
@@ -277,6 +277,40 @@ and doc comments changed. Items 1 and 3 are also in invariant 7, and item 2 is i
 
 **Not verified.** Linux (not run); the suggested fix (not run).
 
+### Task 3: CCR-3 and the fakes
+
+**Goal.** Every workstream can build and test against a fake that behaves as the contract says.
+
+**Acceptance criteria**
+1. docs/CONTRACTS.md and NightcueCore carry all of CCR-3, and still match. Paragraphs in the
+   document's invariants 1 and 7 are rewrapped to 100 characters.
+2. NightcueTestSupport has FakeClock and one fake for each of the 11 other protocols, with the names and
+   initializers used in FakesTests.swift.
+3. Every fake follows every rule its protocol states, including the ones no test covers yet.
+   Exception: a fake given a script returns the script, even if it breaks the rules.
+4. Every fake except FakeClock, FakeSleepSignalSource and FakeCueController has `calls`, in order, as a nested
+   `Call` enum with one case per protocol method, named after it and carrying its arguments. Failed
+   calls are recorded too.
+5. Every fake with a throwing method has `failNext(with:)`: the next throwing call records itself, throws
+   that error, and does nothing else. For `HearingCheck.begin` and `beginNight`, CCR-3 item 3 still holds.
+6. FakeNightAudioEngine is its own test probe: `played` holds the levels after clamping,
+   `soundingLevel` the cue sounding now, `ceiling` the current ceiling (nil with no night). `send(_:)` delivers an
+   event or a mic sample; for an event, cues stop before any stream sees it.
+7. Fakes are safe to use from several tasks at once, with a comment that justifies any
+   `@unchecked Sendable`. Doc comments on all public API. Only Foundation and NightcueCore imported.
+8. All Verify commands and acceptance tests pass, with zero warnings in Shared.
+
+**Acceptance tests.** `NightcueCoreAcceptanceTests/FakesTests.swift` (17 tests) and `test_task2_contracts.py`.
+
+**Paths.** `Packages/Shared/Sources/NightcueTestSupport/`, `Packages/Shared/Sources/NightcueCore/`,
+`Packages/Shared/Tests/NightcueCoreTests/`, `docs/CONTRACTS.md`, `docs/ARCHITECTURE.md`.
+
+**Out of scope.** Conformance suites and deliberately broken fakes (tasks 4 and 5). Study session
+rules such as the 5-minute minimum (ws1).
+
+**Main risk.** A fake is more forgiving than the contract, so code that passes against it fails
+with the real engine.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
@@ -318,6 +352,10 @@ and doc comments changed. Items 1 and 3 are also in invariant 7, and item 2 is i
   and change nothing Ryan asked for. Reasons and rejected alternatives are in CCR-2.
 - **D15. CCR-2 part G adopted** by the manager under D13. It removes contradictions in the manager's own
   CCR-2 wording and settles cases the suites need. Alternatives are in part G.
+- **D16. CCR-3 adopted** by the manager under D13. It closes a race where a cue already on its way
+  could play on the phone speaker after the earbuds drop, and four smaller gaps.
+- **D17. FakeCueController has two modes:** a script, or a minimal controller that obeys the invariants
+  for a given plan. Rejected: script only, because it could never pass the task 5 suite.
 
 ## Reviews
 
@@ -353,9 +391,23 @@ and doc comments changed. Items 1 and 3 are also in invariant 7, and item 2 is i
   gave the right answer.
 - Required: put CCR-2 part G, items 1 to 5, in docs/CONTRACTS.md and the matching doc comments.
 
+### Task 2b: ACCEPTED at 06b8928 (2026-12-21, round 2)
+- Verifier: Shared 14 of 14, then 20 clean repeats; Features 8 of 8; scripts 15 of 15 and 4 of 4; import
+  check and strict lint exit 0. No compiler warnings.
+- Reviewer: PASS. Its open cases became CCR-3. The import-check fixture test it asks for exists, in
+  test_task1_packages.py.
+- Manager's own fault, found by the implementer: an acceptance test compared encoded bytes of a
+  `Set` and failed in 23 of 60 runs. Fixed in 06b8928; 100 clean runs. Earlier passes of
+  that one test were luck; the code under test was correct.
+
 ## Needs Ryan
 
-Nothing open. Non-urgent questions are batched here for the freeze.
+Nothing blocks work. Batched for the freeze:
+- Q7: when the earbuds drop mid-night, should the pink noise stop too? The plan only says cues stop, so
+  the noise could move to the phone speaker. Manager's recommendation: stop it.
+- Q8: CLAUDE.md rule 3 still says Ryan approves every Core change. Suggested wording: "After the
+  `v0-contracts` tag, NightcueCore changes need a Contract Change Request approved by Ryan. Before
+  it, the ws0 manager may decide and log them."
 
 ## Contract Change Requests
 
@@ -489,3 +541,28 @@ Rejected: silently ignoring an unknown session, because lost study minutes would
    Rejected: throwing, because restarting is quiet and matches a user tapping "try again".
 
 **Affects:** ws1 (E, F), ws2 (A to D, G), ws3 (A, stage ranges), ws4 (A), ws5 (C, F) and the ws0 coordinator (B, C, D, G).
+
+### CCR-3: cases left open after CCR-2 (adopted by the manager, D16)
+
+1. **Cues stay blocked after the sound path changes.** The engine stops cues before it reports
+   `.routeChanged` or `.interruptionBegan` (now in the `events()` comment, not only ARCHITECTURE.md).
+   After that `play` throws `.cuesBlocked`: until `.interruptionEnded`, or for the rest of the night after a
+   route change, because the ceiling was measured on the old route. This is a state error, so it
+   comes after `.notRunning` and before `.invalidLevel`. `lowerCeiling` still works.
+   Rejected: trusting the controller alone, because a cue already on its way would still play.
+2. **Stage overlap** means `end > from && start < to`. A stage that ends exactly at `from` is left out.
+3. **Failed starts.** If `beginNight` throws anything except `.alreadyRunning`, no night is in progress. If
+   `HearingCheck.begin` throws, no check is in progress, including one that was already running.
+4. **Controller output.** A returned array with `.stopCues` never contains `.play`. `.lowerCeiling` is always
+   finite and at least 0. (Invariant 4.)
+5. **Stores.** `nights(last:)` with 0 or less returns nothing. `finish` with a time before the session's start
+   throws `StoreError.endBeforeStart` and changes nothing.
+6. **One hearing check per night start.** Every `beginNight` uses the ceiling from a new hearing check. The
+   coordinator never ends and restarts a night with the old one. (ARCHITECTURE.md safety layer 4.)
+
+```swift
+case cuesBlocked                       // added to NightAudioError: interrupted, or route changed
+case endBeforeStart                    // added to StoreError: end time is before the start
+```
+
+**Affects:** ws1 (5), ws2 (1, 3), ws3 (2), ws4 (4), ws5 (3) and the ws0 coordinator (1, 3, 6).
