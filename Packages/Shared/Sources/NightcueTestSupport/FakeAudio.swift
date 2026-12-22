@@ -1,0 +1,313 @@
+import Foundation
+import NightcueCore
+
+/// A ``StudySoundPlayer`` that makes no sound and shows what it would be playing.
+public final class FakeStudySoundPlayer: StudySoundPlayer {
+    /// A call the player received.
+    public enum Call: Equatable, Sendable {
+        /// A call to `start`.
+        case start(signature: SignatureID, mode: ListeningMode)
+        /// A call to `stop()`.
+        case stop
+    }
+
+    private struct State: Sendable {
+        var log = CallLog<Call>()
+        var playing: SignatureID?
+    }
+
+    private let state = Locked(State())
+
+    /// Creates a silent player.
+    public init() {}
+
+    /// Every call so far, oldest first, including failed ones.
+    public var calls: [Call] { state.withLock { $0.log.calls } }
+
+    /// The signature that is looping now; nil when stopped.
+    public var playing: SignatureID? { state.withLock { $0.playing } }
+
+    /// Makes the next throwing call throw `error` and do nothing else. Calls to this add up.
+    public func failNext(with error: any Error) {
+        state.withLock { $0.log.failNext(with: error) }
+    }
+
+    /// Starts looping a signature, in place of any other.
+    public func start(signature: SignatureID, mode: ListeningMode) async throws {
+        try state.withLock {
+            try $0.log.recordThrowing(.start(signature: signature, mode: mode))
+            $0.playing = signature
+        }
+    }
+
+    /// Stops the loop.
+    public func stop() async {
+        state.withLock {
+            $0.log.record(.stop)
+            $0.playing = nil
+        }
+    }
+}
+
+/// A ``NightAudioEngine`` that makes no sound and is its own test probe.
+///
+/// Read ``played``, ``soundingLevel`` and ``ceiling`` to see what a sleeper would have heard. Use
+/// `send(_:)` to act as the audio system. A cue sounds until another replaces it or cues stop.
+public final class FakeNightAudioEngine: NightAudioEngine {
+    /// A call the engine received.
+    public enum Call: Equatable, Sendable {
+        /// A call to `beginNight`.
+        case beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS)
+        /// A call to `play`.
+        case play(signature: SignatureID, level: DBFS)
+        /// A call to `lowerCeiling`.
+        case lowerCeiling(byDecibels: Double)
+        /// A call to `stopCues()`.
+        case stopCues
+        /// A call to `endNight()`.
+        case endNight
+        /// A call to `events()`.
+        case events
+        /// A call to `micLevels()`.
+        case micLevels
+    }
+
+    /// A cue as it was played, after clamping.
+    public struct PlayedCue: Equatable, Sendable {
+        /// The sound played.
+        public var signature: SignatureID
+        /// The level it started at.
+        public var level: DBFS
+
+        /// Creates a cue from its parts.
+        public init(signature: SignatureID, level: DBFS) {
+            self.signature = signature
+            self.level = level
+        }
+    }
+
+    private struct Night: Sendable {
+        var ceiling: DBFS
+        var soundingLevel: DBFS?
+        var routeChanged = false
+    }
+
+    private struct State: Sendable {
+        var log = CallLog<Call>()
+        var night: Night?
+        var played: [PlayedCue] = []
+        /// Kept outside `night`: an interruption lasts until it ends, whenever it began.
+        var interrupted = false
+        var eventStreams: [AsyncStream<AudioEvent>.Continuation] = []
+        var micStreams: [AsyncStream<MicLevelSample>.Continuation] = []
+    }
+
+    private let state = Locked(State())
+
+    /// Creates an engine with no night in progress.
+    public init() {}
+
+    /// Every call so far, oldest first, including failed ones.
+    public var calls: [Call] { state.withLock { $0.log.calls } }
+
+    /// Every cue played so far, oldest first, over all nights.
+    public var played: [PlayedCue] { state.withLock { $0.played } }
+
+    /// The level of the cue sounding now; nil if there is none.
+    public var soundingLevel: DBFS? { state.withLock { $0.night?.soundingLevel } }
+
+    /// The current ceiling; nil if no night is in progress.
+    public var ceiling: DBFS? { state.withLock { $0.night?.ceiling } }
+
+    /// Makes the next throwing call throw `error` and do nothing else. Calls to this add up.
+    ///
+    /// One exception, from the contract: if `beginNight` throws anything but `.alreadyRunning`, no
+    /// night is in progress afterwards, so a night that was running is over.
+    public func failNext(with error: any Error) {
+        state.withLock { $0.log.failNext(with: error) }
+    }
+
+    /// Acts as the audio system: stops and blocks cues as the contract says, then delivers the event
+    /// to every open stream.
+    public func send(_ event: AudioEvent) {
+        // One lock covers both steps, so no reader can see the event while a cue still sounds.
+        state.withLock {
+            switch event {
+            case .routeChanged:
+                $0.night?.soundingLevel = nil
+                $0.night?.routeChanged = true
+            case .interruptionBegan:
+                $0.night?.soundingLevel = nil
+                $0.interrupted = true
+            case .interruptionEnded:
+                $0.interrupted = false
+            }
+            for stream in $0.eventStreams { stream.yield(event) }
+        }
+    }
+
+    /// Acts as the microphone: delivers the sample, exactly as given, to every open stream.
+    public func send(_ sample: MicLevelSample) {
+        state.withLock {
+            for stream in $0.micStreams { stream.yield(sample) }
+        }
+    }
+
+    /// Starts a night. Throws `.alreadyRunning` or `.invalidLevel`.
+    public func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws {
+        try state.withLock {
+            do {
+                try $0.log.recordThrowing(
+                    .beginNight(source: source, noiseLevel: noiseLevel, ceiling: ceiling))
+            } catch NightAudioError.alreadyRunning {
+                throw NightAudioError.alreadyRunning
+            } catch {
+                $0.night = nil
+                throw error
+            }
+            guard $0.night == nil else { throw NightAudioError.alreadyRunning }
+            _ = try Self.checked(noiseLevel)
+            $0.night = Night(ceiling: try Self.checked(ceiling))
+        }
+    }
+
+    /// Plays one cue, clamped to the ceiling. Throws `.notRunning`, `.cuesBlocked` or `.invalidLevel`.
+    public func play(signature: SignatureID, level: DBFS) async throws {
+        try state.withLock {
+            try $0.log.recordThrowing(.play(signature: signature, level: level))
+            guard var night = $0.night else { throw NightAudioError.notRunning }
+            guard !$0.interrupted, !night.routeChanged else { throw NightAudioError.cuesBlocked }
+            let clamped = min(try Self.checked(level), night.ceiling)
+            night.soundingLevel = clamped
+            $0.night = night
+            $0.played.append(PlayedCue(signature: signature, level: clamped))
+        }
+    }
+
+    /// Lowers the ceiling, and any cue above it. Throws `.notRunning` or `.invalidCeilingReduction`.
+    public func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS {
+        try state.withLock {
+            try $0.log.recordThrowing(.lowerCeiling(byDecibels: decibels))
+            guard var night = $0.night else { throw NightAudioError.notRunning }
+            guard decibels.isFinite, decibels >= 0 else {
+                throw NightAudioError.invalidCeilingReduction
+            }
+            let lowered = DBFS(value: max(night.ceiling.value - decibels, -160))
+            night.ceiling = lowered
+            night.soundingLevel = night.soundingLevel.map { min($0, lowered) }
+            $0.night = night
+            return lowered
+        }
+    }
+
+    /// Stops all cues.
+    public func stopCues() async {
+        state.withLock {
+            $0.log.record(.stopCues)
+            $0.night?.soundingLevel = nil
+        }
+    }
+
+    /// Ends the night and finishes every open stream, even when no night is in progress.
+    public func endNight() async {
+        state.withLock {
+            $0.log.record(.endNight)
+            $0.night = nil
+            // Safe under the lock: no stream has an `onTermination` handler to call back.
+            for stream in $0.eventStreams { stream.finish() }
+            for stream in $0.micStreams { stream.finish() }
+            $0.eventStreams = []
+            $0.micStreams = []
+        }
+    }
+
+    /// Returns a new stream of the events sent from now until `endNight`.
+    public func events() -> AsyncStream<AudioEvent> {
+        let (stream, continuation) = AsyncStream.makeStream(of: AudioEvent.self)
+        state.withLock {
+            $0.log.record(.events)
+            $0.eventStreams.append(continuation)
+        }
+        return stream
+    }
+
+    /// Returns a new stream of the samples sent from now until `endNight`.
+    public func micLevels() -> AsyncStream<MicLevelSample> {
+        let (stream, continuation) = AsyncStream.makeStream(of: MicLevelSample.self)
+        state.withLock {
+            $0.log.record(.micLevels)
+            $0.micStreams.append(continuation)
+        }
+        return stream
+    }
+
+    /// Refuses NaN, infinite and above 0; counts anything below -160 as -160.
+    private static func checked(_ level: DBFS) throws -> DBFS {
+        guard level.value.isFinite, level.value <= 0 else { throw NightAudioError.invalidLevel }
+        return DBFS(value: max(level.value, -160))
+    }
+}
+
+/// A ``HearingCheck`` in which the user always hears the sound at the same level.
+public final class FakeHearingCheck: HearingCheck {
+    /// A call the check received.
+    public enum Call: Equatable, Sendable {
+        /// A call to `begin`.
+        case begin(signature: SignatureID, source: SoundSource)
+        /// A call to `heard()`.
+        case heard
+        /// A call to `cancel()`.
+        case cancel
+    }
+
+    private struct State: Sendable {
+        var log = CallLog<Call>()
+        var running = false
+    }
+
+    private let levelWhenHeard: DBFS
+    private let state = Locked(State())
+
+    /// Creates a check whose `heard()` returns `levelWhenHeard`, exactly as given.
+    public init(levelWhenHeard: DBFS) {
+        self.levelWhenHeard = levelWhenHeard
+    }
+
+    /// Every call so far, oldest first, including failed ones.
+    public var calls: [Call] { state.withLock { $0.log.calls } }
+
+    /// Makes the next throwing call throw `error` and do nothing else. Calls to this add up.
+    ///
+    /// One exception, from the contract: if `begin` throws, no check is in progress afterwards,
+    /// including one that was already running.
+    public func failNext(with error: any Error) {
+        state.withLock { $0.log.failNext(with: error) }
+    }
+
+    /// Starts a check, or restarts one that is running.
+    public func begin(signature: SignatureID, source: SoundSource) async throws {
+        try state.withLock {
+            $0.running = false
+            try $0.log.recordThrowing(.begin(signature: signature, source: source))
+            $0.running = true
+        }
+    }
+
+    /// Ends the check and returns the level. Throws `.notRunning` if no check is in progress.
+    public func heard() async throws -> DBFS {
+        try state.withLock {
+            try $0.log.recordThrowing(.heard)
+            guard $0.running else { throw HearingCheckError.notRunning }
+            $0.running = false
+            return levelWhenHeard
+        }
+    }
+
+    /// Stops the check without a result.
+    public func cancel() async {
+        state.withLock {
+            $0.log.record(.cancel)
+            $0.running = false
+        }
+    }
+}
