@@ -487,6 +487,72 @@ something only the fakes do.
 - **What could go wrong.** A check that can never fail. I will plant extra faults for the rules that the acceptance
   tests don't cover.
 
+#### Task 4 report (implementer), code at c3b7f02
+
+**Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md, `Sources/NightcueCore/` Protocols and Sound (CCR-5);
+`Sources/NightcueTestSupport/` ConformanceReport, StoreConformance and AudioConformance (new), FakeAudio;
+`Tests/NightcueCoreTests/ConformanceSuiteTests.swift` (new, 5 tests); this log.
+
+**Ran at c3b7f02**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 70 tests passed, 0 warnings, 19 s |
+| The same tests with `--sanitize=thread` | exit 0, 70 tests passed, no reports |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**All 50 planted faults are caught as written**, under the rule named beside each. No suite was bent to fit.
+
+**Extra checks, before the last commit on the same sources**
+- 17 more faults, for rules the 50 don't reach, are caught. So are a store call and an engine that never return.
+- Two correct implementations that differ from the fakes pass: an engine whose levels go through linear gain, that
+  won't start during an interruption, and whose microphone hears the room; and a session store with ws1's 5-minute
+  and 2-minute rules.
+- Repeat runs without the two slow tests: 40 normal and 30 with the thread sanitizer, 0 failures.
+
+**A false race report, fixed.** An earlier version passed results through a checked continuation, and the thread
+sanitizer reported data races in one run of three. A 20-line program with only a plain continuation gives the same
+report in 3 of 3 runs, with correct results; passing the value through a lock gives none. The suites now use the lock.
+
+**Rules and what they cover**
+
+| Suite | Rules |
+| --- | --- |
+| Subject | `empty` new store; `save` keeps every field; `replace` same id; `delete` only that one; `deleteUnknown` does nothing; `deleteAll`, and the store still works after |
+| Session | `empty`; `begin` returns and stores a running session; `finish`; `finishReplaces` earlier and later; `endBeforeStart` changes nothing; `assign` guess, then confirm; `unknownID` for finish and assign; `range` by start, both ends; `order`; `deleteAll` |
+| Night | `empty`; `save` keeps every field; `replace` same plan.night; `order`; `latest` count; `nonPositiveCount`; `deleteAll` |
+| Score | `empty`; `save` keeps other days and subjects; `replace`; `range`; `order`; `deleteAll` |
+| Engine: levels | `play` at the given level; `clamp`; `soundingCueDrops`; `lowerCeiling` value returned; `floor` at -160; `invalidReduction`; `invalidLevel` for cues and starts |
+| Engine: state | `notRunning`; `alreadyRunning` changes nothing; `errorOrder`; `stopCues`; `endNight`, and the next night has its own ceiling; `hearingCheckNeeded` |
+| Engine: events | `stopBeforeReport`; `routeBlocks` for the night; `interruptionBlocks` until it ends |
+| Engine: streams | `streamsFinish`, also with no night; `streamsStayOpen` after a failed start; `independentStreams`; `micLevelRange`, silence is -160; `cuePlaying` |
+| Hearing | `notRunning`; `levelRange`; `oncePerCheck`; `cancel`; `restart`; `routeCancels`; `interruptionCancels`; `interrupted` |
+| Player | `start`, and a new start replaces the old; `stop` |
+
+**What the suites can't check**
+1. The hearing check fades in from silence, a restart begins from silence again, and `heard()` returns the level at that
+   moment. The rig has no probe for the check's sound.
+2. The pink noise and its level, and that the study sound loops and leaves other music playing.
+3. That a route notification without a real change is ignored. The rig can only make real changes.
+4. That a start which fails for a reason of the system's own leaves no night or check running.
+5. A cue that stops just after the event is reported can slip past `stopBeforeReport`, because the reader needs a
+   moment to look.
+6. The time stamps and 100 ms spacing of microphone samples.
+7. Whether a guess may replace a confirmed subject, and whether `begin` may already guess one. The contract is
+   silent, so neither is checked.
+
+**Known gaps**
+1. A crash in the code under test still ends the test run; it can't be caught in the same process.
+2. The limit is 3 s per call. An engine that hangs on every call would take minutes to report, not seconds.
+3. The Shared tests now take 19 s. Nearly all of it is the planted engine that never finishes its streams.
+4. ws2's rig must provide the sounds `sig-01` and `sig-02`, each at least a second long. The rig's comment says so.
+
+**Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
