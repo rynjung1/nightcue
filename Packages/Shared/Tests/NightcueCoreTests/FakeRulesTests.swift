@@ -196,3 +196,59 @@ private func signaturesPlayed(_ plan: NightPlan) -> [SignatureID] {
     #expect(try await history.stages(from: start, to: at(1)).isEmpty)
     #expect(history.calls.count == 2)
 }
+
+// MARK: Hearing check linked to an engine
+
+@Test func aFailedHeardDoesNotLetTheNightStart() async throws {
+    let engine = FakeNightAudioEngine()
+    let hearing = FakeHearingCheck(levelWhenHeard: level(-55), engine: engine)
+    engine.send(.routeChanged)
+    try await hearing.begin(signature: sigA, source: .earbuds)
+    hearing.failNext(with: Boom())
+    await #expect(throws: Boom.self) { try await hearing.heard() }
+    await #expect(throws: NightAudioError.hearingCheckNeeded) {
+        try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-55))
+    }
+    _ = try await hearing.heard()
+    try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-55))
+}
+
+@Test func onlyACheckLinkedToTheSameEngineClearsTheRefusal() async throws {
+    let engine = FakeNightAudioEngine()
+    engine.send(.routeChanged)
+    for other in [nil, FakeNightAudioEngine()] {
+        let hearing = FakeHearingCheck(levelWhenHeard: level(-55), engine: other)
+        try await hearing.begin(signature: sigA, source: .earbuds)
+        _ = try await hearing.heard()
+    }
+    engine.send(.interruptionBegan)
+    engine.send(.interruptionEnded)
+    await #expect(throws: NightAudioError.hearingCheckNeeded) {
+        try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-55))
+    }
+}
+
+@Test func anInterruptionAloneDoesNotDemandANewCheck() async throws {
+    let engine = FakeNightAudioEngine()
+    engine.send(.interruptionBegan)
+    engine.send(.interruptionEnded)
+    try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-55))
+}
+
+@Test func aRouteChangeRacingWithHeardIsNeverLost() async throws {
+    // Whichever comes first, the change is after the last completed check, so the night is refused.
+    for _ in 0..<300 {
+        let engine = FakeNightAudioEngine()
+        let hearing = FakeHearingCheck(levelWhenHeard: level(-55), engine: engine)
+        try await hearing.begin(signature: sigA, source: .earbuds)
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { _ = try? await hearing.heard() }
+            group.addTask { engine.send(.routeChanged) }
+            group.addTask { _ = engine.ceiling }
+        }
+        await #expect(throws: NightAudioError.hearingCheckNeeded) {
+            try await engine.beginNight(
+                source: .earbuds, noiseLevel: level(-50), ceiling: level(-55))
+        }
+    }
+}

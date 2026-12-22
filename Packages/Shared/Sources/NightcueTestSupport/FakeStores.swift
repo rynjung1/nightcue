@@ -45,11 +45,12 @@ public final class FakeSubjectStore: SubjectStore {
         state.withLock { $0.log.failNext(with: error) }
     }
 
-    /// Returns every subject.
+    /// Returns every subject. The contract promises no order, so this one is the reverse of the order
+    /// they were first saved in, to expose callers that forget to sort.
     public func all() async throws -> [Subject] {
         try state.withLock {
             try $0.log.recordThrowing(.all)
-            return $0.subjects
+            return $0.subjects.reversed()
         }
     }
 
@@ -97,7 +98,15 @@ public final class FakeStudySessionStore: StudySessionStore {
 
     private struct State: Sendable {
         var log = CallLog<Call>()
-        var sessions: [UUID: StudySession] = [:]
+        /// In the order they began.
+        var sessions: [StudySession] = []
+
+        func index(of id: UUID) throws -> Int {
+            guard let index = sessions.firstIndex(where: { $0.id == id }) else {
+                throw StoreError.notFound
+            }
+            return index
+        }
     }
 
     private let state: Locked<State>
@@ -105,7 +114,13 @@ public final class FakeStudySessionStore: StudySessionStore {
     /// Creates a store that already holds `sessions`. The last one with a given id wins.
     public init(sessions: [StudySession] = []) {
         var initial = State()
-        for session in sessions { initial.sessions[session.id] = session }
+        for session in sessions {
+            if let index = try? initial.index(of: session.id) {
+                initial.sessions[index] = session
+            } else {
+                initial.sessions.append(session)
+            }
+        }
         state = Locked(initial)
     }
 
@@ -126,7 +141,7 @@ public final class FakeStudySessionStore: StudySessionStore {
             let session = StudySession(
                 id: UUID(), app: app, subjectID: nil, subjectConfirmed: false, mode: mode,
                 start: time, end: nil)
-            $0.sessions[session.id] = session
+            $0.sessions.append(session)
             return session
         }
     }
@@ -136,10 +151,9 @@ public final class FakeStudySessionStore: StudySessionStore {
     public func finish(_ id: UUID, at time: Date) async throws {
         try state.withLock {
             try $0.log.recordThrowing(.finish(id, at: time))
-            guard var session = $0.sessions[id] else { throw StoreError.notFound }
-            guard time >= session.start else { throw StoreError.endBeforeStart }
-            session.end = time
-            $0.sessions[id] = session
+            let index = try $0.index(of: id)
+            guard time >= $0.sessions[index].start else { throw StoreError.endBeforeStart }
+            $0.sessions[index].end = time
         }
     }
 
@@ -147,20 +161,21 @@ public final class FakeStudySessionStore: StudySessionStore {
     public func assign(subject: SubjectID, to session: UUID, confirmed: Bool) async throws {
         try state.withLock {
             try $0.log.recordThrowing(.assign(subject: subject, to: session, confirmed: confirmed))
-            guard var found = $0.sessions[session] else { throw StoreError.notFound }
-            found.subjectID = subject
-            found.subjectConfirmed = confirmed
-            $0.sessions[session] = found
+            let index = try $0.index(of: session)
+            $0.sessions[index].subjectID = subject
+            $0.sessions[index].subjectConfirmed = confirmed
         }
     }
 
-    /// Returns the sessions that start in the range, oldest first.
+    /// Returns the sessions that start in the range, oldest first. Sessions with the same start come
+    /// back in the order they began.
     public func sessions(from: Date, to: Date) async throws -> [StudySession] {
         try state.withLock {
             try $0.log.recordThrowing(.sessions(from: from, to: to))
-            return $0.sessions.values
-                .filter { $0.start >= from && $0.start < to }
-                .sorted { $0.start < $1.start }
+            return $0.sessions.enumerated()
+                .filter { $0.element.start >= from && $0.element.start < to }
+                .sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }
+                .map(\.element)
         }
     }
 
@@ -168,7 +183,7 @@ public final class FakeStudySessionStore: StudySessionStore {
     public func deleteAll() async throws {
         try state.withLock {
             try $0.log.recordThrowing(.deleteAll)
-            $0.sessions = [:]
+            $0.sessions = []
         }
     }
 }

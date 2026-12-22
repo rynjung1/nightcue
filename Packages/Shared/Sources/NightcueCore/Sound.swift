@@ -42,6 +42,7 @@ public struct MicLevelSample: Codable, Sendable {
 /// Something that happened to the audio system during the night.
 public enum AudioEvent: Sendable, Equatable {
     /// Earbuds unplugged, Bluetooth dropped, or the speaker changed.
+    /// Only a real change of output device counts, not every route notification.
     case routeChanged
     /// An alarm, a call or Siri took over the audio.
     case interruptionBegan
@@ -61,6 +62,8 @@ public enum NightAudioError: Error, Equatable, Sendable {
     case invalidLevel
     /// Cues are blocked: the audio is interrupted, or the route has changed tonight.
     case cuesBlocked
+    /// The output device has changed since the last completed hearing check.
+    case hearingCheckNeeded
 }
 
 /// Why a ``HearingCheck`` refused a request.

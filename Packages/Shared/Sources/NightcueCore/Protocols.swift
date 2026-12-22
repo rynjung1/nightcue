@@ -32,9 +32,9 @@ public protocol SubjectStore: Sendable {
 public protocol StudySessionStore: Sendable {
     /// Starts a session and returns it.
     func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession
-    /// Ends a session. If it has already ended, replaces its end time.
-    /// Throws `StoreError.notFound` if the session is unknown. Throws `StoreError.endBeforeStart`, and
-    /// changes nothing, if `time` is before the session's start.
+    /// Ends a session. If it has already ended, replaces its end time. Throws `StoreError.notFound`
+    /// if the session is unknown. Throws `StoreError.endBeforeStart`, and changes nothing, if
+    /// `time` is before the session's start.
     func finish(_ id: UUID, at time: Date) async throws
     /// Sets a session's subject. `confirmed` is false for a guess.
     /// Throws `StoreError.notFound` if the session is unknown.
@@ -77,28 +77,30 @@ public protocol StudySoundPlayer: Sendable {
 
 /// Plays the night's pink noise and cues, and measures microphone levels.
 public protocol NightAudioEngine: Sendable {
-    /// Starts pink noise and the mic tap. `ceiling` is enforced for every cue.
-    /// During a night it throws `.alreadyRunning` and changes nothing, even if a level is also bad.
-    /// Otherwise, if `ceiling` or `noiseLevel` is NaN, infinite or above 0, it throws `.invalidLevel`
-    /// and does not start. A finite level below -160 counts as -160. If it throws, open streams stay
-    /// open, and unless the error is `.alreadyRunning`, no night is in progress. `ceiling` always comes
-    /// from a new hearing check.
+    /// Starts pink noise and the mic tap. `ceiling` is enforced for every cue. During a night it
+    /// throws `.alreadyRunning` and changes nothing, even if a level is also bad. Otherwise, if the
+    /// output device has changed since the last completed hearing check, during a night or not, it
+    /// throws `.hearingCheckNeeded` until `heard()` returns a level again; starting or cancelling a
+    /// check doesn't count. Otherwise, if `ceiling` or `noiseLevel` is NaN, infinite or above 0, it
+    /// throws `.invalidLevel` and does not start. A finite level below -160 counts as -160. If it
+    /// throws, open streams stay open, and unless the error is `.alreadyRunning`, no night is in
+    /// progress. `ceiling` always comes from a new hearing check.
     func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws
-    /// Plays one cue, clamped to the ceiling. Throws, and plays nothing, for the first of these that
-    /// applies: `.notRunning` if no night is in progress; `.cuesBlocked` after an interruption begins,
-    /// until it ends, or after a route change, for the rest of the night; `.invalidLevel` if `level` is
-    /// NaN, infinite or above 0. A finite level below -160 counts as -160.
+    /// Plays one cue, clamped to the ceiling. Throws, and plays nothing, for the first of these
+    /// that applies: `.notRunning` if no night is in progress; `.cuesBlocked` after an interruption
+    /// begins, until it ends, or after a route change, for the rest of the night; `.invalidLevel`
+    /// if `level` is NaN, infinite or above 0. A finite level below -160 counts as -160.
     func play(signature: SignatureID, level: DBFS) async throws
     /// Lowers tonight's ceiling and returns the new one. Applies at once, including to a cue that
-    /// is already sounding. Throws `.notRunning` if no night is in progress, even if `decibels` is also
-    /// bad. Otherwise throws `.invalidCeilingReduction`, leaving the ceiling unchanged, if `decibels`
-    /// is negative or not finite. Still works while cues are blocked. Stops at -160. Only the next night's `beginNight`, with a new
-    /// hearing check, can set a higher ceiling.
+    /// is already sounding. Throws `.notRunning` if no night is in progress, even if `decibels` is
+    /// also bad. Otherwise throws `.invalidCeilingReduction`, leaving the ceiling unchanged, if
+    /// `decibels` is negative or not finite. Still works while cues are blocked. Stops at -160.
+    /// Only the next night's `beginNight`, with a new hearing check, can set a higher ceiling.
     func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS
     /// Stops all cues.
     func stopCues() async
-    /// Ends the night and finishes every open stream from `events()` and `micLevels()`, even when no
-    /// night is in progress.
+    /// Ends the night and finishes every open stream from `events()` and `micLevels()`, even when
+    /// no night is in progress.
     func endNight() async
     /// Route changes and interruptions. The engine stops cues before it reports `.routeChanged` or
     /// `.interruptionBegan`. Each call returns its own stream, carrying values from that moment on.
@@ -112,11 +114,12 @@ public protocol NightAudioEngine: Sendable {
 /// Finds the quietest level the user can hear tonight, which becomes the night's ceiling.
 public protocol HearingCheck: Sendable {
     /// Starts a slow fade-in of the signature from silence. While a check is running, restarts from
-    /// silence with the new signature. If it throws, no check is in progress, including one that was
-    /// already running.
+    /// silence with the new signature. If it throws, no check is in progress, including one that
+    /// was already running. A change of output device, or an interruption, cancels a running check.
     func begin(signature: SignatureID, source: SoundSource) async throws
     /// User tapped "I hear it": stops and returns the level at that moment, finite and in -160...0.
-    /// Throws `.notRunning` if no check is in progress, including after `cancel()` or a second tap.
+    /// Throws `.notRunning` if no check is in progress, including after `cancel()`, a second tap, a
+    /// change of output device or an interruption.
     func heard() async throws -> DBFS
     /// Stops the check without a result.
     func cancel() async
@@ -132,8 +135,8 @@ public protocol SleepSignalSource: Sendable {
 
 /// Reads sleep stages recorded by a sleep tracker.
 public protocol SleepHistoryProvider: Sendable {
-    /// Returns the stages that overlap the range (`end > from && start < to`), uncut and oldest first.
-    /// Empty if no tracker wrote any.
+    /// Returns the stages that overlap the range (`end > from && start < to`), uncut and oldest
+    /// first. Empty if no tracker wrote any.
     func stages(from: Date, to: Date) async throws -> [SleepStageInterval]
 }
 

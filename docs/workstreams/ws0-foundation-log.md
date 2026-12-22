@@ -393,6 +393,18 @@ removed); `Tests/NightcueCoreTests/FakeRulesTests.swift` (13 tests); this log.
 **Main risk.** The two linked fakes deadlock, or a refusal is cleared by something other than a
 completed check.
 
+#### Task 3b plan (implementer)
+
+- **Approach.** The engine keeps a flag "output changed since the last completed check" and a count of the events
+  that cancel a check. A linked check notes the count in `begin`. `heard()` asks the engine, in one step
+  under the engine's lock, whether the count is unchanged, and only then clears the flag.
+- **No deadlock.** The check may call the engine, but the engine never calls the check, so the two locks are always
+  taken in the same order.
+- **Fakes.** Sessions are kept in the order they began. Subjects come back in reverse order of first save.
+- **Files.** As task 3: docs/CONTRACTS.md, docs/ARCHITECTURE.md, `Sources/NightcueCore/`, FakeAudio, FakeStores,
+  FakeRulesTests, this log.
+- **What could go wrong.** An event that lands between `heard()` checking and clearing; the single step prevents it.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed

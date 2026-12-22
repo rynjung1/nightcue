@@ -98,6 +98,10 @@ public final class FakeNightAudioEngine: NightAudioEngine {
         var played: [PlayedCue] = []
         /// Kept outside `night`: an interruption lasts until it ends, whenever it began.
         var interrupted = false
+        /// Whether the output has changed since the last completed hearing check.
+        var checkNeeded = false
+        /// How many events so far would have cancelled a running hearing check.
+        var cancellingEvents = 0
         var eventStreams: [AsyncStream<AudioEvent>.Continuation] = []
         var micStreams: [AsyncStream<MicLevelSample>.Continuation] = []
     }
@@ -128,7 +132,8 @@ public final class FakeNightAudioEngine: NightAudioEngine {
     }
 
     /// Acts as the audio system: stops and blocks cues as the contract says, then delivers the event
-    /// to every open stream.
+    /// to every open stream. With or without a night, a route change makes `beginNight` throw
+    /// `.hearingCheckNeeded` until a ``FakeHearingCheck`` linked to this engine completes.
     public func send(_ event: AudioEvent) {
         // One lock covers both steps, so no reader can see the event while a cue still sounds.
         state.withLock {
@@ -136,9 +141,12 @@ public final class FakeNightAudioEngine: NightAudioEngine {
             case .routeChanged:
                 $0.night?.soundingLevel = nil
                 $0.night?.routeChanged = true
+                $0.checkNeeded = true
+                $0.cancellingEvents += 1
             case .interruptionBegan:
                 $0.night?.soundingLevel = nil
                 $0.interrupted = true
+                $0.cancellingEvents += 1
             case .interruptionEnded:
                 $0.interrupted = false
             }
@@ -153,7 +161,7 @@ public final class FakeNightAudioEngine: NightAudioEngine {
         }
     }
 
-    /// Starts a night. Throws `.alreadyRunning` or `.invalidLevel`.
+    /// Starts a night. Throws `.alreadyRunning`, `.hearingCheckNeeded` or `.invalidLevel`.
     public func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws {
         try state.withLock {
             do {
@@ -166,6 +174,7 @@ public final class FakeNightAudioEngine: NightAudioEngine {
                 throw error
             }
             guard $0.night == nil else { throw NightAudioError.alreadyRunning }
+            guard !$0.checkNeeded else { throw NightAudioError.hearingCheckNeeded }
             _ = try Self.checked(noiseLevel)
             $0.night = Night(ceiling: try Self.checked(ceiling))
         }
@@ -241,6 +250,21 @@ public final class FakeNightAudioEngine: NightAudioEngine {
         return stream
     }
 
+    /// Notes that a linked hearing check has begun. Pass the result to `completeHearingCheck`.
+    fileprivate func beginHearingCheck() -> Int {
+        state.withLock { $0.cancellingEvents }
+    }
+
+    /// Accepts a heard level, unless an event has cancelled the check since it began. One step under
+    /// the lock, so an event can't slip in between and have its refusal cleared.
+    fileprivate func completeHearingCheck(_ begun: Int) -> Bool {
+        state.withLock {
+            guard $0.cancellingEvents == begun else { return false }
+            $0.checkNeeded = false
+            return true
+        }
+    }
+
     /// Refuses NaN, infinite and above 0; counts anything below -160 as -160.
     private static func checked(_ level: DBFS) throws -> DBFS {
         guard level.value.isFinite, level.value <= 0 else { throw NightAudioError.invalidLevel }
@@ -249,6 +273,10 @@ public final class FakeNightAudioEngine: NightAudioEngine {
 }
 
 /// A ``HearingCheck`` in which the user always hears the sound at the same level.
+///
+/// Link it to a ``FakeNightAudioEngine`` to share one sound output, as the real ones do: that
+/// engine's route changes and interruptions cancel a running check, and a completed check lets the
+/// engine start a night again.
 public final class FakeHearingCheck: HearingCheck {
     /// A call the check received.
     public enum Call: Equatable, Sendable {
@@ -263,14 +291,20 @@ public final class FakeHearingCheck: HearingCheck {
     private struct State: Sendable {
         var log = CallLog<Call>()
         var running = false
+        /// What the linked engine returned when the check began.
+        var begun = 0
     }
 
+    // Locking order: this check may call the engine while holding its own lock, never the reverse.
+    private let engine: FakeNightAudioEngine?
     private let levelWhenHeard: DBFS
     private let state = Locked(State())
 
-    /// Creates a check whose `heard()` returns `levelWhenHeard`, exactly as given.
-    public init(levelWhenHeard: DBFS) {
+    /// Creates a check whose `heard()` returns `levelWhenHeard`, exactly as given, optionally linked
+    /// to an engine.
+    public init(levelWhenHeard: DBFS, engine: FakeNightAudioEngine? = nil) {
         self.levelWhenHeard = levelWhenHeard
+        self.engine = engine
     }
 
     /// Every call so far, oldest first, including failed ones.
@@ -289,6 +323,7 @@ public final class FakeHearingCheck: HearingCheck {
         try state.withLock {
             $0.running = false
             try $0.log.recordThrowing(.begin(signature: signature, source: source))
+            $0.begun = engine?.beginHearingCheck() ?? 0
             $0.running = true
         }
     }
@@ -299,6 +334,9 @@ public final class FakeHearingCheck: HearingCheck {
             try $0.log.recordThrowing(.heard)
             guard $0.running else { throw HearingCheckError.notRunning }
             $0.running = false
+            if let engine, !engine.completeHearingCheck($0.begun) {
+                throw HearingCheckError.notRunning
+            }
             return levelWhenHeard
         }
     }

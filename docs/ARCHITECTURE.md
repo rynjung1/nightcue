@@ -77,7 +77,9 @@ so it is tested on the simulator.
    same until it ends.
 4. Ceiling comes from tonight's hearing check, never from a stored or default value. Every
    `beginNight` needs a new hearing check: the coordinator never ends and restarts a night with the
-   old ceiling.
+   old ceiling. If the output device has changed since the last completed check, the engine itself
+   refuses `beginNight`, so a ceiling measured on earbuds can't reach a speaker. A change of output
+   or an interruption also cancels a running check.
 
 ## Known platform risks (each has a spike in its owner's brief)
 - S1 (ws1): Starting the study loop from a Shortcuts automation while another app is in front,
