@@ -1128,6 +1128,8 @@ and `ConformanceSuiteTests.swift`.
   without notice.
 - **D35. The pull request to main opens as a draft now**, so that CI runs before the freeze. Rejected: CI on every branch
   push, as each commit is pushed, also those that change only a log. Merging still waits for the full review in task 8.
+- **D36. Small tooling fixes, including in CLAUDE.md, only need to be logged** (Ryan, 2026-12-22, to both sessions).
+  Rejected: asking Ryan each time.
 
 ## Reviews
 
