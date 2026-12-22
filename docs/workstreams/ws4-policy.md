@@ -1,0 +1,45 @@
+# ws4-policy: Night planner and cue controller (pure Swift)
+
+The brain of the night. Foundation only, no Apple-only frameworks, no system clock, no I/O,
+so everything is testable in milliseconds and replayable on logged nights.
+
+## Owns
+- `Packages/Shared/Sources/NightcuePolicy/`
+- `Packages/Shared/Tests/NightcuePolicyTests/` (implementer)
+- `Packages/Shared/Tests/NightcuePolicyAcceptanceTests/` (manager)
+- `Tools/replay/` (command-line replay runner)
+- Logs: `docs/workstreams/ws4-policy-log.md`
+
+Depends on: NightcueCore only. No simulator needed: `swift test --package-path Packages/Shared`.
+
+## Delivers
+1. **NightPlanner: NightPlanning.**
+   - First night ever, or after 7 nights off: adaptation night (control sound only).
+   - Cue only subjects studied today with at least 10 minutes total. Weight by minutes studied.
+   - If 2+ subjects qualify, leave one uncued as the control, alternating which one across nights
+     using history, so each subject spends about half its nights uncued.
+   - Defaults: window 15 min to 3 h after onset, interval 10 s, max 30 min of cueing.
+2. **CueController: CueControlling** (a struct with mutating methods):
+   - Plays only when onset is known, inside the window, `pDeep` averaged over the last 4 minutes
+     ≥ 0.9 and the latest `pDeep` ≥ 0.85 (SleepStim's thresholds), not stirring, signal OK, and
+     ≥ interval since the last cue.
+   - Rotates signatures by weight (deterministic order, no randomness).
+   - On stirring while cueing: `.stopCues(.stirring)` and `.lowerCeiling(byDecibels: 3)`; resume
+     only after 5 minutes without stirring.
+   - On signal loss, route change, interruption: stop. After a route change, no more cues tonight.
+   - Stops for good at the time cap or window end.
+3. **Optional, do last: NightTuner.** Only useful once a tracker provides Health stages (Ryan has none). From past NightSummaries with Health stages, suggest the next window offset
+   (shift toward when deep sleep actually happened relative to onset). Bounded change per night.
+4. **ReplaySimulator + `Tools/replay` CLI:** feed a recorded night (MicLevelSample/SleepEstimate
+   JSON + Health stages) through CueController and print: cues, stops, and the share of cues that
+   landed in Health-deep sleep.
+
+## Acceptance criteria (property tests over thousands of generated estimate streams)
+- No `.play` level above the current ceiling, ever.
+- No `.play` before onset, outside the window, or closer than the interval to the previous cue.
+- Total cue time ≤ cap. Same input → same output.
+- `.stopCues` in the same call as stirring, signal loss, route change, interruption.
+- After a route change, zero `.play` for the rest of the night.
+
+## Out of scope
+Producing estimates (Sensing). Playing audio (Audio). Persistence.

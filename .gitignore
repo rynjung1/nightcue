@@ -1,0 +1,14 @@
+# Claude Code worktrees live inside the repo; keep them out of the main checkout's status
+.claude/worktrees/
+.claude/settings.local.json
+
+# Xcode / SwiftPM
+DerivedData/
+.build/
+.swiftpm/
+*.xcuserstate
+xcuserdata/
+
+# Never commit real recordings or health exports (bundled signature sounds are fine)
+Spikes/**/recordings/
+Fixtures/private/

@@ -1,0 +1,53 @@
+# ws0-foundation: Foundation, contracts, then integration
+
+**Runs first, alone.** Every other workstream starts from the `v0-contracts` tag this produces.
+After that tag, ws0 becomes the integrator.
+
+## Owns
+- `Nightcue.xcodeproj`, `App/`, `WidgetExtension/`
+- `Packages/Shared/Package.swift`, `Packages/Features/Package.swift`
+- `Packages/Shared/Sources/NightcueCore/`, `Packages/Shared/Sources/NightcueTestSupport/`
+- `Packages/Shared/Tests/NightcueCoreTests/`, `.github/`, `scripts/`
+- `CLAUDE.md`, `docs/ARCHITECTURE.md`, `docs/CONTRACTS.md`
+- Manager also owns: `Tests/AppAcceptanceTests/`, `docs/workstreams/ws0-foundation-log.md`
+
+Simulator: `NC-ws0`
+
+## Phase A: foundation (target: about a week of part-time work)
+1. **Repo and project.** Xcode project with the app target and a widget extension. Capabilities:
+   App Group (shared container for SwiftData), Background Modes → Audio, HealthKit (read sleep),
+   microphone usage string, Health usage string. iOS 18 deployment target, Swift 6 language mode.
+2. **Packages.** `Packages/Shared` (platforms iOS 18, macOS 15; targets NightcueCore,
+   NightcueTestSupport, NightcuePolicy as an empty target for ws4) and `Packages/Features`
+   (iOS 18; empty targets NightcueSessions, NightcueAudio, NightcueSensing, NightcueUI, each
+   depending only on NightcueCore). Matching unit and acceptance test targets.
+3. **Contracts.** Implement docs/CONTRACTS.md exactly, with public inits and doc comments.
+4. **Test support.** A fake for every protocol (scriptable, records calls), `FakeClock`, and a
+   conformance test suite per protocol that real implementations can run (for example
+   `NightAudioEngineConformance.run(makeEngine:)`). Suites check the invariants in CONTRACTS.md.
+5. **Tooling.** `swift format` config; `scripts/make-simulators.sh` (creates NC-ws0 ... NC-ws5 from
+   an installed iPhone device type); `scripts/ws.sh` (already in the kit; test it); make the
+   Verify commands in CLAUDE.md exact (confirm scheme names with `xcodebuild -list`).
+6. **CI.** GitHub Actions: `swift test` for Shared; `xcodebuild test` for Features and the app on a
+   macOS runner; format lint. Pin the Xcode version the runner offers.
+7. **Tag.** Push main, tag `v0-contracts`, announce to Ryan.
+
+### Acceptance criteria (Phase A)
+- Fresh clone → every Verify command passes with zero warnings in Shared.
+- `docs/CONTRACTS.md` and NightcueCore match (manager diffs them line by line).
+- Every protocol has a fake and a conformance suite; the fakes pass their own suites.
+- A Features module that imports another Features module fails the build or a CI check.
+
+## Phase B: integration (runs alongside the other workstreams)
+1. Composition root in `App/`: real implementations behind the protocols, fakes in previews.
+2. `NightCoordinator`: start night → feed mic levels to Sensing → feed estimates and audio events
+   to CueController → execute actions on the audio engine → save NightSummary. All dependencies
+   injected; an end-to-end test runs a whole night with fakes and FakeClock in under a second.
+3. Wire App Intents dependencies so `StartStudySession` can reach the real `StudySoundPlayer`
+   (researcher: confirm the current App Intents dependency-injection API).
+4. Host ws1's widget and Control Center control in the extension.
+5. Process Contract Change Requests; review and merge workstream PRs; keep main green.
+6. `docs/DEVICE-RUNBOOK.md`: how Ryan runs a real night and what to check in the morning.
+
+## Out of scope
+Feature logic of other modules. Any backend. App Store submission.

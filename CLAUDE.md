@@ -1,0 +1,64 @@
+# Nightcue
+
+iOS app (iPhone first) for Ryan's own use. While you study in any app, it plays a soft
+"signature" sound unique to that subject. That night it replays the signature, barely
+audible, during likely deep sleep (targeted memory reactivation). It logs only subject
+and minutes studied, never note content.
+
+## Read before working
+1. docs/ARCHITECTURE.md: modules, ownership, rules, data flow
+2. docs/CONTRACTS.md: shared types and protocols (frozen after WS0)
+3. docs/workstreams/<your-workstream>.md: your brief, owned paths, tasks
+4. docs/workstreams/<your-workstream>-log.md: current task, decisions, reviews
+
+## Layout
+```
+Nightcue.xcodeproj            app shell + widget extension          (owner: ws0)
+App/  WidgetExtension/        composition root, extension host      (owner: ws0)
+Packages/Shared/              pure Swift, builds on macOS and Linux
+  Sources/NightcueCore        contracts                             (owner: ws0, frozen)
+  Sources/NightcueTestSupport fakes + conformance suites            (owner: ws0)
+  Sources/NightcuePolicy      night planner + cue controller        (owner: ws4)
+Packages/Features/            iOS frameworks, test on simulator
+  Sources/NightcueSessions    data store, App Intents, widgets      (owner: ws1)
+  Sources/NightcueAudio       AVAudioSession/Engine, all sound      (owner: ws2)
+  Sources/NightcueSensing     sleep estimates, HealthKit read       (owner: ws3)
+  Sources/NightcueUI          SwiftUI screens                       (owner: ws5)
+Packages/*/Tests/<Module>Tests            unit tests, owned by the implementer
+Packages/*/Tests/<Module>AcceptanceTests  acceptance tests, owned by the manager
+Spikes/<name>/                throwaway experiments, never imported
+Tools/replay/                 replay CLI for logged nights          (owner: ws4)
+```
+
+## Hard rules
+1. Edit only the paths your brief owns. Need something elsewhere? Ask your manager.
+2. Feature modules import NightcueCore and Apple frameworks, never each other.
+3. NightcueCore changes need a Contract Change Request approved by Ryan.
+4. Swift 6 language mode, strict concurrency. No force unwraps or `try!` in Sources/.
+5. No third-party dependencies without Ryan's OK.
+6. Night sound safety: every cue goes through CueController output, and
+   NightAudioEngine clamps to the ceiling as a second guard. Never bypass either.
+7. Only NightcueAudio touches AVAudioSession. Others get audio data through Core protocols.
+8. Never commit secrets, audio recordings, or health data. Test fixtures are synthetic.
+9. Claims about Apple API behaviour need a source or a device test (use the researcher
+   subagent). Don't settle them from memory.
+
+## Verify (WS0 makes these exact; run in this order)
+```
+swift test --package-path Packages/Shared
+xcodebuild test -scheme Features-Package -destination 'platform=iOS Simulator,name=<your simulator>' (from Packages/Features)
+xcodebuild test -scheme Nightcue -destination 'platform=iOS Simulator,name=<your simulator>'
+swift format lint --recursive Packages App
+```
+Each workstream uses its own simulator (named in its brief) so parallel test runs
+don't collide.
+
+## Commits and branches
+- Commit message: `<ws-id>: <what changed>`.
+- Each workstream works on its own worktree branch. Don't rebase or push another
+  workstream's branch.
+- Bring in main only at a task boundary: `git merge origin/main`.
+
+## Pushing to GitHub
+- After the manager accepts a task, the manager pushes the workstream branch: `git push -u origin HEAD`.
+- Work reaches `main` only through a pull request that ws0 reviews and merges.

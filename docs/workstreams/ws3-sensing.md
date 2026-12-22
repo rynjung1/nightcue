@@ -1,0 +1,44 @@
+# ws3-sensing: Sleep onset, sleep estimates, Health history
+
+The prototype has no headband. Sensing turns phone signals into a rough `SleepEstimate`, and
+reads Apple Health sleep stages each morning so the system can check itself.
+
+## Owns
+- `Packages/Features/Sources/NightcueSensing/`
+- `Packages/Features/Tests/NightcueSensingTests/` (implementer)
+- `Packages/Features/Tests/NightcueSensingAcceptanceTests/` (manager)
+- `Spikes/S3-stirring/`, `Fixtures/nights/` (synthetic or Ryan-approved recordings of levels only)
+- Logs: `docs/workstreams/ws3-sensing-log.md`
+
+Depends on: NightcueCore only (mic levels arrive as `AsyncStream<MicLevelSample>`).
+Simulator: `NC-ws3`
+
+## Delivers
+1. **Spike S3 (uses S2's recordings or its own throwaway recorder).** Three nights of mic RMS levels
+   with pink noise playing, plus Health sleep stages from Ryan's tracker if he wears one. Can
+   rustling/turning over be separated from steady noise? Output: level-only JSON fixtures for ws4's
+   replay simulator, and a recommended stirring threshold.
+2. **StirringDetector** (pure): from MicLevelSample stream, flags stirring when level rises above a
+   rolling baseline by a threshold for a minimum duration; ignores windows with `cuePlaying`.
+3. **SleepOnsetDetector** (pure): onset = start of the first 10 minutes after lights out with no
+   phone use and no stirring. Phone use comes from lock/unlock notifications.
+4. **PhoneSleepSource: SleepSignalSource.** Combines onset, time since onset, and minutes since
+   last stirring into `pDeep` (a documented heuristic, tuned by ws4's NightTuner later), sets
+   `signalOK = false` if mic samples stall for 10 s.
+5. **Optional, do last: HealthKitSleepHistory: SleepHistoryProvider.** Ryan has no sleep tracker, so this only matters if he adds one later (for example an under-mattress sensor that syncs to Health). Reads sleep analysis samples (core, deep, REM,
+   awake) for a time range; handles no tracker, denied permission, and overlapping sources.
+6. **Optional, personal build only:** a watch heart-rate/motion source. Not for the first milestone.
+
+## Acceptance criteria
+- Pure detectors have table-driven tests with synthetic level streams, including a cue overlap,
+  a 15 s stall, and a phone unlock mid-night.
+- `signalOK` goes false within one estimate of a 10 s stall.
+- If built, the HealthKit reader passes the SleepHistoryProvider conformance suite with a fake store and returns
+  an empty array, not an error, when no stages exist.
+
+## Honest limit
+Without Health data from a tracker, nobody can confirm a cue landed in deep sleep. The morning
+report must say "unverified" in that case rather than guess.
+
+## Out of scope
+Owning the audio session or mic (Audio does). Choosing cue timing (Policy).

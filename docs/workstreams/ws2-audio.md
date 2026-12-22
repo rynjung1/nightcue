@@ -1,0 +1,42 @@
+# ws2-audio: All sound in and out
+
+NightcueAudio is the only module that touches AVAudioSession. Getting this wrong wakes Ryan up
+or blasts a speaker, so safety tests come before features.
+
+## Owns
+- `Packages/Features/Sources/NightcueAudio/` (including bundled signature sounds)
+- `Packages/Features/Tests/NightcueAudioTests/` (implementer)
+- `Packages/Features/Tests/NightcueAudioAcceptanceTests/` (manager)
+- `Spikes/S2-night-audio/`
+- Logs: `docs/workstreams/ws2-audio-log.md`
+
+Depends on: NightcueCore only. Simulator: `NC-ws2`
+
+## Delivers
+1. **Spike S2 first (device, one night).** Throwaway app: start in foreground, then lock the phone
+   and run all night: pink noise playing, mic tap producing 100 ms RMS levels to a file, a barely
+   audible test tone (set with a hearing check that evening) every 10 s for 10 minutes at 1 a.m. Record: did it survive until morning, battery used
+   while charging, any interruption, does the mic level show the tone (so `cuePlaying` gating is
+   needed). Report before task 2.
+2. **Signature sounds:** 8 original, distinct, soft loops (2–4 s) plus one control sound, generated
+   in code or bundled; no copyrighted audio. Each gets a SignatureID.
+3. **StudySoundPlayer:** `.playback` category with `.mixWithOthers`; loops the signature softly;
+   both listening modes; stops cleanly; never ducks or pauses other apps.
+4. **NightAudioEngine** on AVAudioEngine: pink noise bed, cue player node, level control in dBFS,
+   10 ms fades to avoid clicks, mic tap → `micLevels()` with `cuePlaying` set when a cue overlaps.
+   Clamp every cue to the ceiling. On route change or interruption: stop cues first, then emit the
+   event. Handle media services reset.
+5. **HearingCheck:** slow fade-in from silence; `heard()` returns the level; works for earbuds and speaker.
+6. **Starting level guess** for each SoundSource (about 6 dB more per doubling of distance) used
+   only to start the hearing check ramp, never as the ceiling.
+
+## Acceptance criteria
+- Pass the NightAudioEngine, StudySoundPlayer, HearingCheck conformance suites.
+- Unit tests for dBFS ↔ linear gain conversion and clamping, including values above 0 dBFS and NaN.
+- A test proves `play` above the ceiling plays at the ceiling, and a route-change event stops cues
+  before it is delivered.
+- Device checklist (manual, logged by the implementer with what was actually observed): study loop
+  over Spotify and Apple Music; earbuds unplugged mid-night stops cues; alarm interruption handled.
+
+## Out of scope
+Deciding when or how loud to cue (Policy). Sleep detection (Sensing). Any UI.

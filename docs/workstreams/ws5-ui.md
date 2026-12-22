@@ -1,0 +1,39 @@
+# ws5-ui: SwiftUI screens and morning report
+
+## Owns
+- `Packages/Features/Sources/NightcueUI/`
+- `Packages/Features/Tests/NightcueUITests/` (implementer)
+- `Packages/Features/Tests/NightcueUIAcceptanceTests/` (manager)
+- Logs: `docs/workstreams/ws5-ui-log.md`
+
+Depends on: NightcueCore protocols only; every screen runs on fakes from NightcueTestSupport.
+Simulator: `NC-ws5`
+
+## Architecture inside the module
+SwiftUI views + `@Observable` view models that take protocol dependencies in their initializer.
+No singletons, no global state. Every screen has previews with fake data.
+
+## Delivers
+1. **Onboarding:** what the app does and doesn't do (it never reads notes); permissions (microphone,
+   Health, notifications) with plain explanations; Shortcuts setup walkthrough using ws1's content.
+2. **Subjects:** create/edit subject, link study apps, preview its signature, optional class schedule.
+3. **Today:** today's sessions by subject and minutes; one-tap subject confirmation; manual
+   Start/Stop for paper.
+4. **Start Night flow:** sound source picker (earbuds, nightstand ~0.5 m, dresser ~1 m, across the
+   room ~2 m+) → hearing check (fade-in, big "I hear it" button) → lights-out screen (dark,
+   minimal, shows tonight's plan in one line, End Night button).
+5. **Morning report** with Swift Charts: minutes per subject this week; which nights each subject
+   was cued; cues delivered and stops; share of cues in Health-deep sleep, or "unverified" if no
+   tracker data; a quick self-check entry (practice-problem score per subject) for cued vs uncued.
+6. **Settings:** default sound source, max cue time (≤ 30 min), delete all data.
+
+## Acceptance criteria
+- Previews for every screen in light and dark mode with fake data.
+- UI test: complete the Start Night flow with fakes; the hearing-check level reaches the fake
+  engine as the ceiling.
+- Dynamic Type up to the largest accessibility size without clipping on the night screens;
+  VoiceOver labels on every control.
+- The report never claims a cue was in deep sleep without Health stages.
+
+## Out of scope
+Business rules (they live in Sessions and Policy). Audio and sensing implementations.

@@ -1,0 +1,52 @@
+# ws1-sessions: Study sessions, data, App Intents, widgets
+
+## Owns
+- `Packages/Features/Sources/NightcueSessions/`
+- `Packages/Features/Tests/NightcueSessionsTests/` (implementer)
+- `Packages/Features/Tests/NightcueSessionsAcceptanceTests/` (manager)
+- `Spikes/S1-intent-audio/`
+- Logs: `docs/workstreams/ws1-sessions-log.md`
+
+Depends on: NightcueCore protocols only. Uses the `StudySoundPlayer` fake until integration.
+Simulator: `NC-ws1`
+
+## Delivers
+1. **Spike S1 first (device, ~half a day).** Throwaway app: an `AudioPlaybackIntent` run by a
+   Shortcuts "When GoodNotes is opened → Run Immediately" automation starts a soft looping sound
+   with `.playback` + `.mixWithOthers` while GoodNotes stays in front and Spotify keeps playing.
+   Record: does it start with the phone unlocked, how fast, any prompts, and does Spotify keep
+   playing. Result decides the day flow; report it before task 2.
+2. **SwiftData store in the App Group container** implementing SubjectStore, StudySessionStore,
+   NightLogStore. Survives relaunch; readable from the widget extension.
+3. **Session rules** (pure functions with FakeClock, fully unit-tested):
+   - Ignore sessions shorter than 5 minutes.
+   - Reopening the same app within 2 minutes continues the same session.
+   - Device locked for 2 minutes ends the running session. The app is still running because the
+     study loop is playing, so it can observe the lock (protected-data notifications; researcher
+     confirms this works while backgrounded with audio).
+   - Sessions over 2 hours ask for confirmation of the end time.
+   - Subject guess: class schedule slot match, else the last confirmed subject for that app, else none
+     (then a one-tap prompt).
+4. **App Intents:** `StartStudySession(app:)` (AudioPlaybackIntent; starts the study loop via
+   `StudySoundPlayer`), `StopStudySession`, `ConfirmSubject(session:subject:)`. They run without
+   opening the app.
+5. **Widget and Control Center control views** with Start/Stop buttons that run the intents
+   (ws0 hosts them in the extension).
+6. **Shortcuts setup content:** the exact automations to create for GoodNotes, Google Docs, Quizlet
+   (opened → Start, closed → Stop, Run Immediately), as data the onboarding screen can show.
+
+## Acceptance criteria
+- Conformance suites for the three stores pass against the SwiftData implementation.
+- Every session rule above has a test with FakeClock, including the edge at exactly 2 and 5 minutes.
+- Intents can be invoked in tests with injected fakes and produce the expected store changes and
+  `StudySoundPlayer` calls.
+- No note content is read or stored anywhere; only app, subject, mode, start, end.
+
+## Known platform facts (verify with researcher before relying)
+- "App Is Closed" automations misfire on some iOS versions (fires on opening Control Center on 26.6;
+  doesn't fire on lock on 27.2.1). That's why the lock rule exists.
+- Starting a Live Activity from the background can fail with "Target is not foreground"; prefer
+  widgets and controls for Start/Stop.
+
+## Out of scope
+Audio implementation, UI screens beyond widget/control views, reading notes from GoodNotes or Docs.
