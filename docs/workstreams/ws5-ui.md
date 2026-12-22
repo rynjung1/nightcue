@@ -24,8 +24,11 @@ No singletons, no global state. Every screen has previews with fake data.
    minimal, shows tonight's plan in one line, End Night button).
 5. **Morning report** with Swift Charts: minutes per subject this week; which nights each subject
    was cued; cues delivered and stops; share of cues in Health-deep sleep, or "unverified" if no
-   tracker data; a quick self-check entry (practice-problem score per subject) for cued vs uncued.
-6. **Settings:** default sound source, max cue time (≤ 30 min), delete all data.
+   tracker data; a quick self-check entry (practice-problem score per subject) for cued vs uncued,
+   saved through `SelfCheckStore` as a 0 to 1 share correct. A second entry for the same subject
+   and date replaces the first.
+6. **Settings:** default sound source, max cue time (≤ 30 min; cues × `cueInterval`), delete all data
+   (calls `deleteAll()` on all four stores, after a confirmation).
 
 ## Acceptance criteria
 - Previews for every screen in light and dark mode with fake data.

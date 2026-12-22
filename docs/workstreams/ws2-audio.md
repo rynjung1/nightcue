@@ -24,7 +24,9 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    both listening modes; stops cleanly; never ducks or pauses other apps.
 4. **NightAudioEngine** on AVAudioEngine: pink noise bed, cue player node, level control in dBFS,
    10 ms fades to avoid clicks, mic tap → `micLevels()` with `cuePlaying` set when a cue overlaps.
-   Clamp every cue to the ceiling. On route change or interruption: stop cues first, then emit the
+   Clamp every cue to the current ceiling. `lowerCeiling(byDecibels:)` lowers it at once, including
+   for a cue already sounding; a negative or non-finite value throws and changes nothing. Only the
+   next `beginNight` can set a higher ceiling. On route change or interruption: stop cues first, then emit the
    event. Handle media services reset.
 5. **HearingCheck:** slow fade-in from silence; `heard()` returns the level; works for earbuds and speaker.
 6. **Starting level guess** for each SoundSource (about 6 dB more per doubling of distance) used
@@ -33,6 +35,8 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
 ## Acceptance criteria
 - Pass the NightAudioEngine, StudySoundPlayer, HearingCheck conformance suites.
 - Unit tests for dBFS ↔ linear gain conversion and clamping, including values above 0 dBFS and NaN.
+- Tests prove the ceiling never rises during a night: negative, NaN and infinite reductions throw
+  and leave it unchanged, and a cue already sounding drops to the new ceiling.
 - A test proves `play` above the ceiling plays at the ceiling, and a route-change event stops cues
   before it is delivered.
 - Device checklist (manual, logged by the implementer with what was actually observed): study loop

@@ -24,10 +24,12 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
      ≥ 0.9 and the latest `pDeep` ≥ 0.85 (SleepStim's thresholds), not stirring, signal OK, and
      ≥ interval since the last cue.
    - Rotates signatures by weight (deterministic order, no randomness).
-   - On stirring while cueing: `.stopCues(.stirring)` and `.lowerCeiling(byDecibels: 3)`; resume
+   - On stirring while cueing: `.stopCues(.stirring)` and `.lowerCeiling(byDecibels: 3)`; every
+     later `.play` stays at or below `plan.ceiling` minus all reductions so far tonight; resume
      only after 5 minutes without stirring.
    - On signal loss, route change, interruption: stop. After a route change, no more cues tonight.
-   - Stops for good at the time cap or window end.
+   - Stops for good at the cue cap or window end. Cue time is counted as cues × `cueInterval`, so
+     the default cap is 180 cues. Control cues on an adaptation night count too.
 3. **Optional, do last: NightTuner.** Only useful once a tracker provides Health stages (Ryan has none). From past NightSummaries with Health stages, suggest the next window offset
    (shift toward when deep sleep actually happened relative to onset). Bounded change per night.
 4. **ReplaySimulator + `Tools/replay` CLI:** feed a recorded night (MicLevelSample/SleepEstimate
@@ -37,7 +39,7 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
 ## Acceptance criteria (property tests over thousands of generated estimate streams)
 - No `.play` level above the current ceiling, ever.
 - No `.play` before onset, outside the window, or closer than the interval to the previous cue.
-- Total cue time ≤ cap. Same input → same output.
+- Cues × `cueInterval` ≤ `maxCueTime`. Same input → same output.
 - `.stopCues` in the same call as stirring, signal loss, route change, interruption.
 - After a route change, zero `.play` for the rest of the night.
 

@@ -7,7 +7,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Task 1 is with the impleme
 | # | Task | Status |
 | --- | --- | --- |
 | 1 | Both packages with all targets and test targets, format config, make-simulators.sh, sideways-import check | sent |
-| 2 | NightcueCore: docs/CONTRACTS.md as code, with approved fixes from CCR-1 | blocked: CCR-1 needs Ryan's approval |
+| 2 | NightcueCore: docs/CONTRACTS.md as code, with approved fixes from CCR-1 | CCR-1 approved; starts after task 1 is accepted |
 | 3 | FakeClock and a scriptable, call-recording fake per protocol | proposed |
 | 4 | Conformance suites: 3 stores, StudySoundPlayer, NightAudioEngine, HearingCheck | proposed |
 | 5 | Conformance suites: SleepSignalSource, SleepHistoryProvider, NightPlanning, CueControlling | proposed |
@@ -92,13 +92,21 @@ None yet.
 
 ## Needs Ryan
 
-- Approve CCR-1 (blocks task 2).
 - Q5 (needed before the ws5 pair starts): ws5's brief wants previews that run on fakes, but ws0's brief lets NightcueUI
   depend only on NightcueCore. Task 1 follows the stricter rule for now.
+  - Ryan's lean: NightcueUI may depend on NightcueTestSupport for previews only.
+  - Manager's recommendation: agree, with a guard. The import and every preview that uses a fake sit
+    inside `#if DEBUG`; `check-imports.sh` rejects any other use in NightcueUI and any use in the other
+    feature modules; task 6 checks that a Release app build contains no fakes. The guard matters
+    because the package dependency itself is not limited to previews, and a fake engine or store in
+    the real app would fail silently.
+  - Rejected: a separate previews target. It keeps fakes out by structure, but moves previews away
+    from their views and forces view access to widen beyond `internal`.
+  - If approved: added to task 3, with the ws0 and ws5 briefs and CLAUDE.md rule 2 updated to match.
 
 ## Contract Change Requests
 
-### CCR-1: three fixes before the freeze (draft, awaiting Ryan)
+### CCR-1: three fixes before the freeze (approved by Ryan 2026-12-21, as drafted)
 
 **1. Lower the engine's ceiling mid-night.** Affects ws2, ws4 and the ws0 coordinator.
 
@@ -150,5 +158,5 @@ public protocol SelfCheckStore: Sendable {  // implemented by NightcueSessions, 
 Saving the same subject and date again replaces the score. Rejected: scores inside NightSummary,
 because a self-check can happen on a day with no logged night.
 
-**If approved:** task 2 updates docs/CONTRACTS.md and the code together, and I add the new work to the
-ws1, ws2, ws4 and ws5 briefs before the freeze.
+**Follow-up:** the ws1, ws2, ws4 and ws5 briefs are updated. Task 2 updates docs/CONTRACTS.md, the
+safety layers in docs/ARCHITECTURE.md and the code together.
