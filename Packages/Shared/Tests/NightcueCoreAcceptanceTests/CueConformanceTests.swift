@@ -57,15 +57,16 @@ private enum CueFault: CaseIterable {
     case ignoresStirring, ignoresSignalLoss, ignoresRouteChange, ignoresInterruption
     case playsWhileStopping
     case playsTheUncuedSubject, playsSubjectsOnAnAdaptationNight, raisesTheCeiling, lowersByNaN
-    case differsFromRunToRun
+    case differsFromRunToRun, measuresFromDetection, forgetsCuesAfterSignalLoss
 
     var rule: String {
         switch self {
         case .neverPlays: "cue.plays"
         case .playsAboveTheCeiling, .forgetsItsOwnLowering: "cue.ceiling"
         case .playsAtNaN: "cue.level"
-        case .playsBeforeOnset, .playsBeforeTheWindow, .playsAfterTheWindow: "cue.window"
-        case .playsTooOften: "cue.interval"
+        case .playsBeforeOnset, .playsBeforeTheWindow, .playsAfterTheWindow, .measuresFromDetection:
+            "cue.window"
+        case .playsTooOften, .forgetsCuesAfterSignalLoss: "cue.interval"
         case .playsTooMany: "cue.cap"
         case .ignoresStirring, .ignoresSignalLoss, .ignoresRouteChange, .ignoresInterruption,
             .playsWhileStopping:
@@ -95,7 +96,9 @@ private struct BrokenController: CueControlling {
     private let plan: NightPlan
     private let number: Int
     private var base: FakeCueController
+    private let used: NightPlan
     private var lowered = false
+    private var detected: Date?
 
     init(_ fault: CueFault, plan: NightPlan, number: Int) {
         self.fault = fault
@@ -117,6 +120,7 @@ private struct BrokenController: CueControlling {
                     subjectID: UUID(), signatureID: SignatureID(rawValue: "sig-other"), weight: 1)
             ]
         }
+        used = changed
         base = FakeCueController(plan: changed)
     }
 
@@ -126,6 +130,11 @@ private struct BrokenController: CueControlling {
         case .neverPlays: return base.handle(estimate).filter { !isPlay($0) }
         case .ignoresStirring: seen.stirring = false
         case .ignoresSignalLoss: seen.signalOK = true
+        case .measuresFromDetection where estimate.sleepOnset != nil:
+            detected = detected ?? estimate.time
+            seen.sleepOnset = detected
+        case .forgetsCuesAfterSignalLoss where !estimate.signalOK:
+            base = FakeCueController(plan: used)
         case .playsBeforeOnset where estimate.sleepOnset == nil:
             seen.sleepOnset = estimate.time - plan.cueWindow.lowerBound
         default: break

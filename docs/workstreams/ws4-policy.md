@@ -42,7 +42,9 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
 - No `.play` level above the current ceiling, ever.
 - No `.play` before onset, outside the window, or closer than the interval to the previous cue.
 - Cues × `cueInterval` ≤ `maxCueTime`. Same input → same output.
-- Pass the CueControlling and NightPlanning conformance suites.
+- Pass the CueControlling and NightPlanning conformance suites. The planner suite can't show these, so test them here:
+  the planner really cues on an ordinary day, uses the default window, interval and cap, and breaks ties in a fixed
+  order (never by `Set` or `Dictionary` order, which changes at each launch).
 - `.stopCues` in the same call as stirring, signal loss, route change, interruption.
 - After a route change, zero `.play` for the rest of the night.
 

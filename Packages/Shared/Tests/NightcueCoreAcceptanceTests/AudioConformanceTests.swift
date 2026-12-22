@@ -25,7 +25,7 @@ private enum EngineFault: CaseIterable {
     case sendsInfiniteSilence, ignoresStopCues, resumesAfterAnInterruption
     case refusedRestartStopsTheCue, refusedRestartUnblocksCues, refusedRestartClosesStreams
     case alwaysPlaysTheFirstSound, sendsSamplesAboveZero, reactsToRouteNotifications
-    case neverPlaysNoise, noiseSurvivesARouteChange, noiseSurvivesTheNight
+    case neverPlaysNoise, noiseSurvivesARouteChange, noiseSurvivesTheNight, noiseReturnsOnReconnect
 
     var rule: String {
         switch self {
@@ -38,7 +38,9 @@ private enum EngineFault: CaseIterable {
         case .refusedRestartStopsTheCue, .refusedRestartUnblocksCues: "engine.alreadyRunning"
         case .refusedRestartClosesStreams: "engine.streamsStayOpen"
         case .alwaysPlaysTheFirstSound: "engine.signature"
-        case .neverPlaysNoise, .noiseSurvivesARouteChange, .noiseSurvivesTheNight: "engine.noise"
+        case .neverPlaysNoise, .noiseSurvivesARouteChange, .noiseSurvivesTheNight,
+            .noiseReturnsOnReconnect:
+            "engine.noise"
         case .reactsToRouteNotifications: "engine.ignoresRouteNotifications"
         case .playsWithoutANight: "engine.notRunning"
         case .restartsANight: "engine.alreadyRunning"
@@ -159,6 +161,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
     private(set) var routeChanged = false
     private(set) var unblocked = false
     private var noise = false
+    private var hadACall = false
 
     init(fault: EngineFault) {
         let base = FakeNightAudioEngine()
@@ -184,13 +187,16 @@ private actor BrokenEngineRig: AudioConformanceRig {
     }
 
     func changeOutputDevice() async {
+        let isReconnect = routeChanged && !hadACall && base.ceiling != nil
         routeChanged = true
         if fault != .reportsBeforeStopping { sounding = nil }
         if fault != .noiseSurvivesARouteChange { noise = false }
+        if fault == .noiseReturnsOnReconnect, isReconnect { noise = true }
         base.send(.routeChanged)
     }
 
     func beginInterruption() async {
+        hadACall = true
         beforeInterruption = sounding
         if fault != .reportsBeforeStopping { sounding = nil }
         base.send(.interruptionBegan)

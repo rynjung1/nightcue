@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 5a accepted. Task 5b is with the implementer.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 5b accepted. Task 5c is with the implementer.
 
 ## Tasks
 
@@ -14,8 +14,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 5a accepted. Ta
 | 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | accepted at 13e7e99 (round 5) |
 | 4b | Hearing check watched for 30 s; pink noise stops on a change of output (CCR-8) | accepted at a445621 (round 2) |
 | 5a | Conformance suite: CueControlling | accepted at 4fafdf2 (round 1) |
-| 5b | Conformance suite: NightPlanning | sent |
-| 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider | proposed |
+| 5b | Conformance suite: NightPlanning | accepted at 8f6d815 (round 1) |
+| 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider; three carried-over faults | sent |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | proposed |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | proposed |
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | proposed |
@@ -1249,6 +1249,34 @@ plan. ws4 will run it on the real one.
 **Tests.** `PlanConformanceTests.swift`. A trial suite on a scratch copy caught all 13 faults and passed both planners.
 `FakeNightPlanner` returns a fixed plan by design, so it is not expected to pass.
 **Main risk.** A rule the contract doesn't state, which would fail ws4's correct planner.
+
+### Task 5b: ACCEPTED at 8f6d815, round 1 (2026-12-21)
+- Verifier: Shared 85 of 85 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 13 planted plan faults caught, and all earlier ones.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- Two more things the suite can't show, now in ws4's brief: a huge finite cap or a tiny interval passes; and ties broken by
+  hash order look the same within one launch.
+
+### Task 5c: suites for the sleep protocols, and three carried-over faults (spec)
+
+**Criteria**
+1. `SleepSignalSourceConformance.run { source }`. It feeds at least 30 minutes of made-up samples, ends the microphone
+   stream, and checks what comes back. `signal.answers`: at least one estimate. `signal.pDeep`: in 0...1, so NaN is
+   reported. `signal.onset`: `sleepOnset` is nil until detected, so it is never later than the estimate's own time.
+2. `SleepHistoryProviderConformance.run { stages in provider }`, for stages given in any order. `history.range`: those with
+   `end > from && start < to`. `history.uncut`, `history.order`: oldest first. `history.empty`: an empty array, not an
+   error, when there are none. `history.stages`: every kind of stage comes back.
+3. The three faults carried over are caught: `noiseReturnsOnReconnect` (a second change of output in a night without a
+   call), `measuresFromDetection` and `forgetsCuesAfterSignalLoss`.
+4. The fakes and all correct variants pass. All 130 planted faults are caught: 115 earlier ones and 15 new.
+5. All Verify commands pass; no warnings; doc comments on public API; the log lists what isn't covered.
+
+**Tests.** `SleepConformanceTests.swift`, and additions to the cue and audio tests. On a scratch copy, a trial suite caught
+the 12 new sleep faults. The three carried over went unreported at 8f6d815, and small changes to the made-up nights
+caught them, with the correct variants still passing.
+**Out of scope.** `signalOK` during a stall and the quality of the estimates: the contract gives no times, and ws3 tests
+them. Whether the estimate stream finishes: the contract doesn't say, so don't report it. No new contract rules (D29).
+**Main risk.** A correct source from ws3 is reported, because it needs real time or answers less often than expected.
 
 ## Needs Ryan
 
