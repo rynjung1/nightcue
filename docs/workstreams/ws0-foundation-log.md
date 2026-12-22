@@ -67,6 +67,41 @@ built, so target dependencies alone don't prove rule 2. The script has to catch 
 - **What could go wrong.** Undeclared sideways imports may compile (I will test this), the
   generated Features scheme may have another name, and odd import spellings may slip past the script.
 
+#### Task 1 report (implementer), code at c08ea9e
+
+**Files.** Both Package.swift, one placeholder per Sources and `<Module>Tests` folder,
+`scripts/check-imports.sh`, `scripts/make-simulators.sh`, `.swift-format`, this log.
+Commit 810dbea (the brief updates) is the manager's.
+
+**Ran at c08ea9e**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 4 tests passed, 0 warnings |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed, no warnings on this incremental run; the first full build had 8, see gap 1 |
+| `test_task1_packages.py -v` | 12 of 12 passed |
+| `scripts/check-imports.sh` | exit 0, 7 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**Extra checks, before the commit, on the same sources**
+- `xcodebuild -list` shows Features-Package plus one scheme per module.
+- 14 more inputs to check-imports.sh gave the expected exit code, including split-line imports,
+  nested comments and strings containing `/*`. A missing root exits 2.
+- Main risk confirmed: with NightcueAudio already built, an undeclared `import NightcueAudio` in
+  NightcueSessions gives BUILD SUCCEEDED. From a clean build it fails. `swift build` in Shared also
+  accepts an undeclared, already built import. So the script has to run in CI.
+- make-simulators.sh with a stubbed `xcrun` reporting NC-ws0 on iOS 18: exits 1, creates nothing.
+
+**Not verified.** Linux (not run); a real device (not needed here).
+
+**Known gaps**
+1. The Features build prints 8 "Metadata extraction skipped. No AppIntents.framework dependency
+   found" warnings from Apple's tool. Criterion 5 covers only Shared, so I left them.
+2. check-imports.sh accepts `import NightcueTestSupport` in feature sources. Criterion 7 doesn't
+   list it, but hard rule 2 forbids it. It depends on Q5, so I need a decision.
+3. Criterion 7 also stops NightcueTestSupport from importing `Testing`. If the task 4 and 5
+   conformance suites use `#expect`, the rule needs an exception.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
