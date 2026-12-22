@@ -727,6 +727,33 @@ All four items are done. All 75 planted faults are caught, and `aCheckThatStarts
 11. A jump of 0.5 to about 1 dB goes unreported.
 12. A `begin` or `start` that passes its time limit may still make sound after the clean-up.
 
+#### Task 4 report, round 5 (implementer), code at 1fb3661
+
+**Files.** docs/CONTRACTS.md and `Sources/NightcueCore/Protocols.swift` (CCR-7 item 1 as changed, comment only);
+`Sources/NightcueTestSupport/AudioConformance.swift`; ConformanceSuiteTests.swift; this log.
+
+**Ran at 1fb3661**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 75 tests passed, 0 warnings, 24 s |
+| The same tests with `--sanitize=thread` | exit 0, 75 tests passed, no reports |
+| Repeat runs without the four slow tests | 6 normal and 6 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+`hearing.fadesIn` follows round 5's rule. All 79 planted faults are caught, and the correct checks pass. I planted one more, a
+check that reads negative infinity before its first tick; it is caught.
+
+**Two choices the text left open**
+- A reading counts as having reached -80 from -80.01 up, because a real engine converts to linear gain and back.
+- The 1 s watch, like the 3 s limit, is timed from the end of the first reading at or above -80.
+
+The contract, rig comment and item 10 of the "can't check" list are updated. I know of no new gaps.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
