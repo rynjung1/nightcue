@@ -111,6 +111,7 @@ class Project(unittest.TestCase):
                 settings = self.settings(target)
                 self.assertEqual(settings["SWIFT_VERSION"].split(".")[0], "6")
                 self.assertEqual(settings["IPHONEOS_DEPLOYMENT_TARGET"], "26.5")
+                self.assertEqual(settings["TARGETED_DEVICE_FAMILY"], "1")
 
     def test_release_contains_no_fakes(self):
         app = self.apps["Release"]
@@ -137,7 +138,9 @@ class Project(unittest.TestCase):
                 self.assertEqual(found, [])
 
     def test_team_stays_out_of_the_repo(self):
-        found = run("git", "grep", "-n", "-E", r"DEVELOPMENT_TEAM *= *\"?[A-Z0-9]{10}", "--", ".")
+        # Also DevelopmentTeam, the [sdk=...] form, and the list of teams in a project.
+        pattern = r"(DEVELOPMENT_?TEAM|TEAM_?ID).{0,40}[=:][^A-Z0-9]{0,4}[A-Z0-9]{10}([^A-Z0-9]|$)"
+        found = run("git", "grep", "-n", "-i", "-E", pattern, "--", "Nightcue.xcodeproj", "Config")
         self.assertEqual(found.stdout, "")
         self.assertEqual(run("git", "check-ignore", "-q", "Config/Local.xcconfig").returncode, 0)
 

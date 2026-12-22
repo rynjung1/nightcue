@@ -5,7 +5,7 @@ import Testing
 
 // Task 3. Each fake follows docs/CONTRACTS.md, can be scripted, and records its calls.
 
-private let start = Date(timeIntervalSince1970: 1_800_000_000)
+private let start = Date(timeIntervalSince1970: 1_700_000_000)
 private let signature = SignatureID(rawValue: "sig-01")
 private struct Boom: Error, Equatable {}
 

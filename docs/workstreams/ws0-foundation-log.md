@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 6 accepted. Task 7 is being prepared.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 6 accepted. Task 7 is with the implementer.
 
 ## Tasks
 
@@ -17,7 +17,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 6 accepted. Tas
 | 5b | Conformance suite: NightPlanning | accepted at 8f6d815 (round 1) |
 | 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider; three carried-over faults | accepted at d5155f8 (round 1) |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | accepted at 87047fe (round 1) |
-| 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | proposed |
+| 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | sent |
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | proposed |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -1105,6 +1105,11 @@ the archive action. The thread sanitizer was not run, because it needs another b
   Rejected: a separate package for previews, which means more to maintain and changes the module layout.
 - **D33. The Apple team ID stays out of the repo**, in `Config/Local.xcconfig`, ignored by git and included only if it exists.
   Rejected: the ID in the project file, as the repo is public.
+- **D34. CI runs on `macos-26` with Xcode 26.6**, the version used here. Source: the actions/runner-images README for
+  macos-26-arm64, image 20261215, which lists Xcode 26.6 and an iOS 26.5 simulator. Rejected: `macos-latest`, which changes
+  without notice.
+- **D35. The pull request to main opens as a draft now**, so that CI runs before the freeze. Rejected: CI on every branch
+  push, as each commit is pushed, also those that change only a log. Merging still waits for the full review in task 8.
 
 ## Reviews
 
@@ -1434,6 +1439,24 @@ is free (first 20, lowered by Ryan the same day).
 - For task 7: widen the team ID test to other spellings; move the remaining made-up dates of 2027-01-15 to the past; CI
   tests in Debug only, as the tests can't compile in Release (D32).
 - For the first iPhone build (Phase B): read the entitlements out of the signed app and extension.
+
+### Task 7: CI (spec)
+
+**Criteria**
+1. `.github/workflows/ci.yml` runs for pull requests and for pushes to main, on `macos-26` with Xcode 26.6 (D34).
+2. It runs the four Verify commands of CLAUDE.md on NC-ws0, made by `make-simulators.sh`, plus `check-imports.sh` and every
+   `test_*.py` script. A compiler warning in Shared fails it.
+3. A failure can't be hidden: no `continue-on-error` or `|| true`; `shell: bash`; a time limit for each job.
+4. It only reads the repo and uses no secrets. Actions come from GitHub itself, pinned to a full commit.
+5. It's green on the draft pull request, three times on the same commit. If a timing test fails on GitHub's slower
+   machines, send the evidence: don't loosen a limit or skip a test.
+6. The other made-up dates of 2027-01-15 move to the past: four suites and two of your unit test files.
+
+**Tests.** `test_task7_ci.py`: a sample workflow passes it. It also tests `ws.sh`, which already passes. With all dates moved,
+90 of 90 Shared tests pass on a scratch copy. `test_task6_project.py` now catches more spellings of the team ID, and checks
+iPhone only.
+**Out of scope.** Signing, archives, release, branch protection.
+**Main risk.** A check that seems to run on GitHub but can't fail.
 
 ## Needs Ryan
 

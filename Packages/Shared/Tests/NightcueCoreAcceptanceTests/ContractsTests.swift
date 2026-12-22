@@ -5,7 +5,7 @@ import Testing
 // Task 2. This file uses a plain `import`, so it compiles only if every initializer, type and
 // requirement is public with the exact labels and types in docs/CONTRACTS.md.
 
-private let time = Date(timeIntervalSince1970: 1_800_000_000)
+private let time = Date(timeIntervalSince1970: 1_700_000_000)
 private let subjectID = SubjectID()
 private let signature = SignatureID(rawValue: "sig-03")
 
