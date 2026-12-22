@@ -29,6 +29,9 @@ Simulator: `NC-ws3`
 4. **PhoneSleepSource: SleepSignalSource.** Combines onset, time since onset, and minutes since
    last stirring into `pDeep` (a documented heuristic, tuned by ws4's NightTuner later), sets
    `signalOK = false` if mic samples stall for 10 s.
+   Take every time from the samples (`sample.time`), never from the clock: estimates are stamped and paced by the
+   samples, so a logged night can be replayed at once and the conformance suite, which sends 45 minutes at once, works.
+   A stall is the exception: noticing that samples stopped needs a timer.
 5. **Optional, do last: HealthKitSleepHistory: SleepHistoryProvider.** Ryan has no sleep tracker, so this only matters if he adds one later (for example an under-mattress sensor that syncs to Health). Reads sleep analysis samples (core, deep, REM,
    awake) for a time range; handles no tracker, denied permission, and overlapping sources.
 6. **Optional, personal build only:** a watch heart-rate/motion source. Not for the first milestone.

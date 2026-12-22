@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 5b accepted. Task 5c is with the implementer.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 5c accepted. Task 6 is being prepared.
 
 ## Tasks
 
@@ -15,7 +15,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 5b accepted. Ta
 | 4b | Hearing check watched for 30 s; pink noise stops on a change of output (CCR-8) | accepted at a445621 (round 2) |
 | 5a | Conformance suite: CueControlling | accepted at 4fafdf2 (round 1) |
 | 5b | Conformance suite: NightPlanning | accepted at 8f6d815 (round 1) |
-| 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider; three carried-over faults | sent |
+| 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider; three carried-over faults | accepted at d5155f8 (round 1) |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | proposed |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | proposed |
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | proposed |
@@ -1330,6 +1330,13 @@ caught them, with the correct variants still passing.
 **Out of scope.** `signalOK` during a stall and the quality of the estimates: the contract gives no times, and ws3 tests
 them. Whether the estimate stream finishes: the contract doesn't say, so don't report it. No new contract rules (D29).
 **Main risk.** A correct source from ws3 is reported, because it needs real time or answers less often than expected.
+
+### Task 5c: ACCEPTED at d5155f8, round 1 (2026-12-21)
+- Verifier: Shared 90 of 90 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 130 planted faults caught.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- A source that stamps estimates with the clock would be reported until 2027-01-15, the date of the made-up night. ws3's
+  brief now says to use the samples' times. Task 6 moves the made-up date to the past.
 
 ## Needs Ryan
 
