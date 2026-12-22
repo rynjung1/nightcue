@@ -8,7 +8,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 and 2 accepted. Ta
 | --- | --- | --- |
 | 1 | Both packages with all targets and test targets, format config, make-simulators.sh, sideways-import check | accepted at a03fcd1 |
 | 2 | NightcueCore: docs/CONTRACTS.md as code, with approved fixes from CCR-1 | accepted at cf6c9d2 |
-| 2b | CCR-2 in the contracts, and the preview import rule | sent |
+| 2b | CCR-2 in the contracts, and the preview import rule | changes requested at 2a53cfd |
 | 3 | FakeClock and a scriptable, call-recording fake per protocol | proposed |
 | 4 | Conformance suites: 3 stores, StudySoundPlayer, NightAudioEngine, HearingCheck | proposed |
 | 5 | Conformance suites: SleepSignalSource, SleepHistoryProvider, NightPlanning, CueControlling | proposed |
@@ -289,6 +289,8 @@ updated for this task.
   two-round disagreements. Non-urgent questions wait for one batch at the freeze.
 - **D14. CCR-2 parts B to F adopted** by the manager under D13. They fill gaps or tighten safety,
   and change nothing Ryan asked for. Reasons and rejected alternatives are in CCR-2.
+- **D15. CCR-2 part G adopted** by the manager under D13. It removes contradictions in the manager's own
+  CCR-2 wording and settles cases the suites need. Alternatives are in part G.
 
 ## Reviews
 
@@ -312,6 +314,17 @@ updated for this task.
 - Paths: nothing outside the task's list.
 - Most likely remaining fault, a contract note lost or changed in the code comments: compared every
   trailing note with the sources; none missing.
+
+### Task 2b: CHANGES REQUESTED at 2a53cfd (2026-12-21)
+- Verifier: Shared 14 of 14, Features 8 of 8, scripts 15 of 15 and 4 of 4, import check and strict lint
+  exit 0. No compiler warnings.
+- Reviewer: CHANGES NEEDED. The -160 floor contradicts invariant 1, and some error cases are open.
+  The cause is the manager's CCR-2 text, which the implementer followed. Fixed by part G.
+- Reviewer's finding 4 (an `#if DEBUG` condition continued on the next line) is not a problem: swiftc
+  ends the condition at the line end, so the script agrees with it. No change needed.
+- Paths: nothing outside the task's list. Manager's 8 attempts to confuse the `#if DEBUG` rule all
+  gave the right answer.
+- Required: put CCR-2 part G, items 1 to 5, in docs/CONTRACTS.md and the matching doc comments.
 
 ## Needs Ryan
 
@@ -436,4 +449,16 @@ Rejected: silently ignoring an unknown session, because lost study minutes would
   same day. Rejected: the exact moment, where a second entry that day would never replace the first.
 - `NightPlan.ceiling` comment adds: "The night's starting ceiling; `lowerCeiling` can only reduce it."
 
-**Affects:** ws1 (E, F), ws2 (A to D), ws3 (A, stage ranges), ws4 (A), ws5 (C, F) and the ws0 coordinator (B, C, D).
+**G. Edge cases found in the task 2b review** (manager, D15).
+1. Finite levels below -160 count as -160 in `beginNight` and `play`. So `lowerCeiling` can never return a
+   higher ceiling than before. Rejected: throwing, which adds an error for sounds nobody can hear.
+2. Invariant 1's current ceiling is `plan.ceiling` minus every `.lowerCeiling`, "but not below -160".
+3. `lowerCeiling` throws `.notRunning` with no night in progress. State is checked before values:
+   `beginNight` during a night throws `.alreadyRunning` even if a level is also bad, and `play` and
+   `lowerCeiling` with no night throw `.notRunning` even if the number is also bad.
+4. If `beginNight` throws, open streams stay open. `endNight` finishes every open stream even when no
+   night is in progress, so no reader can wait forever.
+5. `HearingCheck.begin` while a check is running restarts from silence with the new signature.
+   Rejected: throwing, because restarting is quiet and matches a user tapping "try again".
+
+**Affects:** ws1 (E, F), ws2 (A to D, G), ws3 (A, stage ranges), ws4 (A), ws5 (C, F) and the ws0 coordinator (B, C, D, G).
