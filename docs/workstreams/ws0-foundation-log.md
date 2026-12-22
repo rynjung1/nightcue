@@ -250,6 +250,33 @@ updated for this task.
 3. Rule 3 in CLAUDE.md says Core changes need a CCR approved by Ryan. Parts B to F were adopted under D13, which
    CLAUDE.md doesn't mention. I am asking Ryan to confirm.
 
+#### Task 2b report, round 2 (implementer), code at a91a5ef
+
+**Files.** docs/CONTRACTS.md and `Sources/NightcueCore/Protocols.swift` (part G, items 1 to 5), this log. Only text
+and doc comments changed. Items 1 and 3 are also in invariant 7, and item 2 is in invariant 1.
+
+**Ran at a91a5ef**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | **exit 1**, 13 of 14 tests passed, 0 warnings; see below |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed |
+| `scripts/check-imports.sh` | exit 0, 11 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**The failure is an intermittent fault in an acceptance test**, `valueTypesSurviveACodableRoundTrip`
+(ContractsTests.swift:46). It has been there since task 2, so earlier passes were luck.
+- It compares encoded bytes, but `subject.studyApps` is a `Set` with two members, and `.sortedKeys` sorts
+  keys, not array elements. Equal sets can encode in a different order.
+- Evidence: it failed in 23 of 60 repeat runs of the suite, and no other test failed. In a separate
+  script, a two-member set always decoded back equal, but in 5 of 6 runs half the encodings differed.
+- Suggested fix (manager's file, not edited): for `Subject`, compare the decoded value with `==`.
+  Keep the byte comparison for the types that contain no set.
+
+**Not verified.** Linux (not run); the suggested fix (not run).
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
