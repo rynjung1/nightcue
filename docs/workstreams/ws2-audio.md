@@ -28,7 +28,7 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    for a cue already sounding; a negative or non-finite value throws and changes nothing. Only the
    next night's `beginNight` can set a higher ceiling; during a night it throws. Levels that are NaN,
    infinite or above 0 are refused, and digital silence is reported as -160 dBFS. On route change or interruption: stop cues first, then emit the
-   event. `play` then throws `.cuesBlocked`: until the interruption ends, or for the rest of the night after
+   event. A route change also stops the pink noise until the next `beginNight` (CCR-8). `play` then throws `.cuesBlocked`: until the interruption ends, or for the rest of the night after
    a route change. Handle media services reset.
 5. **HearingCheck:** slow fade-in from silence (CCR-7: starts at -80 dBFS or below, rises by at most 5 dB per
    second, no jumps); `heard()` returns the level, or throws if

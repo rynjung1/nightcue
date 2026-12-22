@@ -9,7 +9,7 @@ import Testing
 private func level(_ value: Double) -> DBFS { DBFS(value: value) }
 private let firstSound = SignatureID(rawValue: "sig-01")
 
-@Test(.timeLimit(.minutes(1))) func fakesPassTheAudioSuites() async {
+@Test(.timeLimit(.minutes(2))) func fakesPassTheAudioSuites() async {
     #expect(await NightAudioEngineConformance.run { FakeAudioRig() } == [])
     #expect(await HearingCheckConformance.run { FakeAudioRig() } == [])
     #expect(await StudySoundPlayerConformance.run { FakeStudySoundRig() } == [])
@@ -25,6 +25,7 @@ private enum EngineFault: CaseIterable {
     case sendsInfiniteSilence, ignoresStopCues, resumesAfterAnInterruption
     case refusedRestartStopsTheCue, refusedRestartUnblocksCues, refusedRestartClosesStreams
     case alwaysPlaysTheFirstSound, sendsSamplesAboveZero, reactsToRouteNotifications
+    case neverPlaysNoise, noiseSurvivesARouteChange, noiseSurvivesTheNight
 
     var rule: String {
         switch self {
@@ -37,6 +38,7 @@ private enum EngineFault: CaseIterable {
         case .refusedRestartStopsTheCue, .refusedRestartUnblocksCues: "engine.alreadyRunning"
         case .refusedRestartClosesStreams: "engine.streamsStayOpen"
         case .alwaysPlaysTheFirstSound: "engine.signature"
+        case .neverPlaysNoise, .noiseSurvivesARouteChange, .noiseSurvivesTheNight: "engine.noise"
         case .reactsToRouteNotifications: "engine.ignoresRouteNotifications"
         case .playsWithoutANight: "engine.notRunning"
         case .restartsANight: "engine.alreadyRunning"
@@ -75,6 +77,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
         func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws {
             do {
                 try await base.beginNight(source: source, noiseLevel: noiseLevel, ceiling: ceiling)
+                await rig.rig?.setNoise(fault != .neverPlaysNoise)
             } catch NightAudioError.invalidLevel where fault == .acceptsBadCeiling {
             } catch NightAudioError.alreadyRunning {
                 switch fault {
@@ -132,6 +135,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
         func endNight() async {
             await base.endNight()
             await rig.rig?.set(nil)
+            if fault != .noiseSurvivesTheNight { await rig.rig?.setNoise(false) }
         }
 
         func events() -> AsyncStream<AudioEvent> {
@@ -154,6 +158,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
     private var beforeInterruption: SoundingSound?
     private(set) var routeChanged = false
     private(set) var unblocked = false
+    private var noise = false
 
     init(fault: EngineFault) {
         let base = FakeNightAudioEngine()
@@ -168,6 +173,8 @@ private actor BrokenEngineRig: AudioConformanceRig {
     func set(_ sound: SoundingSound?) { sounding = sound }
     func drop(to level: DBFS?) { if let level { sounding?.level = level } }
     func unblock() { unblocked = true }
+    func setNoise(_ playing: Bool) { noise = playing }
+    func isNoisePlaying() async -> Bool { noise }
 
     func soundingCue() async -> SoundingSound? { sounding }
     func soundingHearingCheck() async -> SoundingSound? { nil }
@@ -179,6 +186,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
     func changeOutputDevice() async {
         routeChanged = true
         if fault != .reportsBeforeStopping { sounding = nil }
+        if fault != .noiseSurvivesARouteChange { noise = false }
         base.send(.routeChanged)
     }
 
@@ -244,7 +252,7 @@ private enum HearingFault: CaseIterable {
     case soundsAfterRouteChange, soundsAfterInterruption, returnsALittleMore
     case startsLoud, restartsWhereItWas, risesTooFast, neverRises
     case risesALittleTooFast, risesFastFromFarBelow, risesTooFastAfterSilence
-    case stallsBelowTheFloor, staysSilentTooLong
+    case stallsBelowTheFloor, staysSilentTooLong, speedsUpLater
 
     var rule: String {
         switch self {
@@ -258,7 +266,7 @@ private enum HearingFault: CaseIterable {
         case .returnsAnotherLevel, .returnsALittleMore: "hearing.level"
         case .startsLoud, .restartsWhereItWas, .risesTooFast, .risesALittleTooFast,
             .risesFastFromFarBelow, .risesTooFastAfterSilence, .stallsBelowTheFloor,
-            .staysSilentTooLong, .neverRises:
+            .staysSilentTooLong, .speedsUpLater, .neverRises:
             "hearing.fadesIn"
         case .playsTheWrongSound: "hearing.signature"
         case .soundsAfterHeard, .soundsAfterCancel, .soundsAfterRouteChange,
@@ -309,6 +317,7 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
         case .risesTooFastAfterSilence: seconds < 0.8 ? -160 : min(-80 + 8 * (seconds - 0.8), 0)
         case .stallsBelowTheFloor: seconds < 0.15 ? -160 : -90
         case .staysSilentTooLong: seconds < 2 ? -160 : min(-80 + 4 * (seconds - 2), 0)
+        case .speedsUpLater: min(-80 + 4 * seconds + 6 * max(seconds - 5, 0), 0)
         case .neverRises: -80
         default: min(-80 + 4 * seconds, 0)
         }
@@ -346,6 +355,7 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
     }
 
     func soundingCue() async -> SoundingSound? { nil }
+    func isNoisePlaying() async -> Bool { false }
     func soundingHearingCheck() async -> SoundingSound? {
         sounding.map { SoundingSound(signature: $0, level: DBFS(value: risen())) }
     }
@@ -364,7 +374,7 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
     func feedMicrophone(_ input: MicrophoneInput) async {}
 }
 
-@Test(.timeLimit(.minutes(1)), arguments: HearingFault.allCases)
+@Test(.timeLimit(.minutes(2)), arguments: HearingFault.allCases)
 private func hearingSuiteCatches(_ fault: HearingFault) async {
     let found = await HearingCheckConformance.run { BrokenHearingRig(fault: fault) }
     #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
@@ -403,6 +413,7 @@ private actor SilentStartRig: AudioConformanceRig, HearingCheck {
     func cancel() async { await base.cancel() }
 
     func soundingCue() async -> SoundingSound? { nil }
+    func isNoisePlaying() async -> Bool { false }
     func soundingHearingCheck() async -> SoundingSound? {
         base.sounding.map { SoundingSound(signature: $0.signature, level: risen()) }
     }
@@ -413,7 +424,7 @@ private actor SilentStartRig: AudioConformanceRig, HearingCheck {
     func feedMicrophone(_ input: MicrophoneInput) async {}
 }
 
-@Test(.timeLimit(.minutes(1))) func aCheckThatStartsAtZeroGainPasses() async {
+@Test(.timeLimit(.minutes(2))) func aCheckThatStartsAtZeroGainPasses() async {
     #expect(await HearingCheckConformance.run { SilentStartRig() } == [])
 }
 

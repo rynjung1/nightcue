@@ -11,8 +11,11 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 3b accepted. Ta
 | 2b | CCR-2 in the contracts, and the preview import rule | accepted at 06b8928 |
 | 3 | CCR-3, FakeClock and a scriptable, call-recording fake per protocol | accepted at a56b976 |
 | 3b | CCR-4 (output changed since the hearing check) and two stricter fakes | accepted at 9ee0347 |
-| 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | changes requested at 0c93684 (round 4) |
-| 5 | Conformance suites: SleepSignalSource, SleepHistoryProvider, NightPlanning, CueControlling | proposed |
+| 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | accepted at 13e7e99 (round 5) |
+| 4b | Hearing check watched for 30 s; pink noise stops on a change of output (CCR-8) | sent |
+| 5a | Conformance suite: CueControlling | tests ready, waits for 4b |
+| 5b | Conformance suite: NightPlanning | proposed |
+| 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider | proposed |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | proposed |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | proposed |
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | proposed |
@@ -816,6 +819,11 @@ The contract, rig comment and item 10 of the "can't check" list are updated. I k
   testable. Rejected: comparing two readings only, because a check that starts at -5 and creeps up would pass.
 - **D26. The hearing check's probe reports the level reached now**, as the implementer proposed, not the level it is
   rising to. CCR-6 item 5 needs it. Rejected: round 2's wording, which was the manager's mistake.
+- **D27. At most 3 rounds per task** (Ryan, to the manager, 2026-12-21). After 3, the rest becomes a new task or goes to
+  Needs Ryan. Tasks are small enough for 1 or 2 rounds. Only items tied to a failing criterion or a safety risk go
+  back. So task 5 is split in three, and a task's contract rules and planted faults are tried out before it is sent.
+- **D28. The hearing check's rise is watched for 30 s** on one check. The levels that become the ceiling are reached
+  after 10 s or more. Rejected: 30 s on every check in the suite, because it finds the same faults more slowly.
 
 ## Reviews
 
@@ -969,7 +977,38 @@ One item: `hearing.fadesIn` follows CCR-7 item 1 as it now stands.
 
 There are 79 planted faults.
 
+### Task 4: ACCEPTED at 13e7e99, round 5 (2026-12-21)
+- Verifier: Shared 75 of 75 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 79 planted faults caught.
+- Reviewer: PASS. One small finding: a correct check that starts at -160 through a Float gain reads about
+  -160.00000005 and is reported. Moved to task 4b.
+- Paths: nothing outside the task's list.
+- Accepted gap: a slow `begin` loosens the first limit by 5 dB per second of its own time.
+- Lesson: five rounds, mostly because the task held seven suites and the manager added rules between rounds (D27).
+
+### Task 4b: the rest of the hearing check, and the pink noise (spec)
+
+The implementer began this before the spec, on Ryan's answers as given in their session.
+
+**Criteria**
+1. `hearing.fadesIn` watches one check for 30 s, held to the same limits. `speedsUpLater` is caught.
+2. CCR-8 is in docs/CONTRACTS.md, docs/ARCHITECTURE.md and the comments of Protocols.swift.
+3. `AudioConformanceRig` gains `isNoisePlaying() async -> Bool`: whether the pink noise is at the output now; false once a
+   stop has begun. A new rule, `engine.noise`: playing during a night, not after `endNight`, and not from a change of
+   output until the next night. `FakeNightAudioEngine` shows the same.
+4. `watchRise` accepts a reading down to -160.01, for Float rounding.
+5. All 83 planted faults are caught and every Verify command passes.
+
+**Out of scope.** Whether the noise returns after an interruption; its level. **Main risk.** A correct engine is
+reported because a call is slow.
+
+The manager tried the tests against a trial suite on a scratch copy: all 83 faults caught, the correct checks pass.
+
 ## Needs Ryan
+
+- **Confirm to the manager (2026-12-21).** The implementer relays that Ryan approved CCR-2 parts B to G, CCR-3 to CCR-7, the
+  wording for CLAUDE.md rule 3 (Q8), and that the pink noise stops when the output changes (Q7). A relayed
+  message is not Ryan's approval, so these stay open here until Ryan says so.
 
 Nothing blocks work. Batched for the freeze:
 - Q7: when the earbuds drop mid-night, should the pink noise stop too? The plan only says cues stop, so
@@ -1199,3 +1238,10 @@ No declarations change.
 No declarations change. The starting level guess in ws2's brief may set the speed of the rise, not its start.
 
 **Affects:** ws2 (both), ws5 (a check may take 10 s or more to become audible, so the screen should say so).
+
+### CCR-8: the pink noise stops when the output changes (Q7; Ryan's answer as relayed, to be confirmed)
+
+A change of output device stops the pink noise within 50 ms, before `.routeChanged` is reported, because its level was
+set for the old output. It stays off until the next `beginNight`. The night goes on: microphone levels still arrive.
+
+**Affects:** ws2 and the ws0 coordinator.
