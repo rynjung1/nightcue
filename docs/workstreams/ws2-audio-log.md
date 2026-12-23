@@ -369,6 +369,16 @@ Written down after the code, not before it as the procedure asks. My mistake.
 - Timers and tones with the phone locked, earbuds, an app killed in the night, and the screen itself: nobody has tapped through it.
 - A tone that already sounds when the levels stop finishes its 2 s (agreed with the manager).
 
+#### Report for task 2b, part 2 of the runs (implementer, 2026-12-23)
+
+- 21 planted faults, one at a time on a scratch copy of 3364c62: 20 caught, each by the test it was aimed at. 12 of the 13 named tests
+  caught at least one.
+- *Not caught:* a tone allowed up to 60 s after the last level, instead of 1 s (`noToneWithoutLevels`). By reading the code: after 3 s
+  without levels the recording counts as lost and the last level is forgotten, so in the test, where the levels stop for 25 s, no tone plays
+  even with the fault. Between 1 s and 3 s the fault does break the rule, and no test looks there. The app's code has the right limit.
+  The test needs a tone that is due 2 s after the last level. Not changed yet, waiting for the manager.
+- The scratch copy, the build folder and the app are deleted, and NC-ws2 is shut down.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
