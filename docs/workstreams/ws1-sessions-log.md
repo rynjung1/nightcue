@@ -10,9 +10,10 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials next |
 | 1a | Spike S1: the loop ends by itself; two small faults from the audit | accepted at 9365e2c and audited |
 | 1b | Spike S1: its actions appear in Shortcuts | met on the iPhone with build 3 (2026-12-23); trials 1 to 4 passed: the day flow stands |
-| 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | handed out 2026-12-23 |
-| 2 | Store, part 1: SwiftData container, folder left out of backups, SubjectStore and StudySessionStore | proposed |
-| 3 | Store, part 2: NightLogStore and SelfCheckStore; `deleteAll()` leaves no bytes behind; failed saves and opens | proposed |
+| 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | accepted at 37c05fc |
+| 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | handed out 2026-12-23 |
+| 2b | Store, part 2: StudySessionStore | proposed; waits for CCR-12 in main |
+| 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
 | 5 | Session tracker: starts, stops, resumes and ends sessions on lock, with store, player and clock injected | proposed |
 | 6 | App Intents: start, stop, confirm subject | proposed |
@@ -355,6 +356,32 @@ Each cell: runs with old text, of 20 (2 situations x with and without saves afte
   is unfinished, checked at launch, would close that. No Apple text was found that supports a second SQLite connection beside SwiftData (D9), so this rests on the test, and
   the test has to run again on each new iOS version.
 
+### Task 2: the store's container and the subjects (handed out 2026-12-23)
+
+**Goal.** Subjects are kept on the phone, survive a relaunch, stay out of backups, and are gone from the files after `deleteAll()`, also when that was cut short.
+**Acceptance criteria**
+1. `public` type `NightcueStores` with `init(folder: URL) async throws` and `subjects: any SubjectStore`. It makes the folder if needed and keeps every file of the store in it.
+   The caller gives the folder; nothing in the module opens the real App Group folder yet. `cloudKitDatabase: .none`, default file protection.
+2. `SubjectStoreConformance` finds no violation. Subjects are the same after opening again.
+3. The folder is marked as left out of backups at every opening, also if the mark was reset.
+4. `deleteAll()` uses the method of task 2a. After it returns, no file in the folder holds an earlier or current name, also with other readers in the same
+   process. The store works on in the same run. It checks every result code and that no history is left.
+5. If the clean-up can't finish, `deleteAll()` tries again for a few seconds at most, then throws. The subjects are gone for the reader all the same. A mark that the clean-up is due is written
+   **before** the first row is deleted, and removed only after success. Every opening that finds it finishes the clean-up, without deleting what was saved since. If that fails, the
+   store opens all the same and the mark stays.
+6. A folder that can't be made, or a damaged store, throws. Nothing is deleted or replaced by itself.
+7. No error text, log or file name holds a subject name. No force unwraps or `try!`.
+8. Unit tests of your own: killed after the mark and before the delete; killed after the delete and before the clean-up; a failed save changes nothing, and the store stays usable after it.
+
+**Tests.** `SubjectStoreAcceptanceTests`, 8 tests: `followsTheContract`, `subjectsAreThereAfterOpeningAgain`, `theFolderIsLeftOutOfBackupsAtEveryOpening`, `deletingAllLeavesNoNameInAnyFile`,
+`deletingAllWhileOthersReadLeavesNoName`, `anUnfinishedCleanUpIsReportedAndFinishedLater`, `aFolderThatCannotBeMadeThrows`, `aDamagedStoreThrowsAndIsNotReplaced`. They don't compile until
+the type exists. The manager tried them on two throwaway stores: one that only deletes rows fails three of them, one with the method of 2a passes all.
+**Builds.** Only once the manager says that ws1 has the build turn. The plan can be written before that.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Sessions, nights and scores (2b, 3); the widget's file; the App Group folder and protection class on the iPhone (task 9). Deleting one subject doesn't clean the
+files: the brief asks that only of deleting everything.
+**Main risk.** A `deleteAll()` that reports success while a name is still in a file.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
@@ -437,10 +464,11 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
   2. Both versions build to the same file name. Fixed by procedure, manager: each iPhone build gets its own empty folder, its actions are read before the
      install, and the second version gets build number 3.
 
-### Task 2a: review at 37c05fc, round 1 (2026-12-23). Verifier still to run, after ws2's build
+### Task 2a: ACCEPTED at 37c05fc, round 1 (2026-12-23)
+- Verifier, at 6d29a72 (same code): 15 of 15 tests, lint, privacy and import checks exit 0, no compiler warnings. The chosen method was clean in 20 of 20 runs, the other model's row kept.
 - Reviewer: PASS on criteria 1 to 7; two gaps between a claim and its evidence, neither changes the answer. Paths: only `NightcueSessionsTests` and the log.
-  1. The report doesn't say how many history entries were left after the history was deleted. The test prints it: to be read from the verifier's run. In the real store: asserted.
-  2. The test of an open reader checks "busy", but not that the truncation, and not the vacuum, was the step that failed. The step is printed: the same.
+  1. The report doesn't say how many history entries were left after the history was deleted. The verifier's run: 0 in all 20, so the history is really deleted.
+  2. The test of an open reader checks "busy", but not that the truncation, and not the vacuum, was the step that failed. The verifier's run: it was the truncation.
 - Most likely way it is still wrong, a search that misses the text: read and ruled out. Every current text must be found whole before each delete, and
   the two weaker methods show that it finds leftovers after one.
 - No audit: only test code with made-up texts, no change to what the app does. The audit comes with the real store.
