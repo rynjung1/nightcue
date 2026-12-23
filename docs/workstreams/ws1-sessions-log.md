@@ -1,12 +1,14 @@
 # ws1-sessions log
 
-Status: Ryan approved the plan on 2026-12-23. Task 1, part A is accepted; its audit is running.
+Status: Ryan approved the plan on 2026-12-23. Task 1, part A is accepted and audited. Task 1a waits: no builds until Ryan has
+settled the free disk space (below his 15 GB limit on 2026-12-23).
 
 ## Tasks
 
 | # | Task | Status |
 | --- | --- | --- |
-| 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5; audit, then trials |
+| 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials after 1a |
+| 1a | Spike S1: the loop ends by itself; two small faults from the audit | spec ready, not handed out: disk space |
 | 2 | Store, part 1: SwiftData container, folder left out of backups, SubjectStore and StudySessionStore | proposed |
 | 3 | Store, part 2: NightLogStore and SelfCheckStore; `deleteAll()` leaves no bytes behind; failed saves and opens | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -60,7 +62,7 @@ after A is accepted and audited.
 | 4 | Stay in GoodNotes for 10 minutes | Does the loop last? Any gap in the beat? |
 | 5 | Open GoodNotes, lock 10 s later, unlock after 60 s. Three times; once more, unlock after 5 s | Is the lock seen, and how late? |
 | 6 | Unplug the earbuds, wait 60 s, lock, unlock | When is the app suspended? Is the lock missed? |
-| 7 | A call, declined once and answered once, then lock | The same |
+| 7 | A call, declined once and answered once, then lock. During the answered call, open GoodNotes | The same. Does a start sound during the call? |
 | 8 | "GoodNotes is closed" runs Stop: go Home; lock; open Control Center | Which of the three fires it? |
 | 9 | Trial 1 with `S1StartFromPackageIntent` | Any difference |
 
@@ -112,6 +114,19 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
 - *Night edge cases.* 1 to 3 (interruption, other audio, unplugging): the loop stops and only a start brings it back; real ones are trials 3, 6 and 7. 6: nothing
   starts by itself at launch. 7: the default protection is kept, not checked on a phone. 10: a failed write waits and the screen says so (tested). The others don't apply to the spike.
 
+### Task 1a: the loop ends by itself
+
+**Goal.** A forgotten automation can't keep a sound going into the night, and a normal stop never looks like a failure.
+**Acceptance criteria**
+1. A loop ends by itself 20 minutes after its start, also when the process gets no beat. The table names the time limit as the cause, so
+   it can't be taken for a stop by iOS. A new start gets a new 20 minutes; a start while the loop plays does not extend it.
+2. After a failed start the session is deactivated, whichever step failed after the activation.
+3. The test of start and stop compares the whole list of events, so that an unexpected failure at the end fails it. If deactivation does fail
+   right after a stop, report it: don't hide it.
+4. Tests for 1 and 2 that don't wait 20 minutes. The check script, S1Kit's tests, lint and `check-privacy.sh` pass, without warnings.
+
+**May change.** `Spikes/S1-intent-audio/`, and the plan and report under this task. **Out of scope.** The other audit findings.
+**Main risk.** A limit that counts on the one-second beat, which doesn't run while the app is suspended.
 
 ## Decisions
 
@@ -135,9 +150,24 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
   opened in front. "Screen opened" and the first beat show it instead. Rejected: keeping a value that misleads.
 - Accepted gap: no test of a start whose activation fails. By reading, the step and code are logged and no sound is left.
 
+### Audit of task 1, part A, at d14fef5 (2026-12-23)
+0 critical, 0 high, 1 medium, 5 low. No privacy findings. The manager checked 1, 3 and 4 against the code read for the review: all three hold.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | The loop has no end; a forgotten automation could play into the night | Task 1a, before the trials. Deleting the spike the same day stays, and comes before S2's night |
+| 2 | low | A start during a call is not refused | Logged, ws1: added to trial 7. The real rule comes with tasks 5 and 6 |
+| 3 | low | A stop could log a false failure, and the test would miss it | Task 1a |
+| 4 | low | A failed start leaves the session active | Task 1a |
+| 5 | low | A write that fails halfway can store events twice | Logged, not fixed: throwaway code, and the screen warns. Tasks 2 and 3 must not copy it |
+| 6 | low | The report says the loop stops for "other audio"; it stops only on an interruption | Corrected here: beside Spotify the loop is meant to go on |
+
+The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the store and session rules, ws2 to ws5 and ws0 for the night.
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
+- **Open, blocks 1a and the trials (2026-12-23):** free disk space is at the 15 GB limit. ws0 has asked Ryan.
 - **Coming:** Ryan's time for the trials of task 1, part B, once part A is accepted.
 
 ## Contract Change Requests
