@@ -233,6 +233,16 @@ faults were caught. The implementer's own tests that plan without history will n
 - My own tests plan without history, so their default becomes one recent night.
 - What could go wrong: 7 or 8 days around a clock change, checked on both sides; and a control kept on a night when all are cued.
 
+**Implementer's report (code at 51390b5).**
+- Files: `NightPlanner.swift`; `NightPlannerTests.swift` (3 new tests, 8 in all; the default history is now one recent night).
+- `swift test`, one build in the existing folder: `--filter NightcuePolicy` 89 passed (64 acceptance, 25 mine), `--filter NightcueCore` 90
+  passed, 0 failed. No compiler warnings for what was rebuilt. The planner tests also passed in 10 more launches. Strict lint,
+  `check-imports.sh` and `check-privacy.sh`: no violations.
+- Not run: a clean build (disk limit), `xcodebuild`, Linux, a device.
+- Edge cases: 9, 11 and 12 as in the task, with 7 days plus 11 and 13 hours tested too. The others don't reach the planner.
+- Known gaps: a subject that sits out because it shares the control's sound is neither cued nor the control, and the plan has no field
+  for that, so a report can't tell it from one not studied. A subject given the adaptation sound itself as its signature isn't caught here.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
