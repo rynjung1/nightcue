@@ -10,7 +10,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials next |
 | 1a | Spike S1: the loop ends by itself; two small faults from the audit | accepted at 9365e2c and audited |
 | 1b | Spike S1: its actions appear in Shortcuts | met on the iPhone with build 3 (2026-12-23); trials 1 to 4 have begun |
-| 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | proposed; waits for the S1 result |
+| 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | spec written, not handed out; waits for the S1 result |
 | 2 | Store, part 1: SwiftData container, folder left out of backups, SubjectStore and StudySessionStore | proposed |
 | 3 | Store, part 2: NightLogStore and SelfCheckStore; `deleteAll()` leaves no bytes behind; failed saves and opens | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -245,6 +245,28 @@ first doesn't, trial 9 is answered: real intents can't live in a package this wa
   first version is tried as a Release build. It has to be settled before task 6, as the real intents are planned in a package. The iPhone's log wasn't needed.
 - Not done: a review or audit of build 3 as a Release build. The source is the same as audited at dfdde55.
 
+### Task 2a: which way of deleting leaves no old text behind (spec, not handed out)
+
+**Goal.** Choose by experiment how `deleteAll()` works, before the store is built on it (D8, D9). The answer is kept, not the code.
+**Acceptance criteria**
+1. Tests in `NightcueSessionsTests`, on NC-ws1, with a SwiftData store on disk in a temporary folder, `cloudKitDatabase: .none`, and a throwaway model made in the test
+   target. The store is written as the real one will be: a value is saved, changed and saved again, then deleted, with the container still open.
+2. Two unusual texts, one short and one of at least 20,000 characters, each different at every save, so that old values can be told apart.
+3. The search reads the bytes of every file under the folder, hidden ones and side files too, for each text in UTF-8 and UTF-16. **It first proves that it can find
+   them:** before the delete, each current text is found. A method without that proof doesn't count.
+4. Compared, each on a fresh store: rows deleted and saved; the same plus the history deleted; `erase()`; and rows and history deleted, then vacuum and truncation of the
+   `-wal` file over a separate SQLite connection.
+5. For each method the report says, per file: what was found right after the delete, and after the container was released. And whether a save and a read work in the same
+   run, and after the store is opened again.
+6. Each method runs at least 5 times. One failure in 5 is a failure.
+7. The report names the method to use and one rejected alternative. If none passes, it says so and proposes nothing that isn't shown.
+
+**Tests.** None from the manager: the result is a finding. The acceptance test for `deleteAll()` comes with task 2 and searches the real store in the same way.
+**May change.** `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** The real store, the widget's file, the iPhone, protection class and backups (task 9).
+**Main risk.** A pass because the text was never in the file in a form the search knows, or because it was still only in memory. Criterion 3 is there for that.
+**Not shown by this.** The simulator isn't the iPhone: task 9 repeats the search there. And a search of files says nothing about the flash memory below them.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
@@ -347,7 +369,7 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
 
 ## Contract Change Requests
 
-### Proposed (2026-12-23): a session knows whether its end is confirmed. CCR-12; waits for Ryan, together with CCR-11
+### CCR-12, approved by Ryan (2026-12-23, told by ws0's manager): a session knows whether its end is confirmed
 
 **Change**
 - `StudySession` gets `endConfirmed: Bool`. False while it runs and when the end is only our estimate; true when the end was observed or Ryan gave it.
@@ -383,7 +405,8 @@ doesn't change if ws0 passes only the usable sessions. Stored data: none yet.
   takes over, and a start during a call.
 - Rejected: asking for a stream of stop events. A suspended app wouldn't get them in time either.
 
-**Until it is approved.** Task 4 waits, and so does the part of task 2 that stores sessions. ws0's rule holds meanwhile: a session not seen to end needs confirming, also when the
+**Until it is in main.** ws0 builds CCR-11 and CCR-12 in a pull request after number 8 and tells ws1. The spec and tests may be written against the approved text; code that needs
+it waits for the merge. ws0's rule holds in any case: a session not seen to end needs confirming, also when the
 settling call ends it, and so does a silent one in an app. "Started" doesn't count as "playing".
 
 ## Open with ws0
