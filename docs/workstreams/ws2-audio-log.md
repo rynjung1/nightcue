@@ -8,7 +8,7 @@ iPhone is used only overnight (D1).
 | # | Task | Status |
 | --- | --- | --- |
 | 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, everything stops on an output change or interruption | to do |
-| 2 | S2 app, part 2: hearing check, 1 a.m. test tone, volume watch, and the limits shown to Ryan by day | to do |
+| 2 | S2 app, part 2: hearing check, 1 a.m. test tone, volume watch, and the limits shown to Ryan in the evening, before the first night | to do |
 | 3 | Short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | to do |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | to do |
@@ -35,7 +35,7 @@ None yet.
 
 ## Needs Ryan
 
-- **Open (2026-12-23), blocks the first iPhone run, not the simulator work:** copy the ignored `Config/Local.xcconfig` into this worktree.
+- **Closed (2026-12-23):** the ignored `Config/Local.xcconfig` is in this worktree.
 - **Closed (2026-12-23):** tasks 5 and 6 may run before the S2 report (D1).
 
 ## Contract Change Requests
