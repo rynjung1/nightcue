@@ -2013,6 +2013,14 @@ silent. Cues, noise and the hearing check: unchanged.
 **Not testable here, for ws2's own tests:** the level and the fade, the speaker staying silent, and a hearing check or a night ending the wait.
 **Out of scope.** The night engine and the hearing check. CI for `Tools` (next task).
 
+**Plan (implementer).** The text first, as invariant 8's exception and as the comment on `StudySoundPlayer`; then the fake, the rig and the rule.
+Files: CONTRACTS.md, `Protocols.swift` (comment only), `FakeAudio.swift`, `AudioConformance.swift`, `PlanConformance.swift`, and my own
+`ConformanceSuiteTests.swift` and `InitializerTests.swift`. The rule looks every 0.1 s for 4.5 s and counts each round as 0.1 s, however long
+it really took: a stall costs a correct player nothing, because the count never runs ahead of the clock. Its four cases run at the same time.
+In set time each rig has its own clock, or the cases would move each other's time.
+What could go wrong: a fault that is missed because the count runs behind the clock (set time shows it), a disagreement that is only the moment
+between two calls (a second look, 0.1 s later), and four rigs at once sharing one real audio session (I'll say so in the suite's comment).
+
 ### Audit of the brief corrections at c72397a (2026-12-23)
 0 critical, 0 high, 1 medium, 8 low, all repaired in the texts: what the record of two sleeps in one study day holds (medium); button titles of
 notifications; rule 11 and a test for CarPlay; `.userEnded` with a silent microphone; two stop reasons in one estimate; no false reason for
@@ -2098,6 +2106,17 @@ set time as well (manager). The implementer's change of the suites goes further 
 Auditor: 0 critical, 0 high, 0 medium, 3 low, all to task 19 (owner ws0): (1) the same gap; (2) no test pins the limit of 3 s or the
 counting of a stall: assert that a hanging call is reported after 3 to 6 s; (3) on an overloaded machine the sleep suite's 20 s limit can
 end before its own 10 s of patience, a false alarm: raise the outer limit. **No real engine is accepted on these suites before task 19.**
+
+### Audit of main as merged, 5a759cf (2026-12-23)
+0 critical, 0 high, 0 medium, 6 low. The merge changed no code. Nothing can leak, exceed the ceiling, or cue after a stop.
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | A real night saved under another file name could be committed unseen | ws0, task 20, before the first real night is recorded |
+| 2 | low | No task says who tests that ws3's nights can be read by the replay | ws4, when ws3 delivers the first; ws4 adds the row |
+| 3 | low | An estimate that arrives out of order makes the seconds since the last cue count twice, so the ceiling may not be lowered | ws4, next task: count only beyond the latest time seen, with a test that doesn't share the formula |
+| 4 | low | A second sleep in one study day can name a subject as tonight's control though it was cued that morning | ws0, task 10: then the merged record has no control. Test with sleeps at 05:00 and 22:00. Rejected: planning again without it, as the planner has no input for that |
+| 5 | low | CI doesn't cover `Tools/replay` | ws0, task 24 |
+| 6 | low | ws4's log calls five brief items missing that are on main | ws4 updates its log; ws0's own list, under "From ws4: pull request 7 is ready", is done too |
 
 ### Pull request 7 (ws4): MERGED (2026-12-23)
 As 5a759cf, a merge commit, under D53: audit of c5ad1ee 0 critical and 0 high, only log lines after it, CI passed on 05222fb. Main holds ws4's code as
