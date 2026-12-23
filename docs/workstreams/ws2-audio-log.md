@@ -1283,12 +1283,13 @@ a tap, starts noise, and the recording has an engine of its own.
 
 ## Contract Change Requests
 
-### Proposed 2026-12-23, waits for Ryan (ws0 gives the number): the study loop may go on in other headphones
+### CCR-13 (proposed 2026-12-23, waits for Ryan): the study loop may go on in other headphones
 **Seen.** In S1 a switch between two headphones ended the sound for good: route change "new device", 0.3 s later "old device gone" (ws1). That the
 second ones were the AirPods is likely, not shown. Our loop would stop too (D12).
 **Change.** Invariant on sounds that never resume, one exception: *when the output moves from headphones to other headphones, the study loop may go on,
 or start again within 2 s. It is silent in between, and nothing is heard from the phone's speaker. If no headphones are there by then, or after a
-call, an interruption or a services reset, it stays silent for good.* `isPlaying` is false while it is silent. Cues and the hearing check: unchanged.
+call, an interruption or a services reset, it stays silent for good. `stop()`, a new `start`, a hearing check or a night that begins while it waits
+ends the wait for good; a new `start` then plays its own loop. It comes back at no more than the level it had, and fades in.* `isPlaying` is false while it is silent. Cues and the hearing check: unchanged.
 **Why.** Otherwise a switch of headphones ends the sound unnoticed, and that subject's signature is hardly heard.
 **Rejected.** Stopping for good, as now: safe, but easily missed. Going on without a break only: iOS may stop the engine at a switch, so it can't be promised.
 **Until it is approved** the loop stops for good and `isPlaying` is false. Built in task 7d; S4 shows first what a switch looks like (case D1).
