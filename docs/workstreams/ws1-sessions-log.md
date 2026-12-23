@@ -135,6 +135,21 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
 - *Night edge cases.* 1 to 3 (interruption, other audio, unplugging): the loop stops and only a start brings it back; real ones are trials 3, 6 and 7. 6: nothing
   starts by itself at launch. 7: the default protection is kept, not checked on a phone. 10: a failed write waits and the screen says so (tested). The others don't apply to the spike.
 
+**Results, part B (2026-12-23)**, build 3, Google Docs, headphones. Ryan's report, checked against S1's own list, which was copied from the iPhone and is kept outside the repo.
+
+| Trial | Ryan | S1's list | Result |
+| --- | --- | --- | --- |
+| 1, S1 closed | Sound right away, 2 of 2; Docs stays in front | 2 starts in a new process in the background; sound 0.3 to 0.4 s after the intent began | passed |
+| 2, S1 in the background | Sound right away, 3 of 3; Docs stays in front | 3 starts, one of them after about 16 s of suspension; sound within 0.3 s | passed |
+| 3, Spotify | Music plays on. The pulse is faint at volume 1 and not heard at normal volume | Which start was with Spotify can't be seen; there is no sixth "Sound started" | music passed; **the sound is too soft** |
+| 4, 10 minutes | The pulse went on for 10 minutes | **Not there.** The longest run of the loop is about 1 minute | **open, to be repeated** |
+
+- The list has no holes that could hide trial 4: it begins soon after build 3 was installed, and all of it spans about 12 minutes. The manager doesn't know why it differs
+  from what Ryan heard. So **the day flow isn't decided yet**: trial 4 has to have no gap.
+- The delay from opening Docs to the start of the intent is Ryan's impression, not measured.
+- The sound: S1's pulse is soft on purpose (peak about -30.5 dBFS). Ryan wants the study sound to be heard over music, by a louder mix or by lowering the music for a moment. That is ws2's.
+- Still to do: 4 again, 5, the AirPods test; 10 on another day; 6 to 9 later.
+
 ### Task 1a: the loop ends by itself
 
 **Goal.** A forgotten automation can't keep a sound going into the night, and a normal stop never looks like a failure.
