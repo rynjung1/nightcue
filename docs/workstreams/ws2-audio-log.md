@@ -9,8 +9,9 @@ iPhone is used only overnight (D1).
 | --- | --- | --- |
 | 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, the noise stops on an output change or interruption | **accepted** 2026-12-23, at 63bd4bd |
 | 1b | S2 app: fixes from the audit of task 1 | **accepted** 2026-12-23, at 63bd4bd; audit running |
-| 2 | S2 app, part 2: hearing check, 1 a.m. test tone, volume watch, and the limits shown to Ryan in the evening, before the first night | to do |
-| 3 | Short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | to do |
+| 2 | S2 app, part 2: hearing check, and a noise limit that holds if iOS folds the channels into one | written, waits for the audit of 1b |
+| 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | to do |
+| 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | to do |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | to do |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | to do |
@@ -212,6 +213,42 @@ and the four test files.
 - A change of the real recording engine's configuration, and whether iOS grants the time asked for at the end.
 - Release build, tapping through the screen, killing the app, anything on an iPhone.
 
+### Task 2: S2 app, part 2, the hearing check
+
+**Goal.** Before a night, Ryan taps when a slowly rising tone becomes audible. That level is the highest the test tone may have (task 2b).
+A night can only start after such a check. Simulator only.
+
+**Acceptance criteria**
+1. *The tone.* One soft, steady waveform made in code, used by the check and later by task 2b. Its level is its gain in dBFS; no sample is
+   louder than that gain.
+2. *The rise.* The check starts at -80 dBFS or below, reaches -80 within 1 s, then rises steadily at 3 dB per second, never faster than 5,
+   without jumps above 0.5 dB. It never goes above -20, and ends by itself, without a result, within 10 s of reaching -20.
+   Shown on rendered audio, so a blocked main thread can't make it jump or go on.
+3. *The result.* "I hear it" silences the tone within 50 ms and gives the level that was sounding at that moment. A second tap, a tap after the
+   check has ended, and Cancel give no result. A new check throws the old result away at once.
+4. *Same set-up as the night.* The check uses the same session, outputs and tone path as the night, with the microphone running and its
+   levels thrown away. It needs microphone permission and the app in the foreground. No noise plays, and no check runs during a night.
+5. *Cancelled, without a result,* and silent within 50 ms, by: other outputs, an interruption, an engine configuration change, a media reset,
+   any change of `outputVolume`, another app's audio starting (`isOtherAudioPlaying`, asked every second), and the app leaving the
+   foreground. The check doesn't start while another app plays. The screen says why.
+6. *Start needs a check.* A night starts only with a result from this run of the app, at most 60 minutes old, with the same outputs and a
+   volume not above the check's. Otherwise nothing starts, and the screen says that a new check is needed. Each result serves one night.
+   It is never stored for later.
+7. *Noise limit, also when folded.* On rendered audio at the highest setting, the *sum* of all output channels keeps the limits of
+   task 1, criterion 4. It then holds whether iOS adds the channels or averages them.
+8. The night file's start line holds the check's level and the volume. No sound starts by itself at launch, after a cancelled check, or after a
+   night. Tasks 1 and 1b still hold; privacy check and lint clean.
+
+**Acceptance tests** (D2; each must fail if its rule is broken): `checkStartsSilentAndRisesSlowly`, `checkNeverPassesItsLimit`,
+`unansweredCheckEndsWithoutAResult`, `heardReturnsTheSoundingLevel`, `aLateOrSecondTapGivesNothing`, `aNewCheckDropsTheOldResult`,
+`checkIsCancelledByEachChange` (each cause in 5), `checkWaitsForOtherAudio`, `nightNeedsAFreshCheck` (none, too old, other outputs, louder
+volume, used twice), `noCheckDuringANight`, `foldedNoiseStaysUnderTheLimit`, and, left over from 1b,
+`outputChangeDuringTheStartSilences`: the outputs change after the start has read them.
+
+**Out of scope.** The test tone at night and watching the volume during the night (task 2b). Any iPhone run.
+
+**Main risk.** The level that is returned isn't the level that sounded, so that the night's limit is wrong.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
@@ -230,6 +267,13 @@ and the four test files.
   copies are deleted as soon as their runs finish. This also holds for the verifier. Rejected: parallel runs of copies with planted
   faults, which filled the disk and memory.
 
+- **D6. The noise limit counts the sum of the channels.** No source says whether iOS adds or averages them for Mono Audio, one earbud or a
+  mono speaker. Limiting the sum is safe in both cases and needs no measurement; two equal channels then play at most at -36 each.
+  Rejected: waiting for a device test, which can't cover every speaker and earbud.
+- **D7. Every S2 night needs a hearing check, and a louder volume than at the check stops both the noise and the tone.** Rejected: nights with
+  noise only and no check, a second path through the start.
+- **D8. Part 2 of S2 is split** into the check (2) and the tone with the volume watch (2b), so that each passes in one or two rounds.
+
 ### Platform facts (researcher, 2026-12-23)
 *From Apple's documentation:*
 - A non-mixable session can't be activated in the background ([cannotInterruptOthers](https://developer.apple.com/documentation/coreaudiotypes/avaudiosession/errorcode/cannotinterruptothers)).
@@ -247,6 +291,23 @@ updated in the background; changing the microphone permission kills the app.
 *For the iPhone (task 3):* levels and noise while locked; which output and microphone are used with earbuds; alarm, declined call,
 answered call and Siri, and whether the microphone comes back; whether noise leaks to the speaker when earbuds drop; volume buttons while
 locked; seeing other apps' audio; permission never asked, denied and revoked. The simulator can't show any of these.
+
+### Platform facts, second round (researcher, 2026-12-23)
+*From Apple's documentation:*
+- Interruptions and media resets are posted on the main thread, route changes on a secondary thread, engine configuration changes on an
+  internal queue ([interruption](https://developer.apple.com/documentation/avfaudio/avaudiosession/interruptionnotification),
+  [route change](https://developer.apple.com/documentation/avfaudio/avaudiosession/routechangenotification)). So a blocked main thread still
+  delays the app's own stop at an interruption. **Tasks 9 and 10: no audio call that can block runs on the main thread.**
+- Activating `.playAndRecord` while another app hosts a call fails
+  ([setActive](https://developer.apple.com/documentation/avfaudio/avaudiosession/setactive(_:options:))). The retries then wait for its end.
+- `mach_absolute_time()` needs a declared reason (35F9.1 or 8FFB.1) in a privacy manifest; `clock_gettime_nsec_np` isn't on that list. **Task 9:
+  avoid the first, or ask ws0 to declare it.**
+- Headphone Accommodations make soft sounds louder; Conversation Awareness and Personalized Volume change the volume by
+  themselves. No way was found for an app to see them. **They are switched off before the check** (runbook of task 3; also for the app: ws5, with
+  CCR-10).
+
+*Unknown, for the iPhone (task 3):* whether our retries change an alarm's volume or output; whether `outputVolume` reports changes on a
+locked phone. No other way to see the volume was found. Developers report that it doesn't update in the background.
 
 ## Reviews
 
