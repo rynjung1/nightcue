@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 8a accepted. Left of task 8: a full CI run on the last commit, the merge, and the tag.
+Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged into main as 7586da9 and tagged `v0-contracts` (2026-12-22). Phase B is planned, below under Reviews.
 
 ## Tasks
 
@@ -19,7 +19,15 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 8a accepted. Le
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | accepted at 87047fe (round 1) |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | accepted at 057ddfa (round 1) |
 | 8a | Hearing check gets a top level and ends by itself (CCR-9) | accepted at 543419e (round 1) |
-| 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | checks done at 543419e; waiting for CI and the merge |
+| 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | done: merged as 7586da9, tagged `v0-contracts` |
+| 9 | NightCoordinator: start and end a night, with a new hearing check every time | next |
+| 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
+| 11 | NightCoordinator: failures during a night | proposed |
+| 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
+| 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | proposed |
+| 14 | App Intents reach the real StudySoundPlayer; the extension hosts ws1's widget and control | waits for ws1 |
+| 15 | The app shell's actions for ws5's screens | waits for ws5 |
+| 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
 
@@ -1655,12 +1663,38 @@ after `cancel()`." "Keeps rising" holds until then. `heard()` throws `.notRunnin
   and `FakeClock`, which has no suite (D38).
 - Commits after 543419e change only documents.
 
+### Task 8: DONE (2026-12-22)
+- CI run 51225961060, attempt 2, on 47dcb97: both jobs ran fresh and passed. Ryan approved the merge, as a merge commit, and
+  the tag. Main holds exactly the files of 47dcb97. **The contracts are frozen**: NightcueCore changes need a CCR approved by
+  Ryan.
+
+### Phase B: plan (2026-12-22)
+**Order.** 9 to 11 need only fakes, so they start now. 13 comes before the first device spike (S1 or S2). 12 grows as each
+module lands. 14 to 16 wait for the workstreams named in the table.
+
+**What each task must prove**
+- **9.** A ceiling comes only from a hearing check completed for this night: never stored, defaulted or reused (D20). The
+  coordinator alone calls `beginNight`, and only lowers `plan.maxCueTime`. If the start fails, nothing keeps sounding.
+- **10.** Microphone levels reach Sensing; estimates and audio events reach the controller one at a time, in order; its actions
+  run in order on the engine. A stop is never overtaken by a cue. The summary holds what was really played.
+- **11.** An engine that throws, a stream that ends, a store that can't save, and End Night at any moment: each leaves silence, and
+  no cue after the end.
+- **12.** A Release build never falls back to a fake: what is missing is shown as unavailable.
+- **13.** The signed app and extension carry their entitlements. The team ID stays out of the repo (D33).
+
+**Main risk.** A stop that arrives late because the coordinator is busy with a cue. Task 10's tests come first for that.
+
+**Other workstreams.** All five can start from main. Suggested: ws4 first, which needs no iPhone and little disk space; then
+ws2 and ws1, whose first task is a spike on Ryan's iPhone; ws3 after ws2's spike, whose recordings it uses; ws5 at any time, on
+fakes. At most two pairs at once for now: this Mac has about 25 GB free, and work stops below 15 GB.
+
 ## Needs Ryan
 
 - **Closed (2026-12-21).** Ryan confirmed to the manager directly: CCR-2 parts B to G and CCR-3 to CCR-7 are approved, the
   new wording of CLAUDE.md rule 3 is approved (Q8), and the pink noise stops when the output changes (Q7).
 
-Nothing is open.
+- **Open, before the first device test:** the Apple Team ID, in `Config/Local.xcconfig` on Ryan's Mac only, and Xcode signed in to
+  that account.
 
 ## Contract Change Requests
 
