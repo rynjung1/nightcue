@@ -1849,6 +1849,43 @@ differ only in case become one file. The hook lists the commits the remote doesn
 failure, also of git itself, refuses the push. What could go wrong: a failing `git rev-list` that looks like "nothing to check";
 settings that git gives to hooks (`GIT_DIR`) pointing the check at another repo; false alarms from `print` in ordinary text.
 
+**Report (implementer), code at fa4ecb6**
+
+Files: `scripts/check-privacy.sh`, `scripts/hooks/pre-push` (new), `scripts/ws.sh`. `ci.yml` needed no change.
+
+| Command | Result on this Mac |
+| --- | --- |
+| `test_task17_privacy.py` | 24/24, 6 s |
+| `test_task7_ci.py`, `test_task6_project.py`, `test_task1_packages.py`, `test_task2_contracts.py` | 9/9, 9/9, 15/15, 4/4 |
+| `check-privacy.sh`, `check-imports.sh`, strict lint | exit 0, exit 0, exit 0 |
+| Shared tests, warnings as errors | 92/92 |
+| App tests on NC-ws0 | exit 0, 3 tests, the file protection test skipped (D43) |
+| Features tests on NC-ws0 | exit 0, 8 test runs of 1 test, no new warnings |
+| `check-privacy.sh --commit` on all 94 commits up to b3ad332 | 89 clean; the first 5 give exit 2, as they hold no Swift |
+
+One-off trial, not in the repo: pushes from a new worktree on a new branch, from a subfolder, to an address instead of a remote's
+name, and of two branches at once; a leak hidden by `export-ignore`, by a name that differs only in case, or by `git replace`; a
+team ID in a commit or tag message; a missing commit; a missing check script. Each push was refused.
+
+**Beyond the listed cases**
+- Commit and tag messages are searched for a team ID, as they are published too.
+- `GroupActivities`, `MessageUI`, `.copyable(`, `puts`, `standardError` and packages with a `url:` in any Package.swift.
+- Creating an `NSUserActivity`, or SwiftUI's `.userActivity(`. As far as I know these are offered to Handoff unless switched off, which
+  I did not check. `isEligibleForHandoff = false` is allowed. If ws1 needs an activity for Siri, this rule needs a second look.
+- Data files include xml (a Health export), zip and similar. A `.json` settings file, such as `.claude/settings.json`, would be
+  refused as well.
+
+**Known gaps**
+- **The hook is not on in this repo yet.** `core.hooksPath` is set only when `ws.sh` next runs, and I did not change Ryan's git
+  settings by hand. I ran the hook on my own push with `git -c core.hooksPath=scripts/hooks push`.
+- **A branch without `scripts/hooks` is pushed unchecked, without a warning.** Git looks for the folder in the worktree that
+  pushes. So a workstream started before this reaches main has no check until it merges main.
+- The hook uses the check script in the working folder, so an unfinished edit to that script counts.
+- A recording or data file without a known ending is not seen, nor are messages in `fatalError`.
+- The names of branches and tags are not checked, nor are author names and addresses.
+
+**Not verified.** CI on this commit when this was written. Thread sanitizer not run: no Swift code changed.
+
 ### First audit: whole repo at 91aa12d (2026-12-23)
 0 critical, 6 high, 9 medium, 6 low. The modules are still empty, so nearly all are gaps in briefs, contracts and suites. The manager
 checked the claims against the contract, briefs and suites. "Rule" means: now a binding line in that brief or task, with a test.
