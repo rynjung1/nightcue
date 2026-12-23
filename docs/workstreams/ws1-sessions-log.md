@@ -128,6 +128,15 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
 **May change.** `Spikes/S1-intent-audio/`, and the plan and report under this task. **Out of scope.** The other audit findings.
 **Main risk.** A limit that counts on the one-second beat, which doesn't run while the app is suspended.
 
+**Plan (implementer, 2026-12-23).**
+- *Limit, twice.* The player gets a finite number of repeats, 20 minutes in all, so it ends without any code of ours. A timer on the continuous clock,
+  which also counts while suspended, stops it 20 minutes after the start: without it, a loop suspended after 5 minutes could go on hours later. Every start and beat
+  checks the same deadline, so an end at the limit is never logged as "stopped by itself".
+- *Failed start.* Any failure after the activation deactivates the session.
+- *Tests.* The limit, the player and the activation call are passed in: a limit of 2 s, players that fail, and a list of the activation calls, as
+  `AVAudioSession` doesn't tell whether it is active. The start and stop test compares the whole list.
+- *What could go wrong.* A real deactivation right after a stop may fail as busy. Then the test fails, and I report it.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
