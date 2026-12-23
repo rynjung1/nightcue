@@ -1930,6 +1930,20 @@ one-off pushes were all refused again. CI on this commit had not run when this w
 notifications; rule 11 and a test for CarPlay; `.userEnded` with a silent microphone; two stop reasons in one estimate; no false reason for
 "not cued"; ws3 makes its nights with task 4, without importing NightcuePolicy; a session that nobody ended; where "seen to lock" is kept.
 
+### Second audit of the brief corrections, at 0a24a15 (2026-12-23)
+0 critical, 0 high, 2 medium, 5 low. Logged, not repaired in the texts, for the reason given at pull request 6. This table goes before the
+briefs until the next pull request with briefs, and no task that depends on a line starts without it.
+
+| # | Severity | Finding | Decision | Owner |
+| --- | --- | --- | --- | --- |
+| 1 | medium | After a nap with cues, the evening keeps the nap's plan, and the afternoon's study is never cued | A start in the same sleep plans again if a usable session was added since the plan was made. A nap that used all the cue time leaves the evening silent: intended, the cap is for the day. Test 12:30, study, 23:00 | ws0, before task 9 |
+| 2 | medium | ws1 can't know that the loop stopped by itself: `StudySoundPlayer` has only `start` and `stop` | A contract change, CCR-11: a way to see that the loop still plays. Until then a session that is not seen to end counts as unconfirmed, also when it is settled | ws0 drafts, Ryan approves; ws1's task 4 may not count such a session as usable before that |
+| 3 | low | "Seen to lock" would go into iPhone backups | A small file in a folder left out of backups, like the store (D46) | ws0 task 10 |
+| 4 | low | A cue has only a sound, so a sound given to another subject later changes old nights in the report | Match with that night's `plan.cued` first, then with today's subjects | ws5 |
+| 5 | low | Old cues under a new plan mislead whose turn it is to stay uncued | `uncuedControl` becomes nil if that subject was already cued in the record; a new plan replaces the saved one only once it has played a cue | ws0, before task 9 |
+| 6 | low | Which lights-out time and onset the record keeps for the same sleep | The first ones. Sensing and CueController get the new start | ws0, before task 9 |
+| 7 | low | Nobody on ws4's side tests ws3's nights | ws4 adds a test that decodes every file in `Fixtures/nights/`, once they are in main | ws4 |
+
 ### Task 21: a test that a slow machine can break
 **Why.** CI on pull request 7 failed in ws0's `aRisingCheckStopsAtItsTopAndEndsByItself` (run 51357273320, attempt 6). It sleeps 200 ms and
 expects a check that ends by itself after 5.1 s to be still going; the machine stalled for about 7 s. It can fail any pull request.
@@ -2073,6 +2087,8 @@ Once it is in main: add `Tools` to the strict lint in CLAUDE.md and CI, and `swi
 
 ### From ws1: S1 and the build of App Intents (2026-12-23)
 An `AppIntentsPackage` declaration hid all of S1's intents (shown on the simulator, not yet on the iPhone). In ws0's brief, for task 14.
+**Correction, same day:** without the declaration (build 2) the iPhone still listed nothing. So a listing on the simulator proves nothing for
+the iPhone. New suspect, not confirmed: the `.debug.dylib` of Debug builds; build 3 is a Release build. Task 14 is checked on the iPhone.
 S2 waits until Ryan confirms that the S1 app and its automations are deleted: its start action is also offered to Siri and Spotlight.
 
 ### From ws1: GoodNotes is used on the iPad (2026-12-23)
@@ -2167,6 +2183,7 @@ fakes. At most two pairs at once for now: this Mac has about 25 GB free, and wor
 - **Told, not blocking (2026-12-23):** the store is left out of iPhone backups (D46). Ryan can reverse it.
 - **Open, not urgent (2026-12-23):** public commits carry Ryan's email address. GitHub's no-reply address can replace it from now on.
 - **Told (2026-12-23):** if Ryan turns on subject names, iOS can also show them on their Mac or Apple Watch. Off by default.
+- **Coming:** CCR-11, a way to see that the study loop still plays (audit at 0a24a15, no. 2), before ws1's task 4 is accepted.
 - **Coming:** CCR-10, the volume buttons, after spike S2.
 
 ## Contract Change Requests
