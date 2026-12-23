@@ -420,7 +420,7 @@ files: the brief asks that only of deleting everything.
   full): only the stand-in above. The rest doesn't touch this task.
 - **Not verified:** the iPhone; a real kill; a really full disk; a store before the first unlock; whether the system log on an iPhone shows what the test's output showed.
 - **Known gaps:** the folder is marked for backups at each opening, not after each save. A record that can't be decoded makes `all()` throw, and hides the other subjects until it is repaired.
-  A clean-up blocks other writes for the length of one try, about 0.2 s when a reader is in the way.
+  A clean-up blocks other writes for the length of one try. With a reader in the way SQLite waits up to 0.1 s per step; the total was not measured.
 
 ## Decisions
 
