@@ -9,7 +9,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | --- | --- | --- |
 | 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials next |
 | 1a | Spike S1: the loop ends by itself; two small faults from the audit | accepted at 9365e2c and audited |
-| 1b | Spike S1: its actions appear in Shortcuts | accepted at dfdde55 and installed; Ryan checks Shortcuts |
+| 1b | Spike S1: its actions appear in Shortcuts | **not met on the iPhone** with build 2; build 3 installed, Ryan checks Shortcuts |
 | 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | proposed; waits for the S1 result |
 | 2 | Store, part 1: SwiftData container, folder left out of backups, SubjectStore and StudySessionStore | proposed |
 | 3 | Store, part 2: NightLogStore and SelfCheckStore; `deleteAll()` leaves no bytes behind; failed saves and opens | proposed |
@@ -235,6 +235,15 @@ first doesn't, trial 9 is answered: real intents can't live in a package this wa
   except the Release build, which followed a version with nothing indexed.
 
 
+**On the iPhone (2026-12-23).**
+- Build 2 (Debug, first version): Ryan sees no S1 action, also after a restart. It was the build on the phone. So the declaration was not the only cause, or not the cause there.
+- Build 3 is installed: `S1IntentAudioNoPackage`, **Release**, no change to the source. Its metadata holds both actions and both App Shortcuts. Result: open.
+- Suspect: a Debug build keeps the app's code in a separate `.debug.dylib`; Release doesn't. One project reports that its iPhone listed nothing until
+  `ENABLE_DEBUG_DYLIB = NO` (researcher; one report, another iOS version, no word from Apple). Why the simulator lists it anyway is not known.
+- Build 3 changes two things at once, Release and no package intent, because of the time. If it works, trial 9 and the cause stay open until the
+  first version is tried as a Release build. If it doesn't, the next step is the iPhone's own log, with Ryan's OK.
+- Not done: a review or audit of build 3 as a Release build. The source is the same as audited at dfdde55.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
@@ -328,11 +337,12 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
 
 - **Open (2026-12-23):** S1 is still needed; no trial has a result yet. Order, most important first: 1 and 2, 3, 10, 5, 4, 9, 6, 7, 8. All with the earbuds as Ryan
   really uses them. If S1 is deleted before 1, 2, 3 and 4 are done, the day flow stays undecided and task 2 waits.
-- **Open (2026-12-23), reported by ws0's manager, not yet confirmed by Ryan to ws1:** the study sound plays only through headphones. Without them
-  `StudySoundPlayer.start` throws, and the session goes on without sound. Then no loop keeps the app running, the lock isn't seen, and the end counts as not
-  observed. The brief and tasks 4 to 6 change only once Ryan confirms.
-- **Open (2026-12-23):** which device the earbuds are connected to while Ryan studies on the iPad. If it is the iPad, the iPhone can't play to them, and
-  trial 10 passes only if the sound is heard in the earbuds.
+- **Closed (2026-12-23):** Ryan confirmed that the study sound plays only through headphones, and that the session is recorded silently without them. In the brief.
+- **Open (2026-12-23):** Ryan's AirPods switch by themselves between iPhone and iPad. ws1 takes ws2's test of this with S1's Start button, before S1 is deleted: iPad
+  silent, iPad playing a video, and a video started while S1 plays. Trial 10 passes only if the sound is heard in the AirPods. S1 doesn't log the type of
+  the output; ws2 plans that with its own code.
+- **Open (2026-12-23), Ryan's plan for tonight:** if the actions are listed by about 7 pm, trials 1 to 4. If not, Ryan deletes S1, S2 runs tonight, and S1 is
+  installed again tomorrow. ws0 and ws2 are told which.
 
 ## Contract Change Requests
 

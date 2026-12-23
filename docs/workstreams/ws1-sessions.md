@@ -33,6 +33,8 @@ Simulator: `NC-ws1`
    - Sessions over 2 hours ask for confirmation of the end time.
    - The study loop can stop without notice (earbuds unplugged, a call), and then iOS may suspend the app and the lock is not seen. A
      session whose end was not observed asks for its end time, whatever its length. Test it, and check it in S1.
+   - The study sound plays only through headphones (Ryan, 2026-12-23). Without them `StudySoundPlayer.start` throws: the session is still recorded, without sound,
+     and starting it doesn't fail. Nothing keeps the app running then, so the lock may not be seen, and an end that was not observed is asked for.
    - Subject guess: class schedule slot match, else the last confirmed subject for that app, else none
      (then a one-tap prompt).
 4. **App Intents:** `StartStudySession(app:)` (AudioPlaybackIntent; starts the study loop via
