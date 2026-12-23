@@ -12,8 +12,8 @@ Ryan gave the go on 2026-12-23.
 | 3 | NightPlanner, an ordinary night: who qualifies, minutes, weights, defaults, whose turn it is as the control | accepted at 40433d2 |
 | 4 | NightPlanner: adaptation nights, shared signatures, history with a wrong date | accepted at 3744545 |
 | 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | accepted at 48e9cc3 |
-| 6 | `Tools/replay`: a thin command-line runner around task 5 | handed out |
-| 7 | Milestone: edge-case table, final audit, pull request to main | proposed |
+| 6 | `Tools/replay`: a thin command-line runner around task 5 | accepted at 2ce665c |
+| 7 | Milestone: edge-case table, final audit, pull request to main | in progress |
 | - | NightTuner | parked: optional, and Ryan has no sleep tracker |
 
 Baseline at c053222: `swift test --package-path Packages/Shared`, 92 tests passed.
@@ -346,6 +346,41 @@ the current code should pass.
 - Known gaps: `swift run` adds its own build lines to standard error, before the tool's. If the ceiling reaches -160, the drop shown
   (for example 2.0 dB) gives away how loud the night started; that is nearly silent, so I left it.
 
+### Task 7: milestone
+
+**Night edge cases, the whole module** (numbers from `.claude/agents/auditor.md`). Tests are in `NightcuePolicyAcceptanceTests`.
+
+| # | Case | What this module does, and the test | What others must do |
+| --- | --- | --- | --- |
+| 1 | Call or alarm | Stop at once, silent until it ends, then 5 observed calm minutes; silent all night if no end is reported. `cuesReturnFiveMinutesAfterAnInterruptionEnds`, `anInterruptionThatNeverEndsKeepsTheNightSilent` | ws2 reports it |
+| 2 | Another app takes the audio | As 1, if reported as an interruption | ws2 reports it |
+| 3 | Earbuds drop and return | Silent for the rest of the night. `aRouteChangeSilencesTheRestOfTheNight` | ws2 reports it |
+| 4 | Low Power Mode | Nothing reads it. Estimates more than 60 s apart restart the 4 minutes. `missingEstimatesStartTheFourMinutesAgain` | ws2, ws3 |
+| 5 | Battery | Keeps nothing that could be lost | ws0 saves through the night |
+| 6 | Killed app, restart | Keeps nothing and starts nothing by itself | ws0: a second start gets the cue time that is left |
+| 7 | Locked phone | No reading or writing | ws1, ws0 |
+| 8 | Permission denied | A lost signal stops cues. `aLostSignalStartsTheFourMinutesAgain`. Without stages a replay says "unverified". `aNightWithoutStagesIsUnverified` | ws3 reports silence as a lost signal |
+| 9 | Clock and time zone | Only differences between dates count. `nightsOffAreWholeDaysWhenTheClocksChange`, `aClockThatGoesBackDoesNotShortenTheWait`, `aRecordFromTheFutureDoesNotDecideWhoseTurnItIs` | ws0 cuts the study day |
+| 10 | Full storage | No writing | ws1, ws0 |
+| 11 | No study | Silent, or the control sound on an adaptation night. `aNightWithoutSubjectsIsSilent`, `theFirstNightEverIsForAdaptation` | |
+| 12 | Several subjects | Shares by minutes, within the cap. `soundsFollowTheirWeightsAllNight`, `subjectsTakeEqualTurnsAsTheControl`, `theCapCountsAcrossDisturbances`. With more subjects than cues, the smallest shares get none | |
+
+**Open, for others.** None of it can happen before the app uses this module.
+
+| Point | Owner | Where it stands on 2026-12-23 |
+| --- | --- | --- |
+| Drop a cue whose estimate is old; ignore actions after End Night | ws0 | In its brief in pull request 6 |
+| Pass the planner at least 365 nights | ws0 | Sent, not in a pushed brief yet |
+| Fixtures with estimates, which replay can read | ws3's brief, edited by ws0 | Sent, not in a pushed brief yet |
+| Never offer the control sound for a subject; show who sat out because of a shared sound | ws5's brief, edited by ws0 | Sent, not in a pushed brief yet |
+| Turn a gap of more than 10 s into a lost signal | ws3 | In its brief on main |
+| Lint and CI for `Tools` | ws0 | Accepted by its manager, after the merge |
+| Recording real nights for replay | Ryan | Not to be built without their OK |
+
+**Known limits, accepted.** A clock that jumps forward by up to 60 s shortens a wait by as much. The 4-minute average counts estimates, not time:
+ws3 paces them by its samples. A flight across about 12 time zones can shift the count of nights off by one. The thresholds for deep sleep
+are SleepStim's and unproven for `pDeep` from a phone.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
@@ -486,6 +521,16 @@ NightPlanner may now be used and merged.
 | 2 | low | ws3's brief promises level files that replay can't read | Open, owner ws0, which edits that brief: sent to its manager with task 4. Checked at the milestone |
 | 3 | low | A second start doesn't fit in one recording | Doc comment, task 6 |
 | 4 | low | A replayed cue may never have sounded | Doc comment, task 6 |
+
+### Task 6: ACCEPTED at 2ce665c (2026-12-23), round 1
+- **Verifier**, in the existing build folders: 196 of 196 tests in Shared and 7 of 7 in `Tools/replay`, strict lint with `Tools`, import and
+  privacy checks all exit 0.
+- **Reviewer:** PASS. It suggested a test in `Tools/replay` for a night with cues but no stages; the manager saw the right output, "unverified".
+- **Paths:** only owned ones.
+- **Own check**, private data on screen: the tool on 10 made-up files, good and broken. Output, errors and exit codes match criteria 2 to 4, and no
+  file name or content was shown.
+- **The implementer's readings** (the real drop at -160, rounding of an exact half) are right.
+- **Audit:** part of the milestone's audit, which follows at once.
 
 ## Needs Ryan
 
