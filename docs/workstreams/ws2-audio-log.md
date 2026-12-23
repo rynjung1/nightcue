@@ -16,7 +16,7 @@ iPhone is used only overnight (D1).
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
-| 7 | Audio owner and study sound: the rules, on pretend hardware | handed out 2026-12-23 |
+| 7 | Audio owner and study sound: the rules, on pretend hardware | changes requested 2026-12-23 |
 | 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | to do |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
@@ -519,22 +519,23 @@ Each task that plays sound has these in its criteria, with a test:
    `halt()` (stops the engine and lets go of `render`) and `deactivate()`. With it: `struct AudioOutput: Hashable, Sendable` (`type`, `id`),
    `enum AudioUse` (`study`, `hearingCheck`, `night`) and `enum AudioNotice` (`outputsMayHaveChanged`, `interruptionBegan`,
    `interruptionEnded`, `engineHalted`, `servicesReset`). Notices come on any thread.
-2. *Owner.* `final class AudioOwner: Sendable`: `init(hardware: any AudioHardware)`, `claim(_ use: AudioUse) async throws`,
-   `release(_ use: AudioUse) async`. Claiming the audio for a check or a night first ends the study sound. Until the release, `start` throws and
+2. *Owner.* `final class AudioOwner: Sendable`: `init(hardware: any AudioHardware)`, `claim(_ use: AudioUse) async throws -> AudioClaim`,
+   `release(_ claim: AudioClaim) async`. An old claim frees nothing (after round 1). Claiming the audio for a check or a night first ends the study sound. Until the release, `start` throws and
    plays nothing. Nothing comes back by itself after the release.
 3. *Study sound.* `StudyLoop: StudySoundPlayer` with `init(owner: AudioOwner)` passes the shared conformance suite. Levels:
    -14 dBFS over music, -26 alone, one constant each (first guesses; Ryan's ears decide on the iPhone).
 4. *Silent at once.* A changed output (D12), the start of an interruption, a halted engine and a services reset stop the sound **inside the
    notice**, on its thread, without waiting for another thread. It never comes back by itself. The engine is then halted, the session
    deactivated and the renderer let go. A notice without a change of output changes nothing.
-5. *Start.* Anything of 4 during a start makes it throw, silently. A failed start, or an unknown signature, leaves nothing playing and the
+5. *Start.* Anything of 4 between the call of `start` and its return makes it throw, silently, also while it waits or replaces a loop. Only new
+   earbuds before the engine starts are no loss. A stop or a claim cancels every start called before it, before it is heard (after round 1). A failed start, or an unknown signature, leaves nothing playing and the
    session inactive.
 6. *One at a time.* A new loop starts only after the old one is silent and halted. Calls from many tasks run one after another.
-7. *Never stuck.* A stop waits for its fade for at most 100 ms, then halts anyway: a halted engine renders no fade.
+7. *Never stuck, no click.* A stop waits for its fade before it halts, for at most 100 ms: a halted engine renders no fade.
 8. No hardware call runs on the main thread, except `observe` and `outputs`. Making an owner or a player touches nothing.
 9. Features tests, privacy and import checks and lint pass, without compiler warnings.
 
-**Acceptance tests** (manager): `StudySoundTests`, 13 tests, on `FakeAudioHardware`. Tried on a throwaway model: the right one passes, and
+**Acceptance tests** (manager): `StudySoundTests`, 18 tests (5 added after round 1), on `FakeAudioHardware`. Tried on a throwaway model: the right one passes, and
 12 of 12 planted faults are caught, one of them by never ending. After the implementer's report `aStopDoesNotWaitForAHaltedEngine`
 measures until the engine is halted, not until the test goes on: a busy Mac made it fail now and then.
 
@@ -733,6 +734,32 @@ locked phone. No other way to see the volume was found. Developers report that i
 before the notice; the order of the notices; whether timers, Siri and other players interrupt a mixable session; Spotify and Apple Music.
 
 ## Reviews
+
+### Task 7 at df265a5: CHANGES REQUESTED, round 1 (2026-12-23)
+**Evidence.** Verifier: all 65 Features tests passed, three times in a row, 59 of them for audio, no compiler warnings; privacy, imports and
+lint clean. Reviewer, fresh: CHANGES NEEDED. All changed files are in owned paths. The manager's own reading missed finding 1; the review and
+the audit found it separately.
+
+1. Criterion 5, brief "Unplugged while studying": earbuds that drop while one loop replaces another, or while a start waits, are
+   forgotten, and the new loop plays from the phone's speaker. Tests `aLossBetweenTwoLoopsStopsTheNext`, `aLossStopsStartsThatWait`.
+   The implementer's own test `aLossDoesNotEndTheNextLoop` must change with it.
+2. Criterion 5, invariant 8: a stop or a claim before the renderer exists leaves no trace, and the loop is heard for a moment. Test
+   `aStopCancelsAStartNotYetHeard`.
+3. Criterion 2: `claim` returns an `AudioClaim`, and `release` takes it. Test `anOldClaimFreesNothing`.
+
+The current code fails the three tests of items 1 and 2. A copy repaired by the manager outside the repo passes all 18.
+
+**Audit at df265a5:** 0 critical, 0 high, 3 medium, 4 low.
+
+| # | Severity | Finding | What was done |
+| --- | --- | --- | --- |
+| 1 | medium | A stop or claim early in a start isn't kept | Item 2 above |
+| 2 | medium | Lost earbuds while one loop replaces another | Item 1 above |
+| 3 | medium | A start may succeed during a call | Logged, needs the iPhone. Task 7b (implementer) adds nothing on a guess; task 11 (manager) starts the loop during a ringing and an answered call. If it plays, starts are refused then. Until settled, no release of the study sound to the app shell |
+| 4 | low | The protocol doesn't say what a level means on two channels, or how long a buffer may be | Task 7b (manager): both in its criteria, with a test on rendered channels |
+| 5 | low | No test showed that a stop waits for its fade | Test `aStopFadesBeforeItHalts` added |
+| 6 | low | A late release can free another's claim | Item 3 above |
+| 7 | low | Earbuds that change their profile may count as lost | Logged. Task 11 (manager), on the iPhone. The safe side: the loop doesn't start |
 
 ### Task 6 at 6719a42: ACCEPTED (2026-12-23)
 **Evidence.** Verifier: all 43 Features tests passed, 37 of them for audio, no compiler warnings; privacy, imports and lint clean. Reviewer,

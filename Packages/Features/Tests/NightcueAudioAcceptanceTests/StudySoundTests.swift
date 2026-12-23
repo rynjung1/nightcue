@@ -1,6 +1,7 @@
 import Foundation
 import NightcueCore
 import NightcueTestSupport
+import Synchronization
 import Testing
 
 @testable import NightcueAudio
@@ -81,6 +82,9 @@ struct StudySoundTests {
 
     enum Loss: CaseIterable {
         case earbudsGone, earbudsNew, call, engineHalted, servicesReset
+
+        /// New earbuds are no loss yet: the sound may simply start on them.
+        static let beforeTheStart = allCases.filter { $0 != .earbudsNew }
     }
 
     private func cause(_ loss: Loss) {
@@ -122,6 +126,120 @@ struct StudySoundTests {
         #expect(hardware.soundCount == 0)
     }
 
+    /// Earbuds that drop while the subject changes must not move the new loop to the speaker.
+    @Test(arguments: Loss.beforeTheStart) func aLossBetweenTwoLoopsStopsTheNext(loss: Loss)
+        async throws
+    {
+        if loss == .earbudsGone { hardware.change(to: FakeAudioHardware.earbuds) }
+        try await player.start(signature: first, mode: .overMusic)
+        hardware.onceDuringHalt { cause(loss) }
+        await #expect(throws: (any Error).self) {
+            try await player.start(signature: second, mode: .overMusic)
+        }
+        #expect(isSilent)
+        #expect(hardware.soundCount == 0)
+        #expect(!hardware.isActive)
+        try await player.start(signature: second, mode: .overMusic)
+        #expect(hardware.heard().map(\.signature) == [second])
+    }
+
+    /// Holds the first start in its activation, and does something meanwhile.
+    private func whileAStartHangs(
+        _ start: @escaping @Sendable () async -> Void, _ body: () async throws -> Void
+    ) async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let (entered, enter) = AsyncStream<Void>.makeStream()
+        hardware.onceDuringActivation {
+            enter.finish()
+            _ = gate.wait(timeout: .now() + 10)
+        }
+        let task = Task { await start() }
+        for await _ in entered {}
+        do { try await body() } catch {
+            gate.signal()
+            throw error
+        }
+        gate.signal()
+        await task.value
+    }
+
+    @Test(arguments: Loss.beforeTheStart) func aLossStopsStartsThatWait(loss: Loss) async throws {
+        if loss == .earbudsGone { hardware.change(to: FakeAudioHardware.earbuds) }
+        let waiting = Mutex<Task<Bool, Never>?>(nil)
+        try await whileAStartHangs { [player, first] in
+            try? await player.start(signature: first, mode: .overMusic)
+        } _: {
+            waiting.withLock {
+                $0 = Task { [player, second] in
+                    (try? await player.start(signature: second, mode: .overMusic)) != nil
+                }
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            cause(loss)
+        }
+        let started = await waiting.withLock { $0 }?.value
+        #expect(started == false)
+        #expect(!hardware.calls.contains(.play))
+        #expect(hardware.soundCount == 0)
+    }
+
+    /// Whoever stops the sound must not hear it begin.
+    @Test(arguments: [false, true]) func aStopCancelsAStartNotYetHeard(claims: Bool) async throws {
+        let stopping = Mutex<Task<Void, Never>?>(nil)
+        try await whileAStartHangs { [player, first] in
+            try? await player.start(signature: first, mode: .overMusic)
+        } _: {
+            stopping.withLock {
+                $0 = Task { [player, owner] in
+                    if claims {
+                        _ = try? await owner.claim(.night)
+                    } else {
+                        await player.stop()
+                    }
+                }
+            }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        await stopping.withLock { $0 }?.value
+        #expect(!hardware.calls.contains(.play))
+        #expect(!hardware.isActive)
+    }
+
+    /// Halting before the fade is over would click.
+    @Test func aStopFadesBeforeItHalts() async throws {
+        try await player.start(signature: first, mode: .overMusic)
+        _ = hardware.render(seconds: 0.5)
+        let isStopped = Atomic(false)
+        let rest = Mutex<[Float]>([])
+        hardware.onceDuringHalt { [hardware] in
+            let samples = hardware.render(seconds: 0.02)
+            rest.withLock { $0 = samples }
+        }
+        let audioThread = Thread { [hardware] in
+            while !isStopped.load(ordering: .relaxed) {
+                _ = hardware.render(seconds: 0.005)
+                Thread.sleep(forTimeInterval: 0.002)
+            }
+        }
+        audioThread.start()
+        await player.stop()
+        isStopped.store(true, ordering: .relaxed)
+        #expect(rest.withLock { !$0.isEmpty && $0.allSatisfy { $0 == 0 } })
+    }
+
+    /// A check can end by itself and be ended by its caller too. The second must not free the next one.
+    @Test func anOldClaimFreesNothing() async throws {
+        let old = try await owner.claim(.hearingCheck)
+        await owner.release(old)
+        let new = try await owner.claim(.hearingCheck)
+        await owner.release(old)
+        await #expect(throws: (any Error).self) {
+            try await player.start(signature: first, mode: .overMusic)
+        }
+        await owner.release(new)
+        try await player.start(signature: first, mode: .overMusic)
+    }
+
     /// For example, our own change of category.
     @Test func aNoticeWithoutAChangeChangesNothing() async throws {
         try await player.start(signature: first, mode: .overMusic)
@@ -144,7 +262,7 @@ struct StudySoundTests {
     @Test(arguments: [AudioUse.hearingCheck, .night])
     func aCheckOrANightComesFirst(use: AudioUse) async throws {
         try await player.start(signature: first, mode: .overMusic)
-        try await owner.claim(use)
+        let claim = try await owner.claim(use)
         #expect(hardware.soundCount == 0)
         await #expect(throws: (any Error).self) {
             try await player.start(signature: first, mode: .overMusic)
@@ -155,7 +273,7 @@ struct StudySoundTests {
         await #expect(throws: (any Error).self) {
             try await player.start(signature: first, mode: .overMusic)
         }
-        await owner.release(use)
+        await owner.release(claim)
         #expect(hardware.soundCount == 0, "nothing comes back by itself")
         try await player.start(signature: first, mode: .overMusic)
         #expect(hardware.heard().map(\.signature) == [first])

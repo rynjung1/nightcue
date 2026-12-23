@@ -25,9 +25,14 @@ final class FakeAudioHardware: AudioHardware {
         var refusesActivation = false
         var refusesPlay = false
         var duringPlay: (@Sendable () -> Void)?
+        /// Each runs once, inside the call and before it takes effect.
+        var duringActivation: (@Sendable () -> Void)?
+        var duringHalt: (@Sendable () -> Void)?
         var handler: (@Sendable (AudioNotice) -> Void)?
     }
     private let state = Mutex(State())
+    /// One at a time, as on the audio thread.
+    private let rendering = Mutex(())
 
     // MARK: AudioHardware
 
@@ -39,6 +44,11 @@ final class FakeAudioHardware: AudioHardware {
 
     func activate(_ use: AudioUse) throws -> Double {
         note(.activate(use))
+        let during = state.withLock { state in
+            defer { state.duringActivation = nil }
+            return state.duringActivation
+        }
+        during?()
         try state.withLock {
             if $0.refusesActivation { throw Refused() }
             $0.isActive = true
@@ -58,6 +68,11 @@ final class FakeAudioHardware: AudioHardware {
 
     func halt() {
         note(.halt)
+        let during = state.withLock { state in
+            defer { state.duringHalt = nil }
+            return state.duringHalt
+        }
+        during?()
         state.withLock {
             $0.sounds = []
             $0.haltedAt = .now
@@ -97,6 +112,14 @@ final class FakeAudioHardware: AudioHardware {
         state.withLock { $0.duringPlay = body }
     }
 
+    func onceDuringActivation(_ body: @escaping @Sendable () -> Void) {
+        state.withLock { $0.duringActivation = body }
+    }
+
+    func onceDuringHalt(_ body: @escaping @Sendable () -> Void) {
+        state.withLock { $0.duringHalt = body }
+    }
+
     /// Reports it at once, on this thread, as iOS does.
     func send(_ notice: AudioNotice) {
         let handler = state.withLock { $0.handler }
@@ -118,7 +141,7 @@ final class FakeAudioHardware: AudioHardware {
         }
         var sum = [Float](repeating: 0, count: frames)
         for sound in sounds {
-            let part = Self.samples(of: sound.render, frames)
+            let part = rendering.withLock { _ in Self.samples(of: sound.render, frames) }
             for frame in sum.indices { sum[frame] += part[frame] }
         }
         return sum
