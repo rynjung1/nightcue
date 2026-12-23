@@ -26,5 +26,8 @@ fi
 prompt="$(sed "s/{{WS_ID}}/$ws/g" "$prompt_file")"
 
 cd "$root"
+# From now on every push from any worktree of this repo is checked first. Git takes the path from the top of
+# the worktree that pushes, so a branch without this folder has no check.
+git config core.hooksPath scripts/hooks
 # The first session creates the worktree; the second opens the same one.
 exec claude --worktree "$ws" --name "$ws-$role" "$prompt"

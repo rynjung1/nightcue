@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Check every commit that is about to be published, before it is: this repo is public.
+# Each commit is checked as committed, so a leak that a later commit repairs is refused too.
+# If anything can't be checked, nothing is pushed. scripts/ws.sh switches this on.
+#
+# Git calls it with the remote's name, and one line for each branch or tag on standard input:
+#   <local ref> <local commit> <remote ref> <remote commit>
+set -euo pipefail
+
+export GIT_NO_REPLACE_OBJECTS=1
+remote="${1:?remote}"
+check="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/check-privacy.sh"
+root="$(git rev-parse --show-toplevel)"
+refused=0
+
+while read -r _ new _ old; do
+  [[ "$new" =~ ^0+$ ]] && continue # a branch or tag is deleted
+
+  # Leave out what the remote has: all we have seen there, and what it says it has now.
+  known=(--not "--remotes=$remote")
+  if [[ ! "$old" =~ ^0+$ ]] && git cat-file -e "$old" 2>/dev/null; then
+    known+=("$old")
+  fi
+  # On its own line, so that a failure stops the push instead of looking like an empty list.
+  commits="$(git rev-list --reverse "$new" "${known[@]}")"
+  # A tag can have a message of its own.
+  if [ "$(git cat-file -t "$new")" = "tag" ]; then
+    commits="$commits $new"
+  fi
+
+  for commit in $commits; do
+    if ! output="$("$check" --commit "$commit" "$root" 2>&1)"; then
+      echo "Commit ${commit:0:10}:" >&2
+      echo "$output" >&2
+      refused=1
+    fi
+  done
+done
+
+if [ "$refused" -ne 0 ]; then
+  echo "Nothing was pushed. Repair the commits themselves: a later commit doesn't undo a leak." >&2
+  exit 1
+fi

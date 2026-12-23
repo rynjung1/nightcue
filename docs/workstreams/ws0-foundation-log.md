@@ -1843,6 +1843,12 @@ bundles held their manifest; the changes to task 6's and task 7's scripts were n
 **Main risk.** A hook that passes silently when it could not check, for example in a new worktree or on a new branch.
 **Not covered.** `git push --no-verify`, and a clone where nobody ran `ws.sh`. CI still catches those, but after publishing.
 
+**Plan (implementer).** `check-privacy.sh` gets `--commit <commit>`, which reads files and message straight from git. An exported
+copy could differ from what is published: `git archive` leaves out files marked `export-ignore`, and on this Mac two names that
+differ only in case become one file. The hook lists the commits the remote doesn't have yet and checks each with that option; any
+failure, also of git itself, refuses the push. What could go wrong: a failing `git rev-list` that looks like "nothing to check";
+settings that git gives to hooks (`GIT_DIR`) pointing the check at another repo; false alarms from `print` in ordinary text.
+
 ### First audit: whole repo at 91aa12d (2026-12-23)
 0 critical, 6 high, 9 medium, 6 low. The modules are still empty, so nearly all are gaps in briefs, contracts and suites. The manager
 checked the claims against the contract, briefs and suites. "Rule" means: now a binding line in that brief or task, with a test.
