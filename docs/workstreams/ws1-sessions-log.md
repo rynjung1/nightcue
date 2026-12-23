@@ -610,7 +610,7 @@ files: the brief asks that only of deleting everything.
 - **Known gaps:**
   - **iOS 27** adds automations in another way (Apple: open a shortcut, Edit, Automation, a trigger). These steps are wrong there.
   - Shortcuts in another language shows other words. The steps are in English only.
-  - Shortcuts saves an automation as soon as Create New Shortcut is tapped, also if Ryan stops there: "No actions" is shown under it. Starting over then makes a second one. No step says so.
+  - Shortcuts can keep an automation that was never finished: one left in the editor, after Create New Shortcut and without the checkmark, was in the list afterwards with "No actions" (seen once). Starting over then makes a second one. No step says so.
 - **Left on NC-ws1:** nothing. The test automations and the test app are deleted.
 
 ## Decisions
