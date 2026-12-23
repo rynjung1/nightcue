@@ -7,8 +7,8 @@ iPhone is used only overnight (D1).
 
 | # | Task | Status |
 | --- | --- | --- |
-| 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, the noise stops on an output change or interruption | review passed; accepted together with 1b |
-| 1b | S2 app: fixes from the audit of task 1 | handed out 2026-12-23 |
+| 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, the noise stops on an output change or interruption | **accepted** 2026-12-23, at 63bd4bd |
+| 1b | S2 app: fixes from the audit of task 1 | **accepted** 2026-12-23, at 63bd4bd; audit running |
 | 2 | S2 app, part 2: hearing check, 1 a.m. test tone, volume watch, and the limits shown to Ryan in the evening, before the first night | to do |
 | 3 | Short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | to do |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
@@ -249,6 +249,19 @@ answered call and Siri, and whether the microphone comes back; whether noise lea
 locked; seeing other apps' audio; permission never asked, denied and revoked. The simulator can't show any of these.
 
 ## Reviews
+
+### Task 1b at 63bd4bd: ACCEPTED, with task 1 (2026-12-23)
+**Evidence.** Verifier: 36 tests passed, 0 failed, 1 skipped, no Swift compiler warnings; privacy, imports and lint clean. Reviewer, fresh:
+PASS, no material findings. All changed files are in owned paths. The manager's own check was the task's main risk, the switch and the
+controller disagreeing: no path found, as both use one rule and the same reading of the outputs.
+
+**Open, with an owner (manager)**
+- File protection (criterion 5) has never been shown: the simulator doesn't report it. Task 3, on the iPhone.
+- Two channels that iOS folds into one after the engine, as for a mono earbud or the Mono Audio setting, could be louder than -30 dBFS.
+  Task 3, before the first night with sound. The researcher looks for a source first.
+- On which thread iOS posts interruptions and media resets. If it is the main thread, a blocked main thread still delays that stop. The
+  researcher, before tasks 9 and 10.
+- No test changes the outputs during the start. The code handles it (`begin` checks again at its end). Goes into task 2's tests.
 
 ### Task 1, round 2 at 1f0b143: review passed, open until 1b (2026-12-23)
 **Evidence so far.** Reviewer, fresh: PASS, both items of round 1 met, no material findings. The manager read the diff of the fixes: the app
