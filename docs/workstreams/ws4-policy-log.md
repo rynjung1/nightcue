@@ -192,6 +192,18 @@ cap are left to the rotation. The others don't reach the planner.
 - My reading: a subject listed twice with different sounds gets the one with the lowest `rawValue`, so the order can't matter.
 - What could go wrong: an order that differs between launches, rounding, and odd dates that give weights that are not numbers.
 
+**Implementer's report (code at 3bdd47d).**
+- Files: `NightPlanner.swift` and `NightPlannerTests.swift` (5 tests), both new.
+- `swift test`, existing build folder: `--filter NightcuePolicy` 77 passed (55 acceptance, 22 mine), 0 failed. `--filter NightcueCore` 90 passed, 0
+  failed; that half ran just before my last fix in `NightPlanner.swift`, which no core target depends on. No compiler warnings for
+  what was rebuilt. The 18 planner tests also passed in 10 more launches. Strict lint, `check-imports.sh` and `check-privacy.sh`: no violations.
+- Not run: a clean build (disk limit), `xcodebuild`, Linux, a device.
+- That fix: a finite but absurd session length overflowed and was dropped. My own test caught it.
+- Edge cases: 9, 11 and 12 as in the task. The others don't reach the planner.
+- Known gaps: `isAdaptationNight` is always false and a shared signature isn't handled (task 4). A session that is given twice, or two that
+  overlap, count twice: the planner trusts ws1's sessions. Tonight's own record is found by an exactly equal `night`, so ws0 must pass
+  the same `Date` again after a restart or a change of time zone.
+
 ### For task 4, from pull request 6
 Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
 
