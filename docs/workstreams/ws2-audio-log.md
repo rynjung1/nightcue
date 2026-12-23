@@ -15,7 +15,7 @@ iPhone is used only overnight (D1).
 | 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | ready; waits for Ryan and the iPhone. Instructions: ws2-audio-evening.md |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
-| 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | to do |
+| 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | handed out 2026-12-23 |
 | 7 | Audio session owner and StudySoundPlayer | to do |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
@@ -496,6 +496,38 @@ chosen for each; it wasn't compared with existing music. How they sound on the i
 - The nine files in `~/Desktop/nightcue-sounds` are rendered again. They replace the first ones.
 - Not run: the Features tests on the simulator (the manager's verifier does that).
 
+### Task 6: levels
+
+**Goal.** The one place where a level becomes sound, with a ceiling that only falls. Tasks 7 to 9 build on it.
+
+**Acceptance criteria**
+1. *Levels.* `enum Levels`: `static func checked(_ level: DBFS) throws -> DBFS` throws `.invalidLevel` for NaN, infinite or above 0, and
+   makes a finite level below -160 -160. `static func gain(of level: DBFS) -> Float` is exactly 0 at -160 and for any bad level.
+   `static func level(ofGain gain: Double) -> DBFS` is always in -160...0; NaN, 0 and negative gains give -160.
+2. *Ceiling.* `struct Ceiling: Sendable`: `init(_ level: DBFS) throws`, `level` (read only), `func limited(_ level: DBFS) throws -> DBFS`
+   and `mutating func lower(byDecibels: Double) throws -> DBFS`. It can only fall and stops at -160. A negative, NaN or infinite
+   reduction throws `.invalidCeilingReduction` and changes nothing.
+3. *Renderer.* `final class SoundRenderer: Sendable`: `init(samples: [Float], sampleRate: Double, level: DBFS, loops: Bool) throws`,
+   `func setLevel(_ level: DBFS) throws`, `func stop()`, `var isFinished: Bool`, and
+   `func render(into output: UnsafeMutableBufferPointer<Float>)`, which overwrites the output. It plays `samples` times the gain.
+4. *Soft and fast.* It starts from silence. Every change of level, and a stop, is a fade that ends within 10 ms of rendered sound, without a
+   jump, also if the next change comes during a fade. Never louder than the larger of the old and the new level.
+5. *Stopped is stopped.* After `stop()` nothing brings the sound back, whatever other threads do. The output is then exactly 0.
+6. *One pass.* With `loops: false` it plays once, for at most 5 s, ends softly by then, and is finished. A loop goes on without a gap.
+7. *Broken samples* (NaN, infinite, beyond 1) never give a sample louder than the level.
+8. `render` runs on the audio thread: no memory allocation, no lock that can wait, no logging, no Objective-C or file calls. The review checks
+   this by reading. `setLevel`, `stop` and `isFinished` may be called from any thread.
+9. The code uses only Foundation, Synchronization and NightcueCore. Features tests, privacy and import checks and lint pass, without
+   compiler warnings.
+
+**Acceptance tests** (manager): `LevelTests`, 5 tests; `SoundRendererTests`, 10 tests. All types are internal. The tests were tried on a
+throwaway model: the right one passes, and 11 of 11 planted faults are caught.
+
+**Out of scope.** AVAudioEngine and sessions, noise, the hearing check's rise, the ceiling's link to a cue already sounding (task 9), and
+`cuePlaying`.
+
+**Main risk.** The renderer is right in tests but waits or allocates on the audio thread, which can be heard as dropouts at night.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
@@ -526,6 +558,9 @@ chosen for each; it wasn't compared with existing music. How they sound on the i
 
 - **D10. Signature sounds are made in code.** Rejected: bundled files, which need a licence record, a sound file in a public repo and
   resampling, and whose level can't be checked by reading the code.
+
+- **D11. All sound gets its level in our own renderer, sample by sample.** Rejected: the volume of a player node or mixer, whose ramp we
+  don't control and couldn't check against the 50 ms limit without a device test.
 
 ### Platform facts (researcher, 2026-12-23)
 *From Apple's documentation:*
