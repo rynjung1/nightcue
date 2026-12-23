@@ -4,7 +4,9 @@ import NightcueCore
 /// Decides, estimate by estimate, when to play a cue tonight, which one, and when to stop.
 ///
 /// It plays only in deep sleep, inside the plan's window and up to its cap, and never above its
-/// ceiling. A plan with limits that make no sense plays nothing, but causes to stop still do.
+/// ceiling. Stirring soon after a cue lowers that ceiling for the rest of the night, and after
+/// stirring or an interruption cues wait for 5 calm minutes. A plan with limits that make no sense
+/// plays nothing, but causes to stop still do.
 ///
 /// It is a pure function of the plan and what it has been given: the only time it knows is
 /// `SleepEstimate.time`.
@@ -20,13 +22,27 @@ public struct CueController: CueControlling {
     /// Below this many cues, a difference between two sounds is only rounding.
     private static let rounding = 1e-9
 
+    /// How long cues stay off after stirring or an interruption, in seconds.
+    private static let wait: TimeInterval = 300
+    /// What stirring costs if a cue may have caused it, in decibels.
+    private static let reduction = 3.0
+    /// Stirring this long after a cue, in seconds, still counts as caused by it.
+    private static let blameTime: TimeInterval = 60
+
     private let plan: NightPlan
-    private let level: DBFS
+    /// Tonight's current ceiling, at which every cue plays. It only goes down.
+    private var level: DBFS
     /// In plan order. Empty if nothing may play tonight.
     private var sounds: [Sound]
     private var calmRun = CalmRun()
     private var cueCount = 0
     private var lastCue: Date?
+    /// Whether a cue has played since the ceiling was last lowered.
+    private var hasUnansweredCue = false
+    /// When the latest wait began. It only moves later, so a clock that goes back can't shorten it.
+    private var waitStart: Date?
+    /// Whether a wait begins at the next estimate, because its cause had no usable time.
+    private var isWaitPending = false
     /// Set at the cap or the window's end, and never unset.
     private var isFinished = false
     /// Never unset: the ceiling was measured on the old output.
@@ -40,9 +56,11 @@ public struct CueController: CueControlling {
         sounds = Self.hasUsableLimits(plan) ? Self.sounds(for: plan) : []
     }
 
-    /// Takes a new sleep estimate and returns what to do now: stops, or at most one cue, or nothing.
+    /// Takes a new sleep estimate and returns what to do now: stops, which a lower ceiling may
+    /// follow, or one cue, or nothing.
     public mutating func handle(_ estimate: SleepEstimate) -> [CueAction] {
         calmRun.add(estimate)
+        updateWait(at: estimate)
 
         var stops: [CueAction] = []
         if estimate.stirring { stops.append(.stopCues(.stirring)) }
@@ -51,12 +69,18 @@ public struct CueController: CueControlling {
             isFinished = true
             stops.append(.stopCues(reason))
         }
+        if estimate.stirring, mayBlameCue(at: estimate) {
+            hasUnansweredCue = false
+            level = DBFS(value: max(level.value - Self.reduction, -160))
+            return stops + [.lowerCeiling(byDecibels: Self.reduction)]
+        }
         guard stops.isEmpty else { return stops }
 
         guard mayCue(at: estimate), let next = nextSound() else { return [] }
         sounds[next].count += 1
         cueCount += 1
         lastCue = estimate.time
+        hasUnansweredCue = true
         return [.play(sounds[next].signature, level: level)]
     }
 
@@ -71,8 +95,30 @@ public struct CueController: CueControlling {
             return [.stopCues(.interrupted)]
         case .interruptionEnded:
             isInterrupted = false
+            isWaitPending = true
             return []
         }
+    }
+
+    // MARK: After a disturbance
+
+    private mutating func updateWait(at estimate: SleepEstimate) {
+        if estimate.stirring { isWaitPending = true }
+        guard isWaitPending, estimate.time.timeIntervalSinceReferenceDate.isFinite else { return }
+        isWaitPending = false
+        waitStart = max(waitStart ?? estimate.time, estimate.time)
+    }
+
+    private func isWaiting(at time: Date) -> Bool {
+        guard !isWaitPending else { return true }
+        guard let waitStart else { return false }
+        return time.timeIntervalSince(waitStart) < Self.wait
+    }
+
+    /// Whether stirring now may come from a cue that hasn't lowered the ceiling yet.
+    private func mayBlameCue(at estimate: SleepEstimate) -> Bool {
+        guard hasUnansweredCue, let lastCue else { return false }
+        return estimate.time.timeIntervalSince(lastCue) <= max(Self.blameTime, plan.cueInterval)
     }
 
     // MARK: When
@@ -96,8 +142,8 @@ public struct CueController: CueControlling {
     }
 
     private func mayCue(at estimate: SleepEstimate) -> Bool {
-        guard !isFinished, !routeHasChanged, !isInterrupted, !isAtCap, calmRun.isDeepSleep,
-            let onset = estimate.sleepOnset
+        guard !isFinished, !routeHasChanged, !isInterrupted, !isAtCap,
+            !isWaiting(at: estimate.time), calmRun.isDeepSleep, let onset = estimate.sleepOnset
         else { return false }
         let sinceOnset = estimate.time.timeIntervalSince(onset)
         guard sinceOnset >= 0, plan.cueWindow.contains(sinceOnset) else { return false }

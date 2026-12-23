@@ -47,7 +47,7 @@ extension CueController {
     _ = controller.sleep(from: 0, to: 1_205)
     #expect(
         controller.handle(estimate(1_205, stirring: true))
-            == [.stopCues(.stirring), .stopCues(.windowEnded)])
+            == [.stopCues(.stirring), .stopCues(.windowEnded), .lowerCeiling(byDecibels: 3)])
     #expect(controller.handle(estimate(1_210)) == [])
 }
 
@@ -116,4 +116,60 @@ func aTimeThatIsNotFiniteNeverCues(time: TimeInterval) {
     #expect(controller.handle(.routeChanged) == [.stopCues(.routeChanged)])
     #expect(controller.handle(.interruptionEnded) == [])
     #expect(controller.sleep(from: 0, to: 2_000).isEmpty)
+}
+
+@Test func stirringAfterTheLastCueOfTheNightStillLowersTheCeilingOnce() {
+    var controller = CueController(plan: plan(maxCueTime: 10))
+    _ = controller.sleep(from: 0, to: 915)
+    let lowered: [CueAction] = [.stopCues(.stirring), .lowerCeiling(byDecibels: 3)]
+    #expect(controller.handle(estimate(920, stirring: true)) == lowered)
+    #expect(controller.handle(estimate(925, stirring: true)) == [.stopCues(.stirring)])
+}
+
+@Test func stirringJustAfterARouteChangeLowersTheCeiling() {
+    var controller = CueController(plan: plan())
+    _ = controller.sleep(from: 0, to: 1_000)
+    _ = controller.handle(.routeChanged)
+    #expect(
+        controller.handle(estimate(1_000, stirring: true))
+            == [.stopCues(.stirring), .lowerCeiling(byDecibels: 3)])
+}
+
+@Test func stirringDuringAnInterruptionDoesNotReplaceTheWaitAfterIt() {
+    var controller = CueController(plan: plan())
+    _ = controller.sleep(from: 0, to: 1_000)
+    _ = controller.handle(.interruptionBegan)
+    _ = controller.handle(estimate(1_000, stirring: true))
+    _ = controller.sleep(from: 1_005, to: 1_200)
+    _ = controller.handle(.interruptionEnded)
+    #expect(controller.sleep(from: 1_200, to: 1_600).first?.time == 1_500)
+}
+
+@Test func aSecondInterruptionStartsTheWaitAgain() {
+    var controller = CueController(plan: plan())
+    _ = controller.sleep(from: 0, to: 1_000)
+    _ = controller.handle(.interruptionBegan)
+    _ = controller.handle(.interruptionEnded)
+    _ = controller.handle(.interruptionBegan)
+    #expect(controller.sleep(from: 1_000, to: 1_400).isEmpty)
+    _ = controller.handle(.interruptionEnded)
+    #expect(controller.sleep(from: 1_400, to: 1_800).first?.time == 1_700)
+}
+
+@Test func anInterruptionThatEndsAfterTheClockWentBackKeepsTheLongerWait() {
+    var controller = CueController(plan: plan())
+    _ = controller.sleep(from: 0, to: 1_000)
+    _ = controller.handle(estimate(1_000, stirring: true))
+    _ = controller.handle(.interruptionBegan)
+    _ = controller.handle(.interruptionEnded)
+    #expect(controller.sleep(from: 905, to: 1_400).first?.time == 1_300)
+}
+
+@Test(arguments: [Double.nan, .infinity, -.infinity])
+func stirringWithoutAUsableTimeWaitsFromTheNextEstimate(time: TimeInterval) {
+    var controller = CueController(plan: plan(window: 900...(.infinity)))
+    _ = controller.sleep(from: 0, to: 1_000)
+    let answer = controller.handle(estimate(time, stirring: true))
+    #expect(answer.first == .stopCues(.stirring))
+    #expect(controller.sleep(from: 1_005, to: 1_400).first?.time == 1_305)
 }
