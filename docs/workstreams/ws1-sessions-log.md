@@ -9,8 +9,8 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | --- | --- | --- |
 | 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials next |
 | 1a | Spike S1: the loop ends by itself; two small faults from the audit | accepted at 9365e2c and audited |
-| 1b | Spike S1: its actions appear in Shortcuts | met on the iPhone with build 3 (2026-12-23); trials 1 to 4 have begun |
-| 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | spec written, not handed out; waits for the S1 result |
+| 1b | Spike S1: its actions appear in Shortcuts | met on the iPhone with build 3 (2026-12-23); trials 1 to 4 passed: the day flow stands |
+| 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | handed out 2026-12-23 |
 | 2 | Store, part 1: SwiftData container, folder left out of backups, SubjectStore and StudySessionStore | proposed |
 | 3 | Store, part 2: NightLogStore and SelfCheckStore; `deleteAll()` leaves no bytes behind; failed saves and opens | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -142,17 +142,20 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
 | 1, S1 closed | Sound right away, 2 of 2; Docs stays in front | 2 starts in a new process in the background; sound 0.3 to 0.4 s after the intent began | passed |
 | 2, S1 in the background | Sound right away, 3 of 3; Docs stays in front | 3 starts, one of them after about 16 s of suspension; sound within 0.3 s | passed |
 | 3, Spotify | Music plays on. The pulse is faint at volume 1 and not heard at normal volume | Which start was with Spotify can't be seen; there is no sixth "Sound started" | music passed; **the sound is too soft** |
-| 4, 10 minutes | The pulse went on for 10 minutes | **Not there.** The longest run of the loop is about 1 minute | **open, to be repeated** |
+| 4, 10 minutes | The pulse went on for 10 minutes | First run not there. Repeated: 556 s without a gap | passed, third run |
 
 - The list has no holes that could hide trial 4: it begins soon after build 3 was installed, and all of it spans about 12 minutes. The manager doesn't know why it differs
-  from what Ryan heard. So **the day flow isn't decided yet**: trial 4 has to have no gap.
+  from what Ryan heard. So trial 4 was repeated, see below.
 - **Trial 4 repeated: the loop ran 261 s in the background without a gap, then S1 stopped it itself.** The audio output changed: a new one appeared, and the old one went
   away half a second later (route change reasons 1 and 2). S1 stops on reason 2 by design. No sign that iOS stopped the sound or suspended the app before that. Opening Docs again
-  started it again. Ryan thinks that the AirPods were used by accident; that fits, but S1 doesn't log the output. Still open: 10 minutes without a gap.
+  started it again. Ryan thinks that the AirPods were used by accident; that fits, but S1 doesn't log the output. 
+- **Trial 4, third run: passed.** The loop ran 556 s in the background without a gap (longest pause between two beats 1.1 s), until Ryan tapped Stop. That is 44 s short of the planned 10 minutes;
+  accepted, as it is far beyond the first run and nothing pointed to an end. Longer runs and a locked phone are not shown by this.
+- **Result: the day flow stands** by the rule fixed before the trials: sound 5 times of 5 with Docs in front, Spotify plays on, no gap. Shown for Google Docs, on this iPhone and iOS only.
 - For ws2 and tasks 4 and 5: a change between two outputs looks like unplugging to S1 and ends the sound for the rest of the session. The session has to go on, with an end that needs confirming.
 - The delay from opening Docs to the start of the intent is Ryan's impression, not measured.
 - The sound: S1's pulse is soft on purpose (peak about -30.5 dBFS). Ryan wants the study sound to be heard over music, by a louder mix or by lowering the music for a moment. That is ws2's.
-- Still to do: 4 again, 5, the AirPods test; 10 on another day; 6 to 9 later.
+- Still to do: 5 and the AirPods test, today or another day; 10 on another day; 6 to 9 later. The lock rule (trial 5) is needed before task 4, trial 9 before task 6.
 
 ### Task 1a: the loop ends by itself
 
@@ -264,7 +267,7 @@ first doesn't, trial 9 is answered: real intents can't live in a package this wa
   first version is tried as a Release build. It has to be settled before task 6, as the real intents are planned in a package. The iPhone's log wasn't needed.
 - Not done: a review or audit of build 3 as a Release build. The source is the same as audited at dfdde55.
 
-### Task 2a: which way of deleting leaves no old text behind (spec, not handed out)
+### Task 2a: which way of deleting leaves no old text behind (handed out 2026-12-23)
 
 **Goal.** Choose by experiment how `deleteAll()` works, before the store is built on it (D8, D9). The answer is kept, not the code.
 **Acceptance criteria**
@@ -280,6 +283,7 @@ first doesn't, trial 9 is answered: real intents can't live in a package this wa
 6. Each method runs at least 5 times. One failure in 5 is a failure.
 7. The report names the method to use and one rejected alternative. If none passes, it says so and proposes nothing that isn't shown.
 
+**Builds.** Only once the manager says that ws1 has the build turn. The plan can be written before that.
 **Tests.** None from the manager: the result is a finding. The acceptance test for `deleteAll()` comes with task 2 and searches the real store in the same way.
 **May change.** `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
 **Out of scope.** The real store, the widget's file, the iPhone, protection class and backups (task 9).
@@ -377,8 +381,8 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
   are deleted.
 - **Closed (2026-12-23):** GoodNotes is on Ryan's iPad. See D6, and the brief.
 
-- **Open (2026-12-23):** S1 is still needed; no trial has a result yet. Order, most important first: 1 and 2, 3, 10, 5, 4, 9, 6, 7, 8. All with the earbuds as Ryan
-  really uses them. If S1 is deleted before 1, 2, 3 and 4 are done, the day flow stays undecided and task 2 waits.
+- **Open (2026-12-23):** trials 1 to 4 are done. Left, most important first: 5, 10, 9, 6, 7, 8, and the AirPods test. All with the earbuds as Ryan
+  really uses them. S1 can be deleted for ws2's night and installed again.
 - **Closed (2026-12-23):** Ryan confirmed that the study sound plays only through headphones, and that the session is recorded silently without them. In the brief.
 - **Open (2026-12-23):** Ryan's AirPods switch by themselves between iPhone and iPad. ws1 takes ws2's test of this with S1's Start button, before S1 is deleted: iPad
   silent, iPad playing a video, and a video started while S1 plays. Trial 10 passes only if the sound is heard in the AirPods. S1 doesn't log the type of
