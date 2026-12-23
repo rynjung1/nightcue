@@ -76,8 +76,10 @@ struct SoundTests {
         ] {
             let night = Night()
             let player = try offlinePlayer(try #require(NoiseLevel(-30)), sampleRate: rate)
+            await night.check()
             night.hardware.player = player
-            await night.start()
+            await night.controller.start(noiseLevel: -30)
+            #expect(night.controller.isRunning)
             let before = try render(player, frames: Int(rate))
             #expect(before.suffix(100).contains { $0 != 0 })
 

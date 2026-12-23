@@ -268,6 +268,23 @@ volume, used twice), `noCheckDuringANight`, `foldedNoiseStaysUnderTheLimit`, and
   read differently before and after the session is activated, so a night compares them after activation, with the session switched
   off again if they differ.
 
+#### Report for task 2, part 1 of the runs (implementer, 2026-12-23)
+
+*Ran, on NC-ws2 (Debug), one at a time, with 18 GB or more free:*
+- The Verify command: 58 tests in 5 suites, 57 passed, 1 skipped (`filesHaveTheDefaultProtection`, for the iPhone), no Swift compiler warnings.
+  The run before it failed in `noiseIsSilentWithin50ms` only. The fault was in the test: the answered check silenced the player that the
+  test measures afterwards. It now sets the player after the check. The app code is as at d35fbab.
+- The real audio code with the microphone, not committed: a check answered after 3 s gave -71.1 dBFS, and the start of a night after it ran for
+  6 s with 62 levels, the check's level and the volume in the start line. The numbers are deleted, the permission is reset.
+
+*Still to run:* the 17 planted faults.
+
+*Not covered so far:*
+- The way to the ear: the simulator reports a latency of 0.1 ms. With earbuds it is far longer, and only the iPhone can show it.
+- A real change of the volume, and another app that really plays: both are made up in the tests. That iOS reports the volume through
+  the observer at all is not shown.
+- Release build, tapping through the screen, anything on an iPhone.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
