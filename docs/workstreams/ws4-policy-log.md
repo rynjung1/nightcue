@@ -225,6 +225,14 @@ faults were caught. The implementer's own tests that plan without history will n
 **Main risk.** Nights off counted one too many or too few around a clock change.
 **Night edge cases.** 9: criteria 1 and 2. 11: criterion 3. 12: criterion 4. The others don't reach the planner.
 
+**Implementer's plan.**
+- Files: `NightPlanner.swift` and `NightPlannerTests.swift`. No contract change, nothing outside my paths.
+- One filter decides which past nights count, for both the adaptation night and the control: a cue, a finite date, before tonight. An
+  adaptation night is settled before any subject is looked at.
+- After the control is chosen, every subject with its sound is left out. If nobody remains, all share one sound: cue all, no control.
+- My own tests plan without history, so their default becomes one recent night.
+- What could go wrong: 7 or 8 days around a clock change, checked on both sides; and a control kept on a night when all are cued.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
