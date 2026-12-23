@@ -25,6 +25,19 @@ private func cueingNight(_ plan: NightPlan = makePlan()) -> NightRig {
     #expect(after.allSatisfy { $0.level == -43 })
 }
 
+/// ws3 reports stirring for as long as the phone is unlocked.
+@Test func tenMinutesOfStirringLowerTheCeilingOnce() {
+    var night = cueingNight()
+    #expect(night.estimate(at: 1_000, stirring: true) == [.stopCues(.stirring), lower])
+    for time in stride(from: 1_005.0, through: 1_600, by: 5) {
+        #expect(night.estimate(at: time, stirring: true) == [.stopCues(.stirring)])
+    }
+    night.sleep(from: 1_605, to: 2_000)
+    let after = night.cues.filter { $0.time >= 1_000 }
+    #expect(after.first?.time == 1_900)
+    #expect(after.first?.level == -43)
+}
+
 @Test func everyDisturbanceTakesThreeMoreDecibels() {
     var night = cueingNight()
     for (count, time) in [1_000.0, 2_000, 3_000].enumerated() {

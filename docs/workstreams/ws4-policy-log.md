@@ -98,13 +98,17 @@ faults were caught. The other, dropping the check that an estimate is newer, cha
 5. Waits only add up: an earlier time after a clock jump never shortens one. Cap, interval and rotation go on across disturbances.
 6. The generated nights give exactly the expected answers, the same from two controllers. All checks of task 1's criterion 9 pass.
 
-**Acceptance tests.** `CueRecoveryTests.swift` (13) and `GeneratedNightTests.swift` (2,000 nights in 8 parts), beside task 1's. On a scratch copy
-a trial version passed all 38, and all 13 planted faults were caught. Two of task 1's tests changed: a silent ceiling must now
+**Acceptance tests.** `CueRecoveryTests.swift` (14) and `GeneratedNightTests.swift` (2,000 nights in 8 parts), beside task 1's. On a scratch copy
+a trial version passed all 38 at 1486c27, and all 13 planted faults were caught. Added after that, not tried there:
+10 minutes of unbroken stirring lower the ceiling once. Two of task 1's tests changed: a silent ceiling must now
 really cue, and stirring after a clock jump may come with a lowering.
 
 **Out of scope.** The planner, replay, time-weighted averages.
 **Main risk.** A wait that ends too early when stirring, an interruption and a lost signal overlap.
 **Night edge cases.** 1 and 2: criteria 3 to 5. 9: criterion 5. The others are as in task 1.
+
+### For task 4, from pull request 6
+Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
 
 ## Decisions
 
@@ -122,7 +126,8 @@ really cue, and stirring after a clock jump may come with a lowering.
   `MicLevelSample`, because only ws3's code turns those into estimates, and this module may not import it.
 - **D6. "Stirring while cueing" means a cue in the last 60 s, and costs 3 dB once.** Several stirring estimates in a row are one
   disturbance. Rejected: 3 dB per estimate, which would silence the night after one turn in bed; and lowering for a cue long ago,
-  which didn't cause the stirring. The 60 s is a judgement; replay can test it.
+  which didn't cause the stirring. The 60 s is a judgement; replay can test it. ws0's brief change in pull request 6 asks for the
+  same, once per bout, because ws3 keeps `stirring` true for as long as the phone is unlocked.
 - **D7. The wait after an interruption starts at the first estimate after its end,** because `AudioEvent` has no time. Rejected: a
   change to the contract, as this can only make the wait longer.
 
