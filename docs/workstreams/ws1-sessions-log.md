@@ -9,7 +9,7 @@ The spike is on Ryan's iPhone: his trials are next (task 1, part B).
 | --- | --- | --- |
 | 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials next |
 | 1a | Spike S1: the loop ends by itself; two small faults from the audit | accepted at 9365e2c and audited |
-| 1b | Spike S1: its actions appear in Shortcuts | handed out 2026-12-23 |
+| 1b | Spike S1: its actions appear in Shortcuts | accepted at dfdde55 and installed; Ryan checks Shortcuts |
 | 2 | Store, part 1: SwiftData container, folder left out of backups, SubjectStore and StudySessionStore | proposed |
 | 3 | Store, part 2: NightLogStore and SelfCheckStore; `deleteAll()` leaves no bytes behind; failed saves and opens | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -287,7 +287,10 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
   2. The same label fault as the reviewer's: logged above, ws1, not fixed.
   3. No test covers the deadline check on a start or a beat: logged, ws1, not fixed, throwaway code. Task 5's 2-hour limit gets such a test.
 
-### Task 1b: review and audit at dfdde55 (2026-12-23); acceptance waits for the verifier
+### Task 1b: ACCEPTED at dfdde55, round 1 (2026-12-23)
+- Verifier, at b7c0529 (same spike code): check script 12 of 12, S1Kit 24 of 24, lint and privacy check exit 0, no compiler warnings seen.
+- Installed on Ryan's iPhone: the old app removed first, then the first version, build 2. The signed build held all three actions and no `extract.packagedata`.
+  Not known yet: whether Shortcuts on the iPhone lists them. Task 1b's goal is met only when Ryan sees them there.
 - Reviewer: PASS, no criterion failure. The two versions differ only in the package's intent. Paths: only the spike and this log.
 - Most likely remaining fault, a wrong cause: the manager read the evidence. Removing only `extract.packagedata` from the refused app made all three actions
   appear, which points at the declaration and at nothing else. It is shown on the simulator only.
@@ -304,8 +307,8 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
 - **Closed (2026-12-23):** Ryan freed disk space; ws0 coordinates builds. Ryan approved installing S1 on the iPhone if the audit is clear: that
   means after 1a, which fixes its one medium finding.
-- **Open (2026-12-23):** the trials of task 1, part B, in the daytime. The signed build of the audited code installed without errors. Not checked yet:
-  that it opens. Before the evening the spike and its automations are deleted.
+- **Open (2026-12-23):** the trials of task 1, part B, in the daytime. Build 2, with the fix of task 1b, is installed. Before the evening the app and its automations
+  are deleted.
 - **Closed (2026-12-23):** GoodNotes is on Ryan's iPad. See D6, and the brief.
 
 ## Contract Change Requests
