@@ -503,6 +503,20 @@ files: the brief asks that only of deleting everything.
 **Out of scope.** Sessions (2b); saving through the night (ws0); the iPhone (task 9).
 **Main risk.** A night that is lost because one value in it can't be stored.
 
+**Plan (implementer, 2026-12-23)**
+- **Part A,** in `Folder.swift`, `StoreFile.swift`, `NightcueStores.swift` and the tests:
+  - A folder is known by `realpath()`, which follows links and `..`. A folder that was removed and made again counts as the same one: that refuses more, never less.
+  - One `sync` for all marks: `F_FULLFSYNC`, and `fsync` if that is refused. The folder is synced again after the erase mark is removed.
+  - The one place that turns errors into `NightcueStoresError` passes on an error that already is one.
+  - `openingAndErasingAtTheSameTime` saves a subject before each round and counts an erasing only if that subject is gone. An erasing of nothing would count otherwise.
+- **Part B:** new `NightRecord.swift`, `ScoreRecord.swift` and `RecordCoding.swift` (one JSON format for all kinds, with sorted keys, and with NaN and infinite numbers as strings).
+  - `NightRecord`: the night's date, for replacing and order, and the block of data. `ScoreRecord`: subject id, date and the block of data.
+  - A night whose own date is NaN: SQLite stores NaN as "nothing", so the date field gets a stand-in, and the block keeps the real value. Nothing is refused.
+- **Own tests:** the three fixed records, read and written; a record with a field missing throws; a store made with the subjects' model alone; failed saves of a night and a score; a night with odd
+  dates; replacing among many nights; the list of files after a migration.
+- **What could go wrong:** the migration leaves a copy of the old store in the folder, with names in it: the test lists the files. A `Date` that doesn't come back exactly would break replacing.
+- No contract change and no file outside my paths needed.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
