@@ -20,7 +20,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | accepted at 057ddfa (round 1) |
 | 8a | Hearing check gets a top level and ends by itself (CCR-9) | accepted at 543419e (round 1) |
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | done: merged as 7586da9, tagged `v0-contracts` |
-| 17 | Privacy check in CI, and a privacy manifest in the app and the widget extension | handed out 2026-12-23 |
+| 17 | Privacy check in CI, and a privacy manifest in the app and the widget extension | round 2 |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -1772,6 +1772,18 @@ bundles held their manifest; the changes to task 6's and task 7's scripts were n
 **Out of scope.** Store, widgets, notifications: ws1 and ws5.
 **Main risk.** A comment or string that hides real code from the check, such as `"/*"` inside a string.
 **After acceptance.** The first audit, over the whole repo, since the work so far has never had one.
+
+### Task 17: CHANGES REQUESTED at 91aa12d, round 1 (2026-12-23)
+- Verifier: all green: Shared 92, Features 8, app 2 and 1 skipped by design, scripts 15, 4, 9, 9 and 12, lint and both checks.
+- Reviewer: CHANGES NEEDED. The manager planted all five findings: each leak compiles and gave exit 0, and the ID was printed.
+- Paths: nothing outside the task's list.
+- Items, each with a failing test in `test_task17_privacy.py` (13 tests now, 9 planted faults missed):
+  1. A lone carriage return ends a `//` comment in Swift. Code after it is hidden (criterion 1, main risk).
+  2. A raw string with `\#( )` that holds another raw string hides code (criterion 1, main risk).
+  3. Plain sockets pass: `AF_INET`, `sockaddr_in`, `gethostbyname` (criterion 1, D42: no networking).
+  4. A letters-only team ID in a file name is printed, and not caught when the file itself is clean (criterion 1).
+  5. `URLFileProtection.complete` and `.fileProtection = .complete` pass (criterion 1, D42).
+- Accepted as known gaps: an address put together from pieces or escapes, and packages added in the project file (next task).
 
 **What each task must prove**
 - **9.** A ceiling comes only from a hearing check completed for this night: never stored, defaulted or reused (D20). The

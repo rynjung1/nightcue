@@ -45,6 +45,9 @@ FAULTS = {
         "let request = URLRequest(url: address)",
         'let text = "\\(URLSession.shared)"',
         "let picture = AsyncImage(url: address)",
+        "let link = socket(AF_INET, SOCK_STREAM, 0)",
+        "var address = sockaddr_in6()",
+        'let host = gethostbyname("example.com")',
     ],
     "web address": [
         'let address = "https://example.com"',
@@ -79,7 +82,19 @@ FAULTS = {
         "let kind = FileProtectionType.complete",
         "let kind = FileProtectionType.completeUnlessOpen",
         "let kind = FileProtectionType.none",
+        "let kind = URLFileProtection.complete",
+        "values.fileProtection = .complete",
         "let options = [NSPersistentStoreFileProtectionKey: NSFileProtectionComplete]",
+    ],
+    # Each of these compiles. The part before URLSession only looks like the start of a comment.
+    "hidden code": [
+        "// note\rlet task = URLSession.shared",
+        'let a = #"\\#([#"a"#].joined()) // "#; let task = URLSession.shared',
+        'let a = "\\("/*")"; let task = URLSession.shared // */',
+        'let a = #"\\"/*"#; let task = URLSession.shared /* */',
+        "let a = #/ /* /#\nlet task = URLSession.shared\n// */",
+        'let a = """\n /*\n """\nlet task = URLSession.shared\n/* */',
+        "/* /* */ */ let task = URLSession.shared",
     ],
     "team ID": [
         f'let team = "{TEAM}"',
@@ -95,6 +110,7 @@ ALLOWED = [
     "let config = ModelConfiguration(cloudKitDatabase: .none)",
     "try data.write(to: url, options: .completeFileProtectionUntilFirstUserAuthentication)",
     "let kind = FileProtectionType.completeUntilFirstUserAuthentication",
+    "let kind = URLFileProtection.completeUntilFirstUserAuthentication",
     "let file: AVAudioFile",
     'let link = URL(string: "shortcuts://")',
     "let count = 1234567890",
@@ -185,6 +201,16 @@ class Privacy(unittest.TestCase):
         # The logs on GitHub are public.
         self.write(AUDIO, f'let team = "{TEAM}"\n')
         self.assertNotIn(TEAM, self.assertCaught(AUDIO, 1))
+
+    def test_a_team_id_in_a_file_name_is_caught_and_never_printed(self):
+        for team in [TEAM, LETTERS]:
+            for text in ["", "<key>com.apple.developer.icloud-services</key>\n"]:
+                with self.subTest(letters_only=team == LETTERS, text=text):
+                    target = self.write(f"Config/{team}.com.rynjung.nightcue.plist", text)
+                    result = self.check()
+                    self.assertEqual(result.returncode, 1)
+                    self.assertNotIn(team, result.stdout + result.stderr)
+                    target.unlink()
 
     def test_the_ignored_config_file_is_left_alone(self):
         self.write("Config/Local.xcconfig", f"DEVELOPMENT_TEAM = {TEAM}\n")
