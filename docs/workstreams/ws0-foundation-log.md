@@ -1708,8 +1708,14 @@ as they need the new rules.
 ### Task 13: first signed build (2026-12-23)
 At 9d0eab7, Debug, for Ryan's iPhone 14: passed. App and extension are validly signed with a development certificate and carry
 exactly their entitlements (App Group in both, HealthKit only in the app), and both profiles include the iPhone. They run
-out on 2027-12-23. The team ID is in no tracked file. Nothing has been installed or run on the iPhone yet. When the iPhone first
+out on 2027-12-23. The team ID is in no tracked file. When the iPhone first
 connected, Xcode copied its debugging files and free space fell to 13 GB for a moment, then came back to 19 GB.
+
+### Task 13: app tests on the iPhone (2026-12-23)
+At 36bc8a7, from a separate copy, on Ryan's iPhone 14 with iOS 26.5.2, with Ryan's OK: 3 of 3 passed, none skipped. The app can write
+to the shared App Group folder. Every file of a SwiftData store made there has the class `completeUntilFirstUserAuthentication`, so
+the default holds in an App Group too (D43). Not shown yet: a save while the phone is really locked, and the first unlock after
+a restart. ws1 checks both on its real store. The app stays installed: it shows only a placeholder.
 
 ### Task 17: privacy check and privacy manifests
 
