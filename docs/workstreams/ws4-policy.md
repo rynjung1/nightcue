@@ -16,8 +16,8 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
 1. **NightPlanner: NightPlanning.**
    - First night ever, or after 7 nights off: adaptation night (control sound only).
    - Cue only subjects studied today with at least 10 minutes total. Weight by minutes studied.
-   - If 2+ subjects qualify, leave one uncued as the control, alternating which one across nights
-     using history, so each subject spends about half its nights uncued.
+   - If 2+ subjects qualify, leave exactly one uncued as the control: the one that has waited longest,
+     using history. With two subjects each is uncued about half its nights; with more, less often.
    - Defaults: window 15 min to 3 h after onset, interval 10 s, max 30 min of cueing.
 2. **CueController: CueControlling** (a struct with mutating methods):
    - Plays only when onset is known, inside the window, `pDeep` averaged over the last 4 minutes
