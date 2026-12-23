@@ -146,6 +146,15 @@ the generated rules on 40,000 heavily disturbed nights.
 ever begun. Files: `CalmRun.swift`, `CueController.swift` and my unit tests. What could go wrong: the rule reaching a calm night, so I test
 that a signal lost without any disturbance still costs 4 minutes.
 
+**Implementer's report (code at 7b38f24).**
+- Files: `CalmRun.swift`, `CueController.swift`, `CueControllerTests.swift` (1 new test, 17 in all: a lost signal costs 4 minutes on an
+  undisturbed night and 5 after a disturbance).
+- `swift test --package-path Packages/Shared`, in the existing build folder: 148 passed, 0 failed (41 acceptance, 17 mine, 90 core), no
+  compiler warnings for what was rebuilt. Strict lint, `check-imports.sh` and `check-privacy.sh`: no violations.
+- Not run: a clean build (disk limit), `xcodebuild`, Linux, a device.
+- Edge cases: 1, 2 and 8, a signal lost during a wait no longer shortens it. The others are unchanged.
+- Known gap: a clock that jumps forward by up to 60 s still shortens a wait by that much, as the task says.
+
 ### For task 4, from pull request 6
 Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
 
