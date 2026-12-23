@@ -36,6 +36,9 @@ public struct ReplayResult: Sendable {
 public enum ReplaySimulator {
     /// Gives every step of the night to a new controller, once and in order.
     ///
+    /// The cues in the result are the controller's decisions, not proof of what sounded: on the night
+    /// itself the audio engine can refuse a cue, or be stopped before it is heard.
+    ///
     /// The estimates are those of the real night. If the controller now cues at other moments than
     /// it did then, the replay can't show how the sleeper would have responded.
     public static func run(_ night: RecordedNight) -> ReplayResult {

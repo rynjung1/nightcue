@@ -4,7 +4,11 @@ import NightcueCore
 /// A night as it was logged: the plan, everything the cue controller was given, and the sleep stages
 /// that a tracker wrote, if there was one.
 ///
-/// A real night is health data. It never goes into the repository; fixtures are made up.
+/// A real night is health data. It belongs only in `Fixtures/private/`, which git ignores; the nights in
+/// `Fixtures/nights/` are made up.
+///
+/// It holds one start of the night. A second start on the same evening has a plan and a controller of
+/// its own, so it is a recording of its own. Never join the two.
 public struct RecordedNight: Codable, Sendable {
     /// One thing the controller was given.
     ///
