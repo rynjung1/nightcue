@@ -451,6 +451,13 @@ the observed time from the full list of times instead of the code's running sum,
 **Out of scope.** Sorting estimates, or ignoring late ones for anything else.
 **Main risk.** The latest time isn't set back at a cue, so a later cue stays to blame too long.
 
+**Implementer's plan.**
+- `CueController`: keep the latest time seen since the last cue. A step that counts as observed adds only what lies beyond that time; then the
+  latest time moves on, also after a step that didn't count. A cue sets it to the cue's own time. A time that isn't finite never becomes the
+  latest: +infinity would stop the count until the next cue.
+- Files: `CueController.swift`, `CueControllerTests.swift`.
+- What could go wrong: the latest time isn't set back at a cue; it moves before the step is added, so nothing ever counts.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
