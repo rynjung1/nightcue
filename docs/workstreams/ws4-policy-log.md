@@ -2,11 +2,11 @@
 
 ## Tasks
 
-Proposed 2026-12-23, waiting for Ryan's go. Nothing has been sent to the implementer.
+Ryan gave the go on 2026-12-23.
 
 | # | Task | Status |
 | --- | --- | --- |
-| 1 | CueController: when to cue, rotation by weight, cap and window end, a stop on all four causes, silence after a route change | proposed |
+| 1 | CueController: when to cue, rotation by weight, cap and window end, a stop on all four causes, silence after a route change | handed out |
 | 2 | CueController: lower the ceiling on stirring, 5 calm minutes before cues return, property tests over generated nights | proposed |
 | 3 | NightPlanner: who qualifies, minutes, weights, defaults, fixed order | proposed |
 | 4 | NightPlanner: adaptation nights, alternating control, shared signatures | proposed, needs Q1 |
@@ -17,9 +17,56 @@ Proposed 2026-12-23, waiting for Ryan's go. Nothing has been sent to the impleme
 
 Baseline at c053222: `swift test --package-path Packages/Shared`, 92 tests passed.
 
+### Task 1: CueController, when to cue
+
+**Goal.** `public struct CueController: CueControlling` with `public init(plan: NightPlan)`, in `Sources/NightcuePolicy/`.
+
+**Acceptance criteria.** Every time is `estimate.time`; "calm run" is defined in D2.
+1. It passes `CueControllingConformance`.
+2. It cues only when onset is known, inside `cueWindow` (both ends included), at least `cueInterval` after the last cue, with the
+   average `pDeep` of the last 4 minutes at least 0.9 and the latest at least 0.85. A steady 0.9 cues: allow for rounding.
+3. There is no cue in the first 4 minutes of a calm run (D2). A `pDeep` that is NaN or outside 0...1 never cues.
+4. At most `maxCueTime / cueInterval` cues. At the cap or the window's end it stops for good, with one `.stopCues` (D3).
+5. Every stirring, signal loss, route change and interruption gives its `.stopCues` in the same call, at any time and on every
+   repeat; stirring together with signal loss gives both reasons. No `.play` beside a stop.
+6. No `.play` after a route change for the rest of the night, nor between an interruption's beginning and its end. The end
+   itself returns nothing. If it never comes, the night stays silent.
+7. Each cue plays the sound furthest behind its weight's share; plan order breaks ties. Weights that are not finite and above 0
+   never play. An adaptation night plays only the control sound. Any other night without subjects plays nothing.
+8. The level is `plan.ceiling`, or -160 if it is lower. A plan whose ceiling is not finite or is above 0, whose interval is not
+   finite or not above 0, or whose cap is not finite or is too small for one cue, plays nothing and doesn't crash; causes still stop.
+9. No randomness, clock, I/O, logging, force unwraps or shared state. Tests, strict lint, import and privacy checks pass.
+
+**Acceptance tests.** `CueTimingTests.swift` (13), `CueStopTests.swift` (4), `CueSoundTests.swift` (7), with `NightRig.swift`. The test
+target doesn't compile until `CueController` exists. On a scratch copy a trial controller passed all 24, and 16 of 17 planted
+faults were caught. The other, dropping the check that an estimate is newer, changes nothing: the interval already covers it.
+
+**Out of scope.** Lowering the ceiling, and the 5 calm minutes after stirring or an interruption (task 2). The planner. Test support.
+**Main risk.** State that survives a stop when it shouldn't, so that a cue comes too soon after a gap or a lost signal.
+
+**Night edge cases** (numbers from `.claude/agents/auditor.md`)
+
+| Case | Here |
+| --- | --- |
+| 1, 2 interruptions | Criteria 5 and 6; the 5 minutes in task 2 |
+| 3 earbuds drop and return | Criterion 6 |
+| 4, 5, 6 power, battery, killed app | No state is kept outside the struct. ws0's coordinator restarts, with less cue time (its D48) |
+| 7, 10 locked phone, full storage | No I/O here: ws1 and ws0 |
+| 8 microphone denied | ws3 reports a lost signal; criterion 5 |
+| 9 time changes | Only differences between `Date`s count. An estimate that goes back in time starts the calm run again |
+| 11 no study | Criterion 7 |
+| 12 several subjects | Criterion 7 |
+
 ## Decisions
 
-None yet.
+- **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
+  task 1). Rejected: asking each time. Product changes, privacy, dependencies and contract changes still go to Ryan.
+- **D2. The 4-minute average needs 4 minutes of estimates.** A calm run starts at the first usable estimate, and starts again after a
+  lost signal, an unusable `pDeep`, more than 60 s without an estimate, or a time that goes back. Rejected: averaging whatever
+  there is, because a single high estimate after a gap would then cue. The 60 s is a judgement: no contract sets the pace.
+- **D3. One final stop.** `.capReached` comes with the first estimate at least `cueInterval` after the last cue, so that the last cue
+  can finish; `.windowEnded` with the first estimate past the window. Neither repeats, only the first of them is sent, and later
+  estimates can't reopen the night. Rejected: stopping on the next estimate after the last cue, which would cut it off.
 
 ## Reviews
 
@@ -31,7 +78,7 @@ None yet.
   With three it is a third, with four a quarter. Manager's proposal: keep one control, the subject that has waited longest.
   Alternative: leave out about half the subjects each night. `NightPlan.uncuedControl` holds one subject, so recording
   them all needs a Contract Change Request.
-- **Q2, before task 1.** Does the decision authority Ryan gave the ws0 manager (2026-12-21) also cover this workstream?
+- **Q2, closed (2026-12-23).** Ryan confirmed the decision authority: D1.
 - **Q3, before task 5.** The brief lets replay read `MicLevelSample`, but only ws3's code turns those into estimates, and this
   module may not import it. Manager's proposal: replay reads logged `SleepEstimate`s and `AudioEvent`s only.
 
