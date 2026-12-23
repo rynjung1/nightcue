@@ -1693,8 +1693,12 @@ fakes. At most two pairs at once for now: this Mac has about 25 GB free, and wor
 - **Closed (2026-12-21).** Ryan confirmed to the manager directly: CCR-2 parts B to G and CCR-3 to CCR-7 are approved, the
   new wording of CLAUDE.md rule 3 is approved (Q8), and the pink noise stops when the output changes (Q7).
 
-- **Open, before the first device test:** the Apple Team ID, in `Config/Local.xcconfig` on Ryan's Mac only, and Xcode signed in to
-  that account.
+- **Closed (2026-12-22):** the Apple Team ID is in the ignored `Config/Local.xcconfig` of the ws0 worktree, and Xcode is signed in
+  to that account. Other worktrees need their own copy (task 13).
+- **Open (2026-12-23), blocks task 13:** Ryan accepts the latest Apple Developer Program License Agreement. The first signed
+  build for the iPhone, at c2695c3, failed on it: "PLA Update available". No signing certificate on this Mac yet. Ryan approved
+  that build, including creating the certificate and registering the app IDs, the storage group and the iPhone, and approved doing
+  task 13 before task 9.
 
 ## Contract Change Requests
 
