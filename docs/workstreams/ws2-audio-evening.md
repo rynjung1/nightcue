@@ -3,12 +3,27 @@
 For the S2 app accepted at 32f91d9. The manager runs everything on the Mac; Ryan does what is on the iPhone. About an hour in the evening.
 The iPhone is only used after ws1 is done with it for the day (D1).
 
+## 0. Before S1 is deleted: AirPods between iPhone and iPad (Ryan asked for it, 2026-12-23)
+ws1 runs this with S1 and its Start button, and gives us the result. S1 plays the same kind of sound as the study sound; S2 doesn't. AirPods in the
+ears and last used by the iPad, both devices on "Automatically". Stop S1 after each line.
+
+| | iPad | On the iPhone | What we learn |
+| --- | --- | --- | --- |
+| a | silent | Start | Where does the sound come from? Any banner, and on which device? |
+| b | plays a video | Start | The same. Does the video stop, get quieter or go on? |
+| c | starts a video while S1 plays | nothing | Do the AirPods go back? Does S1's sound move to the speaker? |
+
+The Start button needs the iPhone unlocked. **Not shown by this:** a start on a locked iPhone, and what the iPhone reports as its output before the
+AirPods have switched. Both need code of our own, before D13 is built.
+
 ## 1. Before anything is installed
 Ryan confirms:
 - [ ] The S1 app is deleted, and its Shortcuts automations too. Its start action is also offered to Siri and Spotlight.
 - [ ] The alarm for the morning is set on **another device**. Whether S2 disturbs an alarm isn't known yet.
 - [ ] Off for tonight, as they change the volume by themselves: Headphone Accommodations, Conversation Awareness, Personalized Volume.
       Mono Audio stays as it is from the check until the morning.
+- [ ] The iPad can't take the AirPods: on the **iPad**, Settings, the AirPods' name, Connect to This iPad, "When Last Connected to This iPad"
+      (under "Audio & Routing" if it isn't there), and its Bluetooth off until the morning. If it took them, S2 would be silent for the night.
 - [ ] A second phone is there to call from. A charger is at the bed.
 
 The manager checks: iCloud doesn't sync the Mac's Desktop, `git check-ignore` covers `recordings/`, at least 15 GB is free, ws0 gave the
@@ -73,7 +88,7 @@ doesn't touch the volume after the check. Real nights with cues wait for CCR-10 
 ## 5. In the morning, or the same evening if there is no night
 The files of parts 2 and 3 also hold levels and times of the room, so this part always runs, also after a cancelled night.
 
-Ryan: "End the night", then keep the app open until no red line shows. After a night, note the battery level and whether anything woke you.
+Ryan: "End the night", then keep the app open until no red line shows. Then set the iPad back: Bluetooth on, "Automatically". After a night, note the battery level and whether anything woke you.
 
 The manager, with the cable in:
 ```

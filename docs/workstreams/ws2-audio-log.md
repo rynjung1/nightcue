@@ -808,6 +808,21 @@ locked; seeing other apps' audio; permission never asked, denied and revoked. Th
 *Unknown, for the iPhone (task 3):* whether our retries change an alarm's volume or output; whether `outputVolume` reports changes on a
 locked phone. No other way to see the volume was found. Developers report that it doesn't update in the background.
 
+### Platform facts, fourth round: AirPods between iPhone and iPad (researcher, 2026-12-23)
+*From Apple:*
+- AirPods connect to "whichever device you're listening to" ([104988](https://support.apple.com/en-us/104988)). "When Last Connected to This ..."
+  stops a device from taking them by itself
+  ([AirPods guide](https://support.apple.com/guide/airpods/switch-airpods-between-apple-devices-dev228ba3df8/web)).
+- `.longFormAudio` can't be combined with mixing (header `AVAudioSession.h`). `AVAudioRoutingArbiter`, which takes part in the switching, exists
+  only on the Mac. No other way was found to ask for the AirPods from an app in the background.
+
+*Unknown, for the iPhone:* whether a mixable background sound makes them switch at all; what `currentRoute` shows before that, and how long it
+takes; what the iPhone app is told when the iPad takes them back; whether the iPad can take them at night.
+
+**What it means for D13.** If the iPhone reports its speaker until the AirPods have switched, "refuse without headphones" would refuse every start
+while the iPad has them. Possible way: activate, play digital silence, wait a short time for headphones, and only then start the sound or refuse.
+Not built on a guess: first S1's result, then a measurement with our own code (iPhone locked and unlocked, output types only).
+
 ### Platform facts, third round: study sound (researcher, 2026-12-23)
 *From Apple:*
 - When earbuds drop, iOS interrupts only Now Playing apps by itself. A mixable session isn't one
@@ -1077,8 +1092,9 @@ a tap, starts noise, and the recording has an engine of its own.
 ## Needs Ryan
 
 - **Decided by Ryan (2026-12-23): the study sound plays only through headphones** (D13).
-- **Open, before D13 is built:** which device are the earbuds connected to while Ryan studies on the iPad? If it is the iPad, the iPhone has only
-  its speaker, and with D13 the study sound would never start.
+- **Answered (2026-12-23):** Ryan's AirPods switch automatically between iPhone and iPad. Ryan asked for a test of it; see part 0 of the evening's
+  instructions. D13 is built only once it is known what the iPhone reports before they have switched.
+- **Agreed (2026-12-23):** first S1's trials, then S1 and its automations are deleted, then S2: tonight if there is time, otherwise the night after.
 - **Closed (2026-12-23):** earbuds put in while the speaker plays: can't happen with D13.
 
 - **Coming, not blocking:** listen to the nine signature sounds in `nightcue-sounds` on the Desktop, and say which ones to change.
