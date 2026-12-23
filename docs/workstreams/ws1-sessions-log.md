@@ -1,7 +1,7 @@
 # ws1-sessions log
 
 Status: Ryan approved the plan on 2026-12-23. Task 1, part A is accepted and audited. Task 1a is accepted and audited at 9365e2c.
-The spike is on Ryan's iPhone: his trials are next (task 1, part B).
+The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 
 ## Tasks
 
@@ -310,6 +310,14 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
 - **Open (2026-12-23):** the trials of task 1, part B, in the daytime. Build 2, with the fix of task 1b, is installed. Before the evening the app and its automations
   are deleted.
 - **Closed (2026-12-23):** GoodNotes is on Ryan's iPad. See D6, and the brief.
+
+- **Open (2026-12-23):** S1 is still needed; no trial has a result yet. Order, most important first: 1 and 2, 3, 10, 5, 4, 9, 6, 7, 8. All with the earbuds as Ryan
+  really uses them. If S1 is deleted before 1, 2, 3 and 4 are done, the day flow stays undecided and task 2 waits.
+- **Open (2026-12-23), reported by ws0's manager, not yet confirmed by Ryan to ws1:** the study sound plays only through headphones. Without them
+  `StudySoundPlayer.start` throws, and the session goes on without sound. Then no loop keeps the app running, the lock isn't seen, and the end counts as not
+  observed. The brief and tasks 4 to 6 change only once Ryan confirms.
+- **Open (2026-12-23):** which device the earbuds are connected to while Ryan studies on the iPad. If it is the iPad, the iPhone can't play to them, and
+  trial 10 passes only if the sound is heard in the earbuds.
 
 ## Contract Change Requests
 
