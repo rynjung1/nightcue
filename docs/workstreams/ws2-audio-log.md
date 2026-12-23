@@ -962,6 +962,20 @@ locked; seeing other apps' audio; permission never asked, denied and revoked. Th
 *Unknown, for the iPhone (task 3):* whether our retries change an alarm's volume or output; whether `outputVolume` reports changes on a
 locked phone. No other way to see the volume was found. Developers report that it doesn't update in the background.
 
+### Seen on the iPhone with S1: AirPods between iPhone and iPad (Ryan, 2026-12-23, reported by ws1)
+Automatic switching on, start with the button, so the iPhone was unlocked.
+
+| Case | Seen | What it means |
+| --- | --- | --- |
+| iPad silent, start on the iPhone | The AirPods moved to the iPhone, and the pulse was heard | A mixable background sound does make them switch. D13's wait makes sense |
+| iPad plays a video, start on the iPhone | The AirPods stayed on the iPad. The pulse was heard nowhere | D13 would have to refuse here. Not proof that the iPhone's speaker was silent: the pulse is very soft, a video was playing, and S1 has no separate row for this start. Ryan is asked to repeat it |
+| Loop plays, then a video on the iPad | The AirPods went to the iPad. "Old device gone", and S1 stopped at once | The iPhone is told, so our loop would stop too |
+
+**Open for S4:** what the iPhone reports as its output in each case and how fast (A1 to A4), the second case above all; a start on a locked iPhone; what a second
+start does afterwards. Until then `isPlaying` isn't proof that the sound is heard.
+**For Ryan's daily use:** the iPad set to "When Last Connected to This iPad" should keep it from taking the AirPods by itself (fourth round below). Not tried yet; S4 tries A2 and
+A4 once more with it.
+
 ### Platform facts, fifth round: lowering other apps' music (researcher, 2026-12-23)
 *From Apple:*
 - "Ducking begins when you activate your app's audio session and ends when you deactivate the session", and it isn't meant for "more than a few
