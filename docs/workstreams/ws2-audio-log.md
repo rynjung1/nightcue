@@ -689,6 +689,18 @@ a night with S2.
 
 **Main risk.** A new engine sounds on the speaker, or after the run is over.
 
+### Task 7d: what ws0 asks for (2026-12-23; the full spec follows after the S4 session)
+Merge main only once ws0 says that CCR-11 and CCR-13 are in it. In that same merge, because NightcueAudio and its tests don't compile otherwise:
+- The player gets `isPlaying`; our `StudySoundRig` gets `unplugHeadphones()` and `switchHeadphones()`.
+- A new rig has headphones connected. Our pretend hardware starts on the speaker, where `start` now has to throw.
+
+Rules for the player:
+- `start` returns only once the loop is really playing, so that `isPlaying` is true at once.
+- If `start` throws, nothing plays, also no loop from before.
+
+Tests of our own, as the shared suite can't check them: level and fade after a switch of headphones; nothing from the speaker; a hearing check or a night
+ends the wait for headphones; `isPlaying` after a call, a services reset, and an engine that stops without a notice.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
