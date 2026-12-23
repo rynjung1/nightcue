@@ -286,10 +286,11 @@ struct NightTests {
         // A write that hangs.
         let release = DispatchSemaphore(value: 0)
         file.queue.async { release.wait() }
+        // Lets go by itself, so that a stop that waits for the disk fails here instead of hanging.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1) { release.signal() }
         let took = ContinuousClock().measure { phone.onChange?(.interruptionBegan) }
         #expect(!phone.isNoisePlaying)
         #expect(took < .milliseconds(50))
-        release.signal()
 
         // Nothing is lost once the disk works again.
         file.queue.sync {}

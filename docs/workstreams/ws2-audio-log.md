@@ -86,6 +86,40 @@ only if it exists), `S2NightAudio/` with `NightController`, `AudioSystem` (the o
 the night would have no noise. After an interruption iOS may suspend the app, so no retry runs until it wakes; a background task gives
 about 30 s. Both need the iPhone (task 3).
 
+#### Report (implementer, 2026-12-23)
+
+*Files.* `Spikes/S2-night-audio/`: the project and shared scheme, 8 files in `S2NightAudio/`, 3 in `S2NightAudioTests/`.
+
+*Ran, on NC-ws2 (Debug):*
+- The Verify command: 23 tests in 2 suites passed, no compiler warnings. The 18 named tests are among them.
+- 20 planted faults, at least one for each named test, in copies outside the repo: the named test failed each time. The last one, a stop
+  that waits for the disk, first hung the test. The test now fails after 1 s instead, and was run again with that fault.
+- The real audio code for 11 s, noise at -60 dBFS, with notifications posted by the test (interruption began and ended, media reset):
+  noise and levels started; the noise went off at the interruption and stayed off; levels came back after both. No configuration change
+  came from our own start. Not committed, because it needs microphone permission.
+- `scripts/check-privacy.sh`: no violations. `swift format lint --strict --recursive Spikes`: clean. No team ID in `Spikes/`.
+- Two bugs found and fixed on the way: a microphone that took over 1 s to deliver was not noticed (now `aSlowMicrophoneIsNoticed`), and
+  the mixer changed the level of one-channel noise in one of the two sample rates (now two equal channels).
+
+*Choices.*
+- After the permission question a second tap on Start is needed, so that a night always starts from a tap.
+- Noise and recording stop at once at the end of the night, without a fade.
+- If the backup exclusion can't be set, nothing is written and the screen says so.
+
+*Not run or not verifiable here:*
+- Release build, and tapping through the screen, including the real permission question.
+- Everything on the iPhone: locked, with real calls, alarms, earbuds, battery state and Low Power Mode, and the 50 ms on real hardware
+  (measured on rendered audio only). The two engines side by side ran only on the simulator.
+- Killing the app: tests show levels reach the disk after 5 s without an end, but no process was killed.
+
+*Known gaps.*
+- During a long interruption iOS may suspend the app. Then neither the retry (every 5 s) nor the 12-hour limit runs until it wakes. A
+  background task asks for more time, but not for the whole call. For task 3.
+- A microphone rate where 100 ms isn't a whole number of frames (such as 11,025 Hz) counts as no microphone: tried again, never used.
+- Night edge cases: 1, 3, 4, 7 and 8 need the iPhone for their real behaviour. 2: another app that takes the audio arrives as an
+  interruption; one that only mixes isn't noticed (task 2). 5, 6: the file ends without an end line and nothing starts by itself. 9: times are
+  seconds since 1970 and lengths use a clock that doesn't jump. 10: nothing is dropped, and writing is tried again. 11, 12: not in S2.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
