@@ -2,9 +2,9 @@ import SwiftUI
 
 @main
 struct S2NightAudioApp: App {
-    static let controller = NightController(
-        hardware: AudioSystem(),
-        folder: .applicationSupportDirectory.appending(path: "Nights", directoryHint: .isDirectory))
+    static let folder = URL.applicationSupportDirectory.appending(
+        path: "Nights", directoryHint: .isDirectory)
+    static let controller = NightController(hardware: AudioSystem(), folder: folder)
 
     var body: some Scene {
         WindowGroup {

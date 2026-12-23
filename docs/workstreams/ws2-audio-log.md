@@ -725,6 +725,24 @@ morning, so don't read all of it each time. Second risk: the screen reports a ni
 
 **Then with Ryan:** one start of two minutes with the phone locked, and the file is read. Only after that the evening test again, with the files read after its first round.
 
+#### Report for task 3b (implementer, 2026-12-23)
+1. *Saved line.* `NightReader` (new) reads the file back once a second, on a queue of its own, and only what is new since the last look. Only whole
+   rows count. The age is that of the last row on disk; if the clock is set back, at least the time since the file last changed. Red from 15 s on,
+   also without a file. As rows are written every 5 s, an age of 0 to about 6 s is normal. Without levels from the microphone it turns red too.
+   Without a night: the number of night files that aren't empty, or "unknown" if the folder can't be read.
+2. *After a check* the screen says in orange, right under the result: "No night runs yet. "Start the night" below begins it." It stays until a night
+   or a new check starts. The button is called "Start the night".
+3. *The app's real folder:* a start leaves a file there, and the line follows a row that the test adds to the file by hand. Only its own file is
+   removed; after the tests the app showed 0 nights.
+4. Noise, tones, limits and file format are unchanged. New during a night: one small read a second, also while the iPhone is locked.
+
+- NC-ws2: 86 of 86 tests passed, twice, no warnings. That count includes `filesHaveTheDefaultProtection`, which only runs on an iPhone. Release build
+  for the simulator without warnings.
+- On the Mac: the 74 tests that need no phone passed. 13 planted faults, all caught; one got through at first, and a stricter test shows it now.
+- Lint, privacy and import checks: clean. Build files deleted, NC-ws2 off.
+- Seen on NC-ws2: only the first screen. **Not seen, only tested through their texts:** the screen after a check and during a night, and the red.
+- **Not run:** anything on the iPhone.
+
 ### Task 7c3: S4, the music briefly lowered
 
 **Goal.** Ryan can compare D14's two ways on one evening, and we know whether iOS lowers music only briefly on a locked phone.

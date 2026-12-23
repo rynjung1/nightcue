@@ -13,8 +13,10 @@ struct NightScreen: View {
                     controller.outputTypes.isEmpty
                         ? "None" : controller.outputTypes.joined(separator: ", "))
             }
+            if !controller.isRunning { saved }
             if controller.isRunning {
                 Section("Tonight") {
+                    saved
                     LabeledContent("Noise", value: noise)
                     LabeledContent("Tones played", value: "\(controller.tonesPlayed)")
                     LabeledContent("Microphone", value: controller.isRecording ? "On" : "No levels")
@@ -31,6 +33,9 @@ struct NightScreen: View {
                     if let result = controller.checkResult {
                         Text("Heard at \(Int(result.level.rounded())) dBFS")
                     }
+                    if let nextStep = controller.nextStep {
+                        Text(nextStep).font(.headline).foregroundStyle(.orange)
+                    }
                     Button(controller.checkResult == nil ? "Start the check" : "Check again") {
                         Task { await controller.startCheck() }
                     }
@@ -42,7 +47,7 @@ struct NightScreen: View {
                 Section("Tones, 10 minutes long") {
                     DatePicker("From", selection: $toneTime, displayedComponents: .hourAndMinute)
                 }
-                Button("Start") { start() }
+                Button(NightController.startTitle) { start() }
                     .disabled(controller.checkResult == nil)
             }
             if let message = controller.message { Text(message) }
@@ -54,6 +59,10 @@ struct NightScreen: View {
                 Text("Tonight's file can't be written. Trying again.").foregroundStyle(.red)
             }
         }
+    }
+
+    private var saved: some View {
+        Text(controller.saved.text).foregroundStyle(controller.saved.isWarning ? .red : .primary)
     }
 
     private func start() {

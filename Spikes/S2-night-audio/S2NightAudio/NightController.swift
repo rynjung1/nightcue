@@ -137,6 +137,16 @@ final class NightController {
 
     enum NoiseState: Equatable { case off, playing, silenced(cause: String) }
 
+    /// What is on disk, as the screen shows it.
+    struct SavedLine: Equatable {
+        var text: String
+        var isWarning = false
+    }
+    /// Nothing new on disk for this long is a warning.
+    static let longestSavingGap = 15.0
+    /// The button that begins a night.
+    static let startTitle = "Start the night"
+
     /// Whether a night runs.
     private(set) var isRunning = false
     private(set) var isChecking = false
@@ -153,7 +163,19 @@ final class NightController {
     private(set) var outputTypes: [String] = []
     /// Why the last start did nothing, or how the check or the night ended.
     private(set) var message: String?
+    private(set) var saved = SavedLine(text: "")
+    /// After a completed check, which is easily taken for the start of the night.
+    var nextStep: String? {
+        guard !isRunning, !isChecking, checkResult != nil else { return nil }
+        return "No night runs yet. \"\(Self.startTitle)\" below begins it."
+    }
 
+    @ObservationIgnored private let reader: NightReader
+    @ObservationIgnored private var isLooking = false
+    @ObservationIgnored private var savedRows = SavedRows()
+    /// When the rows on disk last changed, on the clock that never jumps.
+    @ObservationIgnored private var rowsChangedAt = 0.0
+    @ObservationIgnored private var nightsOnDisk: Int?
     @ObservationIgnored private(set) var file: NightFile?
     @ObservationIgnored private let hardware: any NightHardware
     @ObservationIgnored private let folder: URL
@@ -194,12 +216,15 @@ final class NightController {
     ) {
         self.hardware = hardware
         self.folder = folder
+        reader = NightReader(folder: folder)
         self.flushInterval = flushInterval
         self.now = now
         self.calendar = calendar
         self.uptime = uptime
         showOutputs()
         hardware.onChange = { [weak self] change in self?.handle(change) }
+        showSaved()
+        lookAtDisk()
     }
 
     // MARK: Taps
@@ -391,6 +416,9 @@ final class NightController {
         noise = .playing
         message = nil
         writingFails = false
+        savedRows = SavedRows()
+        rowsChangedAt = startedAt
+        showSaved()
         let levels = String(
             format: "noise=%.1f check=%.1f tone=%.1f volume=%.2f check-volume=%.2f",
             locale: Self.plain, level.dBFS, check.level, tone.dBFS, lastVolume, terms.volume)
@@ -402,6 +430,7 @@ final class NightController {
         logPowerIfDue()
         // They may have changed while the audio started.
         askThePhone()
+        lookAtDisk()
     }
 
     private func end(cause: String) {
@@ -422,10 +451,15 @@ final class NightController {
             DispatchQueue.main.async { self?.nightSaved() }
         }
         file = nil
+        nightsOnDisk = nil
+        showSaved()
+        lookAtDisk()
     }
 
-    /// Called every second while the app runs. Does nothing outside a check or a night.
+    /// Called every second while the app runs. Outside a check or a night it only looks at the disk.
     func tick() {
+        showSaved()
+        lookAtDisk()
         if isChecking {
             if let problem = checkProblem() {
                 endCheck(message: problem)
@@ -658,6 +692,57 @@ final class NightController {
     private func nightSaved() {
         unsavedNights -= 1
         updateAwake()
+        lookAtDisk()
+    }
+
+    // MARK: What is on disk
+
+    /// One look at a time, so that a slow disk can't pile them up.
+    func lookAtDisk() {
+        guard !isLooking else { return }
+        isLooking = true
+        reader.look(at: isRunning ? file?.url : nil) { [weak self, nightNumber] found in
+            DispatchQueue.main.async { self?.show(found, night: nightNumber) }
+        }
+    }
+
+    private func show(_ found: NightReader.Found, night: Int) {
+        isLooking = false
+        switch found {
+        case .rows(let rows) where isRunning && night == nightNumber:
+            if rows != savedRows { rowsChangedAt = uptime() }
+            savedRows = rows
+        case .nights(let count) where !isRunning:
+            nightsOnDisk = count
+        default:
+            // A night began or ended meanwhile.
+            lookAtDisk()
+        }
+        showSaved()
+    }
+
+    private func showSaved() {
+        let line = isRunning ? tonightLine : SavedLine(text: nightsText)
+        if saved != line { saved = line }
+    }
+
+    private var nightsText: String {
+        "Nights saved on this iPhone: \(nightsOnDisk.map(String.init) ?? "unknown")"
+    }
+
+    /// The age is that of the last row on disk. If the clock on the wall was set back, it is at least the
+    /// time since the last change.
+    private var tonightLine: SavedLine {
+        let unchanged = uptime() - rowsChangedAt
+        guard let last = savedRows.last else {
+            return SavedLine(
+                text: "Saved: \(savedRows.count) rows",
+                isWarning: unchanged >= Self.longestSavingGap)
+        }
+        let age = max(unchanged, now().timeIntervalSince(last))
+        return SavedLine(
+            text: "Saved: \(savedRows.count) rows, last one \(Int(age)) s ago",
+            isWarning: age >= Self.longestSavingGap)
     }
 }
 
