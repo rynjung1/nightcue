@@ -1045,6 +1045,34 @@ and `ConformanceSuiteTests.swift`.
 - Timing tests fail on a slower machine. I report the run and don't change the limits.
 - `-warnings-as-errors` breaks on something that only warns on GitHub's machine.
 
+**Report (implementer), code at 854dc57**
+
+On this Mac: `swift test` for Shared with warnings as errors 90/90, exit 0; `test_task7_ci.py` 8/8; strict lint exit 0;
+`check-imports.sh` 22 files, exit 0. The other checks ran on GitHub only.
+
+On GitHub, all on commit d5e2345, [run 51171023777](https://github.com/rynjung1/nightcue/actions/runs/51171023777):
+
+| Job | Passed in attempts | Took | Contents, from the logs |
+| --- | --- | --- | --- |
+| Shared package and scripts | 2, 4, 9 | under 2 min | 90 tests; scripts 4/4 and 8/8; lint; imports |
+| Features package and app | 3, 11, 13 | 8 to 9 min | Features 8 tests; app 2; scripts 15/15 and 8/8 |
+
+- **Each job passed three times, but no attempt ran both jobs fresh and passed.** Attempts 11 and 13 are green overall, with the
+  Shared result carried over from attempt 9, because I then reran only the other job.
+- No job that started has failed. In the other attempts GitHub cancelled at least one job after 15 minutes in the queue: "The
+  job was not acquired by Runner of type hosted even after multiple attempts". Its note says macOS arm64 machines are short.
+- The timing tests held: the Shared tests took 41.5 s in attempt 9, against 39.5 s here.
+
+**CI can fail:** [run 51170802482](https://github.com/rynjung1/nightcue/actions/runs/51170802482), on draft pull request 2. It
+failed at "Package layout and tools" with "NightcueAudio may not import NightcueSessions". That pull request is closed and
+its branch deleted. The branch also held a Features test that fails on purpose, but the job stopped before reaching it, and
+its Shared job never got a machine. So a failing test on GitHub has not been shown.
+
+**Known gaps**
+1. While GitHub is short of machines, a red run can mean "never started". Such a job has no steps. Rerun it with
+   `gh run rerun <run> --failed`.
+2. A newer push to a pull request cancels the older run, also when it changes only a log.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
