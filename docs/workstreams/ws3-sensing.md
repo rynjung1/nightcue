@@ -18,9 +18,7 @@ Simulator: `NC-ws3`
 ## Delivers
 1. **Spike S3 (uses S2's recordings or its own throwaway recorder).** Three nights of mic RMS levels
    with pink noise playing, plus Health sleep stages from Ryan's tracker if he wears one. Can
-   rustling/turning over be separated from steady noise? Output: a recommended stirring threshold,
-   and synthetic nights in `Fixtures/nights/` for ws4's replay simulator. Replay reads `SleepEstimate`s and `AudioEvent`s, never microphone
-   levels, so make them by running synthetic levels through your `PhoneSleepSource`. The format is ws4's `RecordedNight`.
+   rustling/turning over be separated from steady noise? Output: a recommended stirring threshold.
    On the phone, recorded levels lie in a folder with `isExcludedFromBackup` set. Copy them by cable to `Fixtures/private/`, then
    delete them from the phone. A recorder of your own keeps every limit and rule in ws2's brief for
    spike S2 and recorded nights, is signed the same way, and plays no cue.
@@ -43,6 +41,8 @@ Simulator: `NC-ws3`
    wait for a notification. What iOS reports is whether protected data is available: it needs a passcode, and comes some seconds after
    the lock (ws1's research).
    A gap counts as a stall too: more than 10 s between two `sample.time` values, as after a call: the calm period starts again.
+   Then make synthetic nights in `Fixtures/nights/` for ws4's replay: run synthetic levels through this source, and write its estimates, some
+   audio events and a made-up plan as JSON, in the form that ws4's log gives (task 5). Don't import NightcuePolicy; ws4 tests that it can read them.
 5. **Optional, do last: HealthKitSleepHistory: SleepHistoryProvider.** Ryan has no sleep tracker, so this only matters if he adds one later (for example an under-mattress sensor that syncs to Health). Reads sleep analysis samples (core, deep, REM,
    awake) for a time range; handles no tracker, denied permission, and overlapping sources.
 6. **Optional, personal build only:** a watch heart-rate/motion source. Not for the first milestone.

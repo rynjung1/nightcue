@@ -43,7 +43,9 @@ Simulator: `NC-ws1`
      - One only reads and changes nothing, so opening a screen never ends a session. It takes `from` and `to` from ws0 (the study day is
        04:00 to 04:00 local time, a report is a week) and returns the usable sessions, those whose end needs confirming, and the running
        one. Usable means ended, with an end that was observed or confirmed, at least 5 minutes. A guessed subject counts too: this isn't
-       `subjectConfirmed`. ws5's screens get this through the app shell. Test it with a session whose loop stopped unseen.
+       `subjectConfirmed`. ws5's screens get this through the app shell.
+     - A session without an end counts as running only if its loop is playing, or if it is silent or on paper, and then only up to 2 hours.
+       Otherwise it is returned as one whose end needs confirming, whatever `from` is. Test it with a session whose loop stopped unseen.
 4. **App Intents:** `StartStudySession(app:)` (AudioPlaybackIntent; starts the study loop via
    `StudySoundPlayer`), `StopStudySession`, `ConfirmSubject(session:subject:)`. They run without
    opening the app.
@@ -53,7 +55,7 @@ Simulator: `NC-ws1`
    (opened → Start, closed → Stop, Run Immediately), as data the onboarding screen can show.
 
 ## Privacy
-- Notification text never names a subject. Widgets, Live Activities and controls show no subject names by default, also not in accessibility labels
+- No part of a notification names a subject: title, text or button titles. Widgets, Live Activities and controls show no subject names by default, also not in accessibility labels
   or button titles that can be read while the phone is locked. ws5 has the setting that turns names on, off by default.
 - **Never a subject name where CarPlay can show it, also with names turned on:** not in `systemSmall` widgets, nor in a Live Activity's `.small`
   or compact views or its alert text. A Live Activity supplies a `.small` view without the name. Notifications have no `.allowInCarPlay`,
@@ -82,7 +84,8 @@ Simulator: `NC-ws1`
   `completeUntilFirstUserAuthentication`, and a save works while the phone is locked. The simulator can't show this: see the
   probe in `Tests/AppAcceptanceTests/`. Opening the store before the first unlock fails without a crash or lost data.
 - A test of your own: a widget entry made for an unusual subject name doesn't contain that name while the setting is off, also
-  when it was on before.
+  when it was on before. With the setting on, no `systemSmall` entry, `.small` or compact view of a Live Activity, alert or part of a
+  notification contains it.
 - Conformance suites for the four stores pass against the SwiftData implementation.
 - Every session rule above has a test with FakeClock, including the edge at exactly 2 and 5 minutes.
 - Intents can be invoked in tests with injected fakes and produce the expected store changes and

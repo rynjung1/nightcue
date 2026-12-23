@@ -46,8 +46,8 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
    - Only nights with at least one cue count as history, for the adaptation night and for alternating the control.
 3. **Optional, do last: NightTuner.** Only useful once a tracker provides Health stages (Ryan has none). From past NightSummaries with Health stages, suggest the next window offset
    (shift toward when deep sleep actually happened relative to onset). Bounded change per night.
-4. **ReplaySimulator + `Tools/replay` CLI:** feed a recorded night (MicLevelSample/SleepEstimate
-   JSON + Health stages) through CueController and print: cues, stops, and the share of cues that
+4. **ReplaySimulator + `Tools/replay` CLI:** feed a recorded night (SleepEstimate and AudioEvent
+   JSON + Health stages, never microphone levels) through CueController and print: cues, stops, and the share of cues that
    landed in Health-deep sleep.
 
 ## Acceptance criteria (property tests over thousands of generated estimate streams)

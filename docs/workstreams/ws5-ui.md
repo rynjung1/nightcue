@@ -30,7 +30,8 @@ script enforces it.
    `.notRunning`: offer to try again, perhaps with the volume up) → lights-out screen (dark,
    minimal, shows tonight's plan in one line, End Night button).
 5. **Morning report** with Swift Charts: minutes per subject this week; which nights each subject
-   was cued (a studied subject in neither `cued` nor `uncuedControl` shares the control's sound: show it as not cued, not as not studied);
+   was cued, taken from the cues that played, not from the plan (a studied subject that is in neither `cued` nor `uncuedControl` shows as
+   not cued, without a reason, and never as not studied);
    cues delivered and stops; share of cues in Health-deep sleep, or "unverified" if no
    tracker data; a quick self-check entry (practice-problem score per subject) for cued vs uncued,
    saved through `SelfCheckStore` as a 0 to 1 share correct, dated to the start of the local day.
@@ -41,7 +42,7 @@ script enforces it.
    that ended unexpectedly ("Nightcue stopped during the night", without a time: the summary has none; the sign is that the last stop isn't `.userEnded` and the app shell says no night is running); more than 8 subjects, so that two share a sound. The Start Night
    screen asks not to change the volume after the hearing check, and to plug in the phone.
    The lights-out screen asks to lock the phone, as there are no cues while it is unlocked, says that this needs a passcode, and never keeps the display on. If a night had
-   no cues because the phone was never seen to lock, the report says so; the app shell tells it.
+   no cues because the phone was never seen to lock, the report says so, but only if the app shell says "no", not "unknown".
    Before the check it asks to stop other sound, such as music on a sleep timer.
    If `heard()` throws, name all the causes: nobody tapped, a call, a change of output, or other sound. Don't only suggest more volume.
    The app shell says whether the microphone is allowed, before the hearing check: the audio contract has no error for it.
@@ -49,7 +50,7 @@ script enforces it.
 ## From the app shell, through initializers
 - Actions to start and end a night (source, ceiling, noise level), and to start and stop a study session.
 - The usable sessions of a range, those whose end needs confirming, the running one, and an action to confirm an end.
-- Whether the phone was seen to lock during the last night.
+- Whether the phone was seen to lock during the last night: yes, no or unknown.
 - The list of signature IDs, and ws1's Shortcuts setup content.
 - The pink noise level is chosen here. No contract can play a preview yet, so ws0 brings that to Ryan. The level starts at -50 dBFS and goes up to -30 at most. Ryan can change both.
 
@@ -65,7 +66,7 @@ protection: it would also change files that the extension makes (Apple's text on
 ## Acceptance criteria
 - Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying
   who handles it.
-- A test with an unusual subject name proves that no notification text contains it, with the setting off and on.
+- A test with an unusual subject name proves that no part of a notification contains it (title, text, button titles), with the setting off and on.
 - Previews for every screen in light and dark mode with fake data.
 - UI test: complete the Start Night flow with fakes; the hearing-check level reaches the injected
   start-night action as the ceiling. The UI never calls `beginNight` itself: ws0's coordinator does.

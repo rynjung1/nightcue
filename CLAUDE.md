@@ -54,7 +54,8 @@ Tools/replay/                 replay CLI for logged nights          (owner: ws4)
     tab, which writes it into the project file. `scripts/check-privacy.sh` checks this in CI, and before each push once
     `scripts/ws.sh` has run. That check runs from the main folder: keep it on an up-to-date main.
 11. Nothing that can be seen or heard on a locked phone names a subject by default: widgets, Live Activities, controls,
-    notifications, Now Playing, and App Intent dialogs, results and suggestions (Siri, Spotlight).
+    notifications, Now Playing, and App Intent dialogs, results and suggestions (Siri, Spotlight). No part of a notification, and nothing that CarPlay can show, ever
+    names one, also with names turned on.
 
 ## Verify (WS0 makes these exact; run in this order)
 ```

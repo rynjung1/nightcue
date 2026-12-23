@@ -1925,6 +1925,11 @@ one-off pushes were all refused again. CI on this commit had not run when this w
   40 zeros of a deletion; `_printChanges` and `.print()`.
 - After the merge: update the main folder, start a workstream with `ws.sh`, then look once at `git config core.hooksPath`.
 
+### Audit of the brief corrections at c72397a (2026-12-23)
+0 critical, 0 high, 1 medium, 8 low, all repaired in the texts: what the record of two sleeps in one study day holds (medium); button titles of
+notifications; rule 11 and a test for CarPlay; `.userEnded` with a silent microphone; two stop reasons in one estimate; no false reason for
+"not cued"; ws3 makes its nights with task 4, without importing NightcuePolicy; a session that nobody ended; where "seen to lock" is kept.
+
 ### Task 21: a test that a slow machine can break
 **Why.** CI on pull request 7 failed in ws0's `aRisingCheckStopsAtItsTopAndEndsByItself` (run 51357273320, attempt 6). It sleeps 200 ms and
 expects a check that ends by itself after 5.1 s to be still going; the machine stalled for about 7 s. It can fail any pull request.
