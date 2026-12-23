@@ -9,8 +9,8 @@ iPhone is used only overnight (D1).
 | --- | --- | --- |
 | 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, the noise stops on an output change or interruption | **accepted** 2026-12-23, at 63bd4bd |
 | 1b | S2 app: fixes from the audit of task 1 | **accepted** 2026-12-23, at 63bd4bd; audited |
-| 2 | S2 app, part 2: hearing check, and a noise limit that holds if iOS folds the channels into one | handed out 2026-12-23 |
-| 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | to do |
+| 2 | S2 app, part 2: hearing check, and a noise limit that holds if iOS folds the channels into one | **accepted** 2026-12-23, at f24e793; audited |
+| 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | handed out 2026-12-23 |
 | 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | to do |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | to do |
@@ -295,6 +295,43 @@ targets: all caught by the test they were meant for, at least one for each of th
 
 What is not covered is unchanged from part 1.
 
+### Task 2b: S2 app, part 3, the test tone and the volume watch
+
+**Goal.** At a set time, 1 a.m. by default, a tone plays every 10 s for 10 minutes, never louder than Ryan's check. A louder volume silences
+everything for the night. After this the app is ready for the evening session. Simulator only.
+
+**Acceptance criteria**
+1. *The tone's limit counts the sum of the channels,* as D6 does for the noise. In the check the sum of all channels never passes -20 dBFS.
+   A tone's level means that sum, in the check and at night.
+2. *The check's level is never above what was heard.* The delay is `outputLatency` plus `ioBufferDuration`. A test on the real `AudioSystem`
+   with a made-up delay shows that it is used.
+3. *Night tones.* The same waveform at a steady level, 2 s long with its fades, one every 10 s, at most 60 a night, never two at once.
+4. *Their level.* On the built-in speaker the check's level; on every other output 6 dB below it, because one earbud may fall out and iOS may
+   then put both channels into the other. Never above the check's level, whatever is asked for.
+5. *Their time.* Chosen on the screen, 01:00 by default, and turned into one moment at the start: the next time the clock shows it. It is at
+   least 1 minute and at most 11 hours ahead, otherwise nothing starts. Later changes of clock or time zone don't move it. A tone that is
+   more than 1 s late is left out, never made up for. No tone plays more than 10 minutes after the first one was due.
+6. *Volume watch.* During a night the volume is watched by event and asked for every second. Above the check's volume, the noise and the tones
+   are silent within 50 ms of the app learning it, and for the rest of the night. A volume at or below the check's stops nothing.
+7. *Mono Audio.* If this setting differs from the check's, a check is cancelled, a night doesn't start, and a running night goes silent
+   as in 6. Watched by notification and asked for every second.
+8. *One stop for all.* Everything that silences the noise for the night also stops a sounding tone and all later ones, without waiting for
+   the main thread. No tone plays while no microphone levels arrive; that alone doesn't stop later tones.
+9. *The file* also holds: each tone's start and level; volume changes, and whether they came by event or by asking; another app's audio
+   starting and stopping; and for every route notification its reason, and the port types before and after. No names or UIDs. This
+   changes `sameOutputNotificationChangesNothing`: such a notice now leaves a line, and nothing else.
+10. Tasks 1, 1b and 2 still hold; privacy check and lint clean.
+
+**Acceptance tests** (D2; each must fail if its rule is broken): `foldedToneStaysUnderTheLimit`, `theRealDelayIsSubtracted`,
+`nightTonesAreShortAndSpaced` (rendered audio), `nightToneNeverPassesTheCheck` (speaker and earbuds), `toneTimeIsTheNextOne` (also on both
+nights when the clocks change), `badToneTimesStartNothing`, `lateTonesAreLeftOut`, `louderVolumeSilencesForTheNight` (by event and by
+asking), `quieterVolumeStopsNothing`, `monoAudioChangeSilences` (check, start and night), `everyStopAlsoStopsTheTones` (each cause,
+sounding and waiting, main thread blocked), `noToneWithoutLevels`, `fileHoldsTonesVolumeAndRoutes`.
+
+**Out of scope.** Any iPhone run. The instructions for the evening (manager, task 3).
+
+**Main risk.** A tone that was already scheduled still plays after a stop.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
@@ -319,6 +356,9 @@ What is not covered is unchanged from part 1.
 - **D7. Every S2 night needs a hearing check, and a louder volume than at the check stops both the noise and the tone.** Rejected: nights with
   noise only and no check, a second path through the start.
 - **D8. Part 2 of S2 is split** into the check (2) and the tone with the volume watch (2b), so that each passes in one or two rounds.
+
+- **D9. On outputs other than the built-in speaker, night tones stay 6 dB below the check.** The app can't see that one earbud fell out. Rejected:
+  measuring first in task 3, because the first night would then run without the margin.
 
 ### Platform facts (researcher, 2026-12-23)
 *From Apple's documentation:*
@@ -356,6 +396,24 @@ locked; seeing other apps' audio; permission never asked, denied and revoked. Th
 locked phone. No other way to see the volume was found. Developers report that it doesn't update in the background.
 
 ## Reviews
+
+### Task 2 at f24e793: ACCEPTED (2026-12-23)
+**Evidence.** Verifier at b8d664b: 57 tests passed, 0 failed, 1 skipped (file protection), no Swift compiler warnings; privacy, imports and
+lint clean. Only the log changed since. Reviewer, fresh: PASS. All changed files are in owned paths. The implementer reports 17 of 17
+planted faults caught, two after a rewrite. The manager's own check was the main risk, a wrong level: any error goes to the quiet side,
+except the small one in finding 2.
+
+**Audit at b8d664b:** 0 critical, 0 high, 1 medium, 1 low.
+
+| # | Severity | Finding | What was done |
+| --- | --- | --- | --- |
+| 1 | medium | The tone's limit doesn't hold if iOS folds the channels, or if one earbud falls out | Task 2b, criteria 1, 4 and 7, D9 |
+| 2 | low | The level can be up to about 0.3 dB too high: the buffer's own time isn't subtracted | Task 2b, criterion 2, with the test the reviewer missed |
+
+**No S2 night before 2b is accepted:** nothing watches the volume during a night yet (manager).
+
+**For the iPhone (task 3, manager):** the real delay with earbuds; whether the volume is up to date after a change in another app; whether
+activating the session posts a volume or route change that cancels a check for no reason; whether `isOtherAudioPlaying` sees every app.
 
 ### Task 1b at 63bd4bd: ACCEPTED, with task 1 (2026-12-23)
 **Evidence.** Verifier: 36 tests passed, 0 failed, 1 skipped, no Swift compiler warnings; privacy, imports and lint clean. Reviewer, fresh:
