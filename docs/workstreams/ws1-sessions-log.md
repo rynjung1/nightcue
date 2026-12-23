@@ -13,13 +13,14 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | accepted at 37c05fc |
 | 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee and audited |
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
-| 2b | Store, part 2: StudySessionStore, and the small findings of the audit of task 3 | spec written, not handed out; waits for CCR-12 in main |
+| 3b | Store: old change history goes at opening; what is logged when two saves collide | handed out 2026-12-23 |
+| 2b | Store, part 2: StudySessionStore | spec written, not handed out; waits for CCR-12 in main |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
 | 5 | Session tracker: starts, stops, resumes and ends sessions on lock, with store, player and clock injected | proposed |
 | 6 | App Intents: start, stop, confirm subject | proposed |
 | 7 | Widget and Control Center control, without subject names | proposed |
-| 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | handed out 2026-12-23, before 2b to 7, which wait |
+| 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6 |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9 | Checks of the real store on Ryan's iPhone, then the pull request to main | proposed; needs ws0's app target |
 
@@ -539,6 +540,23 @@ files: the brief asks that only of deleting everything.
   that check to 2b.
 - **Known gaps:** a night that can't be decoded makes `nights(last:)` throw for all of them (D11).
 
+### Task 3b: the store stays small, and what a collision logs (handed out 2026-12-23)
+
+Split off from task 2b, because it doesn't need CCR-12. From the audit of task 3, findings 1 to 4.
+**Goal.** A year of nights doesn't fill the store with old changes, and it is known whether a date or an id can reach the system log.
+**Acceptance criteria**
+1. Each opening deletes the change history from before it, once. If that fails, the store opens all the same and nothing saved is lost. It sets no mark: `wasCleanUpDueAtOpening` stays false.
+2. Measured on the simulator with 10 nights of 400 saves each, with and without the trimming: size of the files, time of the next opening, time of a `deleteAll()`. The trimming holds up that opening
+   by at most a second. If it takes longer, the report proposes another way. A year is given by calculation and named as such. The measuring code isn't part of the test run.
+3. D10: what Core Data logs of the night's date, the score's date and the subject id when two saves of such a row collide, with the exact form redacted to "value" or "length only". If a value is
+   logged: stop and report before changing a model, as the queries need these fields. Made-up values only. The check may end the test process, so it isn't part of the test run either.
+4. Comments: at `wasCleanUpDueAtOpening`, that it covers one `deleteAll()` only, and that "delete everything" needs `erase` or a mark of the caller's; at `erase`, never to move the folder while it is open.
+
+**Tests.** `StoreSizeAcceptanceTests`, 1 test. It was run on 270c266 and fails there for the right reason: the old changes are still in the file after opening again.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Sessions; making the file smaller at each opening (free pages are used again).
+**Main risk.** Trimming that loses a saved row, or that hides an unfinished clean-up.
+
 ### Task 2b: study sessions in the store (spec, not handed out: waits for CCR-12 in main)
 
 **Goal.** Sessions are kept with everything the rules of task 4 need, and the store stays small over a year of nights.
@@ -549,11 +567,7 @@ files: the brief asks that only of deleting everything.
 3. `StoreError.notFound` and `.endBeforeStart` reach the caller as they are, not as a `NightcueStoresError`. An end that isn't a number is refused as `endBeforeStart`, and changes nothing.
 4. The new model is in the one list, without text fields: app and mode only inside the block of data. `deleteAll()` leaves nothing of the sessions in any file, their subject ids included, and keeps the
    other three kinds. `erase` removes them too. A store made with today's three models opens and takes sessions. A record in today's format is read from fixed bytes (D11).
-5. D10: see what Core Data logs of a date and a UUID in fields of their own when two saves collide, for this model, the nights and the scores. If it logs them, say so, and move them into the
-   block of data where no query needs them. The check may end the test process, so it isn't part of the test run.
-6. Change history older than the opening is deleted once per opening, without holding up the opening by more than a second, and never fails it. Measured with 10 nights of 400 saves each:
-   the size of the files and the time of a `deleteAll()`, with and without. The report gives a year by calculation, and says so.
-7. Comments: at `wasCleanUpDueAtOpening`, that it covers one `deleteAll()` only, and that "delete everything" needs `erase` or a mark of the caller's; at `erase`, never to move the folder while it is open.
+5. The new model follows the result of task 3b for dates and ids in fields of their own.
 
 **Tests.** `SessionStoreAcceptanceTests`, written when CCR-12 is in main: before that they don't compile and would stop every other acceptance test.
 **May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
@@ -774,10 +788,17 @@ Night edge cases: 6 and 10 are handled for subjects as far as a simulator can sh
 
 | # | Severity | Finding | What is done |
 | --- | --- | --- | --- |
-| 1 | low | "Delete everything" made of several `deleteAll()` calls, cut short between two kinds, leaves no trace | Told ws0, for its task 15: use `erase(folder:)`, whose mark covers all kinds, or a mark of its own. ws1 says so in the comment of `wasCleanUpDueAtOpening`, task 2b |
-| 2 | low, not proven | Dates and ids in fields of their own may reach the system log when two saves collide | ws1, task 2b, as in D10 |
-| 3 | low | SwiftData's change history is never trimmed, and a night may be saved once a minute | ws1, task 2b: delete old history at opening, and measure a year of nights |
-| 4 | low | A folder that is moved while the store is open isn't recognised by `erase` | ws1, task 2b: one line in the comment. No code moves it. The plan of task 3 says "refuses more, never less", which is wrong for this case |
+| 1 | low | "Delete everything" made of several `deleteAll()` calls, cut short between two kinds, leaves no trace | Told ws0, for its task 15: use `erase(folder:)`, whose mark covers all kinds, or a mark of its own. ws1 says so in the comment of `wasCleanUpDueAtOpening`, task 3b |
+| 2 | low, not proven | Dates and ids in fields of their own may reach the system log when two saves collide | ws1, task 3b, as in D10 |
+| 3 | low | SwiftData's change history is never trimmed, and a night may be saved once a minute | ws1, task 3b: delete old history at opening, and measure a year of nights |
+| 4 | low | A folder that is moved while the store is open isn't recognised by `erase` | ws1, task 3b: one line in the comment. No code moves it. The plan of task 3 says "refuses more, never less", which is wrong for this case |
+
+### Task 8: ACCEPTED at 270c266, round 1 (2026-12-23)
+- Verifier: 71 of 71 tests, lint, privacy, import and manifest checks exit 0, no compiler warnings in ws1's code. Reviewer: PASS, 4 low remarks. Paths: only the module, its unit tests and this log.
+- For task 6, when the actions exist: (a) the last start step holds two things to do, which comes from criterion 3 and the manager's test; split it, and test that every automation ends with the blue checkmark.
+  (b) "Turn on Is Opened" becomes "Make sure Is Opened has a checkmark", as it has one from the start. (c) A test compares each intent's title with its constant here. (d) The sentence that the
+  AirPods steps are only for AirPods that switch by themselves becomes part of the data. (e) Say what to do with an unfinished automation in the list.
+- Most likely way it is still wrong: choosing the app inside the action, which nobody has seen yet. Tasks 6 and 9 check it.
 
 ## Needs Ryan
 
