@@ -51,6 +51,8 @@ script enforces it.
 Widgets, Live Activities, Control Center controls and notifications show no subject names by default, only
 neutral words such as "Study session running". Showing names is a setting, off until Ryan turns it on.
 ws0 owns where it is stored, in the App Group, so that ws1's widgets read the same one. Missing or unreadable means off.
+Next to the setting, say that names can then also show on a Mac or Apple Watch with the same Apple Account. For Live Activities and
+notifications an app can't prevent that. Don't hide widgets with a stricter file protection: it also applies to files the extension makes.
 
 ## Acceptance criteria
 - Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying

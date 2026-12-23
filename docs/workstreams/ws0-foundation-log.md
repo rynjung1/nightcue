@@ -1936,8 +1936,8 @@ pull request, before ws1 or ws3 builds what they describe: both start with a spi
 | 4 | low | The check misses text files of a night, iPhone identifiers, submodules, C code | Task 20 |
 | 5 | low | The check before each push is off until `ws.sh` runs from an updated main folder | After the merge, see task 18 |
 | 6 | low | The log names the iPhone's model and iOS version | Allowed: no identifier. CLAUDE.md rule 8 will say so |
-| 7 | low | A shortcut could keep a subject's name and sync it | ws1's brief, after the researcher's answer |
-| 8 | low | Widgets may show on a Mac or Watch | ws5's brief, after the researcher's answer |
+| 7 | low | A shortcut could keep a subject's name and sync it | ws1's brief: hidden from Shortcuts, only the UUID is known to the system |
+| 8 | low | Widgets may show on a Mac or Watch | ws5's brief: names are off by default, and the setting says so. An app can't prevent it for Live Activities (Apple engineer, forum 765634) |
 | 9 | low | A night that ends by the 12-hour rule looks like a failure | ws0's brief: it is saved as `.userEnded` |
 | 10 | low | A restart after 04:00 belongs to the next evening | ws0's brief: within 12 hours of an unfinished night, it continues that night |
 | 11 | low | The fake keeps its noise through an interruption | Task 19 |

@@ -55,6 +55,10 @@ Simulator: `NC-ws1`
 - The store is left out of iPhone backups: it lies in a folder of its own in the App Group folder, with `isExcludedFromBackup` set
   on that folder at every launch, as some file operations reset it.
 - `ConfirmSubject` needs an unlocked phone, and names no subject in its dialog, result or suggestions.
+- **Subject names stay out of Shortcuts, Siri and Spotlight.** A shortcut saves the value chosen for it, and shortcuts sync through iCloud
+  (Apple). So `ConfirmSubject` has `isDiscoverable = false`; a subject is known to the system only by its UUID; no App Shortcut or
+  automation takes a subject; no `IndexedEntity`, no donations. Test on the iPhone that a hidden intent still runs from the widget, the
+  control and a notification: Apple's text names only the app and widgets.
 - From the start of the hearing check until the night ends, or the user leaves Start Night without a night, `StartStudySession` makes no sound: ws0's action refuses. The
   session is still recorded.
 - Deleting everything leaves nothing behind: after `deleteAll()` no file of the store holds an earlier subject name, also not
