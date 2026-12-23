@@ -1197,6 +1197,24 @@ project file. A team ID of letters only counts at the start of a Swift string, a
 **Not verified.** CI: no run exists for this commit, since CI runs only on pull requests and main, and none is open. File
 protection on an iPhone. Thread sanitizer not run: no Swift code changed.
 
+**Round 2 (implementer)**
+
+1. Carriage returns, alone or before a newline, now count as line ends, for comments and for line numbers.
+2. Raw strings are read with their `\#( )` parts, nested to any depth. Regex literals inside `\( )` are not looked for: the
+   compiler doesn't accept a quote there either (`swiftc -parse`).
+3. Refused: `AF_INET...`, `sockaddr_in...`, `gethostby...`, and also `socket(`, `NetService`, `CFHost`, `DNSService...`.
+4. Any ten capitals standing alone in a file name are reported as a possible team ID, and masked in everything printed. A file
+   named with an ordinary word of ten capitals would be reported too.
+5. `URLFileProtection` follows the same rule as `FileProtectionType`. `.fileProtection =` accepts only the default class,
+   written out: a variable there is refused. `.complete` and `.none` are also refused right after a name containing "protection",
+   which narrows the first known gap above.
+
+Results on this Mac: `test_task17_privacy.py` 13/13, `check-privacy.sh` exit 0 with 26 files. Scripts for tasks 1, 2, 6, 7: 15/15,
+4/4, 9/9, 9/9. Shared 92/92, app exit 0 with the file protection test skipped, Features exit 0, no new warnings, lint and
+`check-imports.sh` exit 0. After those runs only the pattern in the privacy script changed (item 2, regex literals); it and its tests were run
+again. One-off trial, not in the repo: 36 hidden or unusual leaks, all of which `swiftc -parse` accepts, each reported on the
+right line, and the acceptance checks again in a scratch git checkout. CI has not run on this commit.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed

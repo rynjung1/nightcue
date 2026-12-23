@@ -32,21 +32,26 @@ my $named_team = qr{
   | (?<![A-Za-z0-9]) [A-Z]{10} (?= \. (?:com|group|iCloud) \. )
 }x;
 my $quoted_team = qr/"\K[A-Z]{10}(?=[".])/;
+# In file names, and in anything printed, letters alone are enough.
+my $maybe_team = qr/(?<![A-Za-z0-9])(?=[0-9]*[A-Z])[A-Z0-9]{10}(?![A-Za-z0-9])/;
 
 # Swift comments (block comments nest), and what can look like it holds one: strings and regex literals.
 my $token = qr{
     (?<comment> //[^\n]* | (?&block) )
-  | (?<h>\#+)"""[^\S\n]*\n .*? """\g{h}
-  | (?<g>\#+)"  [^\n]*?  "\g{g}
-  | (?<r>\#+)/  .*?      /\g{r}
-  | (?&string)
-  | (?<![\w)\]\}"/*]) / (?![\s/*]) (?: \\[^\n] | [^\\/\n] )+ /
+  | (?&text) | (?&regex)
     (?(DEFINE)
         (?<block>   /\* (?: [^*/]++ | \*(?!/) | /(?!\*) | (?&block) )*+ \*/ )
-        (?<inside>  (?: (?&string) | (?&block) | \( (?&inside) \) | [^()"] )*+ )
+        (?<text>    (?&raw) | (?&string) )
+        (?<inside>  (?: (?&text) | (?&block) | \( (?&inside) \) | [^()"] )*+ )
         (?<escape>  \\\( (?&inside) \) | \\. )
         (?<string>  """ (?: (?&escape) | (?!""") [^\\] )*+ """
                   | "   (?: (?&escape) | [^"\\\n] )*+ " )
+        (?<raw>     (?<h>\#++)"""[^\S\n]*\n
+                        (?: \\\g{h}\( (?&inside) \) | \\\g{h}. | (?!"""\g{h}) . )*+ """\g{h}
+                  | (?<g>\#++)"
+                        (?: \\\g{g}\( (?&inside) \) | \\\g{g}. | (?!"\g{g}) [^\n] )*+ "\g{g} )
+        (?<regex>   (?<r>\#++)/ .*? /\g{r}
+                  | (?<![\w)\]\}"/*]) / (?![\s/*]) (?: \\[^\n] | [^\\/\n] )+ / )
     )
 }xs;
 
@@ -60,6 +65,8 @@ my @swift_rules = (
                   | WebKit | _WebKit_SwiftUI | SafariServices | LinkPresentation )\b
       | \b (?:NS|NSMutable)? URL (?:Session|Request|Connection|Download) \w*
       | \b (?: AsyncImage | WKWebView | SFSafariViewController | getaddrinfo | getStreamsToHost ) \b
+      | \b socket \s* \(
+      | \b (?: [AP]F_INET | sockaddr_in | gethostby | DNSService | (?:NS)?NetService | CFHost ) \w*
       | \b (?: NW(?:Connection|Listener|Browser|Endpoint) | CFSocket | CFHTTP | CFStreamCreatePair ) \w*
     }x],
     # The colon is enough: what follows it may have been taken for a comment.
@@ -78,8 +85,10 @@ my @swift_rules = (
     }x],
     ['only the default file protection', qr{
         \b (?: completeFileProtection (?!$default\b) \w* | noFileProtection\b )
-      | \b FileProtectionType \b \?? \s* (?: = \s* )? \. (?! complete$default\b ) \w+
-      | \b NSFileProtection (?! (?:Complete$default|Key)\b ) \w+
+      | \b (?: FileProtectionType | URLFileProtection ) \b \?? \s* (?: = \s* )? \. (?! complete$default\b ) \w+
+      | \b fileProtection \s* = (?!=) \s*+ (?! (?:URLFileProtection)? \.complete$default\b )
+      | \w* [Pp]rotection \w* \]? \s* [:=] \s* \. (?:complete|none) \b
+      | \b NS(?:URL)?FileProtection (?! (?:Complete$default|Key)\b ) \w+
       | \. complete (?:UnlessOpen|WhenUserInactive) \b
     }x],
 );
@@ -87,7 +96,7 @@ my $settings_rule = qr/com\.apple\.(?:developer\.(?:icloud-|ubiquity-|default-da
 
 my $violations = 0;
 
-sub without_team { my ($text) = @_; $text =~ s/$team/<team ID>/g; return $text }
+sub without_team { my ($text) = @_; $text =~ s/$maybe_team/<team ID>/g; return $text }
 
 sub report {
     my ($path, $text, $at, $reason) = @_;
@@ -128,8 +137,9 @@ sub check {
     my $text = do { local $/; <$in> } // '';
     close($in) or die "cannot read $path: $!\n";
     $text =~ tr/\0//d;    # UTF-16 becomes readable
+    $text =~ s/\r\n?/\n/g;    # Swift also ends a line, and a comment, at a lone carriage return
 
-    report($path, \$text, 0, 'a team ID in the file name') if $path =~ $team;
+    report($path, \$text, 0, 'may be a team ID in the file name') if $path =~ $maybe_team;
     search($path, \$text, $_, 'an Apple team ID') for $team, $named_team;
     search($path, \$text, $settings_rule, 'no iCloud, only the default file protection')
         if $path =~ /\.(?:entitlements|plist|pbxproj)\z/;
