@@ -783,6 +783,27 @@ log and in the contract text, through ws0, and ws1 goes on treating it as unprov
 - *Way B on a locked phone:* for a moment there is neither an engine nor an active session. The app asks for no extra background time then, so that
   E2 shows what iOS does. Only the first 17 s after a start are covered. So count passes from the second on.
 
+#### Report for task 7c3, round 1 fixes (implementer, 2026-12-23)
+1. *A halt by our own change* brings a new, silent engine 0.3 s later and a sound for its rate: while no pass sounds, up to 2 s after the change, at
+   most 5 times in a run together with those of the wait. The session is switched before that engine starts, so that the change can't halt it too.
+   - **A pass now begins only 0.5 s after the last change, new engine or return of the headphones.** Without that, a halt just after the lowering would
+     hit a pass that sounds already and end the run. So the music is low for about 0.5 s before each pass. Way B's steps themselves still follow each
+     other without a wait. The lowering starts 0.5 s earlier, so passes stay 60 s apart.
+   - New limit: if a pass hasn't begun 10 s after the lowering, the run ends, so that the music can't stay low.
+   - For a new engine `PhoneAudio` activates the session itself, as only that tells it the new rate. It removes the option for a moment, so in that
+     case the music may briefly get louder. The rows show it.
+2. *Way B* looks whether the run goes on after the deactivation, before the activation and after it. The 10 minutes count there too.
+3. The test waits until the sound is stored (`isSoundReady`), and so do the new ones.
+
+- On the Mac with `swiftc`: 58 of 58 tests passed, three times in a row. This leaves out the two tests with the real session, `PhoneAudio` and the
+  screen. The whole app was type-checked against the simulator SDK, without warnings.
+- 18 planted faults, all caught. Three got through at first; two new tests and a stricter one now show them.
+- Lint, privacy and import checks: clean.
+- **Not run: anything with xcodebuild or on the simulator,** as ws1 has the build turn: the tests in the app, those with the real session, and the
+  Release build.
+
+*For the measuring:* the first 17 s after a start are still covered by background time. A pass that began late shows as more than 60 s after the last began.
+
 #### Report for task 7c2 (implementer, 2026-12-23)
 1. *A halt in the silent wait* brings a new activation and a new engine, up to 5 times within the 15 s, also in the mode "with silence". The sound
    for the old rate is dropped at the halt, so nothing can be let through until the new one is ready. A call in the middle of it ends the run.

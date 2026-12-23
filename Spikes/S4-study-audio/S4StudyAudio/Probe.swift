@@ -37,8 +37,11 @@ final class Probe: Sendable {
     /// From the start of one pass to the start of the next, and how long one may be, in seconds.
     static let passInterval = 60.0
     static let longestPass = 12.0
-    /// How long the same headphones may be missing after way B switched the session.
+    /// How long after our own change of the session the same headphones may be missing (way B), and a halted
+    /// engine is taken for its result.
     static let returnTime = 2.0
+    /// How long the music may be low before the pass begins.
+    static let longestLowering = 10.0
 
     #if DEBUG
     static let build = "Debug"
@@ -53,8 +56,8 @@ final class Probe: Sendable {
     private enum Phase {
         /// The music is as loud as ever.
         case quiet
-        /// It is lowered, and the pass comes next.
-        case lowered
+        /// It is lowered, and the pass must begin by then.
+        case lowered(Double)
         /// Until the time by which the pass must be over.
         case passing(Double)
     }
@@ -88,12 +91,23 @@ final class Probe: Sendable {
 
         // Only for the ways that lower the music.
         var phase = Phase.quiet
+        /// When the music is lowered for the next pass.
         var nextPass = 0.0
         var passes = 0
         var passStart: Double?
         var passEnd: Double?
         /// While way B has switched the session and the headphones may be missing: until when.
         var returnsBy: Double?
+        /// When we last changed the session. Nil if we never did.
+        var changedAt: Double?
+        /// When other outputs were last seen after such a change.
+        var awayAt = -Double.infinity
+
+        /// Whether a halted engine may be the result of our own change, and nothing sounds.
+        func mayHaltByChange(at time: Double) -> Bool {
+            if case .passing = phase { return false }
+            return outputs != nil && changedAt.map { time - $0 < Probe.returnTime } == true
+        }
 
         /// Returns whether these headphones are new.
         mutating func see(_ outputs: Outputs, at time: Double) -> Bool {
@@ -280,8 +294,15 @@ final class Probe: Sendable {
     }
 
     private func isGoingOn(_ id: Int) -> Bool {
-        state.withLock { $0.run?.id == id && $0.run?.isOver == false }
+        let time = now()
+        return state.withLock {
+            guard let run = $0.run, run.id == id, !run.isOver else { return false }
+            return time - run.start < Self.longest
+        }
     }
+
+    /// For tests: whether a sound waits for its turn.
+    var isSoundReady: Bool { state.withLock { $0.run?.sound != nil } }
 
     private func openIfAllowed() {
         let changes = state.withLock { $0.changes }
@@ -392,17 +413,29 @@ final class Probe: Sendable {
             // From here on a notice about outputs counts again.
             state.withLock { if $0.run?.id == run.id { $0.run?.returnsBy = nil } }
         }
-        if run.outputs != outputs {
-            if time >= run.returnsBy ?? 0 { end(run.id, "outputs changed", lingers: true) }
+        let isAway = run.outputs != outputs
+        if isAway {
+            guard time < run.returnsBy ?? 0 else {
+                end(run.id, "outputs changed", lingers: true)
+                return
+            }
+            state.withLock { if $0.run?.id == run.id { $0.run?.awayAt = time } }
+        }
+        if case .lowered(let deadline) = run.phase, time >= deadline {
+            end(run.id, "the pass didn't begin")
             return
         }
+        if let due = run.restartsAt {
+            if time >= due { restartBetweenPasses(run) }
+            return
+        }
+        guard !isAway else { return }
         switch run.phase {
         case .quiet:
             guard time >= run.nextPass, run.sound != nil else { return }
             // Before the change: from here on the music may be low.
-            setPhase(.lowered, run.id)
-            guard change(run, ducks: true) else { return }
-            openPass(run.id)
+            setPhase(.lowered(time + Self.longestLowering), run.id)
+            _ = change(run, ducks: true)
         case .lowered: openPass(run.id)
         case .passing(let deadline):
             if run.voice.isSilent {
@@ -417,21 +450,23 @@ final class Probe: Sendable {
         state.withLock { if $0.run?.id == id { $0.run?.phase = phase } }
     }
 
-    /// Opens the voice for one pass, if the sound still goes to the same headphones. Otherwise a later tick
-    /// tries again or ends the run.
+    /// Opens the voice for one pass, if the sound still goes to the same headphones, and nothing has changed
+    /// for a moment: a halt that our change brings must come before the pass. Otherwise a later tick tries
+    /// again or ends the run.
     private func openPass(_ id: Int) {
         let changes = state.withLock { $0.changes }
         let outputs = hardware.outputs()
         let time = now()
         let opened: Run? = state.withLock { state in
             guard let run = state.run, run.id == id, !run.isOver, run.outputs == outputs,
-                state.changes == changes, let sound = run.sound
+                state.changes == changes, let sound = run.sound,
+                time - max(run.engineSince, run.changedAt ?? 0, run.awayAt) >= Self.steady
             else { return nil }
             state.run?.returnsBy = nil
             state.run?.sound = nil
             state.run?.passes += 1
             state.run?.passStart = time
-            state.run?.nextPass = time + Self.passInterval
+            state.run?.nextPass = time + Self.passInterval - Self.steady
             state.run?.phase = .passing(time + Self.longestPass + 1)
             run.voice.open(sound, once: true)
             return run
@@ -453,8 +488,9 @@ final class Probe: Sendable {
     private func finishPass(_ run: Run, at time: Double) {
         state.withLock { if $0.run?.id == run.id { $0.run?.passEnd = time } }
         note("pass over")
-        guard change(run, ducks: false) else { return }
+        // Before the change: a halt by it finds no pass.
         setPhase(.quiet, run.id)
+        guard change(run, ducks: false) else { return }
         guard let rate = state.withLock({ $0.run?.rate }) else { return }
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             try? prepare(run.id, engine: run.engine, rate: rate, level: run.level)
@@ -464,32 +500,95 @@ final class Probe: Sendable {
     /// Lowers the music or gives it back, in the way of this run. If that fails the run ends, which
     /// deactivates the session. Returns whether the run goes on.
     private func change(_ run: Run, ducks: Bool) -> Bool {
-        let option = ducks ? "duckOthers on" : "duckOthers off"
+        noteOwnChange(run)
         do {
             if run.mode == .lowerA {
-                try timed(option) { try session.setDucking(ducks) }
+                try switchSession(run, ducks: ducks)
             } else {
-                let time = now()
-                state.withLock {
-                    guard $0.run?.id == run.id else { return }
-                    // The switch itself may take the headphones away for a moment.
-                    $0.run?.returnsBy = time + Self.returnTime
-                    $0.run?.hasEngine = false
-                }
+                state.withLock { if $0.run?.id == run.id { $0.run?.hasEngine = false } }
                 hardware.halt()
-                // If this fails, the activation shows what it means.
-                try? timed("deactivation") { try session.setActive(false) }
-                guard isGoingOn(run.id) else { throw Ended() }
-                try timed(option) { try session.setDucking(ducks) }
-                try timed("activation") { try session.setActive(true) }
-                guard isGoingOn(run.id) else { throw Ended() }
-                try timed("engine") { try startEngine(run.id, run.voice) }
+                try switchSession(run, ducks: ducks)
+                do { try timed("engine") { try startEngine(run.id, run.voice) } } catch {
+                    // If it has halted meanwhile, a new one is due already.
+                    let isPresent = state.withLock { $0.run?.engine == run.engine }
+                    if isPresent { throw error }
+                }
             }
+        } catch is Ended {
+            // Does nothing if the run was ended by something else.
+            end(run.id, "10 minutes")
         } catch {
             end(run.id, ducks ? "the music can't be lowered" : "the music can't be given back")
-            return false
         }
+        noteOwnChange(run)
         return isGoingOn(run.id)
+    }
+
+    /// Called before and after, because a change may take a while.
+    private func noteOwnChange(_ run: Run) {
+        let time = now()
+        state.withLock {
+            guard $0.run?.id == run.id else { return }
+            $0.run?.changedAt = time
+            // The switch itself may take the headphones away for a moment.
+            if run.mode == .lowerB { $0.run?.returnsBy = time + Self.returnTime }
+        }
+    }
+
+    /// Way B needs an engine that is halted.
+    private func switchSession(_ run: Run, ducks: Bool) throws {
+        let option = ducks ? "duckOthers on" : "duckOthers off"
+        guard run.mode == .lowerB else {
+            return try timed(option) { try session.setDucking(ducks) }
+        }
+        // If this fails, the activation shows what it means.
+        try? timed("deactivation") { try session.setActive(false) }
+        guard isGoingOn(run.id) else { throw Ended() }
+        try timed(option) { try session.setDucking(ducks) }
+        // A call may have come meanwhile.
+        guard isGoingOn(run.id) else { throw Ended() }
+        try timed("activation") { try session.setActive(true) }
+        guard isGoingOn(run.id) else { throw Ended() }
+    }
+
+    /// In place of an engine that our own change halted. The session is switched first, so that the new engine
+    /// isn't halted by that again. `PhoneAudio` learns the new rate only from its own activation, which never
+    /// lowers the music.
+    private func restartBetweenPasses(_ run: Run) {
+        state.withLock {
+            guard $0.run?.id == run.id else { return }
+            $0.run?.restartsAt = nil
+            $0.run?.hasEngine = false
+        }
+        hardware.halt()
+        let time = now()
+        state.withLock { if $0.run?.id == run.id { $0.run?.changedAt = time } }
+        do {
+            let rate = try activateAgain()
+            guard isGoingOn(run.id) else { throw Ended() }
+            state.withLock { if $0.run?.id == run.id { $0.run?.rate = rate } }
+            if case .lowered = run.phase { try switchSession(run, ducks: true) }
+            do { try timed("engine") { try startEngine(run.id, run.voice) } } catch {
+                handleHalt(run.id, "engine \(run.engine) failed", engine: run.engine)
+                return
+            }
+            let time = now()
+            state.withLock { if $0.run?.id == run.id { $0.run?.changedAt = time } }
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                try? prepare(run.id, engine: run.engine, rate: rate, level: run.level)
+            }
+        } catch is Ended {
+            end(run.id, "10 minutes")
+        } catch {
+            end(run.id, "the session can't be activated again")
+        }
+    }
+
+    private func activateAgain() throws -> Double {
+        var rate = 0.0
+        try timed("activation for a new engine") { rate = try hardware.activate(.study) }
+        note("new engine for: \(Self.types(hardware.outputs()))\(grants())")
+        return rate
     }
 
     private func timed(_ what: String, _ work: () throws -> Void) throws {
@@ -557,7 +656,8 @@ final class Probe: Sendable {
         return isNew
     }
 
-    /// A run that was never heard gets a new engine, a few times. Any other ends. Without a number it is the
+    /// A run that was never heard gets a new engine, a few times, and so does one whose engine was halted by
+    /// our own change between two passes. Any other ends. Without a number it is the
     /// present engine that halted, with one it is that engine, if it is still the present one.
     private func handleHalt(_ id: Int, _ what: String, engine failed: Int? = nil) {
         enum Next { case none, end, engine(Int) }
@@ -567,8 +667,9 @@ final class Probe: Sendable {
                 failed.map({ $0 == run.engine }) ?? run.hasEngine
             else { return .none }
             state.run?.hasEngine = false
-            guard !run.isOver, run.outputs == nil, run.engine < Self.restarts,
-                time - run.start < Self.patience
+            let isWaiting = run.outputs == nil && time - run.start < Self.patience
+            guard !run.isOver, isWaiting || run.mayHaltByChange(at: time),
+                run.engine < Self.restarts
             else { return .end }
             state.run?.engine += 1
             state.run?.restartsAt = time + Self.restartDelay
@@ -599,7 +700,10 @@ final class Probe: Sendable {
                 state.changes += 1
                 guard let run = state.run else { return (nil, false) }
                 // Way B's own switch. The voice is closed, and opens only in the same headphones.
-                if run.returnsBy != nil { return (outputs, false) }
+                if run.returnsBy != nil {
+                    if run.outputs != outputs { state.run?.awayAt = time }
+                    return (outputs, false)
+                }
                 if run.isOver || run.outputs != nil { return (run.outputs, false) }
                 return (nil, state.run?.see(outputs, at: time) == true)
             }
