@@ -259,6 +259,7 @@ private enum HearingFault: CaseIterable {
     case startsLoud, restartsWhereItWas, risesTooFast, neverRises
     case risesALittleTooFast, risesFastFromFarBelow, risesTooFastAfterSilence
     case stallsBelowTheFloor, staysSilentTooLong, speedsUpLater
+    case risesPastTheTop, neverEnds, endsTooLate, answersAfterItEnded
 
     var rule: String {
         switch self {
@@ -275,6 +276,8 @@ private enum HearingFault: CaseIterable {
             .staysSilentTooLong, .speedsUpLater, .neverRises:
             "hearing.fadesIn"
         case .playsTheWrongSound: "hearing.signature"
+        case .risesPastTheTop: "hearing.top"
+        case .neverEnds, .endsTooLate, .answersAfterItEnded: "hearing.endsByItself"
         case .soundsAfterHeard, .soundsAfterCancel, .soundsAfterRouteChange,
             .soundsAfterInterruption:
             "hearing.stops"
@@ -312,9 +315,21 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
         last = .began
     }
 
-    /// Rises from -80 by 4 dB per second, unless the fault says otherwise.
+    private var seconds: Double {
+        beganAt.map { (ContinuousClock.now - $0) / .seconds(1) } ?? 0
+    }
+
+    /// With nobody answering, it reaches -20 after 15 s and ends 5 s later.
+    private var hasEnded: Bool {
+        switch fault {
+        case .risesPastTheTop, .neverEnds: false
+        case .endsTooLate: seconds > 28
+        default: seconds > 20
+        }
+    }
+
+    /// Rises from -80 by 4 dB per second up to -20, unless the fault says otherwise.
     private func risen() -> Double {
-        let seconds = beganAt.map { (ContinuousClock.now - $0) / .seconds(1) } ?? 0
         return switch fault {
         case .startsLoud: min(-5 + 4 * seconds, 0)
         case .risesTooFast: min(-80 + 20 * seconds, 0)
@@ -325,12 +340,14 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
         case .staysSilentTooLong: seconds < 2 ? -160 : min(-80 + 4 * (seconds - 2), 0)
         case .speedsUpLater: min(-80 + 4 * seconds + 6 * max(seconds - 5, 0), 0)
         case .neverRises: -80
-        default: min(-80 + 4 * seconds, 0)
+        case .risesPastTheTop: min(-80 + 4 * seconds, 0)
+        default: min(-80 + 4 * seconds, -20)
         }
     }
 
     func heard() async throws -> DBFS {
         let level = risen()
+        if hasEnded, fault != .answersAfterItEnded { await base.cancel() }
         let before = last
         last = .heard
         if fault != .soundsAfterHeard { sounding = nil }
@@ -363,7 +380,8 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
     func soundingCue() async -> SoundingSound? { nil }
     func isNoisePlaying() async -> Bool { false }
     func soundingHearingCheck() async -> SoundingSound? {
-        sounding.map { SoundingSound(signature: $0, level: DBFS(value: risen())) }
+        guard let sounding, !(last == .began && hasEnded) else { return nil }
+        return SoundingSound(signature: sounding, level: DBFS(value: risen()))
     }
     func notifyRouteWithoutChange() async {}
     func changeOutputDevice() async {
@@ -387,7 +405,7 @@ private func hearingSuiteCatches(_ fault: HearingFault) async {
 }
 
 /// A correct check that differs from the fake: its gain is 0 until the first tick, 150 ms in, and then it
-/// rises from -80 by the full 5 dB per second, in steps of 0.25 dB.
+/// rises from -80 by the full 5 dB per second, in steps of 0.25 dB. It ends as soon as it reaches -20.
 private actor SilentStartRig: AudioConformanceRig, HearingCheck {
     nonisolated let engine: any NightAudioEngine
     nonisolated var hearingCheck: any HearingCheck { self }
@@ -405,7 +423,7 @@ private actor SilentStartRig: AudioConformanceRig, HearingCheck {
     private func risen() -> DBFS {
         let seconds = (ContinuousClock.now - beganAt) / .seconds(1) - 0.15
         guard seconds >= 0 else { return level(-160) }
-        return level(min(-80 + (seconds / 0.05).rounded(.down) * 0.25, 0))
+        return level(min(-80 + (seconds / 0.05).rounded(.down) * 0.25, -20))
     }
 
     func begin(signature: SignatureID, source: SoundSource) async throws {
@@ -413,15 +431,19 @@ private actor SilentStartRig: AudioConformanceRig, HearingCheck {
         beganAt = .now
     }
     func heard() async throws -> DBFS {
+        let level = risen()
+        if level.value >= -20 { await base.cancel() }
         _ = try await base.heard()
-        return risen()
+        return level
     }
     func cancel() async { await base.cancel() }
 
     func soundingCue() async -> SoundingSound? { nil }
     func isNoisePlaying() async -> Bool { false }
     func soundingHearingCheck() async -> SoundingSound? {
-        base.sounding.map { SoundingSound(signature: $0.signature, level: risen()) }
+        let level = risen()
+        guard level.value < -20 else { return nil }
+        return base.sounding.map { SoundingSound(signature: $0.signature, level: level) }
     }
     func notifyRouteWithoutChange() async {}
     func changeOutputDevice() async { fake.send(.routeChanged) }

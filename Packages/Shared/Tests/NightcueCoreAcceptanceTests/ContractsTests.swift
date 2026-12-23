@@ -241,3 +241,14 @@ private struct Controller: CueControlling {
     var controller: any CueControlling = Controller()
     #expect(controller.handle(.routeChanged) == [.stopCues(.routeChanged)])
 }
+
+@Test func eventsAndActionsCanBeLoggedAndReplayed() throws {
+    let events: [AudioEvent] = [.routeChanged, .interruptionBegan, .interruptionEnded]
+    let actions: [CueAction] = [
+        .play(SignatureID(rawValue: "sig-01"), level: DBFS(value: -42.5)),
+        .lowerCeiling(byDecibels: 3), .stopCues(.stirring),
+    ]
+    let (encoder, decoder) = (JSONEncoder(), JSONDecoder())
+    #expect(try decoder.decode([AudioEvent].self, from: encoder.encode(events)) == events)
+    #expect(try decoder.decode([CueAction].self, from: encoder.encode(actions)) == actions)
+}

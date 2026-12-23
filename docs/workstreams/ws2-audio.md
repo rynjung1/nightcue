@@ -19,7 +19,8 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    while charging, any interruption, does the mic level show the tone (so `cuePlaying` gating is
    needed). Report before task 2.
 2. **Signature sounds:** 8 original, distinct, soft loops (2–4 s) plus one control sound, generated
-   in code or bundled; no copyrighted audio. Each gets a SignatureID.
+   in code or bundled; no copyrighted audio. Each gets a SignatureID. Publish the list of
+   subject IDs and the control ID: the app shell passes them to ws4's planner and ws5's screens.
 3. **StudySoundPlayer:** `.playback` category with `.mixWithOthers`; loops the signature softly;
    both listening modes; stops cleanly; never ducks or pauses other apps.
 4. **NightAudioEngine** on AVAudioEngine: pink noise bed, cue player node, level control in dBFS,
@@ -31,7 +32,7 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    event. A route change also stops the pink noise until the next `beginNight` (CCR-8). `play` then throws `.cuesBlocked`: until the interruption ends, or for the rest of the night after
    a route change. Handle media services reset.
 5. **HearingCheck:** slow fade-in from silence (CCR-7: starts at -80 dBFS or below, rises by at most 5 dB per
-   second, no jumps); `heard()` returns the level, or throws if
+   second, no jumps; CCR-9: never above -20 dBFS, and it ends by itself within 10 s of reaching that); `heard()` returns the level, or throws if
    no check is running; works for earbuds and speaker. A change of output device or an interruption cancels a running
    check, and `begin` throws `.interrupted` while an interruption is in progress. If the output device has changed since the last completed check, `beginNight` throws
    `.hearingCheckNeeded`. Route notifications that don't change the device (for example, our own

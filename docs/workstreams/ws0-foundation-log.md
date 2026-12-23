@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 7 accepted. Task 8 is with the implementer.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 7 accepted, and the implementer's part of task 8. Task 8a is with the implementer; then the freeze.
 
 ## Tasks
 
@@ -18,6 +18,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 7 accepted. Tas
 | 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider; three carried-over faults | accepted at d5155f8 (round 1) |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | accepted at 87047fe (round 1) |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | accepted at 057ddfa (round 1) |
+| 8a | Hearing check gets a top level and ends by itself (CCR-9) | sent |
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | sent |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -1179,6 +1180,16 @@ The branch's own run on 35de0df (51214849112) is red only because GitHub started
   push, as each commit is pushed, also those that change only a log. Merging still waits for the full review in task 8.
 - **D36. Small tooling fixes, including in CLAUDE.md, only need to be logged** (Ryan, 2026-12-22, to both sessions).
   Rejected: asking Ryan each time.
+- **D37. The hearing check never goes above -20 dBFS, and ends by itself within 10 s of reaching that** (CCR-9). A real safety
+  hole (D29): nobody taps, and the sound rises to full volume in earbuds; a late tap also sets a ceiling that lets cues be
+  loud all night. -20 is a judgement, not a measurement: a tenth of full amplitude, still 60 dB above the start. If ws2's
+  device test finds it too low to hear at a normal volume setting, that is a change request. Rejected: a limit only in ws2's
+  brief, which no suite would check.
+- **D38. `NightcueClock` has a fake and no suite.** Its one property has no rule to check. Rejected: an empty suite.
+- **D39. `AudioEvent` and `CueAction` become `Codable`.** CONTRACTS.md already says that value types are, for logging and
+  replay. Rejected: leaving it to ws4's replay tool, as a later change needs Ryan.
+- **D40. Open points in the briefs are settled there, not in the contract:** who starts a night, who passes on signature IDs, the
+  noise level, the cue time setting and short sessions. Rejected: new protocols in Core.
 
 ## Reviews
 
@@ -1553,6 +1564,31 @@ iPhone only.
 5. docs/CONTRACTS.md matches NightcueCore. Compared 2026-12-22: all 144 declarations in the document are in the code; the
    code adds only the public initializers.
 6. The pull request gets its summary and evidence, and Ryan is told. After the merge: tag `v0-contracts`.
+
+### Task 8, implementer's part: ACCEPTED at 0ebea28 (2026-12-22)
+- Run 51214853882, attempt 4: with one failing test in each job, both failed at their test step, after every earlier step passed.
+- The final review of the whole branch found nothing private in files or history, no contract difference and no third-party
+  code. It found one hole in the contract, CCR-9 below, and gaps in the briefs, now filled.
+
+### CCR-9: the hearing check has a top level and ends by itself (decided by the manager as a safety fix, D37)
+In `HearingCheck.begin`: "It never goes above -20 dBFS. If nobody answers, it ends by itself within 10 s of reaching -20, as
+after `cancel()`." "Keeps rising" holds until then. `heard()` throws `.notRunning` after the check has ended by itself.
+
+### Task 8a: CCR-9 (spec)
+
+**Criteria**
+1. CCR-9 is in docs/CONTRACTS.md and the comments of Protocols.swift, in `begin` and `heard()`. D39 is in both too.
+2. The hearing suite follows one check until it ends. `hearing.top`: never above -20. `hearing.endsByItself`: silent within 10 s
+   of reaching -20, and `heard()` then throws. The rise is judged first, so `startsLoud` stays under `hearing.fadesIn`.
+   A check may end the moment it reaches -20, so the last level read can be just below it.
+3. `FakeHearingCheck(risingBy:)` stops at -20 and ends by itself. `levelWhenHeard` stays as it is.
+4. All 134 planted faults are caught, 4 of them new, and every correct variant passes. All Verify commands pass; no warnings.
+
+**Tests.** `AudioConformanceTests.swift` and `eventsAndActionsCanBeLoggedAndReplayed`. On a scratch copy with a trial fix, all
+29 hearing faults were caught, and the fake and `SilentStartRig` passed. Your own rigs in ConformanceSuiteTests.swift rise past
+-20 and need the same change.
+**Out of scope.** Anything else in the contract: after this it freezes.
+**Main risk.** A correct check that ends right at -20 is reported, or one that never ends isn't.
 
 ## Needs Ryan
 

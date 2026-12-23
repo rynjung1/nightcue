@@ -22,8 +22,9 @@ Simulator: `NC-ws1`
    replaces the old one. Ranges, order, unknown ids and repeat saves follow docs/CONTRACTS.md.
    Survives relaunch; readable from the widget extension.
 3. **Session rules** (pure functions with FakeClock, fully unit-tested):
-   - Ignore sessions shorter than 5 minutes.
-   - Reopening the same app within 2 minutes continues the same session.
+   - Ignore sessions shorter than 5 minutes: they stay in the store, and are left out when sessions are read for a plan or
+     a report. The store has no call to delete one session.
+   - Reopening the same app within 2 minutes continues the same session: call `finish` on it again with the new end.
    - Device locked for 2 minutes ends the running session. The app is still running because the
      study loop is playing, so it can observe the lock (protected-data notifications; researcher
      confirms this works while backgrounded with audio).

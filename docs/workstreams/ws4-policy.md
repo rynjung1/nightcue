@@ -48,5 +48,9 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
 - `.stopCues` in the same call as stirring, signal loss, route change, interruption.
 - After a route change, zero `.play` for the rest of the night.
 
+## From the app shell
+The control sound's `SignatureID` comes in through the planner's initializer. The "max cue time" setting doesn't reach
+the planner: ws0's coordinator lowers `plan.maxCueTime` before the night starts.
+
 ## Out of scope
 Producing estimates (Sensing). Playing audio (Audio). Persistence.

@@ -44,6 +44,8 @@ Simulator: `NC-ws0`
 2. `NightCoordinator`: start night → feed mic levels to Sensing → feed estimates and audio events
    to CueController → execute actions on the audio engine → save NightSummary. All dependencies
    injected; an end-to-end test runs a whole night with fakes and FakeClock in under a second.
+   It alone calls `beginNight`, and lowers `plan.maxCueTime` to the user's setting. It passes the signature IDs, the start and
+   stop actions and the Shortcuts content between modules, which can't import each other.
 3. Wire App Intents dependencies so `StartStudySession` can reach the real `StudySoundPlayer`
    (researcher: confirm the current App Intents dependency-injection API).
 4. Host ws1's widget and Control Center control in the extension.

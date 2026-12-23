@@ -24,7 +24,8 @@ script enforces it.
 4. **Start Night flow:** sound source picker (earbuds, nightstand ~0.5 m, dresser ~1 m, across the
    room ~2 m+) → hearing check (fade-in, big "I hear it" button; if `heard()` or starting the night
    throws because the sound output changed, explain and run the check again,
-   never fall back to a default level) → lights-out screen (dark,
+   never fall back to a default level; if nobody taps, the check ends by itself and `heard()` throws
+   `.notRunning`: offer to try again, perhaps with the volume up) → lights-out screen (dark,
    minimal, shows tonight's plan in one line, End Night button).
 5. **Morning report** with Swift Charts: minutes per subject this week; which nights each subject
    was cued; cues delivered and stops; share of cues in Health-deep sleep, or "unverified" if no
@@ -34,10 +35,15 @@ script enforces it.
 6. **Settings:** default sound source, max cue time (≤ 30 min; cues × `cueInterval`), delete all data
    (calls `deleteAll()` on all four stores, after a confirmation).
 
+## From the app shell, through initializers
+- Actions to start and end a night (source, ceiling, noise level), and to start and stop a study session.
+- The list of signature IDs, and ws1's Shortcuts setup content.
+- The pink noise level is chosen here, with a preview: it starts at -50 dBFS and goes up to -30 at most. Ryan can change both.
+
 ## Acceptance criteria
 - Previews for every screen in light and dark mode with fake data.
-- UI test: complete the Start Night flow with fakes; the hearing-check level reaches the fake
-  engine as the ceiling.
+- UI test: complete the Start Night flow with fakes; the hearing-check level reaches the injected
+  start-night action as the ceiling. The UI never calls `beginNight` itself: ws0's coordinator does.
 - Dynamic Type up to the largest accessibility size without clipping on the night screens;
   VoiceOver labels on every control.
 - The report never claims a cue was in deep sleep without Health stages.
