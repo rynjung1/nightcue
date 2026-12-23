@@ -1152,6 +1152,15 @@ checked on earbuds only.
 **Not verified.** Real audio, and whether -20 dBFS is loud enough on a device (D37). CI on this commit: this report's push
 replaces the run.
 
+### Task 17: privacy check and manifests, implementer's part
+
+**Plan (implementer).** `scripts/check-privacy.sh` in Perl, like `check-imports.sh`. It blanks out comments only, so text in
+strings counts as code: a false alarm is loud, a missed leak is silent. In a git checkout it reads every file git doesn't
+ignore, elsewhere every file. Two CI steps in the Shared job, and one manifest in each synchronized folder, which should need
+no change to the project file. What could go wrong: a string or regex literal that looks like a comment start and hides the
+code after it; a team ID printed through a file name or an error message; the git mode, which the acceptance tests use only
+on this repo, so I run every fault in a scratch git repo too.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
