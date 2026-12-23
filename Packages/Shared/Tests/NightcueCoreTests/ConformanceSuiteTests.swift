@@ -532,6 +532,9 @@ private struct StopsWhenAskedRig: StudySoundRig, StudySoundPlayer {
     #expect(found.map(\.rule).contains("player.start"), "\(found)")
 }
 
+/// The loop that the suite plays before it switches the headphones.
+private let firstLoop = SignatureID(rawValue: "sig-01")
+
 /// Deals with other headphones in a set time of its own, so that nothing depends on the machine.
 private struct HeadphonesRig: StudySoundRig, StudySoundPlayer {
     enum Return {
@@ -544,6 +547,10 @@ private struct HeadphonesRig: StudySoundRig, StudySoundPlayer {
         case afterAStall
         /// At once, but as two loops.
         case twice
+        /// Within 2 s, and again after it fell silent once more.
+        case again
+        /// Not at all, but after `stop()` the old loop is heard at a single look.
+        case forAMomentAfterStop
     }
     private struct State {
         var switched: ContinuousClock.Instant?
@@ -573,7 +580,10 @@ private struct HeadphonesRig: StudySoundRig, StudySoundPlayer {
         case .afterAStall:
             if rounds == 19 { time.advance(by: .seconds(10)) }
             if rounds == 21 { fake.resumeInOtherHeadphones() }
-        case .betweenTwoCalls, .twice: break
+        case .again where fake.calls == [.start(signature: firstLoop, mode: .alone)]:
+            if rounds == 4 { fake.switchHeadphones() }
+            if rounds == 2 || rounds == 6 { fake.resumeInOtherHeadphones() }
+        case .betweenTwoCalls, .twice, .again, .forAMomentAfterStop: break
         }
         await Task.yield()
     }
@@ -589,6 +599,11 @@ private struct HeadphonesRig: StudySoundRig, StudySoundPlayer {
         }
     }
     func playingSignatures() async -> [SignatureID] {
+        if case .forAMomentAfterStop = comesBack, fake.calls.last == .stop,
+            state.withLock({ $0.rounds == 5 })
+        {
+            return [firstLoop]
+        }
         guard let playing = fake.playing else { return [] }
         if case .twice = comesBack, state.withLock({ $0.switched != nil }) {
             return [playing, playing]
@@ -623,6 +638,18 @@ private func violations(_ comesBack: HeadphonesRig.Return) async -> [Violation] 
         #expect(!found.isEmpty, "\(comesBack)")
         #expect(found.allSatisfy { $0.rule == "player.otherHeadphones" }, "\(found)")
     }
+}
+
+@Test func aLoopThatComesBackAgainIsCaught() async {
+    let found = await violations(.again)
+    #expect(found.map(\.rule) == ["player.otherHeadphones"], "\(found)")
+    #expect(found.first?.detail.contains("only once") == true, "\(found)")
+}
+
+@Test func aLoopHeardAtASingleLookAfterStopIsCaught() async {
+    let found = await violations(.forAMomentAfterStop)
+    #expect(found.map(\.rule) == ["player.otherHeadphones"], "\(found)")
+    #expect(found.first?.detail.contains("and stop, after 0.5 s") == true, "\(found)")
 }
 
 // MARK: Making and cleaning up

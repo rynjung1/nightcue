@@ -102,7 +102,8 @@ public protocol StudySoundRig: Sendable {
 
     /// Returns the signature of every loop at the output now: twice if it loops twice, and none if
     /// nothing plays. Look at what is really playing; don't return the last one asked for. Leave out
-    /// a loop whose stop has begun; its fade-out may last at most 50 ms.
+    /// a loop whose stop has begun; its fade-out may last at most 50 ms. A loop that is fading in counts,
+    /// under its own name.
     func playingSignatures() async -> [SignatureID]
 
     /// Takes the headphones away, as when earbuds go out, so that the sound would go to the iPhone's
@@ -1399,7 +1400,7 @@ public enum StudySoundPlayerConformance {
             try await report.run(rule, "unplugHeadphones") { await rig.unplugHeadphones() }
         }
         /// Watches the loops for 4.5 s and reports the first thing that is wrong. `allowed` lists what
-        /// may play. What is silent 2.5 s from now must stay silent.
+        /// may play. A loop may come back once, and what is silent 2.5 s from now must stay silent.
         ///
         /// Each round counts as 0.1 s, however long it took. So the count never runs ahead of the
         /// clock, and after a time in which the whole process stood still a player gets its time.
@@ -1407,42 +1408,48 @@ public enum StudySoundPlayerConformance {
             _ rule: String, _ when: String, _ rig: any StudySoundRig, _ time: SuiteTime,
             allowed: [[SignatureID]]
         ) async throws {
-            @Sendable func look() async throws -> (loops: [SignatureID], isPlaying: Bool) {
+            var wasSilent = false
+            var hasComeBack = false
+            var isOver = false
+            var disagreed = false
+            for tenths in 0...45 {
+                if tenths > 0 { await time.wait(.milliseconds(100)) }
                 let loops = try await report.run(rule, "playingSignatures") {
                     await rig.playingSignatures()
                 }
-                return (
-                    loops, try await report.run(rule, "isPlaying") { await rig.player.isPlaying }
-                )
-            }
-            var isOver = false
-            for tenths in 0...45 {
-                if tenths > 0 { await time.wait(.milliseconds(100)) }
-                var seen = try await look()
-                if seen.isPlaying == seen.loops.isEmpty {
-                    // The loop may have come back between the two calls, so look again.
-                    await time.wait(.milliseconds(100))
-                    seen = try await look()
+                let isPlaying = try await report.run(rule, "isPlaying") {
+                    await rig.player.isPlaying
                 }
-                let names = seen.loops.map(\.rawValue)
                 let moment = "\(when), after \(Double(tenths) / 10) s"
-                if !allowed.contains(seen.loops) {
-                    let expected = allowed.map { "\($0.map(\.rawValue))" }
+                func fail(_ expected: String) {
+                    report.fail(
+                        rule,
+                        "the loops playing \(moment): expected \(expected), "
+                            + "but got \(loops.map(\.rawValue))")
+                }
+
+                // Every look counts here, also one that finds a loop for a moment only.
+                guard allowed.contains(loops) else {
+                    return fail(allowed.map { "\($0.map(\.rawValue))" }.joined(separator: " or "))
+                }
+                if !loops.isEmpty, wasSilent {
+                    if isOver { return fail("lasting silence") }
+                    if hasComeBack { return fail("a loop to come back only once") }
+                    hasComeBack = true
+                }
+                wasSilent = loops.isEmpty
+                if tenths >= 25, loops.isEmpty { isOver = true }
+
+                // The loop may have come back between the two calls, so only a disagreement that is
+                // still there at the next look counts.
+                let disagrees = isPlaying == loops.isEmpty
+                if disagrees, disagreed {
                     return report.fail(
                         rule,
-                        "the loops playing \(moment): expected \(expected.joined(separator: " or ")), "
-                            + "but got \(names)")
+                        "isPlaying \(moment): got \(isPlaying) while \(loops.map(\.rawValue)) played"
+                    )
                 }
-                if seen.isPlaying == seen.loops.isEmpty {
-                    return report.fail(
-                        rule, "isPlaying \(moment): got \(seen.isPlaying) while \(names) played")
-                }
-                if isOver, !seen.loops.isEmpty {
-                    return report.fail(
-                        rule,
-                        "the loops playing \(moment): expected lasting silence, but got \(names)")
-                }
-                if tenths >= 25, seen.loops.isEmpty { isOver = true }
+                disagreed = disagrees
             }
         }
         @Sendable func group(
