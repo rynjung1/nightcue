@@ -47,3 +47,15 @@ func stirringAtAnUnclearTimeAfterACueLowersTheCeiling(time: TimeInterval) {
         #expect(answer.contains(.lowerCeiling(byDecibels: 3)) == lowers, "at \(time) s")
     }
 }
+
+@Test func observingGoesOnAfterAnEstimateWithoutATime() {
+    // 5 s are observed up to 995, then nothing until 1,005.
+    for (time, lowers) in [(1_060.0, true), (1_065, false)] {
+        var night = NightRig(makePlan())
+        night.sleep(from: 0, to: 1_000)
+        night.estimate(at: .nan)
+        night.sleep(from: 1_005, to: time)
+        let answer = night.estimate(at: time, stirring: true)
+        #expect(answer.contains(.lowerCeiling(byDecibels: 3)) == lowers, "at \(time) s")
+    }
+}

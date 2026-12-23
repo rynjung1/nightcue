@@ -14,7 +14,7 @@ Ryan gave the go on 2026-12-23.
 | 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | accepted at 48e9cc3 |
 | 6 | `Tools/replay`: a thin command-line runner around task 5 | accepted at 2ce665c |
 | 7 | Milestone: edge-case table, final audit, pull request to main | in progress |
-| 8 | CueController: repeated estimates count once; stirring at an unclear time still lowers the ceiling | handed out |
+| 8 | CueController: repeated estimates count once; stirring at an unclear time still lowers the ceiling | accepted at bea3861 |
 | - | NightTuner | parked: optional, and Ryan has no sleep tracker |
 
 Baseline at c053222: `swift test --package-path Packages/Shared`, 92 tests passed.
@@ -598,6 +598,21 @@ NightPlanner may now be used and merged.
 | 3 | low | No CI for `Tools/replay` | Owner ws0, already in the open table |
 
 The commit after f4048e9 only logs this, so it needs no new audit. After the merge, main is audited again.
+
+### Task 8: ACCEPTED at bea3861 (2026-12-23), round 1
+- **Verifier**, in the existing build folder: 205 of 205 tests, strict lint with `Tools`, import and privacy checks all exit 0. The sources of the
+  controller type-check with warnings as errors.
+- **Reviewer:** PASS. It suggested a test with a calm estimate without a usable time: added as `observingGoesOnAfterAnEstimateWithoutATime`.
+- **Paths:** only the four files of criterion 4.
+- **Own check:** 40,000 new generated nights against separately written rules, with repeats, gaps and clock jumps: 1,255,782 cues, 6,760
+  lowerings, no difference.
+- **The implementer's reading** (the step after an estimate without a finite time adds nothing either) is right.
+- **Known limit, accepted:** with estimates more than 60 s apart nothing is observed, so much later stirring still lowers the ceiling, once. That is the
+  quiet side, and such estimates never lead to cues.
+- **Audit:** once, on the final commit with ws0's repair of main merged in, as agreed with ws0. Nothing is merged to main before it.
+
+**CI of pull request 7 at 2e08ac6:** never green in one attempt. The Shared job passed once and failed twice in ws0's timing test
+`aRisingCheckStopsAtItsTopAndEndsByItself`; the app job never got a machine. ws0 repairs the test.
 
 ## Needs Ryan
 
