@@ -1,5 +1,6 @@
 import AVFAudio
 import Foundation
+import S1PackageIntent
 import Testing
 
 @testable import S1Kit

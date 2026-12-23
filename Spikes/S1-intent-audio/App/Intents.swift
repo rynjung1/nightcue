@@ -1,6 +1,12 @@
 import AppIntents
 import S1Kit
 
+// No `AppIntentsPackage` here or in the package: with it, the simulator refused the metadata of every
+// intent of the app (`aggregateMetadataIsEmpty`). Without it, all are listed, the package's too.
+#if PACKAGE_INTENT
+import S1PackageIntent
+#endif
+
 struct S1StartIntent: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "S1 Start"
 
@@ -24,7 +30,14 @@ struct S1StopIntent: AppIntent {
     }
 }
 
-/// Makes the package's intent part of the app.
-struct S1AppIntents: AppIntentsPackage {
-    static var includedPackages: [any AppIntentsPackage.Type] { [S1KitIntents.self] }
+/// Offers both intents to Shortcuts, Siri and Spotlight without any setup.
+struct S1Shortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: S1StartIntent(), phrases: ["Start the \(.applicationName) loop"],
+            shortTitle: "S1 Start", systemImageName: "play")
+        AppShortcut(
+            intent: S1StopIntent(), phrases: ["Stop the \(.applicationName) loop"],
+            shortTitle: "S1 Stop", systemImageName: "stop")
+    }
 }

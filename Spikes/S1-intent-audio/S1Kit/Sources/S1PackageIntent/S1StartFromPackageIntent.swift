@@ -1,4 +1,5 @@
 import AppIntents
+import S1Kit
 
 /// The same start as the app's own intent, but declared in a Swift package.
 public struct S1StartFromPackageIntent: AudioPlaybackIntent {
@@ -13,6 +14,3 @@ public struct S1StartFromPackageIntent: AudioPlaybackIntent {
         return .result()
     }
 }
-
-/// Lets the app list this package's intents as its own.
-public struct S1KitIntents: AppIntentsPackage {}

@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         Spike.shared.install()
+        S1Shortcuts.updateAppShortcutParameters()
         return true
     }
 }
