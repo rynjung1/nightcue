@@ -681,6 +681,7 @@ a night with S2.
 | B3 | Sound plays, a call is answered, then hung up | Interruption seen? Does it stay silent? |
 | C1 | Sound plays; start Spotify, then Apple Music, and change tracks | Does the engine report a configuration change with the same outputs? Then the study sound would end unseen |
 | C2 | Sound plays, iPhone locked, with and without music | The buffer length that iOS grants. With the fade, a stop must be over within 50 ms; settle it before tasks 8 to 10 |
+| D1 | Sound plays in one pair of headphones; switch to another | Notices and their order, how long it takes, whether the speaker shows up in between, whether the engine reports a configuration change |
 
 **`isPlaying` may count as "it is heard" only if** A4 and B1 to B3 never give true without sound in the AirPods. Otherwise the case is named in the
 log and in the contract text, through ws0, and ws1 goes on treating it as unproven.
@@ -1233,6 +1234,8 @@ a tap, starts noise, and the recording has an engine of its own.
   checks that sound is still rendered and reads the outputs again, for an engine that stops without a notice. Open until the iPhone test: the iPad
   takes the AirPods, and a start during a call. Until then true alone is no proof of studying. Asked for in the text: `start` may wait a short,
   limited time for headphones, with nothing audible; and no promise to refuse a Bluetooth speaker, which can look like headphones by its port type.
+- **Open (2026-12-23):** may the study loop go on after a switch from one pair of headphones to another? See Contract Change Requests. The manager
+  recommends it.
 - **Open (2026-12-23):** the level of the study sound, with and without music: files in `levels`, next to the nine sounds (D14).
 - **Agreed (2026-12-23):** first S1's trials, then S1 and its automations are deleted, then S2: tonight if there is time, otherwise the night after.
 - **Closed (2026-12-23):** earbuds put in while the speaker plays: can't happen with D13.
@@ -1246,6 +1249,16 @@ a tap, starts noise, and the recording has an engine of its own.
 - **Closed (2026-12-23):** tasks 5 and 6 may run before the S2 report (D1).
 
 ## Contract Change Requests
+
+### Proposed 2026-12-23, waits for Ryan (ws0 gives the number): the study loop may go on in other headphones
+**Seen.** In S1 a switch between two headphones ended the sound for good: route change "new device", 0.3 s later "old device gone" (ws1). That the
+second ones were the AirPods is likely, not shown. Our loop would stop too (D12).
+**Change.** Invariant on sounds that never resume, one exception: *when the output moves from headphones to other headphones, the study loop may go on,
+or start again within 2 s. It is silent in between, and nothing is heard from the phone's speaker. If no headphones are there by then, or after a
+call, an interruption or a services reset, it stays silent for good.* `isPlaying` is false while it is silent. Cues and the hearing check: unchanged.
+**Why.** Otherwise a switch of headphones ends the sound unnoticed, and that subject's signature is hardly heard.
+**Rejected.** Stopping for good, as now: safe, but easily missed. Going on without a break only: iOS may stop the engine at a switch, so it can't be promised.
+**Until it is approved** the loop stops for good and `isPlaying` is false. Built in task 7d; S4 shows first what a switch looks like (case D1).
 
 None from ws2 yet. CCR-10 (volume buttons) is ws0's, after S2. Known gap to go with it: `NightAudioError`, `HearingCheckError` and
 `StudySoundPlayer` name no error for a forbidden microphone, for another app playing, or for a study sound refused during a check or a night.
