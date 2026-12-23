@@ -69,6 +69,13 @@ public protocol SelfCheckStore: Sendable {
 // MARK: Audio (implemented by NightcueAudio, ws2)
 
 /// Plays a subject's signature while the user studies.
+///
+/// When the output moves from headphones to other headphones, the loop may go on, or start again
+/// within 2 s. It is silent in between, `isPlaying` is false while it is, and nothing is heard from
+/// the phone's speaker. If no headphones are there by then, or after a call, an interruption or a
+/// services reset, it stays silent for good. `stop()`, a new `start`, a hearing check or a night
+/// that begins while it waits ends the wait for good; a new `start` then plays its own loop. It
+/// comes back at no more than the level it had, and fades in.
 public protocol StudySoundPlayer: Sendable {
     /// Starts looping a signature, in place of any that is already looping. The study sound plays
     /// only through headphones: without them this throws, and nothing can be heard. It may first

@@ -499,6 +499,7 @@ private struct LoopsTwiceRig: StudySoundRig {
         return Array(repeating: playing, count: starts.count)
     }
     func unplugHeadphones() async { fake.stopByItself() }
+    func switchHeadphones() async { fake.switchHeadphones() }
 }
 
 /// Stops its loop when asked whether it plays.
@@ -518,16 +519,110 @@ private struct StopsWhenAskedRig: StudySoundRig, StudySoundPlayer {
     func stop() async { await fake.stop() }
     func playingSignatures() async -> [SignatureID] { fake.playing.map { [$0] } ?? [] }
     func unplugHeadphones() async { fake.stopByItself() }
+    func switchHeadphones() async { fake.switchHeadphones() }
 }
 
 @Test func theStudySuiteCatchesAPlayerThatStopsWhenAsked() async {
     let found = await StudySoundPlayerConformance.run { StopsWhenAskedRig() }
-    #expect(Set(found.map(\.rule)) == ["player.isPlaying"], "\(found)")
+    #expect(found.map(\.rule).contains("player.isPlaying"), "\(found)")
 }
 
 @Test func theStudySuiteCatchesASecondLoopOfTheSameSound() async {
     let found = await StudySoundPlayerConformance.run { LoopsTwiceRig() }
     #expect(found.map(\.rule).contains("player.start"), "\(found)")
+}
+
+/// Deals with other headphones in a set time of its own, so that nothing depends on the machine.
+private struct HeadphonesRig: StudySoundRig, StudySoundPlayer {
+    enum Return {
+        /// This long after the switch.
+        case after(Duration)
+        /// While the suite asks `isPlaying`, so after it has looked at the loops.
+        case betweenTwoCalls
+        /// In time by its own clock, but the process stands still for 10 s just before. It gets its
+        /// turn two rounds later.
+        case afterAStall
+        /// At once, but as two loops.
+        case twice
+    }
+    private struct State {
+        var switched: ContinuousClock.Instant?
+        var rounds = 0
+    }
+    let comesBack: Return
+    let fake = FakeStudySoundPlayer()
+    let time = SetTime()
+    private let state = Locked(State())
+
+    init(_ comesBack: Return) { self.comesBack = comesBack }
+
+    var player: any StudySoundPlayer { self }
+    var forSuite: SuiteTime {
+        SuiteTime(now: { time.now }, wait: { await wait($0) })
+    }
+    private func wait(_ duration: Duration) async {
+        time.advance(by: duration)
+        let (switched, rounds) = state.withLock {
+            if $0.switched != nil { $0.rounds += 1 }
+            return ($0.switched, $0.rounds)
+        }
+        guard let switched else { return }
+        switch comesBack {
+        case .after(let delay):
+            if time.now - switched >= delay { fake.resumeInOtherHeadphones() }
+        case .afterAStall:
+            if rounds == 19 { time.advance(by: .seconds(10)) }
+            if rounds == 21 { fake.resumeInOtherHeadphones() }
+        case .betweenTwoCalls, .twice: break
+        }
+        await Task.yield()
+    }
+
+    func start(signature: SignatureID, mode: ListeningMode) async throws {
+        try await fake.start(signature: signature, mode: mode)
+    }
+    func stop() async { await fake.stop() }
+    var isPlaying: Bool {
+        get async {
+            if case .betweenTwoCalls = comesBack { fake.resumeInOtherHeadphones() }
+            return await fake.isPlaying
+        }
+    }
+    func playingSignatures() async -> [SignatureID] {
+        guard let playing = fake.playing else { return [] }
+        if case .twice = comesBack, state.withLock({ $0.switched != nil }) {
+            return [playing, playing]
+        }
+        return [playing]
+    }
+    func unplugHeadphones() async { fake.stopByItself() }
+    func switchHeadphones() async {
+        state.withLock { $0.switched = time.now }
+        fake.switchHeadphones()
+        if case .twice = comesBack { fake.resumeInOtherHeadphones() }
+    }
+}
+
+private func violations(_ comesBack: HeadphonesRig.Return) async -> [Violation] {
+    await StudySoundPlayerConformance.run {
+        let rig = HeadphonesRig(comesBack)
+        return (rig: rig, time: rig.forSuite)
+    }
+}
+
+@Test func aLoopMayComeBackWithinTwoSeconds() async {
+    #expect(await violations(.after(.milliseconds(100))) == [])
+    #expect(await violations(.after(.seconds(2))) == [])
+    #expect(await violations(.betweenTwoCalls) == [])
+    #expect(await violations(.afterAStall) == [])
+}
+
+@Test func aLoopThatComesBackLateOrTwiceIsCaught() async {
+    for comesBack in [HeadphonesRig.Return.after(.seconds(3)), .after(.seconds(4)), .twice] {
+        let found = await violations(comesBack)
+        #expect(!found.isEmpty, "\(comesBack)")
+        #expect(found.allSatisfy { $0.rule == "player.otherHeadphones" }, "\(found)")
+    }
 }
 
 // MARK: Making and cleaning up
@@ -573,6 +668,7 @@ private struct StubbornPlayerRig: StudySoundRig, StudySoundPlayer {
     var isPlaying: Bool { get async { await fake.isPlaying } }
     func playingSignatures() async -> [SignatureID] { fake.playing.map { [$0] } ?? [] }
     func unplugHeadphones() async { fake.stopByItself() }
+    func switchHeadphones() async { fake.switchHeadphones() }
 }
 
 private actor Made<Rig: Sendable> {
