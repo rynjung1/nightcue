@@ -25,12 +25,26 @@ struct GroupStopped: Error {}
 
 private struct TimedOut: Error {}
 
+/// Where the audio suites get their time: how late it is, and how to wait.
+///
+/// Suites for real code use the real time. The suites' own tests can set the time instead, for the suite
+/// and the fakes together, so that a slow machine can't change the result.
+struct SuiteTime: Sendable {
+    var now: @Sendable () -> ContinuousClock.Instant
+    var wait: @Sendable (Duration) async -> Void
+
+    static let real = SuiteTime(now: { .now }, wait: { try? await Task.sleep(for: $0) })
+}
+
 /// Collects violations, and runs every call to the code under test with a time limit.
 final class Report: Sendable {
-    /// How long one call, or one wait for a stream, may take.
+    /// How long one call, or one wait for a stream, may take. If the whole process stands still, that
+    /// counts as one ``tick`` at most.
     static let timeLimit: TimeInterval = 3
     /// How long making a new subject may take. The first audio session or database is slow.
     static let makeTimeLimit: TimeInterval = 10
+    /// The step in which time limits are counted.
+    static let tick: TimeInterval = 0.1
     /// How far apart two levels may be and still count as equal, in decibels. Real engines convert
     /// to linear gain and back.
     static let tolerance = 0.01
@@ -114,6 +128,9 @@ final class Report: Sendable {
     /// Returns the result of `call`, or throws `TimedOut`. At the limit the call is cancelled and
     /// left behind, so one that ignores cancellation, or blocks its thread, can't hang the suite.
     ///
+    /// The limit is counted in ticks. After a time in which the whole process stood still, as on an
+    /// overloaded machine, Dispatch delivers the missed ticks as one, so the call isn't blamed for it.
+    ///
     /// The result travels through the lock, not the continuation. Both are safe, but the thread
     /// sanitizer reports a false data race on values that a continuation hands over.
     private func limited<Value: Sendable>(
@@ -138,11 +155,17 @@ final class Report: Sendable {
                     settle(.failure(error))
                 }
             }
+            let ticksLeft = Locked(Int((limit / Self.tick).rounded(.up)))
             timer.setEventHandler {
+                let isOver = ticksLeft.withLock {
+                    $0 -= 1
+                    return $0 <= 0
+                }
+                guard isOver else { return }
                 settle(.failure(TimedOut()))
                 work.cancel()
             }
-            timer.schedule(deadline: .now() + limit)
+            timer.schedule(deadline: .now() + Self.tick, repeating: Self.tick)
             timer.activate()
         }
         timer.cancel()
