@@ -23,7 +23,7 @@ private func session(_ number: Int, seconds: Double, at start: Date = evening) -
 
 private func plan(
     _ sessions: [StudySession], subjects: [Subject] = (0..<4).map { subject($0) },
-    history: [NightSummary] = []
+    history: [NightSummary] = [past(evening - 86_400, cued: 3, control: nil)]
 ) -> NightPlan {
     NightPlanner(controlSignature: SignatureID(rawValue: "control")).plan(
         night: evening, sessions: sessions, subjects: subjects, history: history,
@@ -31,9 +31,15 @@ private func plan(
 }
 
 private func past(_ night: Date, cued: Int, control: Int?) -> NightSummary {
-    var plan = plan([session(cued, seconds: 900)])
-    plan.night = night
-    plan.uncuedControl = control.map { subject($0).id }
+    let plan = NightPlan(
+        night: night,
+        cued: [
+            SubjectWeight(
+                subjectID: subject(cued).id, signatureID: subject(cued).signatureID, weight: 1)
+        ],
+        uncuedControl: control.map { subject($0).id }, isAdaptationNight: false,
+        controlSignature: SignatureID(rawValue: "control"), cueWindow: 900...10_800,
+        cueInterval: 10, maxCueTime: 1_800, ceiling: DBFS(value: -40))
     let cue = CueEvent(
         time: evening, signatureID: SignatureID(rawValue: "s"), level: DBFS(value: -40), pDeep: 1)
     return NightSummary(
@@ -81,4 +87,35 @@ private func past(_ night: Date, cued: Int, control: Int?) -> NightSummary {
         #expect(plan(today, history: [odd] + usable).uncuedControl == subject(1).id)
         #expect(plan(today, history: usable + [odd]).uncuedControl == subject(1).id)
     }
+}
+
+@Test func onlyPastNightsWithoutAUsableDateMeanAdaptation() {
+    let today = [session(0, seconds: 900)]
+    #expect(plan(today, history: []).isAdaptationNight)
+    for date in [Double.nan, .infinity, -.infinity] {
+        let odd = past(Date(timeIntervalSinceReferenceDate: date), cued: 0, control: nil)
+        #expect(plan(today, history: [odd]).isAdaptationNight)
+    }
+}
+
+@Test func nightsOffAreRoundedToTheNearestDay() {
+    for (hours, adapts) in [(7 * 24 + 11.0, false), (7 * 24 + 13, true)] {
+        let last = past(evening - hours * 3_600, cued: 0, control: nil)
+        #expect(plan([session(0, seconds: 900)], history: [last]).isAdaptationNight == adapts)
+    }
+}
+
+@Test func aSubjectWithTheControlsSoundLeavesItsShareToTheRest() {
+    let subjects = [
+        subject(0, sound: "a"), subject(1, sound: "a"), subject(2, sound: "b"),
+        subject(3, sound: "c"),
+    ]
+    let tonight = plan(
+        [
+            session(0, seconds: 900), session(1, seconds: 9_000), session(2, seconds: 900),
+            session(3, seconds: 2_700),
+        ], subjects: subjects, history: [past(evening - 86_400, cued: 0, control: nil)])
+    #expect(tonight.uncuedControl == subject(0).id)
+    #expect(tonight.cued.map(\.signatureID.rawValue) == ["c", "b"])
+    #expect(tonight.cued.map(\.weight) == [0.75, 0.25])
 }

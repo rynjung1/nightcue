@@ -4,7 +4,8 @@ import NightcueCore
 /// Decides what to play tonight from what was studied today and how earlier nights went.
 ///
 /// Subjects with at least 10 minutes of study share the night by study time. If there are two or
-/// more, one of them stays uncued as the control, and they take turns at that.
+/// more, one of them stays uncued as the control, and they take turns at that. The first night ever,
+/// and the first after 7 nights off, plays only a meaningless control sound, to get used to it.
 ///
 /// It is a pure function of its input, and the order of the sessions, subjects and history doesn't
 /// matter.
@@ -23,6 +24,9 @@ public struct NightPlanner: NightPlanning {
     /// The most one session counts for, in seconds: 31 years. It only keeps sums finite and exact
     /// when a date is wrong.
     private static let longestSession: TimeInterval = 1e9
+    /// How many days after the last night with a cue the user has to get used to the sounds again.
+    /// 8 days is 7 nights off.
+    private static let daysUntilAdaptation = 8.0
 
     private let controlSignature: SignatureID
 
@@ -31,22 +35,46 @@ public struct NightPlanner: NightPlanning {
         self.controlSignature = controlSignature
     }
 
-    /// Plans one night. All of `sessions` count as today's, whatever their dates. A record in
-    /// `history` of the same night is tonight's own, and is left out.
+    /// Plans one night.
+    ///
+    /// All of `sessions` count as today's, whatever their dates. `history` must hold all nights, or
+    /// at least the last 365: with fewer, the turns as the control are no longer fair. Only nights
+    /// before `night` with at least one cue count, so tonight's own record doesn't.
     public func plan(
         night: Date, sessions: [StudySession], subjects: [Subject],
         history: [NightSummary], ceiling: DBFS
     ) -> NightPlan {
-        let candidates = Self.candidates(sessions, subjects)
+        var plan = NightPlan(
+            night: night, cued: [], uncuedControl: nil, isAdaptationNight: false,
+            controlSignature: controlSignature, cueWindow: 900...10_800, cueInterval: 10,
+            maxCueTime: 1_800, ceiling: ceiling)
         let pastNights = history.filter {
-            !$0.cues.isEmpty && $0.plan.night != night
+            !$0.cues.isEmpty && $0.plan.night < night
                 && $0.plan.night.timeIntervalSinceReferenceDate.isFinite
         }
+        guard !Self.needsAdaptation(on: night, after: pastNights) else {
+            plan.isAdaptationNight = true
+            return plan
+        }
+
+        let candidates = Self.candidates(sessions, subjects)
         let control = Self.control(among: candidates, after: pastNights)
-        return NightPlan(
-            night: night, cued: Self.weights(of: candidates.filter { $0.id != control }),
-            uncuedControl: control, isAdaptationNight: false, controlSignature: controlSignature,
-            cueWindow: 900...10_800, cueInterval: 10, maxCueTime: 1_800, ceiling: ceiling)
+        // Cueing the control's sound for another subject would cue the control too.
+        let others = candidates.filter { $0.signature != control?.signature }
+        if others.isEmpty {
+            // Everyone shares one sound, so nobody can be left out.
+            plan.cued = Self.weights(of: candidates)
+        } else {
+            plan.cued = Self.weights(of: others)
+            plan.uncuedControl = control?.id
+        }
+        return plan
+    }
+
+    private static func needsAdaptation(on night: Date, after nights: [NightSummary]) -> Bool {
+        guard let last = nights.map(\.plan.night).max() else { return true }
+        // Rounded, because a day has 23 or 25 hours when the clocks change.
+        return (night.timeIntervalSince(last) / 86_400).rounded() >= daysUntilAdaptation
     }
 
     /// The subjects with enough study, in no particular order.
@@ -75,7 +103,7 @@ public struct NightPlanner: NightPlanning {
     /// control, then the one whose turn is longest ago. Nil if fewer than two subjects qualify.
     private static func control(
         among candidates: [Candidate], after nights: [NightSummary]
-    ) -> SubjectID? {
+    ) -> Candidate? {
         guard candidates.count > 1 else { return nil }
         let waits = candidates.map { candidate in
             let lastTurn =
@@ -90,7 +118,7 @@ public struct NightPlanner: NightPlanning {
         return waits.min {
             (-$0.cuedSince, $0.lastTurn, $0.candidate.name)
                 < (-$1.cuedSince, $1.lastTurn, $1.candidate.name)
-        }?.candidate.id
+        }?.candidate
     }
 
     /// Shares the night by study time, most studied first.
