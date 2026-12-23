@@ -107,9 +107,6 @@ really cue, and stirring after a clock jump may come with a lowering.
 **Main risk.** A wait that ends too early when stirring, an interruption and a lost signal overlap.
 **Night edge cases.** 1 and 2: criteria 3 to 5. 9: criterion 5. The others are as in task 1.
 
-### For task 4, from pull request 6
-Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
-
 **Implementer's plan.**
 - Files: `CueController.swift` and `CueControllerTests.swift`. No contract change, nothing outside my paths.
 - New state: the current level, whether a cue has played since the last lowering, the latest start of a wait, and whether a wait still has to
@@ -117,6 +114,20 @@ Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
 - Order in one answer: causes, the final stop if due, then the lowering. A lowering always comes with a stop, so never with a cue.
 - My reading: stirring in an estimate whose time is not a finite number starts its wait at the next estimate that has one.
 - What could go wrong: waits that overlap or are replaced by an earlier one, and a lowering counted twice or missed after the last cue.
+
+**Implementer's report (code at e1edff1).**
+- Files: `CueController.swift`; `CueControllerTests.swift` (6 new tests, 16 in all; one of task 1's now also expects the lowering).
+- `swift test --package-path Packages/Shared`, in the existing build folder: 145 passed, 0 failed (39 acceptance, 16 mine, 90 core). No
+  compiler warnings for what was rebuilt; not a clean build, to save disk space. Strict lint, `check-imports.sh` and
+  `check-privacy.sh`: no violations.
+- Not run: `xcodebuild` (nothing in Features or the app changed), Linux, a device.
+- Edge cases: 1 and 2 are now complete here, with tests for a second interruption, stirring during one, and a clock that goes back
+  around one. 9: a clock that goes back can only make a wait longer.
+- Known gaps: a clock that jumps forward ends a wait early, because `estimate.time` is the only time known here; over 60 s it also
+  breaks the calm run, so at least 4 minutes of estimates still follow. Task 1's gaps (b) to (d) remain; (a) is closed.
+
+### For task 4, from pull request 6
+Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
 
 ## Decisions
 
