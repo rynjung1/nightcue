@@ -13,7 +13,8 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | accepted at 37c05fc |
 | 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee and audited |
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
-| 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318; audit running |
+| 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318 and audited |
+| 3c | Store: no date and no id in the system log, also when an insert is refused | handed out 2026-12-23 |
 | 2b | Store, part 2: StudySessionStore | spec written, not handed out; waits for CCR-12 in main |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -607,6 +608,28 @@ Split off from task 2b, because it doesn't need CCR-12. From the audit of task 3
   - The space of trimmed changes stays in the file and is used again. Only a `deleteAll()` makes the file smaller.
 - **Cleaned up:** the measuring copy, its stores and logs, and my build files are deleted; NC-ws1 is shut down.
 
+### Task 3c: no date and no id in the system log (handed out 2026-12-23)
+
+From the audit of task 3b, finding 1, and small points of its review.
+**Goal.** Whatever SQLite refuses, the log shows no night, no day and no subject id. Nothing has shipped, so no store has to be converted.
+**Acceptance criteria**
+1. Every field of every model is `Data`, the subject's id included. A night's and a score's date and the ids are kept as bytes of fixed length next to the block of data. `noFieldIsText` becomes a test that
+   every field is `Data`, so that a later model can't bring this back.
+2. Everything the contracts promise stays: replacing, the last nights, the half-open range of scores, the order, odd dates (not a number, infinite, before 2001). No query decodes the block of data of a night
+   it doesn't return. If SwiftData can't compare or sort bytes, read only the keys and sort those in memory; say which it is, with what you saw.
+3. The refused insert of task 3b again, for a subject, a night and a score, with made-up values: the system log and the test's output show no date and no id, as a value or as bytes. Not part of the test run.
+4. Time of `nights(last: 30)` and of one save with 365 nights of 180 cues in the store, on the simulator. If either takes more than 100 ms, the report proposes another way.
+5. Tests: a night saved many times is the same after an opening that trims. In `openingWhileAnotherOpeningSavesLosesNothing` at least one opening lies between the first and the last save. In
+   `forgettingChangesIsNoCleanUp` the check of the history goes, or its comment says that the clean-up can cause it too.
+6. The warning "vnode unlinked while in use" in the tests' output: which test causes it, and whether `erase` can remove files that SQLite is still closing. If it can, `erase` waits, or the report says why it is harmless.
+7. The comment at `init(folder:)` says that each opening writes, and can wait long if another process holds the store.
+
+**Tests.** `StoredFieldsAcceptanceTests`, 1 test. It should fail before the change; not run yet, as ws2 has the build turn.
+**Builds.** Not before the manager says so. Plan and code can go on.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Sessions; the app ending on a refused insert (task 9).
+**Main risk.** Nights or scores that come back in the wrong order, or are missing from a range, because bytes sort differently from dates.
+
 ### Task 2b: study sessions in the store (spec, not handed out: waits for CCR-12 in main)
 
 **Goal.** Sessions are kept with everything the rules of task 4 need, and the store stays small over a year of nights.
@@ -617,7 +640,7 @@ Split off from task 2b, because it doesn't need CCR-12. From the audit of task 3
 3. `StoreError.notFound` and `.endBeforeStart` reach the caller as they are, not as a `NightcueStoresError`. An end that isn't a number is refused as `endBeforeStart`, and changes nothing.
 4. The new model is in the one list, without text fields: app and mode only inside the block of data. `deleteAll()` leaves nothing of the sessions in any file, their subject ids included, and keeps the
    other three kinds. `erase` removes them too. A store made with today's three models opens and takes sessions. A record in today's format is read from fixed bytes (D11).
-5. The new model follows D10 for dates and ids in fields of their own. The two points for task 2b in the acceptance of task 3b are done.
+5. The new model follows D10: every field is `Data`.
 
 **Tests.** `SessionStoreAcceptanceTests`, written when CCR-12 is in main: before that they don't compile and would stop every other acceptance test.
 **May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
@@ -707,8 +730,9 @@ Split off from task 2b, because it doesn't need CCR-12. From the audit of task 3
 
 - **D10. No stored field is text; every record is an id plus one block of data** (found by the implementer in task 2). Core Data writes the text of a row to the system log when it takes a failed
   save for a collision. Dates or numbers that a query needs may be fields of their own; task 3b found that a collision logs none of them. If SQLite refuses to insert a row,
-  the date and the subject id are logged in plain text on the phone. **Accepted by the manager (2026-12-23):** a random id means nothing without the store, the date says only that there was a night or a self-check, and no name,
-  score or sleep data is logged. Rejected: both only inside the block of data, as every query would then read every row; to be looked at again if the check with full storage in task 9 shows these lines. Rejected: text fields, and trusting that such failures don't happen.
+  the date and the subject id are logged in plain text on the phone. The manager first accepted that and took it back after the audit the same day: a night's date
+  shows that a night was recorded, and rule 10 allows no sleep data in logs. **Since task 3c every field is `Data`,** of which only the length was logged. Rejected: accepting it; and everything only inside the block
+  of data, as every query would then decode every night.
 - **D11. A record that can't be decoded makes the read throw.** Rejected: leaving it out in silence, since the plan would then miss a subject without anyone knowing. To keep it
   from happening after an update, task 3 adds a test that reads records in today's format from fixed bytes.
 
@@ -856,9 +880,19 @@ Night edge cases: 6 and 10 are handled for subjects as far as a simulator can sh
 - Verifier: 75 of 75 tests, the Sessions tests 3 more times without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings, no made-up name in the output. Reviewer: PASS, no findings.
 - **For task 9, before the pull request to main:** with really full storage, the first save of a night and of a score, on the iPhone. One kind of refused insert ends the app, another is thrown as it should
   be; which one a full phone gives isn't known. If the app ends, that stops the night's sound: ws1 then needs another way to save, and tells ws0.
-- **For task 2b:** (a) a night saved many times is the same after an opening that trims (missing test, from the reviewer). (b) In the tests' output SQLite warns that store files are removed while in use, in four test
+- **For task 3c:** (a) a night saved many times is the same after an opening that trims (missing test, from the reviewer). (b) In the tests' output SQLite warns that store files are removed while in use, in four test
   folders. It fits tests that remove their folder at the end. Not ruled out: an `erase` right after the last opening was let go, while SQLite is still closing. Find out which, and make `erase` wait if it is that.
 - Most likely way it is still wrong: the time an opening takes on an iPhone with a long history. Task 9 measures it.
+
+### Audit of task 3b, 276881b..ae94318 (2026-12-23)
+0 critical, 0 high, 1 medium, 3 low. The trimming can't lose a row or hide an unfinished clean-up, by reading.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium, not proven for a real failure | A refused insert logs a night's date and a subject id, and ends the app | The log: ws1, task 3c. The app ending: ws1, task 9, with really full storage; **no pull request to main before that check** |
+| 2 | low, not proven | If a full phone made Core Data end the app while the history is deleted, it would end at every launch | ws1, task 9: also open an existing store with full storage, and delete everything there |
+| 3 | low | The trimming has no time limit if another process holds the store | ws1, task 3c: the comment. Tasks 6 and 7: nothing outside the app's own process opens the store (D8) |
+| 4 | low | Two new tests prove less than they seem to | ws1, task 3c, criterion 5 |
 
 ## Needs Ryan
 
