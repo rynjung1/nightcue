@@ -66,6 +66,26 @@ The report says what the simulator could not show.
 
 **Main risk.** The recording restart brings the noise back, because both use one engine.
 
+#### Plan (implementer)
+
+*Approach.* Two separate `AVAudioEngine`s: one plays the noise, one records. Restarting the recording then can't touch the noise
+(the main risk). The noise player has a one-way switch: once silenced it can only be thrown away, and only a tap on Start makes a new
+one. All decisions sit in `NightController` (main actor), which talks to the phone through a small protocol, so tests use a fake.
+
+*Files* in `Spikes/S2-night-audio/`: `S2NightAudio.xcodeproj` (base configuration: `Config/Base.xcconfig`, which includes the local file
+only if it exists), `S2NightAudio/` with `NightController`, `AudioSystem` (the only file that touches the audio session), `PinkNoise`,
+`LevelMeter`, `NightFile`, and the app and its screen, and `S2NightAudioTests/`.
+
+- *Noise:* a 10 s loop made at the start and scaled so that its loudest 1 s window, at any position, is at the chosen level. The limit
+  then holds by construction, not by chance.
+- *Levels:* counted in frames; the time comes from the buffer's own host time.
+- *File:* one text file for each night with levels and events in order, written on its own queue, at least every 5 s.
+- *Retry:* every 5 s while no levels arrive, which also catches a microphone that claims to run but delivers nothing.
+
+*What could go wrong.* Starting our own engines could post a configuration change just after the start and silence the noise: safe, but
+the night would have no noise. After an interruption iOS may suspend the app, so no retry runs until it wakes; a background task gives
+about 30 s. Both need the iPhone (task 3).
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
