@@ -14,7 +14,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee and audited |
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
 | 2b | Store, part 2: StudySessionStore | proposed; waits for CCR-12 in main |
-| 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | handed out 2026-12-23 |
+| 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe; audit running |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
 | 5 | Session tracker: starts, stops, resumes and ends sessions on lock, with store, player and clock injected | proposed |
 | 6 | App Intents: start, stop, confirm subject | proposed |
@@ -685,6 +685,14 @@ Night edge cases: 6 and 10 are handled for subjects as far as a simulator can sh
 | 4 | low, not proven | On a full phone, deleting everything may fail, as it writes a mark first | ws1, task 9, in the check with full storage |
 | 5 | low, not proven | A store that was just let go may not be closed yet when it is erased; the test would pass without a single erasing | The test: task 3, part A. The rest is logged: the old connection holds only the removed files |
 | 6 | low | The wrong step in an error; a cancelled `erase` | Task 3, part A |
+
+### Task 3: ACCEPTED at aeb6efe, round 1 (2026-12-23)
+- Verifier: 63 of 63 tests, the Sessions tests 3 more times without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings, no made-up name in the output.
+- Reviewer: PASS, no findings on criteria 1 to 9. Paths: only the module, its unit tests and this log. The manager read all of the changed code.
+- Logged, not fixed, both without an effect in practice: after any error of the full sync, not only a refusal, a plain `fsync` counts; a score with a date that is not a number
+  is found by a search from the beginning of time. No test makes an erase mark appear between the two looks of an opening; the step it reports was checked by reading.
+- Most likely way it is still wrong: the same night or day kept twice, if the time zone changes and the start of the day is worked out again. For ws0 and ws5: work out `plan.night` once per night and keep it;
+  for scores, task 4 says how a day is found again. Contract changes to a stored type need a look at old records (D11).
 
 ## Needs Ryan
 
