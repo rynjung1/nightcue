@@ -19,20 +19,37 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    while charging, any interruption, does the mic level show the tone (so `cuePlaying` gating is
    needed). Report before task 2.
 2. **Signature sounds:** 8 original, distinct, soft loops (2–4 s) plus one control sound, generated
-   in code or bundled; no copyrighted audio. Each gets a SignatureID.
+   in code or bundled; no copyrighted audio. Each gets a SignatureID. Publish the list of
+   subject IDs and the control ID: the app shell passes them to ws4's planner and ws5's screens.
 3. **StudySoundPlayer:** `.playback` category with `.mixWithOthers`; loops the signature softly;
    both listening modes; stops cleanly; never ducks or pauses other apps.
 4. **NightAudioEngine** on AVAudioEngine: pink noise bed, cue player node, level control in dBFS,
    10 ms fades to avoid clicks, mic tap → `micLevels()` with `cuePlaying` set when a cue overlaps.
-   Clamp every cue to the ceiling. On route change or interruption: stop cues first, then emit the
-   event. Handle media services reset.
-5. **HearingCheck:** slow fade-in from silence; `heard()` returns the level; works for earbuds and speaker.
+   Clamp every cue to the current ceiling. `lowerCeiling(byDecibels:)` lowers it at once, including
+   for a cue already sounding; a negative or non-finite value throws and changes nothing. Only the
+   next night's `beginNight` can set a higher ceiling; during a night it throws. Levels that are NaN,
+   infinite or above 0 are refused, and digital silence is reported as -160 dBFS. On route change or interruption: stop cues first, then emit the
+   event. A route change also stops the pink noise until the next `beginNight` (CCR-8). `play` then throws `.cuesBlocked`: until the interruption ends, or for the rest of the night after
+   a route change. Handle media services reset.
+5. **HearingCheck:** slow fade-in from silence (CCR-7: starts at -80 dBFS or below, rises by at most 5 dB per
+   second, no jumps; CCR-9: never above -20 dBFS, and it ends by itself within 10 s of reaching that); `heard()` returns the level, or throws if
+   no check is running; works for earbuds and speaker. A change of output device or an interruption cancels a running
+   check, and `begin` throws `.interrupted` while an interruption is in progress. If the output device has changed since the last completed check, `beginNight` throws
+   `.hearingCheckNeeded`. Route notifications that don't change the device (for example, our own
+   category change) must not count; the researcher confirms how to tell them apart.
 6. **Starting level guess** for each SoundSource (about 6 dB more per doubling of distance) used
-   only to start the hearing check ramp, never as the ceiling.
+   only to choose how fast the hearing check rises, within CCR-7's limit. Never its starting level, and never the
+   ceiling.
 
 ## Acceptance criteria
 - Pass the NightAudioEngine, StudySoundPlayer, HearingCheck conformance suites.
-- Unit tests for dBFS ↔ linear gain conversion and clamping, including values above 0 dBFS and NaN.
+- A test of your own for CCR-7's 50 ms limit on fades and ramps, on rendered audio: the suites can't measure it.
+- A test of your own: a hearing check that nobody answers and that ends by itself doesn't count as completed, so
+  `beginNight` still throws `.hearingCheckNeeded` after a change of output. The engine suite doesn't check this.
+- Unit tests for dBFS ↔ linear gain conversion and clamping, and for refusing NaN, infinite and
+  above-0 levels.
+- Tests prove the ceiling never rises during a night: negative, NaN and infinite reductions throw
+  and leave it unchanged, and a cue already sounding drops to the new ceiling.
 - A test proves `play` above the ceiling plays at the ceiling, and a route-change event stops cues
   before it is delivered.
 - Device checklist (manual, logged by the implementer with what was actually observed): study loop

@@ -24,10 +24,14 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
      ≥ 0.9 and the latest `pDeep` ≥ 0.85 (SleepStim's thresholds), not stirring, signal OK, and
      ≥ interval since the last cue.
    - Rotates signatures by weight (deterministic order, no randomness).
-   - On stirring while cueing: `.stopCues(.stirring)` and `.lowerCeiling(byDecibels: 3)`; resume
+   - On stirring while cueing: `.stopCues(.stirring)` and `.lowerCeiling(byDecibels: 3)`; every
+     later `.play` stays at or below `plan.ceiling` minus all reductions so far tonight; resume
      only after 5 minutes without stirring.
    - On signal loss, route change, interruption: stop. After a route change, no more cues tonight.
-   - Stops for good at the time cap or window end.
+   - Every stirring, signal loss, route change and interruption gets a `.stopCues` in the same call, even before
+     the first cue, after the last one, or when it repeats. Never return a `.play` beside any stop.
+   - Stops for good at the cue cap or window end. Cue time is counted as cues × `cueInterval`, so
+     the default cap is 180 cues. Control cues on an adaptation night count too.
 3. **Optional, do last: NightTuner.** Only useful once a tracker provides Health stages (Ryan has none). From past NightSummaries with Health stages, suggest the next window offset
    (shift toward when deep sleep actually happened relative to onset). Bounded change per night.
 4. **ReplaySimulator + `Tools/replay` CLI:** feed a recorded night (MicLevelSample/SleepEstimate
@@ -37,9 +41,16 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
 ## Acceptance criteria (property tests over thousands of generated estimate streams)
 - No `.play` level above the current ceiling, ever.
 - No `.play` before onset, outside the window, or closer than the interval to the previous cue.
-- Total cue time ≤ cap. Same input → same output.
+- Cues × `cueInterval` ≤ `maxCueTime`. Same input → same output.
+- Pass the CueControlling and NightPlanning conformance suites. The planner suite can't show these, so test them here:
+  the planner really cues on an ordinary day, uses the default window, interval and cap, and breaks ties in a fixed
+  order (never by `Set` or `Dictionary` order, which changes at each launch).
 - `.stopCues` in the same call as stirring, signal loss, route change, interruption.
 - After a route change, zero `.play` for the rest of the night.
+
+## From the app shell
+The control sound's `SignatureID` comes in through the planner's initializer. The "max cue time" setting doesn't reach
+the planner: ws0's coordinator lowers `plan.maxCueTime` before the night starts.
 
 ## Out of scope
 Producing estimates (Sensing). Playing audio (Audio). Persistence.

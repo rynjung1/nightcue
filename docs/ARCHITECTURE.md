@@ -19,7 +19,7 @@ built and tested in parallel against fakes, then wired together in the app shell
 | NightcueCore | Shared | ws0 | Foundation only | Types and protocols in docs/CONTRACTS.md |
 | NightcueTestSupport | Shared | ws0 | Foundation only | A fake for every protocol, conformance test suites, fake clock |
 | NightcuePolicy | Shared | ws4 | Foundation only | NightPlanner, CueController, NightTuner, ReplaySimulator |
-| NightcueSessions | Features | ws1 | SwiftData, App Intents, WidgetKit | Stores, study session rules, intents, widgets and Control Center controls |
+| NightcueSessions | Features | ws1 | SwiftData, App Intents, WidgetKit | Stores (SubjectStore, StudySessionStore, NightLogStore, SelfCheckStore), study session rules, intents, widgets and Control Center controls |
 | NightcueAudio | Features | ws2 | AVFoundation | Audio session owner: study loop, night engine, hearing check, mic levels |
 | NightcueSensing | Features | ws3 | HealthKit, UIKit notifications | Sleep onset and sleep estimates from mic levels and phone use; Health sleep stages |
 | NightcueUI | Features | ws5 | SwiftUI, Swift Charts | Onboarding, subjects, today, start-night flow, morning report, settings |
@@ -32,6 +32,7 @@ so it is tested on the simulator.
 ## Rules that make parallel work safe
 1. **One owner per path.** The brief lists owned paths. The reviewer flags any change outside them.
 2. **No sideways imports.** Feature modules depend on NightcueCore only. They meet in the app shell.
+   One exception: NightcueUI may import NightcueTestSupport inside `#if DEBUG`, for previews only.
 3. **Frozen contracts.** After WS0 tags `v0-contracts`, Core changes go through a Contract
    Change Request (CCR) in the requesting workstream's log, approved by Ryan, made by ws0,
    announced to every workstream.
@@ -65,12 +66,22 @@ so it is tested on the simulator.
    the NightSummary is saved; NightTuner adjusts tomorrow's window; UI shows the report.
 
 ## Safety layers for night sound
-1. CueController never emits a level above `plan.ceiling` and stops on stirring, signal loss,
+1. CueController never emits a level above tonight's current ceiling, which starts at
+   `plan.ceiling` and can only go down during the night. It stops on stirring, signal loss,
    route change, or interruption.
-2. NightAudioEngine clamps every cue to the ceiling it was given in `beginNight`.
-3. On any audio route change (earbuds disconnect) the engine stops all cues immediately, before
-   reporting the event.
-4. Ceiling comes from tonight's hearing check, never from a stored or default value.
+2. NightAudioEngine clamps every cue to its own ceiling. That starts at the value given in
+   `beginNight`, and `lowerCeiling` can only lower it during the night. `beginNight` is refused
+   while a night is in progress, so a restart can't raise it.
+3. On any audio route change (earbuds disconnect) the engine stops all cues and the pink noise
+   immediately, before reporting the event. For the rest of the night it refuses new cues and the
+   noise stays off. An interruption also stops cues, and blocks new ones until it ends. A stopped
+   cue never resumes, and a new cue replaces one that is still sounding, so two cues can't add up
+   to more than the ceiling.
+4. Ceiling comes from tonight's hearing check, never from a stored or default value. Every
+   `beginNight` needs a new hearing check: the coordinator never ends and restarts a night with the
+   old ceiling. If the output device has changed since the last completed check, the engine itself
+   refuses `beginNight`, so a ceiling measured on earbuds can't reach a speaker. A change of output
+   or an interruption also cancels a running check, and none can start until the interruption ends.
 
 ## Known platform risks (each has a spike in its owner's brief)
 - S1 (ws1): Starting the study loop from a Shortcuts automation while another app is in front,

@@ -17,6 +17,7 @@ public typealias SubjectID = UUID
 
 public struct SignatureID: RawRepresentable, Hashable, Codable, Sendable {
     public var rawValue: String            // e.g. "sig-03"
+    public init(rawValue: String) { self.rawValue = rawValue }
 }
 
 public enum StudyApp: String, Codable, Sendable, CaseIterable {
@@ -53,7 +54,8 @@ public struct StudySession: Identifiable, Hashable, Codable, Sendable {
 }
 
 public struct DBFS: Hashable, Comparable, Codable, Sendable {
-    public var value: Double               // ≤ 0; 0 is full scale
+    public var value: Double               // Finite and in -160...0. 0 is full scale;
+                                           // digital silence is -160. Not validated here.
     public static func < (a: DBFS, b: DBFS) -> Bool { a.value < b.value }
 }
 
@@ -76,8 +78,10 @@ public struct NightPlan: Codable, Sendable {
     public var controlSignature: SignatureID // used on adaptation nights
     public var cueWindow: ClosedRange<TimeInterval> // seconds after sleep onset; default 900...10_800
     public var cueInterval: TimeInterval   // default 10
-    public var maxCueTime: TimeInterval    // default 1_800 (30 min of cueing)
-    public var ceiling: DBFS               // from tonight's hearing check; never exceeded
+    public var maxCueTime: TimeInterval    // default 1_800 (30 min of cueing); cue time = cues × cueInterval
+    public var ceiling: DBFS               // from tonight's hearing check; never exceeded. The
+                                           // night's starting ceiling; `lowerCeiling` can only
+                                           // reduce it.
 }
 
 public struct MicLevelSample: Codable, Sendable {
@@ -94,19 +98,39 @@ public struct SleepEstimate: Codable, Sendable {
     public var signalOK: Bool              // false if the input stream stalled
 }
 
-public enum AudioEvent: Sendable, Equatable {
-    case routeChanged                      // earbuds unplugged, Bluetooth dropped, speaker change
+public enum AudioEvent: Codable, Sendable, Equatable {
+    case routeChanged                      // earbuds unplugged, Bluetooth dropped, speaker change. Only a
+                                           // real change of output device, not every notification
     case interruptionBegan                 // alarm, call, Siri
     case interruptionEnded
+}
+
+public enum NightAudioError: Error, Equatable, Sendable {
+    case notRunning                        // no night in progress
+    case invalidCeilingReduction           // negative, NaN or infinite: would raise or corrupt it
+    case alreadyRunning                    // beginNight during a night
+    case invalidLevel                      // NaN, infinite or above 0
+    case cuesBlocked                       // interrupted, or route changed
+    case hearingCheckNeeded                // output changed since the check
+}
+
+public enum HearingCheckError: Error, Equatable, Sendable {
+    case notRunning                        // no check in progress
+    case interrupted                       // a call or alarm has the audio
+}
+
+public enum StoreError: Error, Equatable, Sendable {
+    case notFound                          // no session with that id
+    case endBeforeStart                    // end time is before the start
 }
 
 public enum StopReason: String, Codable, Sendable {
     case stirring, signalLost, windowEnded, capReached, routeChanged, interrupted, userEnded
 }
 
-public enum CueAction: Sendable, Equatable {
+public enum CueAction: Codable, Sendable, Equatable {
     case play(SignatureID, level: DBFS)
-    case lowerCeiling(byDecibels: Double)
+    case lowerCeiling(byDecibels: Double)  // always finite and at least 0
     case stopCues(StopReason)
 }
 
@@ -133,6 +157,12 @@ public struct NightSummary: Codable, Sendable {
     public var stops: [StopReason]
     public var healthStages: [SleepStageInterval]   // empty if no tracker wrote stages
 }
+
+public struct SelfCheckScore: Hashable, Codable, Sendable {
+    public var subjectID: SubjectID
+    public var date: Date                  // start of the local day of the self-check
+    public var score: Double               // 0...1, share of practice problems correct
+}
 ```
 
 ## Protocols
@@ -144,45 +174,111 @@ public protocol NightcueClock: Sendable {
 
 // MARK: Data (implemented by NightcueSessions, ws1)
 public protocol SubjectStore: Sendable {
+    /// Returns every subject, in no promised order.
     func all() async throws -> [Subject]
+    /// Saves a subject, replacing any with the same id.
     func save(_ subject: Subject) async throws
+    /// Deletes one subject. Does nothing if the id is unknown.
     func delete(_ id: SubjectID) async throws
+    func deleteAll() async throws
 }
 
 public protocol StudySessionStore: Sendable {
     func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession
+    /// Ends a session. If it has already ended, replaces its end time. Throws `StoreError.notFound`
+    /// if the session is unknown. Throws `StoreError.endBeforeStart`, and changes nothing, if
+    /// `time` is before the session's start.
     func finish(_ id: UUID, at time: Date) async throws
+    /// Sets a session's subject. `confirmed` is false for a guess.
+    /// Throws `StoreError.notFound` if the session is unknown.
     func assign(subject: SubjectID, to session: UUID, confirmed: Bool) async throws
+    /// Returns the sessions that start in the range, oldest first. Includes `from`, excludes `to`.
     func sessions(from: Date, to: Date) async throws -> [StudySession]
+    func deleteAll() async throws
 }
 
 public protocol NightLogStore: Sendable {
+    /// Saves a night, replacing any with the same `plan.night`.
     func save(_ summary: NightSummary) async throws
+    /// Returns the latest `count` nights, oldest first. Returns nothing if `count` is 0 or less.
     func nights(last count: Int) async throws -> [NightSummary]
+    func deleteAll() async throws
+}
+
+public protocol SelfCheckStore: Sendable {
+    /// Saving the same subject and date again replaces the score.
+    func save(_ score: SelfCheckScore) async throws
+    /// Returns the scores dated in the range, oldest first. Includes `from`, excludes `to`.
+    func scores(from: Date, to: Date) async throws -> [SelfCheckScore]
+    func deleteAll() async throws
 }
 
 // MARK: Audio (implemented by NightcueAudio, ws2)
 public protocol StudySoundPlayer: Sendable {
+    /// Starts looping a signature, in place of any that is already looping.
     func start(signature: SignatureID, mode: ListeningMode) async throws
     func stop() async
 }
 
 public protocol NightAudioEngine: Sendable {
-    /// Starts pink noise and the mic tap. `ceiling` is enforced for every cue.
+    /// Starts pink noise and the mic tap. `ceiling` is enforced for every cue. During a night it
+    /// throws `.alreadyRunning`, even if a level is also bad, and changes nothing about that night:
+    /// its cue, ceiling, blocked state and streams. Otherwise, if the output device has changed
+    /// since the last completed hearing check, during a night or not, it throws
+    /// `.hearingCheckNeeded` until `heard()` returns a level again; starting or cancelling a check
+    /// doesn't count. Otherwise, if `ceiling` or `noiseLevel` is NaN, infinite or above 0, it
+    /// throws `.invalidLevel` and does not start. A finite level below -160 counts as -160. If it
+    /// throws, open streams stay open, and unless the error is `.alreadyRunning`, no night is in
+    /// progress. `ceiling` always comes from a new hearing check.
     func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws
-    /// Plays one cue, clamped to the ceiling.
+    /// Plays one cue, clamped to the ceiling. Throws, and plays nothing, for the first of these
+    /// that applies: `.notRunning` if no night is in progress; `.cuesBlocked` after an interruption
+    /// begins, until it ends, or after a route change, for the rest of the night; `.invalidLevel`
+    /// if `level` is NaN, infinite or above 0. A finite level below -160 counts as -160. Replaces a
+    /// cue that is still sounding, so two never sound together.
     func play(signature: SignatureID, level: DBFS) async throws
+    /// Lowers tonight's ceiling and returns the new one. Applies within 50 ms, including to a cue
+    /// that is already sounding. Throws `.notRunning` if no night is in progress, even if
+    /// `decibels` is also bad. Otherwise throws `.invalidCeilingReduction`, leaving the ceiling
+    /// unchanged, if `decibels` is negative or not finite. Still works while cues are blocked.
+    /// Stops at -160. Only the next night's `beginNight`, with a new hearing check, can set a
+    /// higher ceiling.
+    func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS
+    /// Stops all cues. A stopped cue never resumes; only a new `play` makes sound.
     func stopCues() async
+    /// Ends the night and finishes every open stream from `events()` and `micLevels()`, even when
+    /// no night is in progress.
     func endNight() async
+    /// Route changes and interruptions. The engine stops cues before it reports `.routeChanged` or
+    /// `.interruptionBegan`, and a stopped cue never resumes. Before it reports `.routeChanged` it
+    /// also stops the pink noise, whose level was set for the old output, and the noise stays off
+    /// until the next `beginNight`. The night goes on, and microphone levels still arrive. A route
+    /// notification without a change of output device has no effect and is not reported. Each call
+    /// returns its own stream, carrying values from that moment on. May be called before
+    /// `beginNight`. Finishes at `endNight`.
     func events() -> AsyncStream<AudioEvent>
+    /// Microphone levels, always finite and in -160...0. Each call returns its own stream, carrying
+    /// values from that moment on. May be called before `beginNight`. Finishes at `endNight`.
     func micLevels() -> AsyncStream<MicLevelSample>
 }
 
 public protocol HearingCheck: Sendable {
-    /// Starts a slow fade-in of the signature from silence.
+    /// Starts a slow fade-in of the signature from silence: it starts at -80 dBFS or below, where
+    /// the level may change freely, reaches -80 within 1 s of this call returning, and keeps rising
+    /// from there by at most 5 dB per second, without jumps larger than 0.5 dB. It never goes above
+    /// -20 dBFS. If nobody answers, it ends by itself within 10 s of reaching -20, as after
+    /// `cancel()`. While a check is running, restarts from -80 dBFS or below with the new signature.
+    /// If it throws, no check is in progress, including one that was already running. Throws
+    /// `.interrupted` while an interruption is in progress. A change of output device, or an
+    /// interruption, cancels a running check; a route notification without a change does not. The
+    /// sound stops whenever the check ends, and never resumes.
     func begin(signature: SignatureID, source: SoundSource) async throws
-    /// User tapped "I hear it": stops and returns the level at that moment.
-    func heard() async -> DBFS
+    /// User tapped "I hear it": stops the sound and returns the level that was sounding at that
+    /// moment, as `play` means levels, finite and in -160...0. Throws `.notRunning` if no check is
+    /// in progress, including after `cancel()`, a second tap, a change of output device or an
+    /// interruption, and after the check has ended by itself.
+    func heard() async throws -> DBFS
+    /// Stops the check and its sound, without a result.
     func cancel() async
 }
 
@@ -192,6 +288,8 @@ public protocol SleepSignalSource: Sendable {
 }
 
 public protocol SleepHistoryProvider: Sendable {
+    /// Returns the stages that overlap the range (`end > from && start < to`), uncut and oldest
+    /// first. Empty if no tracker wrote any.
     func stages(from: Date, to: Date) async throws -> [SleepStageInterval]
 }
 
@@ -208,11 +306,26 @@ public protocol CueControlling: Sendable {
 ```
 
 ## Invariants every implementation and fake must respect
-1. A `.play` action's level is ≤ `plan.ceiling`; NightAudioEngine clamps again.
+1. A `.play` level is at most the current ceiling: `plan.ceiling` minus every `.lowerCeiling`
+   emitted so far tonight, but not below -160. NightAudioEngine lowers its own ceiling to match,
+   clamps again, and never raises it during a night. `beginNight` cannot restart a night to get
+   around this: while one is in progress it throws `.alreadyRunning` and changes nothing.
 2. No `.play` outside `plan.cueWindow` (measured from `sleepOnset`) or before onset is known.
-3. Total cue time per night ≤ `plan.maxCueTime`; gap between cues ≥ `plan.cueInterval`.
+3. Cues per night × `plan.cueInterval` ≤ `plan.maxCueTime` (defaults: 180 cues); gap between cue
+   starts ≥ `plan.cueInterval`. Control cues on an adaptation night count too.
 4. `stirring == true`, `signalOK == false`, `.routeChanged` or `.interruptionBegan` produce
-   `.stopCues` in the same call.
+   `.stopCues` in the same call. A returned array with `.stopCues` never contains `.play`, and
+   `.lowerCeiling` is always finite and at least 0.
 5. Only signatures of subjects studied that day (or the control signature on an adaptation night)
    are ever played.
 6. Same inputs, same outputs: Policy uses no randomness, no system clock, no I/O.
+7. Every level is finite and in -160...0; digital silence is -160. `DBFS` does not check this, so
+   the boundaries do: `beginNight` and `play` throw `.invalidLevel` for NaN, infinite or above 0 and
+   start or play nothing, count a finite level below -160 as -160, and `lowerCeiling` stops at -160.
+   State is checked before values: `.alreadyRunning`, `.notRunning`, `.cuesBlocked` and
+   `.hearingCheckNeeded` win over errors about a bad number. A valid cue level above the ceiling is
+   clamped, not rejected. Levels from `micLevels()`, `heard()` and `.play` always obey the rule.
+8. Stopped means stopped, and sounds of one kind never overlap. A new cue replaces the sounding cue,
+   a new study loop the old loop, and a new hearing check the old check's sound. A sound that was
+   stopped, by a call, an interruption or a route change, never resumes by itself. A stop may fade out,
+   but the sound must be silent within 50 ms.

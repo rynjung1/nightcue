@@ -16,7 +16,7 @@ build Nightcue at the same time in cmux.
 | scripts/ws.sh | Starts a manager or implementer session in the workstream's worktree |
 
 ## One-time setup
-1. Install Xcode 27, cmux, and Claude Code v2.1.232 or later (cross-session messaging and @-mentions).
+1. Install Xcode 26.6 (with the iOS 26.5 simulator runtime), cmux, and Claude Code v2.1.232 or later (cross-session messaging and @-mentions).
 2. Create a GitHub repo, copy this kit in, `chmod +x scripts/ws.sh`, commit, push `main`.
    Worktrees branch from the remote default branch, so `main` must be pushed first.
 3. Run `claude` once in the repo root and accept the trust dialog.

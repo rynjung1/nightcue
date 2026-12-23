@@ -16,11 +16,12 @@ Simulator: `NC-ws0`
 ## Phase A: foundation (target: about a week of part-time work)
 1. **Repo and project.** Xcode project with the app target and a widget extension. Capabilities:
    App Group (shared container for SwiftData), Background Modes → Audio, HealthKit (read sleep),
-   microphone usage string, Health usage string. iOS 18 deployment target, Swift 6 language mode.
-2. **Packages.** `Packages/Shared` (platforms iOS 18, macOS 15; targets NightcueCore,
+   microphone usage string, Health usage string. iOS 26.5 deployment target, Swift 6 language mode.
+2. **Packages.** `Packages/Shared` (platforms iOS 26.5, macOS 15; targets NightcueCore,
    NightcueTestSupport, NightcuePolicy as an empty target for ws4) and `Packages/Features`
-   (iOS 18; empty targets NightcueSessions, NightcueAudio, NightcueSensing, NightcueUI, each
-   depending only on NightcueCore). Matching unit and acceptance test targets.
+   (iOS 26.5; empty targets NightcueSessions, NightcueAudio, NightcueSensing, NightcueUI, each
+   depending only on NightcueCore, except that NightcueUI also depends on NightcueTestSupport for
+   `#if DEBUG` previews). Matching unit and acceptance test targets.
 3. **Contracts.** Implement docs/CONTRACTS.md exactly, with public inits and doc comments.
 4. **Test support.** A fake for every protocol (scriptable, records calls), `FakeClock`, and a
    conformance test suite per protocol that real implementations can run (for example
@@ -43,6 +44,8 @@ Simulator: `NC-ws0`
 2. `NightCoordinator`: start night → feed mic levels to Sensing → feed estimates and audio events
    to CueController → execute actions on the audio engine → save NightSummary. All dependencies
    injected; an end-to-end test runs a whole night with fakes and FakeClock in under a second.
+   It alone calls `beginNight`, and lowers `plan.maxCueTime` to the user's setting. It passes the signature IDs, the start and
+   stop actions and the Shortcuts content between modules, which can't import each other.
 3. Wire App Intents dependencies so `StartStudySession` can reach the real `StudySoundPlayer`
    (researcher: confirm the current App Intents dependency-injection API).
 4. Host ws1's widget and Control Center control in the extension.

@@ -17,10 +17,14 @@ Simulator: `NC-ws1`
    Record: does it start with the phone unlocked, how fast, any prompts, and does Spotify keep
    playing. Result decides the day flow; report it before task 2.
 2. **SwiftData store in the App Group container** implementing SubjectStore, StudySessionStore,
-   NightLogStore. Survives relaunch; readable from the widget extension.
+   NightLogStore, SelfCheckStore. `deleteAll()` on each store removes everything that store
+   holds. Saving a self-check score for the same subject and date (start of the local day)
+   replaces the old one. Ranges, order, unknown ids and repeat saves follow docs/CONTRACTS.md.
+   Survives relaunch; readable from the widget extension.
 3. **Session rules** (pure functions with FakeClock, fully unit-tested):
-   - Ignore sessions shorter than 5 minutes.
-   - Reopening the same app within 2 minutes continues the same session.
+   - Ignore sessions shorter than 5 minutes: they stay in the store, and are left out when sessions are read for a plan or
+     a report. The store has no call to delete one session.
+   - Reopening the same app within 2 minutes continues the same session: call `finish` on it again with the new end.
    - Device locked for 2 minutes ends the running session. The app is still running because the
      study loop is playing, so it can observe the lock (protected-data notifications; researcher
      confirms this works while backgrounded with audio).
@@ -36,11 +40,12 @@ Simulator: `NC-ws1`
    (opened → Start, closed → Stop, Run Immediately), as data the onboarding screen can show.
 
 ## Acceptance criteria
-- Conformance suites for the three stores pass against the SwiftData implementation.
+- Conformance suites for the four stores pass against the SwiftData implementation.
 - Every session rule above has a test with FakeClock, including the edge at exactly 2 and 5 minutes.
 - Intents can be invoked in tests with injected fakes and produce the expected store changes and
   `StudySoundPlayer` calls.
 - No note content is read or stored anywhere; only app, subject, mode, start, end.
+  Self-check scores hold only subject, date and a 0 to 1 score.
 
 ## Known platform facts (verify with researcher before relying)
 - "App Is Closed" automations misfire on some iOS versions (fires on opening Control Center on 26.6;

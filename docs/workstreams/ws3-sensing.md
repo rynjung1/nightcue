@@ -7,17 +7,21 @@ reads Apple Health sleep stages each morning so the system can check itself.
 - `Packages/Features/Sources/NightcueSensing/`
 - `Packages/Features/Tests/NightcueSensingTests/` (implementer)
 - `Packages/Features/Tests/NightcueSensingAcceptanceTests/` (manager)
-- `Spikes/S3-stirring/`, `Fixtures/nights/` (synthetic or Ryan-approved recordings of levels only)
+- `Spikes/S3-stirring/`, `Fixtures/nights/` (synthetic only)
+- `Fixtures/private/` (gitignored: anything recorded on a real night; never committed)
 - Logs: `docs/workstreams/ws3-sensing-log.md`
 
-Depends on: NightcueCore only (mic levels arrive as `AsyncStream<MicLevelSample>`).
+Depends on: NightcueCore only (mic levels arrive as `AsyncStream<MicLevelSample>`, always finite;
+digital silence is -160 dBFS).
 Simulator: `NC-ws3`
 
 ## Delivers
 1. **Spike S3 (uses S2's recordings or its own throwaway recorder).** Three nights of mic RMS levels
    with pink noise playing, plus Health sleep stages from Ryan's tracker if he wears one. Can
-   rustling/turning over be separated from steady noise? Output: level-only JSON fixtures for ws4's
-   replay simulator, and a recommended stirring threshold.
+   rustling/turning over be separated from steady noise? Output: a recommended stirring threshold,
+   and synthetic level-only JSON fixtures in `Fixtures/nights/` for ws4's replay simulator.
+   The repo is public: real-night data, including level-only recordings, stays in
+   `Fixtures/private/`. Log conclusions only, not the recorded data.
 2. **StirringDetector** (pure): from MicLevelSample stream, flags stirring when level rises above a
    rolling baseline by a threshold for a minimum duration; ignores windows with `cuePlaying`.
 3. **SleepOnsetDetector** (pure): onset = start of the first 10 minutes after lights out with no
@@ -25,6 +29,9 @@ Simulator: `NC-ws3`
 4. **PhoneSleepSource: SleepSignalSource.** Combines onset, time since onset, and minutes since
    last stirring into `pDeep` (a documented heuristic, tuned by ws4's NightTuner later), sets
    `signalOK = false` if mic samples stall for 10 s.
+   Take every time from the samples (`sample.time`), never from the clock: estimates are stamped and paced by the
+   samples, so a logged night can be replayed at once and the conformance suite, which sends 45 minutes at once, works.
+   A stall is the exception: noticing that samples stopped needs a timer.
 5. **Optional, do last: HealthKitSleepHistory: SleepHistoryProvider.** Ryan has no sleep tracker, so this only matters if he adds one later (for example an under-mattress sensor that syncs to Health). Reads sleep analysis samples (core, deep, REM,
    awake) for a time range; handles no tracker, denied permission, and overlapping sources.
 6. **Optional, personal build only:** a watch heart-rate/motion source. Not for the first milestone.

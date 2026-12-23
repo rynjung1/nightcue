@@ -1,0 +1,1892 @@
+# ws0-foundation log
+
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 8a accepted. Left of task 8: a full CI run on the last commit, the merge, and the tag.
+
+## Tasks
+
+| # | Task | Status |
+| --- | --- | --- |
+| 1 | Both packages with all targets and test targets, format config, make-simulators.sh, sideways-import check | accepted at a03fcd1 |
+| 2 | NightcueCore: docs/CONTRACTS.md as code, with approved fixes from CCR-1 | accepted at cf6c9d2 |
+| 2b | CCR-2 in the contracts, and the preview import rule | accepted at 06b8928 |
+| 3 | CCR-3, FakeClock and a scriptable, call-recording fake per protocol | accepted at a56b976 |
+| 3b | CCR-4 (output changed since the hearing check) and two stricter fakes | accepted at 9ee0347 |
+| 4 | CCR-5, and conformance suites for 4 stores, StudySoundPlayer, NightAudioEngine and HearingCheck | accepted at 13e7e99 (round 5) |
+| 4b | Hearing check watched for 30 s; pink noise stops on a change of output (CCR-8) | accepted at a445621 (round 2) |
+| 5a | Conformance suite: CueControlling | accepted at 4fafdf2 (round 1) |
+| 5b | Conformance suite: NightPlanning | accepted at 8f6d815 (round 1) |
+| 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider; three carried-over faults | accepted at d5155f8 (round 1) |
+| 6 | Xcode project: app, widget extension, capabilities, shared scheme | accepted at 87047fe (round 1) |
+| 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | accepted at 057ddfa (round 1) |
+| 8a | Hearing check gets a top level and ends by itself (CCR-9) | accepted at 543419e (round 1) |
+| 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | checks done at 543419e; waiting for CI and the merge |
+
+Full specs are written one at a time, when each task starts. Phase B is split after the tag.
+
+### Task 1: package skeletons and guard scripts
+
+**Goal.** Every other workstream has a target to build in, and a sideways import fails a check.
+
+**Acceptance criteria**
+1. `Packages/Shared`: iOS 26.5 and macOS 15; library products and targets NightcueCore,
+   NightcueTestSupport (depends on Core), NightcuePolicy (depends on Core).
+2. `Packages/Features`: iOS 26.5; library products and targets NightcueSessions, NightcueAudio,
+   NightcueSensing, NightcueUI, each depending only on NightcueCore from `../Shared`.
+3. Every module except NightcueTestSupport has `<Module>Tests` and `<Module>AcceptanceTests`
+   targets that depend on the module and NightcueTestSupport. Tests use Swift Testing.
+4. Swift 6 language mode in every target. No third-party dependencies.
+5. `swift test --package-path Packages/Shared` passes with zero warnings.
+6. From `Packages/Features`, `xcodebuild test -scheme Features-Package` passes on `NC-ws0`.
+   If the scheme has another name, report what `xcodebuild -list` prints.
+7. `scripts/check-imports.sh [root]` (default: this repo) exits 0 when clean, and 1 on a
+   violation, naming the file. Sources of the four feature modules and NightcuePolicy may not import each other.
+   Sources in Shared may import only Foundation and NightcueCore.
+8. `scripts/make-simulators.sh` creates NC-ws0 to NC-ws5 as iPhones on iOS 26.5. Running it again
+   creates nothing new, and it never deletes or changes another simulator.
+9. `.swift-format` exists and `swift format lint --strict --recursive Packages` passes.
+
+**Acceptance tests.** `python3 Tests/AppAcceptanceTests/Scripts/test_task1_packages.py -v`
+(criteria 1 to 4 and 7 to 9). Criteria 5 and 6 are checked by running the commands. The
+`*AcceptanceTests` folders already hold manager-owned placeholders; don't edit them.
+
+**Paths.** Both Package.swift files, `scripts/`, `.swift-format`, and one minimal placeholder file in each
+module's Sources folder and each `<Module>Tests` folder. Later owners replace the placeholders.
+
+**Out of scope.** Contract types, fakes, the Xcode project, CI, CLAUDE.md edits.
+
+**Main risk.** SwiftPM may let an undeclared import compile when the other module is already
+built, so target dependencies alone don't prove rule 2. The script has to catch it.
+
+#### Task 1 plan (implementer)
+
+- **Approach.** Two manifests at tools version 6.0 (Swift 6 mode by default, no per-target
+  overrides). Placeholders are comment-only sources and one empty Swift Testing test per unit target.
+- **check-imports.sh.** Bash wrapper around Perl (present on macOS and Linux CI). It blanks out
+  comments and string literals first, then looks at every `import` anywhere in the file, not only at
+  line starts. It reports `file:line`, and exits 2 if it finds nothing to scan, so a wrong path can't pass.
+- **make-simulators.sh.** Reads `simctl list -j`, creates only missing names, and never deletes. If an
+  `NC-wsN` name exists with the wrong runtime or type, it stops and says so instead of changing it.
+- **.swift-format.** 4 spaces (as in CONTRACTS.md), 100 columns, and the no-force-unwrap and
+  no-force-try rules turned on, to back hard rule 4.
+- **Files.** Both Package.swift, `scripts/check-imports.sh`, `scripts/make-simulators.sh`,
+  `.swift-format`, one placeholder per Sources and `<Module>Tests` folder, this log.
+- **What could go wrong.** Undeclared sideways imports may compile (I will test this), the
+  generated Features scheme may have another name, and odd import spellings may slip past the script.
+
+#### Task 1 report (implementer), code at c08ea9e
+
+**Files.** Both Package.swift, one placeholder per Sources and `<Module>Tests` folder,
+`scripts/check-imports.sh`, `scripts/make-simulators.sh`, `.swift-format`, this log.
+Commit 810dbea (the brief updates) is the manager's.
+
+**Ran at c08ea9e**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 4 tests passed, 0 warnings |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed, no warnings on this incremental run; the first full build had 8, see gap 1 |
+| `test_task1_packages.py -v` | 12 of 12 passed |
+| `scripts/check-imports.sh` | exit 0, 7 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**Extra checks, before the commit, on the same sources**
+- `xcodebuild -list` shows Features-Package plus one scheme per module.
+- 14 more inputs to check-imports.sh gave the expected exit code, including split-line imports,
+  nested comments and strings containing `/*`. A missing root exits 2.
+- Main risk confirmed: with NightcueAudio already built, an undeclared `import NightcueAudio` in
+  NightcueSessions gives BUILD SUCCEEDED. From a clean build it fails. `swift build` in Shared also
+  accepts an undeclared, already built import. So the script has to run in CI.
+- make-simulators.sh with a stubbed `xcrun` reporting NC-ws0 on iOS 18: exits 1, creates nothing.
+
+**Not verified.** Linux (not run); a real device (not needed here).
+
+**Known gaps**
+1. The Features build prints 8 "Metadata extraction skipped. No AppIntents.framework dependency
+   found" warnings from Apple's tool. Criterion 5 covers only Shared, so I left them.
+2. check-imports.sh accepts `import NightcueTestSupport` in feature sources. Criterion 7 doesn't
+   list it, but hard rule 2 forbids it. It depends on Q5, so I need a decision.
+3. Criterion 7 also stops NightcueTestSupport from importing `Testing`. If the task 4 and 5
+   conformance suites use `#expect`, the rule needs an exception.
+
+### Task 2: NightcueCore contracts
+
+**Goal.** docs/CONTRACTS.md, with CCR-1 applied, exists as compiling code that other modules can use.
+
+**Acceptance criteria**
+1. docs/CONTRACTS.md contains every CCR-1 change: the new types, protocol members, the
+   `maxCueTime` comment, and the new wording of invariants 1 and 3.
+2. Safety layers 1 and 2 in docs/ARCHITECTURE.md say the ceiling can only go down during a night,
+   in both CueController and the engine. NightcueSessions' store list includes SelfCheckStore.
+3. The document's Swift blocks compile as they stand. (`SignatureID` therefore has to show its
+   public `init(rawValue:)`.)
+4. NightcueCore's public API equals the document's: same declarations and conformances, nothing extra.
+5. Every struct has a public memberwise initializer, with labels in declaration order.
+6. Every type, protocol and protocol requirement has a doc comment. The notes in the
+   document's trailing comments (units, ranges, defaults, nil meaning) are carried into the code.
+7. Core imports only Foundation. The placeholder source is gone.
+8. `swift test --package-path Packages/Shared` passes with zero warnings. The Features tests,
+   `check-imports.sh`, strict lint and the task 1 acceptance tests still pass.
+
+**Acceptance tests.** `NightcueCoreAcceptanceTests/ContractsTests.swift` and
+`python3 Tests/AppAcceptanceTests/Scripts/test_task2_contracts.py -v`. Until the types exist,
+`swift test` fails to compile; that is expected.
+
+**Paths.** `Packages/Shared/Sources/NightcueCore/`, `Packages/Shared/Tests/NightcueCoreTests/`,
+`docs/CONTRACTS.md`, `docs/ARCHITECTURE.md`.
+
+**Out of scope.** Fakes, FakeClock, conformance suites, validation inside value types (`DBFS` stays a
+plain value), and any API that isn't in the document. If something looks missing, report it.
+
+**Main risk.** A type compiles but can't be used from another module, or the document and the
+code disagree in a detail nobody spots by eye.
+
+#### Task 2 plan (implementer)
+
+- **Approach.** Apply CCR-1 to docs/CONTRACTS.md first, then write the code from it, in five files by
+  topic: Study, Sound, Sleep, Night, Protocols. The document's comments become doc comments.
+- **Doc comments** say only what CONTRACTS.md and ARCHITECTURE.md already say. Where the contract is
+  silent (ordering, range bounds, missing ids), I will list the question in the report, not answer it in a comment.
+- **Unit tests.** Every hand-written initializer puts each argument in its own property, and
+  `SignatureID` and `DBFS` have the JSON shape that logged nights will depend on.
+- **Files.** `Sources/NightcueCore/`, `Tests/NightcueCoreTests/`, docs/CONTRACTS.md,
+  docs/ARCHITECTURE.md, this log.
+- **What could go wrong.** Two swapped same-typed arguments (`start`/`end`) compile and survive a
+  round trip, and doc comments could quietly add rules to the contract.
+
+#### Task 2 report (implementer), code at dfe5e7a
+
+**Files.** docs/CONTRACTS.md and docs/ARCHITECTURE.md (CCR-1); `Sources/NightcueCore/` Study, Sound,
+Sleep, Night and Protocols; `Tests/NightcueCoreTests/` InitializerTests and LoggedFormatTests; both
+placeholders removed; this log.
+
+**Ran at dfe5e7a**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 13 tests passed, 0 warnings |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `test_task1_packages.py -v` | 12 of 12 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings as in task 1 |
+| `scripts/check-imports.sh` | exit 0, 11 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**Not verified.** Linux (not run). Nothing in this task needs a device.
+
+**Where the contract is silent.** I left these out of the doc comments. Tasks 3 to 5 need answers.
+1. `HearingCheck.heard()` can't throw, so what does it return if no check is running? That value
+   becomes the night's ceiling. An optional or throwing result would change the contract, so this
+   one should be settled before the freeze.
+2. `NightAudioEngine.play` with no night in progress: does it throw `.notRunning`?
+3. `events()` and `micLevels()`: does each call get its own stream, and when does it finish?
+4. `from`/`to` ranges: are the ends included, and does a session count by its start or by overlap?
+5. Are results from `all`, `sessions`, `scores`, `nights` and `stages` ordered, and which way?
+6. `finish`, `assign` and `delete` with an unknown id: throw or do nothing?
+7. Does saving a `Subject` with the same id, or a `NightSummary` for the same night, replace the old one?
+
+Q6 (loudness of silence) is still open, so the `DBFS` comment doesn't mention it.
+
+### Task 2b: CCR-2 and the preview import rule
+
+**Goal.** The contracts say what happens in every case CCR-2 covers, and fakes can't leak out of previews.
+
+**Acceptance criteria**
+1. docs/CONTRACTS.md and NightcueCore carry all of CCR-2, parts A to F: the declarations, and the
+   behaviour as doc comments on the member it concerns. Document and code still match.
+2. The loudness rule, and the rule that `beginNight` can't restart a night, are also in the
+   document's invariants.
+3. docs/ARCHITECTURE.md safety layer 2 says `beginNight` is refused during a night.
+4. NightcueUI depends on NightcueCore and NightcueTestSupport. The other feature modules still depend
+   only on NightcueCore.
+5. `check-imports.sh` rejects `import NightcueTestSupport` in Sources of every feature module and
+   NightcuePolicy, except in NightcueUI inside the active branch of exactly `#if DEBUG`. Nested
+   conditions inside that branch are fine. `#else`, `#elseif`, `#if !DEBUG` and `#if DEBUG || X` are not.
+6. All Verify commands and all acceptance tests pass, with zero warnings in Shared.
+
+**Acceptance tests.** `ContractsTests.swift`, `test_task1_packages.py` and `test_task2_contracts.py`, all
+updated for this task.
+
+**Paths.** As task 2, plus `Packages/Features/Package.swift` and `scripts/check-imports.sh`.
+
+**Out of scope.** Fakes, conformance suites, validation inside `DBFS`, previews, CLAUDE.md.
+
+**Main risk.** The import check misreads nested `#if` blocks and lets a fake into a Release build.
+
+#### Task 2b plan (implementer)
+
+- **Approach.** Change the document and code together, with the same behaviour text on each member.
+  The loudness rule becomes invariant 7; the no-restart rule joins invariant 1.
+- **Import check.** Walk imports and `#if`/`#elseif`/`#else`/`#endif` in one pass, after comments and
+  strings are blanked, with a stack of open blocks. An import counts as debug-only if any open block
+  is in its first branch and its condition is exactly `DEBUG`. Anything unusual is rejected.
+- **Files.** `Sources/NightcueCore/`, docs/CONTRACTS.md, docs/ARCHITECTURE.md (also rule 2, to match
+  CLAUDE.md), `Packages/Features/Package.swift`, `scripts/check-imports.sh`, this log.
+- **What could go wrong.** The script and the Swift compiler disagree on where a branch ends. I will
+  compare them on odd spellings such as comments inside directives.
+
+#### Task 2b report (implementer), code at 5349077
+
+**Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md (safety layer 2, and rule 2 to match CLAUDE.md),
+`Sources/NightcueCore/` Night, Protocols, Sound and Study, `Packages/Features/Package.swift`,
+`scripts/check-imports.sh`, this log. No new unit tests: the only code added is error cases.
+
+**Ran at 5349077**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 14 tests passed, 0 warnings |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 11 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**Main risk, tested before the commit on the same script.** I compared check-imports.sh with swiftc:
+- 400 random files with nested `#if` blocks: no import the script accepts was compiled without
+  `DEBUG`, and every verdict matched criterion 5.
+- 13 odd spellings (comments inside directives, `#else` in mid-line, CRLF and CR line ends): no leaks. In two,
+  the script accepts a file that swiftc refuses to compile, so nothing can ship.
+
+**Not verified.** Linux (not run); a real Release app build (task 6).
+
+**Known gaps in CCR-2**
+1. Finite levels below -160 break the `DBFS` rule, but `.invalidLevel` covers only NaN, infinite and above 0.
+   I followed the text. Should `beginNight` and `play` also reject, say, -200?
+2. `HearingCheck.begin` while a check is already running isn't covered.
+3. Rule 3 in CLAUDE.md says Core changes need a CCR approved by Ryan. Parts B to F were adopted under D13, which
+   CLAUDE.md doesn't mention. I am asking Ryan to confirm.
+
+#### Task 2b report, round 2 (implementer), code at a91a5ef
+
+**Files.** docs/CONTRACTS.md and `Sources/NightcueCore/Protocols.swift` (part G, items 1 to 5), this log. Only text
+and doc comments changed. Items 1 and 3 are also in invariant 7, and item 2 is in invariant 1.
+
+**Ran at a91a5ef**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | **exit 1**, 13 of 14 tests passed, 0 warnings; see below |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed |
+| `scripts/check-imports.sh` | exit 0, 11 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**The failure is an intermittent fault in an acceptance test**, `valueTypesSurviveACodableRoundTrip`
+(ContractsTests.swift:46). It has been there since task 2, so earlier passes were luck.
+- It compares encoded bytes, but `subject.studyApps` is a `Set` with two members, and `.sortedKeys` sorts
+  keys, not array elements. Equal sets can encode in a different order.
+- Evidence: it failed in 23 of 60 repeat runs of the suite, and no other test failed. In a separate
+  script, a two-member set always decoded back equal, but in 5 of 6 runs half the encodings differed.
+- Suggested fix (manager's file, not edited): for `Subject`, compare the decoded value with `==`.
+  Keep the byte comparison for the types that contain no set.
+
+**Not verified.** Linux (not run); the suggested fix (not run).
+
+### Task 3: CCR-3 and the fakes
+
+**Goal.** Every workstream can build and test against a fake that behaves as the contract says.
+
+**Acceptance criteria**
+1. docs/CONTRACTS.md and NightcueCore carry all of CCR-3, and still match. Paragraphs in the
+   document's invariants 1 and 7 are rewrapped to 100 characters.
+2. NightcueTestSupport has FakeClock and one fake for each of the 11 other protocols, with the names and
+   initializers used in FakesTests.swift.
+3. Every fake follows every rule its protocol states, including the ones no test covers yet.
+   Exception: a fake given a script returns the script, even if it breaks the rules.
+4. Every fake except FakeClock, FakeSleepSignalSource and FakeCueController has `calls`, in order, as a nested
+   `Call` enum with one case per protocol method, named after it and carrying its arguments. Failed
+   calls are recorded too.
+5. Every fake with a throwing method has `failNext(with:)`: the next throwing call records itself, throws
+   that error, and does nothing else. For `HearingCheck.begin` and `beginNight`, CCR-3 item 3 still holds.
+6. FakeNightAudioEngine is its own test probe: `played` holds the levels after clamping,
+   `soundingLevel` the cue sounding now, `ceiling` the current ceiling (nil with no night). `send(_:)` delivers an
+   event or a mic sample; for an event, cues stop before any stream sees it.
+7. Fakes are safe to use from several tasks at once, with a comment that justifies any
+   `@unchecked Sendable`. Doc comments on all public API. Only Foundation and NightcueCore imported.
+8. All Verify commands and acceptance tests pass, with zero warnings in Shared.
+
+**Acceptance tests.** `NightcueCoreAcceptanceTests/FakesTests.swift` (17 tests) and `test_task2_contracts.py`.
+
+**Paths.** `Packages/Shared/Sources/NightcueTestSupport/`, `Packages/Shared/Sources/NightcueCore/`,
+`Packages/Shared/Tests/NightcueCoreTests/`, `docs/CONTRACTS.md`, `docs/ARCHITECTURE.md`.
+
+**Out of scope.** Conformance suites and deliberately broken fakes (tasks 4 and 5). Study session
+rules such as the 5-minute minimum (ws1).
+
+**Main risk.** A fake is more forgiving than the contract, so code that passes against it fails
+with the real engine.
+
+#### Task 3 plan (implementer)
+
+- **Approach.** CCR-3 first, in document and code together. Then the fakes, in files by module: clock, stores,
+  audio, sensing, policy. Each is a final class around one small lock type, the only
+  `@unchecked Sendable`; FakeCueController and FakeSleepSignalSource are structs.
+- **Order of checks** in a throwing call: record, scripted failure, state errors, value errors, effect.
+- **Engine events.** State changes and delivery happen under one lock, so no reader can see an event while a
+  cue still sounds, and every stream gets the same order.
+- **Unit tests** cover rules FakesTests.swift doesn't: cap, weights, adaptation night, unknown onset, signal
+  loss, a scripted failure during a night, use from many tasks.
+- **Files.** `Sources/NightcueTestSupport/`, `Sources/NightcueCore/`, `Tests/NightcueCoreTests/`,
+  docs/CONTRACTS.md, docs/ARCHITECTURE.md, this log.
+- **What could go wrong.** A fake that is laxer than the contract, or a deadlock between the lock and a stream.
+
+#### Task 3 report (implementer), code at feefee5
+
+**Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md and `Sources/NightcueCore/` Night, Protocols and Sound (CCR-3);
+`Sources/NightcueTestSupport/` Locked, FakeClock, FakeStores, FakeAudio, FakeSensing and FakePolicy (placeholder
+removed); `Tests/NightcueCoreTests/FakeRulesTests.swift` (13 tests); this log.
+
+**Ran at feefee5**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 44 tests passed, 0 warnings |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 16 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**Extra checks, before the commit, on the same sources**
+- The Shared tests under the thread sanitizer: 44 passed, no reports.
+- 50 repeat runs of the Shared tests: 0 failures.
+- NightcueTestSupport's symbol graph has no public symbol without a doc comment.
+
+**Not verified.** Linux (not run). How the real audio system behaves (ws2's device spike).
+
+**Choices to check**
+1. An interruption that began before `beginNight`, or in an earlier night, still blocks cues until it ends. I read
+   "until `.interruptionEnded`" literally, which is the stricter reading.
+2. A scripted `beginNight` failure during a night ends that night, unless the error is `.alreadyRunning`. This follows
+   CCR-3 item 3.
+3. Stores can start with data, for example `FakeSubjectStore(subjects:)`, and so can the sleep history. The spec
+   doesn't ask for it in the stores; I added it for ws5's previews.
+4. A plan with an invalid ceiling makes the planned FakeCueController play nothing.
+
+**Known gaps in the contract**
+1. If the earbuds drop between the hearing check and `beginNight`, nothing blocks cues, although the ceiling was
+   measured on the old route. CCR-3 only covers a route change during a night, and the fake follows it.
+2. `SelfCheckScore.date` must be the start of the local day, but no error is defined for other times. The fake
+   stores the date as given, so it won't catch a caller that forgets.
+
+### Task 3b: CCR-4 and stricter fakes
+
+**Goal.** A ceiling measured on one output can never start a night on another.
+
+**Acceptance criteria**
+1. docs/CONTRACTS.md, NightcueCore and docs/ARCHITECTURE.md safety layer 4 carry all of CCR-4, and the
+   document and code still match. The long `lowerCeiling` comment line is wrapped.
+2. FakeNightAudioEngine refuses `beginNight` as CCR-4 says. `send(.routeChanged)` counts at any time, with or
+   without a night.
+3. `FakeHearingCheck(levelWhenHeard:engine:)` takes an optional FakeNightAudioEngine (default nil). When linked,
+   that engine's events cancel a running check, and `heard()` clears the engine's refusal. Unlinked,
+   it behaves as today.
+4. FakeStudySessionStore returns sessions with equal starts in the order they began.
+5. FakeSubjectStore.all() returns two or more subjects in an order that differs from the order saved.
+   The order is the same every time, so tests don't become flaky.
+6. All Verify commands and acceptance tests pass, with zero warnings in Shared, and the Shared tests
+   pass under the thread sanitizer.
+
+**Acceptance tests.** `FakesTests.swift` (22 tests; one task 3 test now needs a linked check) and
+`test_task2_contracts.py`.
+
+**Paths.** As task 3.
+
+**Out of scope.** Conformance suites, and telling real route changes apart (ws2).
+
+**Main risk.** The two linked fakes deadlock, or a refusal is cleared by something other than a
+completed check.
+
+#### Task 3b plan (implementer)
+
+- **Approach.** The engine keeps a flag "output changed since the last completed check" and a count of the events
+  that cancel a check. A linked check notes the count in `begin`. `heard()` asks the engine, in one step
+  under the engine's lock, whether the count is unchanged, and only then clears the flag.
+- **No deadlock.** The check may call the engine, but the engine never calls the check, so the two locks are always
+  taken in the same order.
+- **Fakes.** Sessions are kept in the order they began. Subjects come back in reverse order of first save.
+- **Files.** As task 3: docs/CONTRACTS.md, docs/ARCHITECTURE.md, `Sources/NightcueCore/`, FakeAudio, FakeStores,
+  FakeRulesTests, this log.
+- **What could go wrong.** An event that lands between `heard()` checking and clearing; the single step prevents it.
+
+#### Task 3b report (implementer), code at aa1f931
+
+**Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md, `Sources/NightcueCore/` Protocols and Sound (CCR-4);
+`Sources/NightcueTestSupport/` FakeAudio and FakeStores; FakeRulesTests.swift (4 new tests); this log. All
+doc comment blocks in the contracts with a line over 100 characters are rewrapped, not only `lowerCeiling`.
+
+**Ran at aa1f931**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 53 tests passed, 0 warnings |
+| The same tests with `--sanitize=thread` | exit 0, 53 tests passed, no reports |
+| The same tests, 40 repeat runs | 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 16 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**Main risk.** The check may call the engine, but the engine never calls the check, so the locks have one order.
+A new test races `heard()` against a route change 300 times per run; the night was refused every time.
+Other new tests show that a failed `heard()`, an unlinked check, and a check linked to another engine don't clear
+the refusal.
+
+**Not verified.** Linux (not run). Telling a real output change from other route notifications (ws2).
+
+**Known gaps in the contract**
+1. If no hearing check has ever completed, for example just after the app starts, `beginNight` is allowed: CCR-4 only
+   covers a change since the last check. The rule that every night needs a new check still relies on the
+   coordinator. Refusing until a first check completes would be stricter.
+2. `HearingCheck.begin` while an interruption is still going on isn't covered. The fake allows it.
+
+### Task 4: conformance suites for the stores and audio
+
+**Goal.** ws1 and ws2 can run one call against their real code and learn which contract rules it breaks.
+
+**Acceptance criteria**
+1. docs/CONTRACTS.md, NightcueCore and FakeHearingCheck (when linked) carry CCR-5; document and code match.
+2. Seven suites in NightcueTestSupport, named and called as in the acceptance tests:
+   `<Protocol>Conformance.run { make }`, returning `[Violation]`, empty when all is well. `Violation` is
+   Equatable and Sendable, with `rule` and `detail`, where `detail` says what was expected and what happened.
+3. Suites reach real sound output only through `AudioConformanceRig` and `StudySoundRig`, whose members are
+   those used in the acceptance tests. Their doc comments tell ws2 exactly what each member must do.
+   `FakeAudioRig` and `FakeStudySoundRig` implement them for the fakes.
+4. The fakes pass every suite. Each of the 50 planted faults is reported under the rule named beside it.
+5. The suites check every rule the contract states for these protocols, including any the planted faults
+   miss. The log lists rule names and what each covers, and any rule that can't be checked.
+6. A suite never hangs, crashes or traps on a broken implementation. Waits have a time limit, a few
+   seconds at most, and running out of time is a violation. An unexpected error is a violation, not a skip.
+7. Each group of checks makes a fresh store or rig, and ends any night it began, so that suites work on
+   real storage and a real engine.
+8. The StudySessionStore suite must also pass on ws1's real store, which has rules of its own. So: sessions
+   last at least 10 minutes and less than 2 hours, starts are at least 1 hour apart, each session is finished
+   before the next begins, and neighbouring sessions use different apps.
+9. Only Foundation and NightcueCore imported (D9). Doc comments on all public API. All Verify commands
+   and acceptance tests pass, with zero warnings in Shared, also under the thread sanitizer.
+
+**Acceptance tests.** `StoreConformanceTests.swift`, `AudioConformanceTests.swift` and
+`test_task2_contracts.py`. The manager compiled them against empty stand-in suites, where all 50 faults go
+unreported, but has not seen a real suite catch them. If a fault can't be caught as written, say so.
+
+**Paths.** As task 3.
+
+**Out of scope.** Suites for sensing and policy (task 5). Real rigs (ws2).
+
+**Main risk.** A suite passes a broken implementation, or fails a correct real one because it assumes
+something only the fakes do.
+
+#### Task 4 plan (implementer)
+
+- **Approach.** CCR-5 first. Then one small internal helper, `Report`, that every suite uses. It runs each call to the
+  code under test with a time limit, and turns a wrong result, a wrong error or a timeout into a Violation.
+- **Time limit.** The call runs in its own task and is abandoned at the limit, so code that ignores cancellation
+  can't hang the suite. A crash inside the code under test can't be caught in the same process.
+- **Not assuming fake behaviour.** Levels are compared within 0.01 dB. Streams are read one after another after
+  `endNight`. Order is checked only where the contract promises it. Rig comments state what ws2 must do.
+- **Files.** `Sources/NightcueTestSupport/` ConformanceReport, StoreConformance, AudioConformance and FakeAudio;
+  `Sources/NightcueCore/Protocols.swift` and Sound; `Tests/NightcueCoreTests/`; docs/CONTRACTS.md;
+  docs/ARCHITECTURE.md; this log.
+- **What could go wrong.** A check that can never fail. I will plant extra faults for the rules that the acceptance
+  tests don't cover.
+
+#### Task 4, round 2: added criteria (manager)
+
+Each number is an item in the change request.
+1. **CCR-6** is in docs/CONTRACTS.md, the doc comments and the fakes.
+2. **Rig.** Its members become: `soundingCue()` and `soundingHearingCheck()`, both returning
+   `SoundingSound?` (signature and level); `feedMicrophone(_:)` with `.silence` or `.fullScale`; and
+   `notifyRouteWithoutChange()`. The rest stay. The doc comments define "level" so that a real rig can
+   match it to 0.01 dB: the total gain applied to the signature, in dBFS as `play` means it, not an
+   RMS measurement of the waveform. During a fade-in or a ramp, report the level it is going to;
+   once a stop has begun, report nil.
+3. **Engine and hearing suites** catch the 13 new audio faults. They also cover: a refused `beginNight`
+   (`.alreadyRunning` and `.hearingCheckNeeded`) keeps streams open and changes nothing, including a sounding cue and
+   blocked cues; if `beginNight` throws during an interruption, no night is running; events reach streams opened
+   before `beginNight` and on a second night; a late mic stream gets no earlier samples; a night on `.speaker`.
+4. **Store suites** catch the 5 new store faults. Dates have fractions that a `Double` holds exactly, such as
+   .25; a night has several cues, stops and stages; one saved night has nil `sleepOnset` and `uncuedControl`;
+   the usual order begin, assign, finish keeps the subject.
+5. **Blocked threads.** Code that blocks its thread for good can't stop a suite from finishing or stop other suites
+   from working (`suitesSurviveCodeThatBlocksItsThread`).
+
+The suites and rigs must report all 68 planted faults (the 50 and 18 new ones).
+
+#### Task 4 plan, round 2 (implementer)
+
+- **CCR-6** goes into the member comments, a new invariant 8, and safety layer 3.
+- **Rig.** Levels are applied gain. One exception to "report the level a ramp is going to": the hearing check's own slow
+  rise, where the probe must report the level reached now. Otherwise item 5 of CCR-6 can't be checked.
+- **`heard()` against the probe.** A real rise goes on between the reading and the tap, so `heard()` may be up to 3 dB
+  above the last reading, taken half a second into the check, and never below it.
+- **Blocked threads.** Each call to the code under test runs on a task executor that gives every job its own Dispatch
+  thread, and the timeout runs on a Dispatch timer. Neither needs the cooperative pool.
+- **What could go wrong.** Code that blocks inside its own detached task still uses up the shared pool, which no
+  suite can prevent.
+
+#### Task 4 report (implementer), code at c3b7f02
+
+**Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md, `Sources/NightcueCore/` Protocols and Sound (CCR-5);
+`Sources/NightcueTestSupport/` ConformanceReport, StoreConformance and AudioConformance (new), FakeAudio;
+`Tests/NightcueCoreTests/ConformanceSuiteTests.swift` (new, 5 tests); this log.
+
+**Ran at c3b7f02**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 70 tests passed, 0 warnings, 19 s |
+| The same tests with `--sanitize=thread` | exit 0, 70 tests passed, no reports |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**All 50 planted faults are caught as written**, under the rule named beside each. No suite was bent to fit.
+
+**Extra checks, before the last commit on the same sources**
+- 17 more faults, for rules the 50 don't reach, are caught. So are a store call and an engine that never return.
+- Two correct implementations that differ from the fakes pass: an engine whose levels go through linear gain, that
+  won't start during an interruption, and whose microphone hears the room; and a session store with ws1's 5-minute
+  and 2-minute rules.
+- Repeat runs without the two slow tests: 40 normal and 30 with the thread sanitizer, 0 failures.
+
+**A false race report, fixed.** An earlier version passed results through a checked continuation, and the thread
+sanitizer reported data races in one run of two. A 20-line program with only a plain continuation gives the same
+report in 3 of 3 runs, with correct results; passing the value through a lock gives none. The suites now use the lock.
+
+**Rules and what they cover**
+
+| Suite | Rules |
+| --- | --- |
+| Subject | `empty` new store; `save` keeps every field; `replace` same id; `delete` only that one; `deleteUnknown` does nothing; `deleteAll`, and the store still works after |
+| Session | `empty`; `begin` returns and stores a running session; `finish`; `finishReplaces` earlier and later; `endBeforeStart` changes nothing; `assign` guess, then confirm; `unknownID` for finish and assign; `range` by start, both ends; `order`; `deleteAll` |
+| Night | `empty`; `save` keeps every field; `replace` same plan.night; `order`; `latest` count; `nonPositiveCount`; `deleteAll` |
+| Score | `empty`; `save` keeps other days and subjects; `replace`; `range`; `order`; `deleteAll` |
+| Engine: levels | `play` at the given level; `clamp`; `soundingCueDrops`; `lowerCeiling` value returned; `floor` at -160; `invalidReduction`; `invalidLevel` for cues and starts |
+| Engine: state | `notRunning`; `alreadyRunning` changes nothing; `errorOrder`; `stopCues`; `endNight`, and the next night has its own ceiling; `hearingCheckNeeded` |
+| Engine: events | `stopBeforeReport`; `routeBlocks` for the night; `interruptionBlocks` until it ends |
+| Engine: streams | `streamsFinish`, also with no night; `streamsStayOpen` after a failed start; `independentStreams`; `micLevelRange`, silence is -160; `cuePlaying` |
+| Hearing | `notRunning`; `levelRange`; `oncePerCheck`; `cancel`; `restart`; `routeCancels`; `interruptionCancels`; `interrupted` |
+| Player | `start`, and a new start replaces the old; `stop` |
+
+**What the suites can't check**
+1. The hearing check fades in from silence, a restart begins from silence again, and `heard()` returns the level at that
+   moment. The rig has no probe for the check's sound.
+2. The pink noise and its level, and that the study sound loops and leaves other music playing.
+3. That a route notification without a real change is ignored. The rig can only make real changes.
+4. That a start which fails for a reason of the system's own leaves no night or check running.
+5. A cue that stops just after the event is reported can slip past `stopBeforeReport`, because the reader needs a
+   moment to look.
+6. The time stamps and 100 ms spacing of microphone samples.
+7. Whether a guess may replace a confirmed subject, and whether `begin` may already guess one. The contract is
+   silent, so neither is checked.
+
+**Known gaps**
+1. A crash in the code under test still ends the test run; it can't be caught in the same process.
+2. The limit is 3 s per call. An engine that hangs on every call would take minutes to report, not seconds.
+3. The Shared tests now take 19 s. Nearly all of it is the planted engine that never finishes its streams.
+4. ws2's rig must provide the sounds `sig-01` and `sig-02`, each at least a second long. The rig's comment says so.
+
+**Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
+
+#### Task 4 report, round 2 (implementer), code at 2931781
+
+**Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md and `Sources/NightcueCore/Protocols.swift` (CCR-6, comments only);
+`Sources/NightcueTestSupport/` AudioConformance, ConformanceReport, FakeAudio and StoreConformance;
+ConformanceSuiteTests.swift; this log.
+
+**Ran at 2931781**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 71 tests passed, 0 warnings, 24 s |
+| The same tests with `--sanitize=thread` | exit 0, 71 tests passed, no reports |
+| Repeat runs without the three slow tests | 20 normal and 15 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**All 68 planted faults are caught as written**, and `suitesSurviveCodeThatBlocksItsThread` passes. I planted 8 more for
+new checks that the 68 don't reach; all are caught. My correct engine that differs from the fakes now also has a hearing check
+that rises by 2 dB per second, and passes.
+
+**New rules**
+
+| Suite | Rules |
+| --- | --- |
+| Engine | `signature`; `speaker`; `ignoresRouteNotifications`; `streamsEveryNight` |
+| Engine, wider | `alreadyRunning`: the sounding cue goes on and blocked cues stay blocked; `streamsStayOpen`: after all three refusals; `interruptionBlocks`: no resuming, and no night after a failed start; `independentStreams`: no earlier samples on a late mic stream; `micLevelRange`: also at full scale |
+| Hearing | `level`; `signature`; `stops`; `ignoresRouteNotifications`; `restart` also checks the sound |
+| Stores | `session.begin`, `session.finish` and `night.save` are stricter, as in item 4 |
+
+**One departure from item 2, please check.** For a ramp, item 2 says to report the level it is going to. The hearing check's
+slow rise is itself a ramp, and CCR-6 item 5 wants the level sounding at that moment. So `soundingHearingCheck()`
+reports the level reached now; `soundingCue()` follows item 2. The rig's comments say so.
+
+**Blocked threads.** Each call to the code under test runs on a task executor that gives every job its own Dispatch thread,
+and the timeout is a Dispatch timer.
+
+**What the suites still can't check**
+1. `heard()` may be up to 3 dB above the last reading, because the sound goes on rising in between. A smaller error
+   upward goes unreported. An error downward is caught from 0.01 dB.
+2. That the hearing check starts from silence: the fakes don't fade, and the rise has no agreed speed.
+3. The pink noise, and that the study sound loops and leaves other music playing.
+4. A cue that stops just after its event is reported; the reader needs a moment to look.
+5. Time stamps and the 100 ms spacing of microphone samples.
+6. Code that blocks inside detached tasks of its own. Those use Swift's shared pool, which a suite can't protect.
+7. A crash in the code under test, which ends the test run.
+
+**Known gap.** The Shared tests take 24 s, because tests that wait for the 3 s limit several times dominate.
+
+**Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
+
+#### Task 4 plan, round 3 (implementer)
+
+- **CCR-7** goes into the `HearingCheck` and `lowerCeiling` comments and invariant 8. `FakeHearingCheck` gets a second
+  initializer that rises in real time; `FakeAudioRig` uses it at 4 dB per second.
+- **`hearing.fadesIn`** reads the sound about every 100 ms, on earbuds, after a restart on a speaker, and after `heard()`.
+  Every reading must be within 5t + 0.5 of -80 and of the reading before it, so jumps are caught too.
+- **Clean-up** runs after every audio and player group, in one place, also after a failure.
+- **What could go wrong.** A slow machine: every limit uses a time measured around the calls, so a delay only makes
+  the suite more lenient.
+
+#### Task 4 report, round 3 (implementer), code at 3e0e693
+
+**Files.** docs/CONTRACTS.md and `Sources/NightcueCore/Protocols.swift` (CCR-7, comments only);
+`Sources/NightcueTestSupport/` AudioConformance, ConformanceReport and FakeAudio; ConformanceSuiteTests.swift; this log.
+
+**Ran at 3e0e693**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 74 tests passed, 0 warnings, 24 s |
+| The same tests with `--sanitize=thread` | exit 0, 74 tests passed, no reports |
+| Repeat runs without the four slow tests | 10 normal and 8 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+**All 74 planted faults are caught as written.** I added four more, all caught: a check that jumps by 6 dB, one that starts loud
+only on a speaker, one that starts where the last check ended, and a player that loops the same sound twice. My correct
+engine that differs from the fakes now rises at exactly 5 dB per second in 0.5 dB steps, the most CCR-7 allows, and passes.
+
+**How each item was done**
+1. CCR-7 is in the comments of `begin` and `lowerCeiling` and in invariant 8. `FakeHearingCheck(risingBy:engine:)` is new;
+   `levelWhenHeard` behaves as before.
+2. `hearing.fadesIn` applies the limit to the first reading against -80, and to each later one only against the reading
+   before. (Corrected in round 4: this said that every reading was held against -80.) It must see a rise
+   within 3 s. `hearing.level` uses the formula from item 2, with 0.01 dB allowed below for rounding.
+3. `playingSignatures()` lists every loop, so the same signature can appear twice.
+4. The rig comments state 30 s or looping, and 50 ms.
+5. `make` gets 10 s. A test checks that every group cancels its check, ends its night or stops its player last, also when
+   groups give up early.
+
+**What the suites can't check** (replaces the list from round 2)
+1. `heard()` may be up to 0.5 dB plus 5 dB per second of measured time too high. On a slow machine that allowance grows, so
+   a small error can go unreported there.
+2. A restart that goes on from the old level, if the check rose by less than about 0.5 dB before it.
+3. The 50 ms limit: the rig reports where a ramp is going, and nil once a stop has begun. ws2 needs its own test.
+4. The pink noise, and that the study sound leaves other music playing.
+5. An engine that reports an event first and stops the cue a moment later; the reader needs a moment to look.
+6. Time stamps and the 100 ms spacing of microphone samples.
+7. Code that blocks inside detached tasks of its own, which use Swift's shared pool.
+8. Code that blocks the main thread. Other code that needs the main thread then stops too.
+9. A crash in the code under test, which ends the test run.
+
+**Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
+
+#### Task 4 report, round 4 (implementer), code at db8cd8a
+
+**Files.** docs/CONTRACTS.md and `Sources/NightcueCore/Protocols.swift` (CCR-7 item 1 as clarified, comment only);
+`Sources/NightcueTestSupport/AudioConformance.swift`; ConformanceSuiteTests.swift; this log.
+
+**Ran at db8cd8a**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 75 tests passed, 0 warnings, 24 s |
+| The same tests with `--sanitize=thread` | exit 0, 75 tests passed, no reports |
+| Repeat runs without the four slow tests | 6 normal and 6 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+All four items are done. All 75 planted faults are caught, and `aCheckThatStartsAtZeroGainPasses` passes.
+
+**Two things beyond the text of item 1, both because a check may now start at gain 0**
+- `hearing.level` had the same fault: a check still at -160 when read would have been reported if it reached -80 before
+  `heard()`. It now counts a reading below -80 as -80 too. No test covers this case.
+- Going from -160 to -80 and staying there doesn't count as rising. I planted that fault, and it is caught.
+
+**What the suites can't check, added to round 3's list**
+10. Only the first second or so after the check reaches -80 is watched. A check that speeds up later goes unreported.
+11. A jump of 0.5 to about 1 dB goes unreported.
+12. A `begin` or `start` that passes its time limit may still make sound after the clean-up.
+
+#### Task 4 report, round 5 (implementer), code at 1fb3661
+
+**Files.** docs/CONTRACTS.md and `Sources/NightcueCore/Protocols.swift` (CCR-7 item 1 as changed, comment only);
+`Sources/NightcueTestSupport/AudioConformance.swift`; ConformanceSuiteTests.swift; this log.
+
+**Ran at 1fb3661**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 75 tests passed, 0 warnings, 24 s |
+| The same tests with `--sanitize=thread` | exit 0, 75 tests passed, no reports |
+| Repeat runs without the four slow tests | 6 normal and 6 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+`hearing.fadesIn` follows round 5's rule. All 79 planted faults are caught, and the correct checks pass. I planted one more, a
+check that reads negative infinity before its first tick; it is caught.
+
+**Two choices the text left open**
+- A reading counts as having reached -80 from -80.01 up, because a real engine converts to linear gain and back.
+- The 1 s watch, like the 3 s limit, is timed from the end of the first reading at or above -80.
+
+The contract, rig comment and item 10 of the "can't check" list are updated. I know of no new gaps.
+
+#### Task 4b report (implementer), code at eee09cc
+
+**Files.** docs/CONTRACTS.md, docs/ARCHITECTURE.md and `Sources/NightcueCore/Protocols.swift` (CCR-8, comments only); CLAUDE.md
+(rule 3, on Ryan's approval in this session); `Sources/NightcueTestSupport/` AudioConformance and FakeAudio;
+ConformanceSuiteTests.swift; this log.
+
+**Ran at eee09cc**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 75 tests passed, 0 warnings, 39 s |
+| The same tests with `--sanitize=thread` | exit 0, 75 tests passed, no reports |
+| Repeat runs without four slow tests | 3 normal and 3 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+All five criteria are met, and all 83 planted faults are caught. I planted three more, all caught: a check that speeds up after
+20 s, one that falls silent after 20 s, and noise that returns when an interruption ends after a change of output.
+A check that starts a hair under -160 passes.
+
+**Details**
+- `engine.noise` also checks that an interruption or a refused `beginNight` doesn't bring the noise back after a
+  change of output, and that microphone levels still arrive.
+- Test sounds in a rig must now last 60 s or loop, because the watch takes 30 s.
+- `heard()` still has to return a level in -160...0 exactly. Only the rig's reading gets the 0.01 dB.
+
+**What the suites can't check** (item 10 changes; 4 is partly covered now)
+10. The speed is watched for 30 s, on one check with earbuds. Other checks are watched for about 1 s. After the first rise, a
+    check that stops rising goes unreported: it gets no louder, so it can't raise the ceiling.
+13. The level of the pink noise, and that it stops before `.routeChanged` is reported rather than just after.
+
+**Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
+
+#### Task 4b report, round 2 (implementer), code at 34c4d86
+
+**Files.** `Sources/NightcueTestSupport/AudioConformance.swift`; ConformanceSuiteTests.swift; this log.
+
+**Ran at 34c4d86**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 75 tests passed, 0 warnings, 39 s |
+| The same tests with `--sanitize=thread` | exit 0, 75 tests passed, no reports |
+| Repeat runs without four slow tests | 3 normal and 3 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 19 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+All three items are done, and all 83 planted faults are still caught.
+1. A new `engine.noise` check changes the output during an interruption, ends the interruption, then changes the output
+   again. The noise must be off after each step. Two planted faults: noise that returns when that interruption ends, and
+   noise that returns on the second change. Both are caught.
+2. The rise is judged at each reading again. From 3 s after the check reaches -80, any reading that is back at the first
+   level is reported. One planted fault: a check that rises for 2 s, then stays at -80. It is caught.
+3. The comment of `isNoisePlaying` says that the noise counts as playing once `beginNight` has returned.
+
+**Gap, narrower than before.** A check that stops rising, or falls but stays above its first level, goes unreported.
+
+**Not verified.** Linux (not run). The suites against real audio or SwiftData (ws1 and ws2).
+
+#### Task 5a plan (implementer)
+
+- New file `CueConformance.swift`. A night is a plan and a list of timed estimates and events. Each night runs twice on new
+  controllers; the outputs must match, and the first run is then checked action by action against the invariants.
+- Every invariant is judged from the inputs and outputs only. Each rule is reported once per night, at its first breach.
+- My own tests in `CueSuiteTests.swift`: two cues in one call, a level below -160, a controller that blocks.
+- **What could go wrong.** Rules the contract doesn't state. So any stop reason is accepted, and cues after a route change
+  or during an interruption are left to ws4's own tests.
+
+#### Task 5a report (implementer), code at 44038f4
+
+**Files.** New: `Sources/NightcueTestSupport/CueConformance.swift` and `Tests/NightcueCoreTests/CueSuiteTests.swift`. Changed: this
+log.
+
+**Ran at 44038f4**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 81 tests passed, 0 warnings, 39 s |
+| The same tests with `--sanitize=thread` | exit 0, 81 tests passed, no reports |
+| Repeat runs of the cue tests only | 5 normal and 5 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 20 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+All five criteria are met. All 19 planted faults are caught, and both correct controllers pass. The suite itself takes under a
+second. I planted five more faults, all caught: two cues in one call, a level below -160, the control sound on a normal night,
+a cue in answer to the end of an interruption, and a controller that blocks. A controller that lowers the ceiling just
+after each cue passes.
+
+**Choices the text left open**
+- Every invariant is checked literally. A controller must therefore answer stirring, signal loss, a route change and an
+  interruption with a stop even before onset, or when no cue has played. ws4's brief says "on stirring while cueing", so
+  its first version may fail here.
+- Any stop reason is accepted.
+- An event has no time that the controller can see. A cue given in answer to an event is judged at the event's real time.
+- The suite stops at the first night that can't be run, and reports `cue.plays`. The limit is 10 s for a night of about
+  2,500 calls.
+
+**What the suite doesn't cover**
+1. Invariant 5: whether the plan holds only subjects studied that day. That is the planner's job (5b).
+2. Invariant 6: the clock and I/O. Two runs a moment apart must match, but a rule that depends on the date, for example,
+   would pass.
+3. The engine's half of invariants 1, 4 and 7, which the engine suite checks.
+4. An onset that is revised or lost during the night, a plan with nothing to cue, and a plan with invalid values.
+
+#### Task 5b plan (implementer)
+
+- New file `PlanConformance.swift`. One planner plans every made-up day twice, and a second planner plans them once. All
+  three plans for a day must match, and the first is checked field by field.
+- Most days have a recent history and sessions of 25 minutes or more, because ws4's planner adapts on the first night and
+  skips short study. Otherwise its plans would cue nothing and the suite would prove little.
+- My own tests in `PlanSuiteTests.swift`: a correct planner close to ws4's brief, and faults the 13 don't reach.
+- **What could go wrong.** Rules the contract doesn't state. A planner that always adapts must pass, so the suite can't
+  require any cueing.
+
+#### Task 5b report (implementer), code at 8a423df
+
+**Files.** New: `Sources/NightcueTestSupport/PlanConformance.swift` and `Tests/NightcueCoreTests/PlanSuiteTests.swift`. Changed: this
+log.
+
+**Ran at 8a423df**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 85 tests passed, 0 warnings, 39 s |
+| The same tests with `--sanitize=thread` | exit 0, 85 tests passed, no reports |
+| Repeat runs of the plan tests only | 10 normal and 10 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 21 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+All five criteria are met. All 13 planted faults are caught, and `SimplePlanner` passes in both modes. A second correct
+planner of mine, close to ws4's brief, passes too: it adapts on the first night and after a week off, needs 10 minutes of
+study, and lets subjects take turns as the control. I planted eight more faults, all caught.
+
+**Choices the text left open**
+- `plan.returns` is an extra rule name, for a planner that can't be made or doesn't answer within 3 s.
+- One day has a session of a deleted subject. If it is cued, `plan.signature` reports it, because no sound can be its own.
+- The weights may sum to 1 within 0.000001, for rounding.
+- `plan.deterministic` compares two calls on one planner, with all the other days in between, and a new planner.
+
+**What the suite doesn't cover**
+1. A planner that always adapts passes, but then the rules about cued subjects prove nothing. ws4's own tests must show
+   that it cues.
+2. The cue window: an endless one passes. The contract gives no limit, but invariant 2 then limits only the start.
+3. Whether the control sound differs from every subject's sound.
+4. A subject cued twice in one plan, if the weights still sum to 1.
+5. Sessions from another day. The suite passes only that day's, as docs/ARCHITECTURE.md says.
+6. The clock and I/O (invariant 6), beyond comparing plans made a moment apart.
+
+#### Task 5c plan (implementer)
+
+- New file `SleepConformance.swift` with both suites, and `SleepSuiteTests.swift` with my own tests.
+- **Estimates.** Three made-up nights go in at once, not in real time: a calm one, a restless one with a gap, and one
+  without samples. The suite reads until the stream finishes or goes quiet, because it may never finish.
+- **History.** Each stage that comes back is matched to the one it came from, so that a cut stage, a missing one and a wrong
+  order are told apart. No stages overlap or start together, because the contract doesn't say how to order those.
+- **Carried over.** A second change of output before the interruption; late detection on the night where the window ends
+  first; short signal losses just after a cue.
+- **What could go wrong.** A correct source that uses a real-time timer; it gets 10 s to answer.
+
+#### Task 5c report (implementer), code at a175d1b
+
+**Files.** New: `Sources/NightcueTestSupport/SleepConformance.swift` and `Tests/NightcueCoreTests/SleepSuiteTests.swift`. Changed:
+AudioConformance.swift and CueConformance.swift (the carried-over faults), and this log.
+
+**Ran at a175d1b**
+
+| Command | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared`, after a clean | exit 0, 90 tests passed, 0 warnings, 40 s |
+| The same tests with `--sanitize=thread` | exit 0, 90 tests passed, no reports |
+| Repeat runs of 9 quick tests, mostly cue and sleep | 15 normal and 8 with the thread sanitizer, 0 failures |
+| `test_task1_packages.py -v` | 15 of 15 passed |
+| `test_task2_contracts.py -v` | 4 of 4 passed |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | exit 0, 8 tests passed; the same 8 App Intents tool warnings |
+| `scripts/check-imports.sh` | exit 0, 22 files |
+| `swift format lint --strict --recursive Packages` | exit 0 |
+
+All five criteria are met. All 130 planted faults are caught, and the fakes and correct variants pass. I planted seven more, all
+caught: three sources and four histories. Two unusual but correct sources pass: one answers every 20 minutes and never
+finishes its stream, and one answers on a real-time timer.
+
+**The three carried-over faults**
+- `noiseReturnsOnReconnect`: the output now changes twice in a night before any interruption.
+- `measuresFromDetection`: on the night where the window ends first, onset is now detected 10 minutes late.
+- `forgetsCuesAfterSignalLoss`: the night with an estimate every 2.5 s now has three short signal losses.
+
+**Choices the text left open**
+- The samples arrive all at once, not in real time. A source has 10 s to give its first answer, and the suite stops reading
+  2 s after the last one.
+- One night has no samples. It needs no answer, but an answer must still be valid: dividing by zero samples gives NaN.
+- A provider that throws for a gap between stages breaks `history.empty` too, not only one that holds nothing.
+
+**What the suites don't cover**
+1. `signalOK`, `stirring`, and how good the estimates are.
+2. Onset before lights out, or one that changes during the night.
+3. Stages that overlap or start together, as from two trackers: the contract doesn't say how to order or merge them.
+4. A source that needs more than 10 s of real time to answer would be reported, though the contract sets no limit.
+5. A cue controller that forgets its last cue after a loss, if its cues never fall just before one of the three losses.
+
+**Not verified.** Linux (not run). The suites against ws3's real code, which doesn't exist yet.
+
+### Task 6: Xcode project
+
+**Plan (implementer)**
+
+*Approach.* A hand-written `Nightcue.xcodeproj` (no generator, so no new tool). `App/`, `WidgetExtension/` and
+`Tests/AppAcceptanceTests/` are folders that Xcode keeps in step with the disk, so adding a Swift file later doesn't change
+the project file. Both local packages are referenced by path. Shared settings sit at project level, so the three targets
+can't drift apart. `Config/Base.xcconfig` is the base of both configurations and includes `Local.xcconfig` only if it exists.
+
+*Files.* New: `Nightcue.xcodeproj` with the shared scheme, `App/`, `WidgetExtension/`, `Config/Base.xcconfig`. Changed:
+every file in `NightcueTestSupport` (`#if DEBUG`, D32), the date in `SleepConformance.swift`, `.swift-format` and
+`.gitignore`. `Config/`, `.swift-format` and `.gitignore` aren't in the brief's list of owned
+paths, but D32, D33 and the spec ask for them.
+
+*What could go wrong.*
+- Info.plist or the Python scripts get copied into a bundle, because the folders are synchronized. They are excluded.
+- A capability reaches Debug but not Release. Both use the same plist and entitlements files, and I read the built apps.
+- The app compiles without really linking a module, because the modules are empty. I check the link step.
+- `swift test` loses suites if `DEBUG` isn't set there. The count must stay at 90.
+- Little disk space: one shared build folder, checked before each full build and deleted at the end.
+
+**Report (implementer), code at 5af39e9**
+
+| Command | Result |
+| --- | --- |
+| `test_task6_project.py -v` | 8/8, exit 0, 34 s |
+| `xcodebuild test -scheme Nightcue`, NC-ws0 | 2/2, exit 0; only the known App Intents warning |
+| `swift test --package-path Packages/Shared`, after a clean | 90/90, exit 0, 0 warnings |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | succeeded, exit 0; the same 8 App Intents warnings |
+| `test_task1_packages.py`, `test_task2_contracts.py` | 15/15 and 4/4 |
+| `swift format lint --strict --recursive Packages App WidgetExtension` | exit 0 |
+| `scripts/check-imports.sh` | 22 files, exit 0 |
+
+**Also checked by hand**
+- The link step of the Release app lists NightcueCore and all four feature modules; the extension's lists NightcueSessions
+  and NightcueCore. NightcueTestSupport is still linked into the app, but without its contents.
+- The Release Info.plists of the app and the extension hold what the spec asks for. No plist or script is copied as a resource.
+- The app launches on NC-ws0 and shows "Nightcue". The system lists the extension as installed.
+- With a made-up team in `Config/Local.xcconfig`, both targets get it and git doesn't see the file. I deleted it afterwards.
+
+**Choices the text left open**
+- The extension's ID is `com.rynjung.nightcue.widgets`. The app is portrait only, which ws5 can change.
+- The app doesn't link NightcuePolicy, because the spec names only Core and the four feature modules. The composition root
+  will need it.
+- Picking a team in Xcode's Signing tab writes it into the project file. `Config/Base.xcconfig` warns about this, and the
+  acceptance test catches it once the file is tracked.
+
+**Needs the manager**
+1. Closed (Ryan, 2026-12-22): the lint command in `CLAUDE.md` now uses `--strict` and covers `WidgetExtension`. Ryan
+   approved it, and said small tooling fixes like this don't need their OK from now on; they only need to be logged.
+2. Disk space: 21.06 GiB free at the start, 19.97 GiB after the last check, with my build folder already deleted. I stopped
+   building there. My remaining files are about 8 MB; I didn't find what used the rest.
+
+**Not verified.** Signing, and so whether a signed app gets the entitlements; a real iPhone; the widget on a Home Screen;
+the archive action. The thread sanitizer was not run, because it needs another build: the only changes in Shared are
+`#if DEBUG` and one date.
+
+### Task 7: CI
+
+**Plan (implementer)**
+
+*Approach.* One workflow with two jobs, each on its own `macos-26` machine. `shared` runs the Shared tests with warnings as
+errors, lint, the import check and the scripts for tasks 1, 2 and 7. `ios` makes the simulators, then runs the Features and
+Nightcue tests and the script for task 6. Inside a job everything runs one after another, because the timing tests
+shouldn't compete with a build. Every check is its own step, so a failure names what broke. A newer push to a pull request
+cancels the older run.
+
+*Files.* New: `.github/workflows/ci.yml`. Changed: the date in the Audio, Cue, Plan and Store suites, `FakeRulesTests.swift`
+and `ConformanceSuiteTests.swift`.
+
+*What could go wrong.*
+- A check runs but can't fail. I show one real failure on a throwaway branch and read which step failed.
+- Timing tests fail on a slower machine. I report the run and don't change the limits.
+- `-warnings-as-errors` breaks on something that only warns on GitHub's machine.
+
+**Report (implementer), code at 854dc57**
+
+On this Mac: `swift test` for Shared with warnings as errors 90/90, exit 0; `test_task7_ci.py` 8/8; strict lint exit 0;
+`check-imports.sh` 22 files, exit 0. The other checks ran on GitHub only.
+
+On GitHub, all on commit d5e2345, [run 51171023777](https://github.com/rynjung1/nightcue/actions/runs/51171023777):
+
+| Job | Passed in attempts | Took | Contents, from the logs |
+| --- | --- | --- | --- |
+| Shared package and scripts | 2, 4, 9 | under 2 min | 90 tests; scripts 4/4 and 8/8; lint; imports |
+| Features package and app | 3, 11, 13 | 8 to 9 min | Features 8 tests; app 2; scripts 15/15 and 8/8 |
+
+- **Each job passed three times, but no attempt ran both jobs fresh and passed.** Attempts 11 and 13 are green overall, with the
+  Shared result carried over from attempt 9, because I then reran only the other job.
+- No job that started has failed. In the other attempts GitHub cancelled at least one job after 15 minutes in the queue: "The
+  job was not acquired by Runner of type hosted even after multiple attempts". Its note says macOS arm64 machines are short.
+- The timing tests held: the Shared tests took 41.5 s in attempt 9, against 39.5 s here.
+
+**CI can fail:** [run 51170802482](https://github.com/rynjung1/nightcue/actions/runs/51170802482), on draft pull request 2. It
+failed at "Package layout and tools" with "NightcueAudio may not import NightcueSessions". That pull request is closed and
+its branch deleted. The branch also held a Features test that fails on purpose, but the job stopped before reaching it, and
+its Shared job never got a machine. So a failing test on GitHub has not been shown.
+
+**Known gaps**
+1. While GitHub is short of machines, a red run can mean "never started". Such a job has no steps. Rerun it with
+   `gh run rerun <run> --failed`.
+2. A newer push to a pull request cancels the older run, also when it changes only a log.
+
+### Task 8: fresh clone and freeze, implementer's part
+
+**Plan (implementer).** In `ci.yml`, give every push to main its own concurrency group. Then, on a throwaway branch, add one
+failing test to Shared and one to Features, with nothing else wrong, so each job has to fail at its test step. What could go
+wrong: a job never gets a machine, or fails at an earlier step and proves nothing. I read which step failed and its message.
+
+**Report (implementer), code at 35de0df**
+
+1. Every push to main now gets its own concurrency group. `test_task7_ci.py` 9/9 on this Mac, including
+   `test_every_push_to_main_is_checked`. Only `ci.yml` and this log changed, so I ran nothing else here. How two quick pushes
+   to main behave on GitHub has not been seen.
+2. A failing test turns a run red:
+   [run 51214853882](https://github.com/rynjung1/nightcue/actions/runs/51214853882), attempt 4, on draft pull request 3. Both
+   jobs failed at their test step, after every earlier step had passed:
+   - Shared: "Test failsOnPurpose() recorded an issue", 91 tests with 1 issue, exit code 1.
+   - Features: the same message, "TEST FAILED", exit code 65.
+
+   The pull request is closed and its branch deleted. In attempts 1 to 3 GitHub never started at least one of the jobs.
+
+The branch's own run on 35de0df (51214849112) is red only because GitHub started neither job.
+
+### Task 8a: CCR-9
+
+**Plan (implementer)**
+
+*Approach.* The 30 s watch in `hearing.fadesIn` follows its check until it ends instead. Each reading is judged for the rise
+first, then for the top level, then for the end. If the sound is gone, that counts as the end only if the check could have
+reached -20 since its highest reading; otherwise it fell silent. Because that check now ends, a second short check comes before
+the restart on a speaker, or the restart would no longer be tested.
+
+*Files.* `docs/CONTRACTS.md`, `Protocols.swift`, `Sound.swift`, `Night.swift`, `AudioConformance.swift`, `FakeAudio.swift`,
+and my tests `ConformanceSuiteTests.swift` and `FakeRulesTests.swift`.
+
+*What could go wrong.*
+- A check that stalls just below -20 never reaches the top, so its end is never judged. Before the top, it must rise within
+  every 3 s. A check that rises, but needs over two minutes, is reported, although the contract sets no slowest rise.
+- A reading during the fade-out looks like a fall. So the end is judged from the highest reading, not the last one.
+
+**Report (implementer), code at bb99337**
+
+| Command | Result |
+| --- | --- |
+| `swift test` for Shared, warnings as errors, after a clean | 92/92, exit 0, 31 s |
+| The same with the thread sanitizer | 92/92, exit 0, no reports |
+| 9 audio and hearing tests, four repeats while Xcode was building | 0 of 4 failed |
+| `xcodebuild test -scheme Nightcue`, NC-ws0 | 2/2, exit 0; only the known App Intents warning |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | 8/8, exit 0; the same 8 App Intents warnings |
+| `test_task1`, `test_task2`, `test_task6`, `test_task7` | 15/15, 4/4, 8/8, 9/9 |
+| Strict lint; `check-imports.sh` | exit 0; 22 files, exit 0 |
+
+All 134 planted faults are caught, plus one new one of mine: a check that stalls at -21 dBFS (`hearing.fadesIn`).
+
+**Choices the text left open**
+- Before -20, the level must reach a new high within every 3 s. Otherwise a check that stalls just below the top would never be
+  asked to end.
+- A check that needs over two minutes to reach -20 is reported under `hearing.endsByItself`. The contract sets no slowest rise,
+  so a conforming but very slow check would be reported too. Tried once, not kept as a test because of its length: 1 dB per
+  second passes, 0.4 is reported.
+- `FakeHearingCheck(risingBy:)` ends 5 s after it reaches -20.
+
+**Other changes in my tests.** `fallsSilentLate` now falls silent after 10 s and `speedsUpLate` speeds up after 15 s, because the
+check now ends before the old times could be judged. My correct variant ends 9.5 s after reaching -20, close to the limit.
+
+**What the suite doesn't cover.** A sound that comes back some time after the check has ended by itself. Ending by itself is
+checked on earbuds only.
+
+**Not verified.** Real audio, and whether -20 dBFS is loud enough on a device (D37). CI on this commit: this report's push
+replaces the run.
+
+## Decisions
+
+- **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
+  simulator runtime. Rejected: 26.5.2, because the 26.5 simulator could not run the app.
+- **D2. Xcode 26.6** (Ryan). Rejected: moving to Xcode 27 now.
+- **D3. Import rule enforced by a script**, not only by target dependencies. Rejected: relying on
+  the build, for the reason in task 1's main risk.
+- **D4. Lint runs with `--strict`.** Observed with swift-format 6.3.0: plain `lint` exits 0 even
+  when it prints warnings. Rejected: the current Verify command, which could never fail on them.
+  CLAUDE.md is updated in task 7.
+- **D5. Core acceptance tests live in `Packages/Shared/Tests/NightcueCoreAcceptanceTests`**, the
+  pattern in CLAUDE.md. Rejected: only `Tests/AppAcceptanceTests`, which can't run under `swift test`.
+- **D6. Safety suites need a probe and broken fakes** (Ryan). In tasks 4 and 5, suites read the level actually
+  played through a test probe, and must fail against deliberately broken fakes. Rejected: suites
+  that only check calls succeed.
+- **D7. Signing** (Ryan): his paid team, the one Pathfinder Run uses. App ID `com.rynjung.nightcue`.
+- **D8. No real-night data in the repo** (Ryan), including level-only recordings. The repo is
+  public. It goes in the gitignored `Fixtures/private/`. ws3's brief says so.
+
+- **D9. Conformance suites import only Foundation** and return the violations they find; the
+  calling test expects an empty list. Rejected: letting NightcueTestSupport import `Testing`,
+  which would pull a test framework into any app build that uses the fakes for previews.
+- **D10. CI runs `check-imports.sh` and the acceptance scripts** (task 7). The implementer showed that
+  an undeclared sideways import builds when the other module is already built. Rejected: running
+  the check only by hand.
+- **D11. Preview rule** (Ryan, 2026-12-21; closes Q5). NightcueUI may depend on NightcueTestSupport, but the
+  import and every preview that uses a fake sit inside `#if DEBUG`. `check-imports.sh` rejects any
+  other use there and any use in the other feature modules (task 2b). Task 6 checks that a Release
+  build has no fakes. Rejected: a separate previews target, which would widen view access.
+- **D12. Loudness rule** (Ryan, 2026-12-21; closes Q6). Always finite and at most 0; digital silence is -160;
+  NaN and anything above 0 are rejected. Text and checks are in CCR-2 part A. Rejected: clamping
+  inside `DBFS`, which would hide bad values.
+- **D13. Manager decides more alone** (Ryan, 2026-12-21). The manager decides and logs technical details, safety
+  tightenings, test design, and contract gaps before the freeze, if they don't change behaviour
+  Ryan asked for. Still Ryan's: changing or removing something he decided, privacy or data in the
+  repo, money or accounts, third-party dependencies, contract changes after the freeze, and
+  two-round disagreements. Non-urgent questions wait for one batch at the freeze.
+- **D14. CCR-2 parts B to F adopted** by the manager under D13. They fill gaps or tighten safety,
+  and change nothing Ryan asked for. Reasons and rejected alternatives are in CCR-2.
+- **D15. CCR-2 part G adopted** by the manager under D13. It removes contradictions in the manager's own
+  CCR-2 wording and settles cases the suites need. Alternatives are in part G.
+- **D16. CCR-3 adopted** by the manager under D13. It closes a race where a cue already on its way
+  could play on the phone speaker after the earbuds drop, and four smaller gaps.
+- **D17. FakeCueController has two modes:** a script, or a minimal controller that obeys the invariants
+  for a given plan. Rejected: script only, because it could never pass the task 5 suite.
+- **D18. CCR-4 adopted** by the manager under D13: a safety gap found by the implementer in task 3.
+- **D19. SelfCheckScore.date is not validated.** ws5 sets it to the start of the local day. Rejected: an
+  error or rounding in the store, because the store doesn't know which time zone the user meant.
+- **D20. The engine does not demand a hearing check before the first night.** It refuses only after an output
+  change (CCR-4). The coordinator has no other source for a ceiling, and Phase B tests that it runs a
+  new check every night. Rejected: refusing until a check completes, which adds state to the engine for a
+  mistake only the coordinator can make.
+- **D21. CCR-5 adopted** by the manager under D13.
+- **D22. Broken implementations live in the manager's acceptance tests**, not in NightcueTestSupport, so nobody
+  builds against one by mistake. Rejected: shipping them beside the fakes.
+- **D23. The rig measures the hearing check's sound.** The ceiling comes from that sound, so a wrong level or a
+  sound that never stops is a safety fault. Rejected: leaving it to ws2's device checklist, which runs once.
+- **D24. CCR-6 adopted** by the manager under D13.
+- **D25. CCR-7 adopted** by the manager under D13. It tightens safety and makes "slow fade-in from silence"
+  testable. Rejected: comparing two readings only, because a check that starts at -5 and creeps up would pass.
+- **D26. The hearing check's probe reports the level reached now**, as the implementer proposed, not the level it is
+  rising to. CCR-6 item 5 needs it. Rejected: round 2's wording, which was the manager's mistake.
+- **D27. At most 3 rounds per task** (Ryan, to the manager, 2026-12-21). After 3, the rest becomes a new task or goes to
+  Needs Ryan. Tasks are small enough for 1 or 2 rounds. Only items tied to a failing criterion or a safety risk go
+  back. So task 5 is split in three, and a task's contract rules and planted faults are tried out before it is sent.
+- **D28. The hearing check's rise is watched for 30 s** on one check. The levels that become the ceiling are reached
+  after 10 s or more. Rejected: 30 s on every check in the suite, because it finds the same faults more slowly.
+- **D29. Head for the freeze** (Ryan, 2026-12-21). From here, a contract rule is added only if it fixes a real safety hole.
+- **D30. The cue suite (5a) tests only the invariants as they stand.** The manager had planned a new invariant: the
+  controller sends no `.play` after a route change or during an interruption. It fixes no safety hole, because the engine
+  already refuses those cues with `.cuesBlocked`. ws4's brief asks for the route change part, so ws4's own tests cover it.
+- **D31. Push after every commit** (Ryan, 2026-12-21). Manager and implementer both push the workstream branch after each
+  commit, not only after an accepted task. `main` still changes only through the reviewed PR at the freeze.
+- **D32. Test support is compiled only in Debug** (`#if DEBUG` around the contents of each file). Otherwise the Release
+  app contains every fake, because NightcueUI depends on the module for previews: seen in a trial build, 2026-12-22.
+  Rejected: a separate package for previews, which means more to maintain and changes the module layout.
+- **D33. The Apple team ID stays out of the repo**, in `Config/Local.xcconfig`, ignored by git and included only if it exists.
+  Rejected: the ID in the project file, as the repo is public.
+- **D34. CI runs on `macos-26` with Xcode 26.6**, the version used here. Source: the actions/runner-images README for
+  macos-26-arm64, image 20261215, which lists Xcode 26.6 and an iOS 26.5 simulator. Rejected: `macos-latest`, which changes
+  without notice.
+- **D35. The pull request to main opens as a draft now**, so that CI runs before the freeze. Rejected: CI on every branch
+  push, as each commit is pushed, also those that change only a log. Merging still waits for the full review in task 8.
+- **D36. Small tooling fixes, including in CLAUDE.md, only need to be logged** (Ryan, 2026-12-22, to both sessions).
+  Rejected: asking Ryan each time.
+- **D37. The hearing check never goes above -20 dBFS, and ends by itself within 10 s of reaching that** (CCR-9). A real safety
+  hole (D29): nobody taps, and the sound rises to full volume in earbuds; a late tap also sets a ceiling that lets cues be
+  loud all night. -20 is a judgement, not a measurement: a tenth of full amplitude, still 60 dB above the start. If ws2's
+  device test finds it too low to hear at a normal volume setting, that is a change request. Rejected: a limit only in ws2's
+  brief, which no suite would check.
+- **D38. `NightcueClock` has a fake and no suite.** Its one property has no rule to check. Rejected: an empty suite.
+- **D39. `AudioEvent` and `CueAction` become `Codable`.** CONTRACTS.md already says that value types are, for logging and
+  replay. Rejected: leaving it to ws4's replay tool, as a later change needs Ryan.
+- **D40. Open points in the briefs are settled there, not in the contract:** who starts a night, who passes on signature IDs, the
+  noise level, the cue time setting and short sessions. Rejected: new protocols in Core.
+
+## Reviews
+
+### Task 1: ACCEPTED at a03fcd1 (2026-12-21)
+- Verifier: Shared 4 of 4 tests, Features 8 of 8 from a full build, acceptance 12 of 12, import
+  check and strict lint exit 0. No compiler warnings. Features prints 8 "Metadata extraction
+  skipped" lines from Apple's App Intents tool; accepted, since criterion 5 covers only Shared.
+- Reviewer: PASS, no material findings.
+- Paths: nothing outside the task's allowed list.
+- Most likely remaining fault, a forbidden import that slips past the script: tried 9 disguised
+  imports, 1 file with imports only in comments and strings, and a 40,000-line file. All correct.
+- Implementer's gap 2 (feature sources can import NightcueTestSupport) waits on Q5, planned for
+  task 3. Gap 3 is settled by D9.
+
+### Task 2: ACCEPTED at cf6c9d2 (2026-12-21)
+- Verifier: Shared 13 of 13, Features 8 of 8, task 1 script 12 of 12, task 2 script 4 of 4, import check and
+  strict lint exit 0. Xcode hides warnings from Shared in the Features build, so the manager also
+  built Shared directly for the iOS simulator: no warnings.
+- Reviewer: PASS. Its two wording points became CCR-2 part F. Its missing test, a fixed JSON night
+  that must still decode, is now in ContractsTests.swift.
+- Paths: nothing outside the task's list.
+- Most likely remaining fault, a contract note lost or changed in the code comments: compared every
+  trailing note with the sources; none missing.
+
+### Task 2b: CHANGES REQUESTED at 2a53cfd (2026-12-21)
+- Verifier: Shared 14 of 14, Features 8 of 8, scripts 15 of 15 and 4 of 4, import check and strict lint
+  exit 0. No compiler warnings.
+- Reviewer: CHANGES NEEDED. The -160 floor contradicts invariant 1, and some error cases are open.
+  The cause is the manager's CCR-2 text, which the implementer followed. Fixed by part G.
+- Reviewer's finding 4 (an `#if DEBUG` condition continued on the next line) is not a problem: swiftc
+  ends the condition at the line end, so the script agrees with it. No change needed.
+- Paths: nothing outside the task's list. Manager's 8 attempts to confuse the `#if DEBUG` rule all
+  gave the right answer.
+- Required: put CCR-2 part G, items 1 to 5, in docs/CONTRACTS.md and the matching doc comments.
+
+### Task 2b: ACCEPTED at 06b8928 (2026-12-21, round 2)
+- Verifier: Shared 14 of 14, then 20 clean repeats; Features 8 of 8; scripts 15 of 15 and 4 of 4; import
+  check and strict lint exit 0. No compiler warnings.
+- Reviewer: PASS. Its open cases became CCR-3. The import-check fixture test it asks for exists, in
+  test_task1_packages.py.
+- Manager's own fault, found by the implementer: an acceptance test compared encoded bytes of a
+  `Set` and failed in 23 of 60 runs. Fixed in 06b8928; 100 clean runs. Earlier passes of
+  that one test were luck; the code under test was correct.
+
+### Task 3: ACCEPTED at a56b976 (2026-12-21)
+- Verifier: Shared 44 of 44, then 20 clean repeats, and clean under the thread sanitizer; Features 8 of 8;
+  scripts 15 of 15 and 4 of 4; import check and strict lint exit 0. No compiler warnings.
+- Reviewer: PASS, no fake breaks a rule. Its findings 1 to 3 are in task 3b. Finding 4 (scripted
+  levels pass through unchecked) is intended: tasks 4 and 5 need fakes that can send bad levels.
+- Most likely remaining fault, a fake more forgiving than the contract: read the engine, hearing check,
+  policy and sensing fakes and part of the stores; error order and stop-before-report are right.
+- The implementer's four choices are accepted. Its safety gap became CCR-4.
+
+### Task 3b: ACCEPTED at 9ee0347 (2026-12-21)
+- Verifier: Shared 53 of 53, then 20 clean repeats, and clean under the thread sanitizer; Features 8 of 8;
+  scripts 15 of 15 and 4 of 4; import check and strict lint exit 0. No compiler warnings.
+- Reviewer: PASS. Its missing test (a route change during a night refuses the next one) is added to the
+  task 4 acceptance tests.
+- Most likely remaining fault, a route change slipping in while `heard()` clears the refusal: the check and
+  the clearing happen under one engine lock, and a 300-round race test covers it.
+- The implementer's two gaps: D20 and CCR-5.
+
+### Task 4: CHANGES REQUESTED at 1d656d1 (2026-12-21)
+- Verifier: Shared 70 of 70, 3 clean thread sanitizer runs, 20 clean repeats (one at a time, because SwiftPM
+  locks the build folder); Features 8 of 8; scripts 15 of 15 and 4 of 4; import check and strict lint
+  exit 0. No compiler warnings.
+- Reviewer: CHANGES NEEDED. Broken code that would pass: a cue that resumes after an interruption, a hearing
+  check that keeps sounding, refused starts with side effects, stores that lose fractions, cue order
+  or subjects. Correct code that could fail: levels measured on a real waveform, and replacement of a sounding cue,
+  which the contract didn't state. Blocked threads could hang a suite.
+- Paths: nothing outside the task's list.
+- The manager read both suites and missed these. The planted faults were too few, which is why the reviewer's list
+  is now 18 more of them. They compile, and go unreported by empty stand-in suites; the real suites
+  have not run against them yet.
+
+### Task 4: CHANGES REQUESTED at 4fba778, round 2 (2026-12-21)
+- Verifier: Shared 71 of 71 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 68 planted faults caught.
+- Reviewer: CHANGES NEEDED. `heard()` may return up to 3 dB too much, and that becomes the ceiling. A check that
+  starts loud passes. A test sound may end before the suite looks. The study rig can't show two loops. The five round 1
+  items are otherwise done; running calls off Swift's pool was judged sound.
+- Paths: nothing outside the task's list.
+- The manager found the 3 dB gap separately, and agrees with the rest.
+
+#### Task 4, round 3: added criteria (manager)
+
+1. **CCR-7** is in docs/CONTRACTS.md, the doc comments and the fakes. A `FakeHearingCheck` made as today still
+   returns `levelWhenHeard` exactly; `FakeAudioRig` uses one that rises within CCR-7.
+2. **`hearing.fadesIn` and `hearing.level`.** With t the measured time from just before `begin` to just after a reading:
+   the reading is at most -80 + 5t + 0.5, also after a restart that follows at least 1 s of rising. The sound does
+   rise. `heard()` is at least the last reading, and at most that reading plus 5t + 0.5, with t measured from just
+   before the reading to just after `heard()`. So a slow machine can't fail a correct check.
+3. **Study rig.** `playingSignature()` becomes `playingSignatures() -> [SignatureID]`: every loop at the output. After
+   `start` returns, only the new one may be there; after `stop`, none.
+4. **Rig doc comments.** Test sounds last at least 30 s or loop in the rig, so a slow call can't outlast them. Fades
+   and ramps last at most 50 ms (CCR-7).
+5. **Robustness.** `make` gets 10 s, because the first audio session or database is slow. Every group ends by cancelling
+   any check and stopping any player it started, also after a failure. The log's list of what can't be checked adds
+   code that blocks the main thread, and an engine that reports first and stops a moment later.
+
+The suites and rigs must report all 74 planted faults (68 and 6 new ones). The new ones compile, and go
+unreported by empty stand-in suites; the real suites have not run against them yet.
+
+### Task 4: CHANGES REQUESTED at b9e5d18, round 3 (2026-12-21)
+- Verifier: Shared 74 of 74 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 74 planted faults caught.
+- Reviewer: CHANGES NEEDED, for `hearing.fadesIn`. The 0.5 dB allowance is given again at every reading, so a rise
+  of up to about 9.7 dB per second passes. A check that reads -160 before its first tick is reported as broken.
+- The manager confirmed both by running the real suites with a fault at 8 dB per second and a correct rig that
+  starts at gain 0. With a throwaway fix on a scratch copy, both tests and all 20 hearing faults passed in 3 of 3 runs.
+  The manager had read this code and missed both.
+- Accepted as it is: `heard()` may read up to 0.5 dB plus the measured rise too high.
+- Paths: nothing outside the task's list.
+
+#### Task 4, round 4: added criteria (manager)
+
+1. **`hearing.fadesIn`** also holds every reading to at most -80 + 5t + 0.5, with t measured from just before `begin`.
+   The limit against the reading before counts a level below -80 as -80 (CCR-7 item 1, as clarified).
+   `risesALittleTooFast` is caught and `aCheckThatStartsAtZeroGainPasses` passes.
+2. **Rig comment:** gain 0 is reported as -160, never as negative infinity.
+3. **Log.** What can't be checked adds: only the first second or so of a rise is watched; a jump of 0.5 to about
+   1 dB goes unreported; a `begin` or `start` that passes its time limit may still sound after the clean-up. The round 3
+   text for item 2 is corrected.
+4. The doc comment of `Bench` moves back to `Bench`.
+
+There are 75 planted faults. Nothing else is asked for; further ideas go to a later task.
+
+### Task 4: CHANGES REQUESTED at 0c93684, round 4 (2026-12-21)
+- Verifier: Shared 75 of 75 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 75 planted faults caught.
+- Reviewer: CHANGES NEEDED. The 1 s watch can end while the check is still below -80, so a check that starts at
+  -100 and rises by 15 dB per second passes, and so does one that stalls at -90. The four round 4 items are done.
+- Cause: the manager's CCR-7 put no limit on the time below -80. Rejected: listing the gap in the log only, because a
+  fast rise ends up in the ceiling; and waiting up to 16 s for a slow start, because every run would pay for it.
+- The manager ran the suites at 0c93684 against four new faults: all four unreported. With a trial fix on a scratch
+  copy, all 24 hearing faults were caught and the correct checks passed, in 3 of 3 runs.
+- Paths: nothing outside the task's list.
+
+#### Task 4, round 5: added criteria (manager)
+
+One item: `hearing.fadesIn` follows CCR-7 item 1 as it now stands.
+- **Speed.** Each reading is held against `begin` and every earlier reading, not only the last: at most the earlier
+  level (counted as at least -80) + 5t + 0.5, with t from before the earlier reading to after this one. So a silent start
+  gives a fast rise no extra room.
+- **Silence.** A reading that starts more than 1 s after `begin` returned and is still below -80 is reported.
+- **Rise.** The 1 s watch starts at the first reading at or above -80, and only a rise after that reading counts. The 3 s
+  limit for "never rises" is measured from the end of that reading, so one slow call can't use it up.
+- A reading that is not finite and in -160...0 is reported, so negative infinity can't hide behind the -80 floor.
+- docs/CONTRACTS.md, the comment of `begin` and the rig comment say that -80 is reached within 1 s. Item 10 of the
+  log's "can't check" list says the first second after reaching -80 is watched.
+
+There are 79 planted faults.
+
+### Task 4: ACCEPTED at 13e7e99, round 5 (2026-12-21)
+- Verifier: Shared 75 of 75 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 79 planted faults caught.
+- Reviewer: PASS. One small finding: a correct check that starts at -160 through a Float gain reads about
+  -160.00000005 and is reported. Moved to task 4b.
+- Paths: nothing outside the task's list.
+- Accepted gap: a slow `begin` loosens the first limit by 5 dB per second of its own time.
+- Lesson: five rounds, mostly because the task held seven suites and the manager added rules between rounds (D27).
+
+### Task 4b: the rest of the hearing check, and the pink noise (spec)
+
+The implementer began this before the spec, on Ryan's answers as given in their session.
+
+**Criteria**
+1. `hearing.fadesIn` watches one check for 30 s, held to the same limits. `speedsUpLater` is caught.
+2. CCR-8 is in docs/CONTRACTS.md, docs/ARCHITECTURE.md and the comments of Protocols.swift.
+3. `AudioConformanceRig` gains `isNoisePlaying() async -> Bool`: whether the pink noise is at the output now; false once a
+   stop has begun. A new rule, `engine.noise`: playing during a night, not after `endNight`, and not from a change of
+   output until the next night. `FakeNightAudioEngine` shows the same.
+4. `watchRise` accepts a reading down to -160.01, for Float rounding.
+5. All 83 planted faults are caught and every Verify command passes.
+
+**Out of scope.** Whether the noise returns after an interruption; its level. **Main risk.** A correct engine is
+reported because a call is slow.
+
+The manager tried the tests against a trial suite on a scratch copy: all 83 faults caught, the correct checks pass.
+
+### Task 4b: CHANGES REQUESTED at 729ad45, round 1 (2026-12-21)
+- Verifier: Shared 75 of 75 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 83 planted faults caught.
+- Reviewer: CHANGES NEEDED, one blocking item (2 below). The manager adds item 1 as a safety risk.
+- Paths: nothing outside the task's list.
+
+**Round 2 criteria.** The implementer plants the faults for items 1 and 2.
+1. **Safety, criterion 3.** `engine.noise` also covers a change of output during an interruption, after which the
+   interruption ends, and a second change of output. The noise stays off in both. Otherwise noise set for earbuds could
+   start on the phone speaker after a call.
+2. **Criterion 5.** A check that rises, falls back to its first level and stays there is reported again.
+3. **Criterion 5.** The comment of `isNoisePlaying` says that the noise counts as playing once `beginNight` has returned,
+   even while it fades in. Without it a correct engine can be reported.
+
+**Not asked for, known gaps.** Noise that stops just after `.routeChanged` is reported; noise left on by a `beginNight`
+that throws with no night in progress; the noise test runs a hearing check during a night, which the contract
+allows but doesn't say outright.
+
+### Task 4b: ACCEPTED at a445621, round 2 (2026-12-21)
+- Verifier: Shared 75 of 75 and 0 of 20 repeats failed (4 lanes at once); 3 clean thread sanitizer runs; Features 8 of 8;
+  scripts 15 of 15 and 4 of 4; import check and strict lint exit 0. All 83 planted faults caught.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- Carried over to task 5c: a second change of output in a night without a call.
+
+### Task 5a: conformance suite for CueControlling (spec)
+
+**Goal.** `CueControllingConformance.run { plan in controller }`, returning `[Violation]`: feeds made-up nights to a
+controller and checks the invariants in docs/CONTRACTS.md. ws4 will run it on the real one.
+
+**Criteria**
+1. Same shape as the other suites: `run(_ make: @escaping @Sendable (NightPlan) async throws -> any CueControlling) async`.
+2. Rules, each from an invariant as it stands: `cue.ceiling` (1, counting every `.lowerCeiling` so far, also earlier in
+   the same array), `cue.window` (2), `cue.interval` and `cue.cap` (3), `cue.stops` (4: a stop in the same call for each of the
+   four causes, and never a `.play` beside it), `cue.lowering` (4), `cue.signature` (5), `cue.deterministic` (6), `cue.level` (7).
+   `cue.plays`: a long, calm night with `pDeep` 1 has at least one cue, or the other rules prove nothing.
+3. The nights include an adaptation night, one where the cap comes first and one where the window ends first, each of the
+   four causes for a stop, and estimates closer together than half the interval.
+4. `FakeCueController(plan:)` and `CautiousController` pass. A controller may wait minutes before cueing, cue
+   less often or more quietly than allowed, and lower the ceiling. All 19 planted faults are caught.
+5. All Verify commands pass; no warnings; doc comments on public API; the log lists any invariant not covered.
+
+**Tests.** `CueConformanceTests.swift`. A trial suite on a scratch copy caught all 19 faults and passed both controllers.
+**Out of scope.** ws4's own rules (deep sleep thresholds, silence for the rest of the night after a route change, D30).
+**Main risk.** A rule the contract doesn't state, which would fail ws4's correct controller.
+
+### Task 5a: ACCEPTED at 4fafdf2, round 1 (2026-12-21)
+- Verifier: Shared 81 of 81 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 19 planted cue faults caught, and all earlier ones.
+- Reviewer: one blocking item, a missing log line, which the manager adds here: the suite doesn't check invariant 8
+  (stopped sounds stay stopped, sounds don't overlap). The engine and player suites do.
+- Paths: nothing outside the task's list.
+- ws4's brief now asks for a stop on every one of the four causes, as the contract does.
+- Carried over to task 5c, as planted faults: a controller that measures the window from when onset was detected; one
+  that forgets its last cue after a signal loss. Neither can pass the ceiling.
+
+### Task 5b: conformance suite for NightPlanning (spec)
+
+**Goal.** `NightPlanningConformance.run { planner }`, returning `[Violation]`: gives a planner made-up days and checks the
+plan. ws4 will run it on the real one.
+
+**Criteria**
+1. Same shape as the other suites: `run(_ make: @escaping @Sendable () async throws -> any NightPlanning) async`.
+2. Rules, from the contract as it stands:
+   - `plan.ceiling`, `plan.night`: exactly as given.
+   - `plan.weights`: each finite and at least 0, and they sum to 1 if anything is cued.
+   - `plan.studied`: only subjects with a session that day are cued. `plan.signature`: each with its own signature.
+   - `plan.control`: `uncuedControl` was studied that day and is not cued.
+   - `plan.adaptation`: nothing is cued on an adaptation night.
+   - `plan.limits`: `cueInterval` is finite and above 0, `maxCueTime` finite and at least 0. Otherwise invariant 3 limits
+     nothing.
+   - `plan.deterministic`: the same inputs give the same plan.
+3. The days include no sessions, one subject, several subjects, a subject never studied, and a history with earlier nights.
+4. The suite asks for nothing the contract leaves to ws4: when to adapt, minimum minutes, which subject is the control,
+   the values of the window, interval and cap. `SimplePlanner` passes in both its modes. All 13 planted faults are caught.
+5. All Verify commands pass; no warnings; doc comments on public API; the log lists what isn't covered.
+
+**Tests.** `PlanConformanceTests.swift`. A trial suite on a scratch copy caught all 13 faults and passed both planners.
+`FakeNightPlanner` returns a fixed plan by design, so it is not expected to pass.
+**Main risk.** A rule the contract doesn't state, which would fail ws4's correct planner.
+
+### Task 5b: ACCEPTED at 8f6d815, round 1 (2026-12-21)
+- Verifier: Shared 85 of 85 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 13 planted plan faults caught, and all earlier ones.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- Two more things the suite can't show, now in ws4's brief: a huge finite cap or a tiny interval passes; and ties broken by
+  hash order look the same within one launch.
+
+### Task 5c: suites for the sleep protocols, and three carried-over faults (spec)
+
+**Criteria**
+1. `SleepSignalSourceConformance.run { source }`. It feeds at least 30 minutes of made-up samples, ends the microphone
+   stream, and checks what comes back. `signal.answers`: at least one estimate. `signal.pDeep`: in 0...1, so NaN is
+   reported. `signal.onset`: `sleepOnset` is nil until detected, so it is never later than the estimate's own time.
+2. `SleepHistoryProviderConformance.run { stages in provider }`, for stages given in any order. `history.range`: those with
+   `end > from && start < to`. `history.uncut`, `history.order`: oldest first. `history.empty`: an empty array, not an
+   error, when there are none. `history.stages`: every kind of stage comes back.
+3. The three faults carried over are caught: `noiseReturnsOnReconnect` (a second change of output in a night without a
+   call), `measuresFromDetection` and `forgetsCuesAfterSignalLoss`.
+4. The fakes and all correct variants pass. All 130 planted faults are caught: 115 earlier ones and 15 new.
+5. All Verify commands pass; no warnings; doc comments on public API; the log lists what isn't covered.
+
+**Tests.** `SleepConformanceTests.swift`, and additions to the cue and audio tests. On a scratch copy, a trial suite caught
+the 12 new sleep faults. The three carried over went unreported at 8f6d815, and small changes to the made-up nights
+caught them, with the correct variants still passing.
+**Out of scope.** `signalOK` during a stall and the quality of the estimates: the contract gives no times, and ws3 tests
+them. Whether the estimate stream finishes: the contract doesn't say, so don't report it. No new contract rules (D29).
+**Main risk.** A correct source from ws3 is reported, because it needs real time or answers less often than expected.
+
+### Task 5c: ACCEPTED at d5155f8, round 1 (2026-12-21)
+- Verifier: Shared 90 of 90 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15 of 15 and 4 of 4; import check and strict lint exit 0. All 130 planted faults caught.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- A source that stamps estimates with the clock would be reported until 2027-01-15, the date of the made-up night. ws3's
+  brief now says to use the samples' times. Task 6 moves the made-up date to the past.
+
+### Task 6: Xcode project (spec)
+
+**Goal.** An app that builds, runs on the simulator and holds every capability the other workstreams need. No features.
+
+**Criteria**
+1. `Nightcue.xcodeproj` with the shared scheme `Nightcue`, the app (`com.rynjung.nightcue`, sources in `App/`), a WidgetKit
+   extension (an ID below the app's, sources in `WidgetExtension/`), and a test target `AppAcceptanceTests` that runs inside
+   the app and contains `Tests/AppAcceptanceTests/AppAcceptanceTests.swift`. iOS 26.5, Swift 6 mode, iPhone.
+2. App: App Group `group.com.rynjung.nightcue`, HealthKit, background audio only, and purpose texts for the microphone and
+   for reading Health data. Extension: the same App Group, no HealthKit.
+3. The app links NightcueCore and the four feature modules; the extension links NightcueSessions. Both show only a
+   placeholder.
+4. The Release app contains no fakes (D32). `swift test` still runs every suite.
+5. The team ID isn't in the repo (D33). Both builds work without it.
+6. The made-up night in SleepConformance.swift is dated in the past (carried over from 5c).
+7. No warnings except the known App Intents one. All Verify commands pass, now including scheme Nightcue; strict lint also
+   covers `App` and `WidgetExtension`.
+
+**Tests.** `AppAcceptanceTests.swift` and `Scripts/test_task6_project.py`. All pass on a throwaway project, about 20 s for the
+script. Without D32 the fakes test fails.
+**Out of scope.** Signing and running on the iPhone, CI (task 7), the composition root, real widgets, App Intents.
+**Main risk.** A setting that works on the simulator but is missing or wrong in the Release app for the iPhone.
+
+**Disk.** Ryan, 2026-12-22: the manager deletes scratch builds after every review, and stops and tells Ryan if less than 15 GB
+is free (first 20, lowered by Ryan the same day).
+
+### Task 6: ACCEPTED at 87047fe, round 1 (2026-12-22)
+- Verifier, at 29892b6: scheme Nightcue 2 of 2; `test_task6_project.py` 8 of 8, no fakes in the Release app; Shared 90 of
+  90 and 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts 15 of 15 and 4 of 4; import check
+  and strict lint exit 0. 87047fe changes only the lint command in CLAUDE.md and the log; that command exits 0.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- For task 7: widen the team ID test to other spellings; move the remaining made-up dates of 2027-01-15 to the past; CI
+  tests in Debug only, as the tests can't compile in Release (D32).
+- For the first iPhone build (Phase B): read the entitlements out of the signed app and extension.
+
+### Task 7: CI (spec)
+
+**Criteria**
+1. `.github/workflows/ci.yml` runs for pull requests and for pushes to main, on `macos-26` with Xcode 26.6 (D34).
+2. It runs the four Verify commands of CLAUDE.md on NC-ws0, made by `make-simulators.sh`, plus `check-imports.sh` and every
+   `test_*.py` script. A compiler warning in Shared fails it.
+3. A failure can't be hidden: no `continue-on-error` or `|| true`; `shell: bash`; a time limit for each job.
+4. It only reads the repo and uses no secrets. Actions come from GitHub itself, pinned to a full commit.
+5. It's green on the draft pull request, three times on the same commit. If a timing test fails on GitHub's slower
+   machines, send the evidence: don't loosen a limit or skip a test.
+6. The other made-up dates of 2027-01-15 move to the past: four suites and two of your unit test files.
+
+**Tests.** `test_task7_ci.py`: a sample workflow passes it. It also tests `ws.sh`, which already passes. With all dates moved,
+90 of 90 Shared tests pass on a scratch copy. `test_task6_project.py` now catches more spellings of the team ID, and checks
+iPhone only.
+**Out of scope.** Signing, archives, release, branch protection.
+**Main risk.** A check that seems to run on GitHub but can't fail.
+
+### Task 7: ACCEPTED at 057ddfa, round 1 (2026-12-22)
+- GitHub's records for run 51171023777, on d5e2345: each job passed fresh three times (Shared in attempts 2, 4 and 9; iOS in
+  3, 11 and 13). No job that started has failed. The cancelled ones have no steps: GitHub had no machine within 15 minutes.
+  After d5e2345 only the log changed. The two jobs never passed fresh in one attempt; task 8 asks for that on the final sha.
+- CI can fail: run 51170802482, at "Package layout and tools", because of a forbidden import.
+- Verifier, at 057ddfa: Shared 90 of 90, 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15, 4, 8 and 8; import check and strict lint exit 0. Scheme Nightcue failed: "Application failed preflight checks".
+- That failure is NC-ws0, not the app. Started from off with the app already installed, it failed 10 of 10 times. Switched on
+  first: passed 6 of 6. With the app removed: passed. A new simulator: passed 2 of 2, from off. The Verify section in
+  CLAUDE.md now says to switch it on first (D36). CI makes new simulators, so it needs no change.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+
+### Task 8: last fixes and the freeze (spec)
+
+**Implementer**
+1. Every push to main gets its own CI run. Now a waiting run on main is replaced by a newer one, although the comment in
+   ci.yml says otherwise. Runs for pull requests may still replace each other. Test: `test_every_push_to_main_is_checked`.
+2. Shown once on GitHub: a failing Swift test turns a run red. Use a throwaway branch with its own draft pull request, then
+   close it and delete the branch.
+
+**Manager, on the final sha**
+3. Every Verify command and script passes in a new clone from GitHub, with no warnings in Shared.
+4. One CI run in which both jobs run fresh and pass.
+5. docs/CONTRACTS.md matches NightcueCore. Compared 2026-12-22: all 144 declarations in the document are in the code; the
+   code adds only the public initializers.
+6. The pull request gets its summary and evidence, and Ryan is told. After the merge: tag `v0-contracts`.
+
+### Task 8, implementer's part: ACCEPTED at 0ebea28 (2026-12-22)
+- Run 51214853882, attempt 4: with one failing test in each job, both failed at their test step, after every earlier step passed.
+- The final review of the whole branch found nothing private in files or history, no contract difference and no third-party
+  code. It found one hole in the contract, CCR-9 below, and gaps in the briefs, now filled.
+
+### CCR-9: the hearing check has a top level and ends by itself (decided by the manager as a safety fix, D37)
+In `HearingCheck.begin`: "It never goes above -20 dBFS. If nobody answers, it ends by itself within 10 s of reaching -20, as
+after `cancel()`." "Keeps rising" holds until then. `heard()` throws `.notRunning` after the check has ended by itself.
+
+### Task 8a: CCR-9 (spec)
+
+**Criteria**
+1. CCR-9 is in docs/CONTRACTS.md and the comments of Protocols.swift, in `begin` and `heard()`. D39 is in both too.
+2. The hearing suite follows one check until it ends. `hearing.top`: never above -20. `hearing.endsByItself`: silent within 10 s
+   of reaching -20, and `heard()` then throws. The rise is judged first, so `startsLoud` stays under `hearing.fadesIn`.
+   A check may end the moment it reaches -20, so the last level read can be just below it.
+3. `FakeHearingCheck(risingBy:)` stops at -20 and ends by itself. `levelWhenHeard` stays as it is.
+4. All 134 planted faults are caught, 4 of them new, and every correct variant passes. All Verify commands pass; no warnings.
+
+**Tests.** `AudioConformanceTests.swift` and `eventsAndActionsCanBeLoggedAndReplayed`. On a scratch copy with a trial fix, all
+29 hearing faults were caught, and the fake and `SilentStartRig` passed. Your own rigs in ConformanceSuiteTests.swift rise past
+-20 and need the same change.
+**Out of scope.** Anything else in the contract: after this it freezes.
+**Main risk.** A correct check that ends right at -20 is reported, or one that never ends isn't.
+
+### Task 8a: ACCEPTED at 543419e, round 1 (2026-12-22)
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- Accepted choices: before -20 the level must reach a new high every 3 s, so a check that stalls can't avoid its end; one that
+  needs over two minutes to get there is reported, a limit of the suite and not of the contract.
+- Not covered: a sound that comes back after the check ended by itself, and an unanswered check that the engine counts as
+  completed. The second is now in ws2's brief.
+
+### Task 8: manager's checks (2026-12-22)
+- In a new clone from GitHub at 543419e: Shared 92 of 92, warnings as errors, and 0 of 20 repeats failed; 3 clean thread
+  sanitizer runs; Features 8 of 8; scheme Nightcue 2 of 2; scripts 15, 4, 8 and 9; import check and strict lint exit 0. The
+  only warning is the known App Intents one. All 134 planted faults caught. The same set passed at 0ebea28.
+- Contract against code: no difference, by my comparison and by the reviewer's, member by member. After that only CCR-9 and
+  D39 changed it, and they are in both.
+- Fakes: every protocol has one. Each passes its suite, except `FakeNightPlanner`, which returns a fixed plan by design (5b),
+  and `FakeClock`, which has no suite (D38).
+- Commits after 543419e change only documents.
+
+## Needs Ryan
+
+- **Closed (2026-12-21).** Ryan confirmed to the manager directly: CCR-2 parts B to G and CCR-3 to CCR-7 are approved, the
+  new wording of CLAUDE.md rule 3 is approved (Q8), and the pink noise stops when the output changes (Q7).
+
+Nothing is open.
+
+## Contract Change Requests
+
+### CCR-1: three fixes before the freeze (approved by Ryan 2026-12-21, as drafted)
+
+**1. Lower the engine's ceiling mid-night.** Affects ws2, ws4 and the ws0 coordinator.
+
+```swift
+public enum NightAudioError: Error, Equatable, Sendable {
+    case notRunning                        // no night in progress
+    case invalidCeilingReduction           // negative, NaN or infinite: would raise or corrupt it
+}
+
+// added to NightAudioEngine
+/// Lowers tonight's ceiling and returns the new one. Applies at once, including to a cue that
+/// is already sounding. Throws, leaving the ceiling unchanged, if `decibels` is negative or not
+/// finite. Only the next `beginNight`, with a new hearing check, can set a higher ceiling.
+func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS
+```
+
+It takes decibels, like `CueAction.lowerCeiling`, so the coordinator passes the value straight
+through. Rejected: `lowerCeiling(to:)`, because the coordinator would have to track the current ceiling.
+
+Invariant 1 becomes: "A `.play` level is at most the current ceiling: `plan.ceiling` minus every
+`.lowerCeiling` emitted so far tonight. NightAudioEngine lowers its own ceiling to match, clamps
+again, and never raises it during a night."
+
+**2. Cap cue time by count.** Affects ws4 and ws5. No new field.
+
+`maxCueTime` comment becomes: "default 1_800 (30 min of cueing); cue time = cues × cueInterval".
+Invariant 3 becomes: "Cues per night × `plan.cueInterval` ≤ `plan.maxCueTime` (defaults: 180
+cues); gap between cue starts ≥ `plan.cueInterval`." Control cues on an adaptation night count too.
+
+**3. Delete everything, and store self-check scores.** Affects ws1 and ws5.
+
+```swift
+// added to SubjectStore, StudySessionStore and NightLogStore
+func deleteAll() async throws
+
+public struct SelfCheckScore: Hashable, Codable, Sendable {
+    public var subjectID: SubjectID
+    public var date: Date
+    public var score: Double               // 0...1, share of practice problems correct
+}
+
+public protocol SelfCheckStore: Sendable {  // implemented by NightcueSessions, ws1
+    func save(_ score: SelfCheckScore) async throws
+    func scores(from: Date, to: Date) async throws -> [SelfCheckScore]
+    func deleteAll() async throws
+}
+```
+
+Saving the same subject and date again replaces the score. Rejected: scores inside NightSummary,
+because a self-check can happen on a day with no logged night.
+
+**Follow-up:** the ws1, ws2, ws4 and ws5 briefs are updated. Task 2 updates docs/CONTRACTS.md, the
+safety layers in docs/ARCHITECTURE.md and the code together.
+
+### CCR-2: close the behaviour gaps before the freeze
+
+Part A is Ryan's rule (D12). Parts B to F were decided by the manager under D13. Sources:
+the implementer's task 2 report (gaps 1 to 7) and the manager's review.
+
+**A. Loudness (approved).** `DBFS` comment: "Finite and in -160...0. 0 is full scale; digital silence is
+-160." `DBFS` stays a plain value, so the boundaries do the rejecting:
+- `beginNight` throws `.invalidLevel` for a bad ceiling or noise level and does not start.
+- `play` throws `.invalidLevel` for NaN, infinite or above 0, and plays nothing. A valid level above the
+  ceiling is still clamped, not rejected.
+- `lowerCeiling` stops at -160.
+- Conformance suites check every level from `micLevels()`, `heard()` and `.play`.
+
+**B. No way to raise the ceiling by restarting.** `beginNight` during a night throws `.alreadyRunning` and
+changes nothing. `play` with no night in progress throws `.notRunning`.
+
+```swift
+// added to NightAudioError
+case alreadyRunning                    // beginNight during a night
+case invalidLevel                      // NaN, infinite or above 0
+```
+
+**C. The hearing check cannot invent a ceiling.** `heard()` becomes throwing. It throws `.notRunning` if no
+check is in progress, including after `cancel()` or a second tap.
+
+```swift
+public enum HearingCheckError: Error, Equatable, Sendable {
+    case notRunning                    // no check in progress
+}
+func heard() async throws -> DBFS      // was: async -> DBFS
+```
+
+Rejected: returning an optional, because `heard() ?? someDefault` is easy to write and breaks
+safety layer 4 (never a default ceiling).
+
+**D. Audio streams.** Each call to `events()` or `micLevels()` returns its own stream, carrying values from
+that moment on. Calling before `beginNight` is allowed, so no early event is missed. Streams finish
+at `endNight`. Rejected: one shared stream, where two readers would each see only some events.
+
+**E. Stores.**
+- Ranges include `from` and exclude `to`. Sessions count by start, scores by date, and sleep stages by
+  overlap, returned uncut.
+- Sessions, scores, stages and nights come back oldest first. `nights(last:)` is the latest `count`,
+  oldest first. `SubjectStore.all()` has no promised order.
+- `delete` with an unknown id does nothing. `finish` and `assign` with an unknown session throw
+  `StoreError.notFound`.
+- `finish` on an ended session replaces its end time. ws1 needs this to correct sessions over 2 hours.
+- Saving a subject with the same id, or a night with the same `plan.night`, replaces the old one.
+
+```swift
+public enum StoreError: Error, Equatable, Sendable {
+    case notFound                      // no session with that id
+}
+```
+
+Rejected: silently ignoring an unknown session, because lost study minutes would go unnoticed.
+
+**F. Wording the task 2 reviewer flagged.**
+- `SelfCheckScore.date` is the start of the local day of the self-check, so "same date" means the
+  same day. Rejected: the exact moment, where a second entry that day would never replace the first.
+- `NightPlan.ceiling` comment adds: "The night's starting ceiling; `lowerCeiling` can only reduce it."
+
+**G. Edge cases found in the task 2b review** (manager, D15).
+1. Finite levels below -160 count as -160 in `beginNight` and `play`. So `lowerCeiling` can never return a
+   higher ceiling than before. Rejected: throwing, which adds an error for sounds nobody can hear.
+2. Invariant 1's current ceiling is `plan.ceiling` minus every `.lowerCeiling`, "but not below -160".
+3. `lowerCeiling` throws `.notRunning` with no night in progress. State is checked before values:
+   `beginNight` during a night throws `.alreadyRunning` even if a level is also bad, and `play` and
+   `lowerCeiling` with no night throw `.notRunning` even if the number is also bad.
+4. If `beginNight` throws, open streams stay open. `endNight` finishes every open stream even when no
+   night is in progress, so no reader can wait forever.
+5. `HearingCheck.begin` while a check is running restarts from silence with the new signature.
+   Rejected: throwing, because restarting is quiet and matches a user tapping "try again".
+
+**Affects:** ws1 (E, F), ws2 (A to D, G), ws3 (A, stage ranges), ws4 (A), ws5 (C, F) and the ws0 coordinator (B, C, D, G).
+
+### CCR-3: cases left open after CCR-2 (adopted by the manager, D16)
+
+1. **Cues stay blocked after the sound path changes.** The engine stops cues before it reports
+   `.routeChanged` or `.interruptionBegan` (now in the `events()` comment, not only ARCHITECTURE.md).
+   After that `play` throws `.cuesBlocked`: until `.interruptionEnded`, or for the rest of the night after a
+   route change, because the ceiling was measured on the old route. This is a state error, so it
+   comes after `.notRunning` and before `.invalidLevel`. `lowerCeiling` still works.
+   Rejected: trusting the controller alone, because a cue already on its way would still play.
+2. **Stage overlap** means `end > from && start < to`. A stage that ends exactly at `from` is left out.
+3. **Failed starts.** If `beginNight` throws anything except `.alreadyRunning`, no night is in progress. If
+   `HearingCheck.begin` throws, no check is in progress, including one that was already running.
+4. **Controller output.** A returned array with `.stopCues` never contains `.play`. `.lowerCeiling` is always
+   finite and at least 0. (Invariant 4.)
+5. **Stores.** `nights(last:)` with 0 or less returns nothing. `finish` with a time before the session's start
+   throws `StoreError.endBeforeStart` and changes nothing.
+6. **One hearing check per night start.** Every `beginNight` uses the ceiling from a new hearing check. The
+   coordinator never ends and restarts a night with the old one. (ARCHITECTURE.md safety layer 4.)
+
+```swift
+case cuesBlocked                       // added to NightAudioError: interrupted, or route changed
+case endBeforeStart                    // added to StoreError: end time is before the start
+```
+
+**Affects:** ws1 (5), ws2 (1, 3), ws3 (2), ws4 (4), ws5 (3) and the ws0 coordinator (1, 3, 6).
+
+### CCR-4: the output must not change after the hearing check (adopted by the manager, D18)
+
+1. If the output device has changed since the last completed hearing check, `beginNight` throws
+   `.hearingCheckNeeded`, until `heard()` returns a level again. Starting or cancelling a check doesn't
+   count. A route change during a night also counts for the next night.
+2. It is a state error: checked after `.alreadyRunning` and before `.invalidLevel`.
+3. A change of output device, or an interruption, cancels a running hearing check, so `heard()` throws
+   `.notRunning`.
+4. Only a real change of output device counts, not every route notification.
+
+```swift
+case hearingCheckNeeded                // added to NightAudioError: output changed since the check
+```
+
+Rejected: leaving it to the UI or the coordinator, because a ceiling measured on earbuds could then reach a
+speaker if either one missed the event.
+
+**Affects:** ws2 (all), ws5 (1, 3) and the ws0 coordinator (1).
+
+### CCR-5: no hearing check during an interruption (adopted by the manager, D21)
+
+`HearingCheck.begin` throws `.interrupted` while an interruption is in progress, and then no check is in
+progress. It can start again after the interruption ends.
+
+```swift
+case interrupted                       // added to HearingCheckError: a call or alarm has the audio
+```
+
+Why: the fade-in could climb while the user can't hear it, then return loud when the call ends.
+Rejected: starting the check and waiting, because the user can't tell why nothing is playing.
+
+**Affects:** ws2 and ws5.
+
+### CCR-6: one sound at a time, and stopped means stopped (adopted by the manager, D24)
+
+1. `play` during a sounding cue replaces it. Two cues never sound together, because their sum could pass the
+   ceiling. Rejected: letting the first finish, which would delay cues in a way Policy can't see.
+2. A cue stopped by an interruption, a route change or `stopCues` never resumes. Only a new `play` makes sound.
+3. `StudySoundPlayer.start` while a signature loops replaces it.
+4. The hearing check's sound stops at `heard()`, `cancel()`, a change of output device, an interruption, and a
+   `begin` that throws. It never resumes. A new `begin` replaces it.
+5. `heard()` returns the level that was sounding at that moment, as `play` means levels.
+6. A route notification without a change of output device has no effect: no event, no stopped or blocked cue, no
+   cancelled check, no new check needed.
+7. A refused `beginNight` changes nothing about a night in progress: its cue, ceiling, blocked state and streams.
+
+No declarations change.
+
+**Affects:** ws2 (all), ws5 (4) and the ws0 coordinator (2, 7).
+
+### CCR-7: how the hearing check rises, and how long a fade may last (adopted by the manager, D25)
+
+1. A hearing check starts at -80 dBFS or below, and rises by at most 5 dB per second, without jumps larger than
+   0.5 dB. A restart begins at -80 dBFS or below again.
+   Below -80 dBFS the level may change freely, because that is silence: a check may sit at gain 0 (-160) first.
+   But it reaches -80 dBFS within 1 s of `begin` returning, and keeps rising from there (added after round 4). A fast rise is unsafe: the level goes on climbing while the
+   user reacts, and the level at the tap becomes the ceiling.
+2. "At once" and "stops" mean within 50 ms: a stopped sound is silent, and a lowered ceiling is reached, by then.
+   ws2's 10 ms fades fit.
+
+No declarations change. The starting level guess in ws2's brief may set the speed of the rise, not its start.
+
+**Affects:** ws2 (both), ws5 (a check may take 10 s or more to become audible, so the screen should say so).
+
+### CCR-8: the pink noise stops when the output changes (Q7; approved by Ryan)
+
+A change of output device stops the pink noise within 50 ms, before `.routeChanged` is reported, because its level was
+set for the old output. It stays off until the next `beginNight`. The night goes on: microphone levels still arrive.
+
+**Affects:** ws2 and the ws0 coordinator.

@@ -32,8 +32,10 @@ Tools/replay/                 replay CLI for logged nights          (owner: ws4)
 
 ## Hard rules
 1. Edit only the paths your brief owns. Need something elsewhere? Ask your manager.
-2. Feature modules import NightcueCore and Apple frameworks, never each other.
-3. NightcueCore changes need a Contract Change Request approved by Ryan.
+2. Feature modules import NightcueCore and Apple frameworks, never each other. One exception:
+   NightcueUI may import NightcueTestSupport inside `#if DEBUG`, for previews only.
+3. After the `v0-contracts` tag, NightcueCore changes need a Contract Change Request approved by
+   Ryan. Before it, the ws0 manager may decide and log them.
 4. Swift 6 language mode, strict concurrency. No force unwraps or `try!` in Sources/.
 5. No third-party dependencies without Ryan's OK.
 6. Night sound safety: every cue goes through CueController output, and
@@ -48,8 +50,11 @@ Tools/replay/                 replay CLI for logged nights          (owner: ws4)
 swift test --package-path Packages/Shared
 xcodebuild test -scheme Features-Package -destination 'platform=iOS Simulator,name=<your simulator>' (from Packages/Features)
 xcodebuild test -scheme Nightcue -destination 'platform=iOS Simulator,name=<your simulator>'
-swift format lint --recursive Packages App
+swift format lint --strict --recursive Packages App WidgetExtension
 ```
+Switch the simulator on first: `xcrun simctl bootstatus <your simulator> -b`. From off, it can refuse to
+open the app ("Busy", "Application failed preflight checks").
+
 Each workstream uses its own simulator (named in its brief) so parallel test runs
 don't collide.
 
@@ -60,5 +65,6 @@ don't collide.
 - Bring in main only at a task boundary: `git merge origin/main`.
 
 ## Pushing to GitHub
-- After the manager accepts a task, the manager pushes the workstream branch: `git push -u origin HEAD`.
+- Push the workstream branch after every commit: `git push -u origin HEAD`. This applies to the manager and
+  the implementer, and to every commit, including logs and acceptance tests.
 - Work reaches `main` only through a pull request that ws0 reviews and merges.

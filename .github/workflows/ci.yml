@@ -1,0 +1,66 @@
+# The Verify commands from CLAUDE.md, plus the import check and every acceptance script.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces the older run. Every push to main gets its own group, because a
+# newer run also replaces one that is still waiting in the same group, even without cancel-in-progress.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# `bash` here means `bash -eo pipefail`, so a failure inside a pipe counts too.
+defaults:
+  run:
+    shell: bash
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  shared:
+    name: Shared package and scripts
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show versions
+        run: xcodebuild -version && swift --version
+      - name: Lint
+        run: swift format lint --strict --recursive Packages App WidgetExtension
+      - name: Module imports
+        run: scripts/check-imports.sh
+      - name: Shared tests, with warnings as errors
+        run: swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors
+      - name: Contracts match the document
+        run: python3 Tests/AppAcceptanceTests/Scripts/test_task2_contracts.py -v
+      - name: CI and start script
+        run: python3 Tests/AppAcceptanceTests/Scripts/test_task7_ci.py -v
+
+  ios:
+    name: Features package and app
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make the simulators
+        run: scripts/make-simulators.sh
+      - name: Package layout and tools
+        run: python3 Tests/AppAcceptanceTests/Scripts/test_task1_packages.py -v
+      - name: Features tests
+        working-directory: Packages/Features
+        run: xcodebuild test -scheme Features-Package -destination 'platform=iOS Simulator,name=NC-ws0'
+      - name: App tests
+        run: xcodebuild test -scheme Nightcue -destination 'platform=iOS Simulator,name=NC-ws0'
+      - name: Debug and Release builds
+        run: python3 Tests/AppAcceptanceTests/Scripts/test_task6_project.py -v
