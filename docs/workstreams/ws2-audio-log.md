@@ -540,6 +540,26 @@ throwaway model: the right one passes, and 11 of 11 planted faults are caught.
 - *A bad sample rate* has no error in the contract. Such a sound is silent and finished from the start.
 - *Check of criterion 8:* besides reading, the compiled `render` is searched for calls that allocate or lock.
 
+#### Report for task 6 (implementer, 2026-12-23)
+
+- New: `Levels.swift` (`Levels` and `Ceiling`), `SoundRenderer.swift`, and `SoundRendererUnitTests.swift` with 6 tests of my own.
+- On the Mac with `swiftc`: 37 of 37 tests passed (the manager's 25 and 12 of mine, all audio tests), no compiler warnings.
+- 3 planted faults on a copy, all caught by my own tests too: a series of lower levels puts the first one off; a stop flag that is ignored
+  until the sound is silent anyway; no fade at the end of a pass.
+- *Criterion 8.* In the optimized build for iOS, `render` calls only `bzero`, which fills memory with zeros. The build without optimization
+  also calls Swift's own runtime: exclusivity checks, and looking up type information, which may allocate or lock the first time. So dropouts should
+  be judged on an optimized build.
+- Lint, privacy and import checks: clean. Not run: the Features tests on the simulator (the manager's verifier does that).
+
+*For tasks 7 to 9:*
+- A level or a stop is seen at the start of the next buffer. The 10 ms count from there, so the 50 ms limit also depends on the length of
+  the buffers.
+- `isFinished` comes true only when the fade was rendered. If the engine stops first, it stays false.
+- `render` may run on one thread only, and the last reference to a renderer shouldn't be dropped on the audio thread: that frees memory.
+- A sample rate outside 1 kHz to 1 MHz gives a sound that is silent and finished; the contract has no error for it.
+
+*Not covered:* real playback, dropouts on a phone.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
