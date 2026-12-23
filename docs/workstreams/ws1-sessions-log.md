@@ -346,7 +346,7 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
 
 ## Contract Change Requests
 
-### Proposed (2026-12-23): a session knows whether its end is confirmed. Number from ws0; waits for Ryan, together with CCR-11
+### Proposed (2026-12-23): a session knows whether its end is confirmed. CCR-12; waits for Ryan, together with CCR-11
 
 **Change**
 - `StudySession` gets `endConfirmed: Bool`. False while it runs and when the end is only our estimate; true when the end was observed or Ryan gave it.
@@ -369,6 +369,15 @@ pass for the real one.
 **What it touches.** ws0: Core, docs/CONTRACTS.md, the fake store and its call log, the conformance suites (new: the flag after `begin`, after `finish` both ways, replaced by a second
 `finish`, untouched by `assign` and by a refused `finish`) and tests that make a `StudySession`. ws4: its planner tests make sessions, in pull request 7; the planner's rule
 doesn't change if ws0 passes only the usable sessions. Stored data: none yet.
+
+**Agreed with ws0 (2026-12-23).** The initializer of `StudySession` takes `endConfirmed` last, false by default, so that existing tests build. `finish` has no default.
+
+**CCR-11, `StudySoundPlayer.isPlaying`, is enough for ws1, with two rules for tasks 4 and 5:**
+- It is read at every event (start, stop, lock, settling), before anything is changed. If it is false, a lock may have been missed, so the end isn't confirmed, also when
+  Stop then arrives.
+- It can be true again after a call while the app was suspended in between. So the tracker also notes the time at short intervals: a gap means the
+  app didn't run, and the end isn't confirmed. Tests: stopped and not started again; stopped, suspended and playing again.
+- Rejected: asking for a stream of stop events. A suspended app wouldn't get them in time either.
 
 **Until it is approved.** Task 4 waits, and so does the part of task 2 that stores sessions. ws0's rule holds meanwhile: a session not seen to end needs confirming, also when the
 settling call ends it, and so does a silent one in an app. "Started" doesn't count as "playing".
