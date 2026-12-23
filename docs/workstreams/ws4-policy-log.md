@@ -6,8 +6,8 @@ Ryan gave the go on 2026-12-23.
 
 | # | Task | Status |
 | --- | --- | --- |
-| 1 | CueController: when to cue, rotation by weight, cap and window end, a stop on all four causes, silence after a route change | handed out |
-| 2 | CueController: lower the ceiling on stirring, 5 calm minutes before cues return, property tests over generated nights | proposed |
+| 1 | CueController: when to cue, rotation by weight, cap and window end, a stop on all four causes, silence after a route change | accepted at d17cce9 |
+| 2 | CueController: lower the ceiling on stirring, 5 calm minutes before cues return, property tests over generated nights | handed out |
 | 3 | NightPlanner: who qualifies, minutes, weights, defaults, fixed order | proposed |
 | 4 | NightPlanner: adaptation nights, alternating control, shared signatures | proposed |
 | 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | proposed |
@@ -50,7 +50,7 @@ faults were caught. The other, dropping the check that an estimate is newer, cha
 | --- | --- |
 | 1, 2 interruptions | Criteria 5 and 6; the 5 minutes in task 2 |
 | 3 earbuds drop and return | Criterion 6 |
-| 4, 5, 6 power, battery, killed app | No state is kept outside the struct. ws0's coordinator restarts, with less cue time (its D48) |
+| 4, 5, 6 power, battery, killed app | No state is kept outside the struct. Nothing starts by itself; a second start by Ryan gets only the cue time that is left (ws0's D48) |
 | 7, 10 locked phone, full storage | No I/O here: ws1 and ws0 |
 | 8 microphone denied | ws3 reports a lost signal; criterion 5 |
 | 9 time changes | Only differences between `Date`s count. An estimate that goes back in time starts the calm run again |
@@ -83,6 +83,29 @@ faults were caught. The other, dropping the check that an estimate is newer, cha
   Both are silent, so safe. (d) If the control has the same signature as a cued subject, it plays: the plan names only the
   control's subject, so task 4 must prevent it.
 
+### Task 2: CueController, recovery after a disturbance
+
+**Goal.** A disturbance makes the rest of the night quieter, and cues return only after 5 calm minutes.
+
+**Acceptance criteria.** Every time is `estimate.time`. Task 1's criteria still hold.
+1. A stirring estimate at most 60 s after the last cue, or at most one `cueInterval` if that is longer, also returns
+   `.lowerCeiling(byDecibels: 3)`, after every stop in the array. Once per cue: it needs a cue newer than the last lowering (D6).
+   This holds also once the cues are over for the night. Nothing else lowers the ceiling.
+2. Every later cue plays at `plan.ceiling` minus all lowerings so far, never below -160.
+3. No cue comes in the 5 minutes after a stirring estimate, wherever it falls in the night. At 5 minutes exactly it may.
+4. After `.interruptionEnded` the same 5 minutes count from the next estimate, as the event has no time (D7). Stirring starts them
+   again. A lost signal during the interruption doesn't end it.
+5. Waits only add up: an earlier time after a clock jump never shortens one. Cap, interval and rotation go on across disturbances.
+6. The generated nights give exactly the expected answers, the same from two controllers. All checks of task 1's criterion 9 pass.
+
+**Acceptance tests.** `CueRecoveryTests.swift` (13) and `GeneratedNightTests.swift` (2,000 nights in 8 parts), beside task 1's. On a scratch copy
+a trial version passed all 38, and all 13 planted faults were caught. Two of task 1's tests changed: a silent ceiling must now
+really cue, and stirring after a clock jump may come with a lowering.
+
+**Out of scope.** The planner, replay, time-weighted averages.
+**Main risk.** A wait that ends too early when stirring, an interruption and a lost signal overlap.
+**Night edge cases.** 1 and 2: criteria 3 to 5. 9: criterion 5. The others are as in task 1.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
@@ -97,10 +120,33 @@ faults were caught. The other, dropping the check that an estimate is newer, cha
   uncued less than half its nights. Rejected: leaving out half the subjects, which needs a contract change to record them.
 - **D5. Replay reads only logged `SleepEstimate`s and `AudioEvent`s, never microphone levels** (Ryan, 2026-12-23). Rejected: reading
   `MicLevelSample`, because only ws3's code turns those into estimates, and this module may not import it.
+- **D6. "Stirring while cueing" means a cue in the last 60 s, and costs 3 dB once.** Several stirring estimates in a row are one
+  disturbance. Rejected: 3 dB per estimate, which would silence the night after one turn in bed; and lowering for a cue long ago,
+  which didn't cause the stirring. The 60 s is a judgement; replay can test it.
+- **D7. The wait after an interruption starts at the first estimate after its end,** because `AudioEvent` has no time. Rejected: a
+  change to the contract, as this can only make the wait longer.
 
 ## Reviews
 
-None yet.
+### Task 1: ACCEPTED at d17cce9 (2026-12-23), round 1
+- **Verifier**, clean clone: 124 of 124 tests, warnings as errors, strict lint, import and privacy checks all exit 0.
+- **Reviewer:** PASS, nothing blocking. It suggested the signal lost during a call: now a test in task 2.
+- **Paths:** only owned ones. The brief's change in 652d2c7 is the manager's own.
+- **Own check**, a cue too soon after a gap or lost signal: 3,000 generated nights against separately written rules, 115,226 cues, no
+  difference. A version of it is now an acceptance test.
+- **The implementer's readings of the spec** are all right.
+
+**Audit of eaf16e0..d17cce9:** 0 critical, 1 high, 1 medium, 3 low. No privacy findings.
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | high | Cues can return seconds after stirring or a call, at the full ceiling | Task 2, next. **Until it is accepted: no merge to main, and no use in NightCoordinator** |
+| 2 | medium | A backlog of old estimates could play as a burst | Open, owner ws0 (task 10): the controller has no clock, so the coordinator must drop a cue whose estimate is old. Sent to ws0's manager |
+| 3 | low | The 4-minute average counts estimates, not time | Open, owner ws4's manager: ws3 paces estimates by its samples, so they come evenly. Checked again at the milestone |
+| 4 | low | A test passed without any cue | Fixed with task 2's tests |
+| 5 | low | The edge-case table could be read as sound restarting by itself | Fixed in the table |
+
+Also for ws0: the controller doesn't know that the night has ended, so the coordinator must stop feeding it then.
 
 ## Needs Ryan
 

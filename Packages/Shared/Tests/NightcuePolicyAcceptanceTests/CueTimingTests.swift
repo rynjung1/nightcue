@@ -113,5 +113,5 @@ func anImpossibleProbabilityNeverCues(pDeep: Double) {
     night.estimate(at: 995)
     night.estimate(at: 950)
     #expect(night.cues.count == before)
-    #expect(night.estimate(at: 940, stirring: true) == [.stopCues(.stirring)])
+    #expect(night.estimate(at: 940, stirring: true).contains(.stopCues(.stirring)))
 }

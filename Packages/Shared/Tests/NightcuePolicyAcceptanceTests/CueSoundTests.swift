@@ -49,6 +49,7 @@ import Testing
 @Test func aCeilingBelowSilenceCountsAsSilence() {
     var night = NightRig(makePlan(ceiling: -200))
     night.sleep(from: 0, to: 1_000)
+    #expect(!night.cues.isEmpty)
     #expect(night.cues.allSatisfy { $0.level == -160 })
 }
 
