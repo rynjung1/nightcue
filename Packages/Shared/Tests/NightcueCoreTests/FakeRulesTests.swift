@@ -255,13 +255,14 @@ private func signaturesPlayed(_ plan: NightPlan) -> [SignatureID] {
 
 @Test func aRisingCheckStopsAtItsTopAndEndsByItself() async throws {
     let engine = FakeNightAudioEngine()
-    let hearing = FakeHearingCheck(risingBy: 600, engine: engine)
+    let time = SetTime()
+    let hearing = FakeHearingCheck(risingBy: 600, engine: engine, now: { time.now })
     let signature = SignatureID(rawValue: "sig-01")
     engine.send(.routeChanged)
     try await hearing.begin(signature: signature, source: .earbuds)
-    try await Task.sleep(for: .milliseconds(200))
+    time.advance(by: .milliseconds(200))
     #expect(hearing.sounding?.level == level(-20))
-    try await Task.sleep(for: .seconds(5))
+    time.advance(by: .seconds(5))
     #expect(hearing.sounding == nil)
     await #expect(throws: HearingCheckError.notRunning) { try await hearing.heard() }
     // A check that ended by itself doesn't count as completed.
