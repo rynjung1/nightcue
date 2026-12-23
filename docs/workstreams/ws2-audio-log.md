@@ -128,6 +128,8 @@ None yet.
 
 ## Needs Ryan
 
+- **Open (2026-12-23), blocks installing S2 on the iPhone:** Ryan confirms that the S1 app and its Shortcuts automations are deleted. A
+  leftover automation could start a sound at night (from ws0). The manager asks once S2 is ready for the iPhone.
 - **Closed (2026-12-23):** the ignored `Config/Local.xcconfig` is in this worktree.
 - **Closed (2026-12-23):** tasks 5 and 6 may run before the S2 report (D1).
 
