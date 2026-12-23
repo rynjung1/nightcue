@@ -10,6 +10,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials next |
 | 1a | Spike S1: the loop ends by itself; two small faults from the audit | accepted at 9365e2c and audited |
 | 1b | Spike S1: its actions appear in Shortcuts | accepted at dfdde55 and installed; Ryan checks Shortcuts |
+| 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | proposed; waits for the S1 result |
 | 2 | Store, part 1: SwiftData container, folder left out of backups, SubjectStore and StudySessionStore | proposed |
 | 3 | Store, part 2: NightLogStore and SelfCheckStore; `deleteAll()` leaves no bytes behind; failed saves and opens | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -247,6 +248,20 @@ first doesn't, trial 9 is answered: real intents can't live in a package this wa
   for now: an iPad app with iCloud sync. Our app sends nothing; the Focus state travels through Apple's own sharing and names no subject.
 - **D7. GoodNotes counts as study away from this phone, so the lock rule skips it.** `StudySession` has no field for the device, and Ryan has no GoodNotes on
   the iPhone. Rejected: a contract change for one case.
+
+- **D8. Only the app opens the store. The widget reads a small file of its own**, which holds a subject name only while Ryan's setting allows names. Reason:
+  SQLite calls removing a file that another process has open undefined behaviour, and a reading widget can hold up the clean-up after a delete
+  (sqlite.org). Rejected: one store opened by both, which Apple's sample does, but which makes `deleteAll()` depend on the widget; and store files deleted
+  and made again while open, since no way to close a SwiftData container was found. This is how "readable from the widget extension" in the brief
+  is met. Still to check: in which process each widget or control intent runs (tasks 6 and 7), as only the app may write.
+- **D9. The way of deleting is chosen by an experiment, task 2a, before the store is built.** What the researcher found (2026-12-23):
+  - Nothing documented says that deleting rows, `erase()` or `deleteAllData()` removes old text from the files. Deleted text left in the `-wal` file is
+    reported by others. SwiftData keeps a change history by default, and no public way was found to vacuum or empty the `-wal` file.
+  - To compare: `erase()`; deleting rows and history; the same, then vacuum and truncation over a separate SQLite connection. The last isn't documented as
+    supported beside SwiftData. Each is judged by a search of the bytes of every file, with a short and a long text, then a save and a read in the same run.
+  - No text gets `.preserveValueOnDeletion`, which keeps values after a delete.
+  - Not documented for these files: the protection class of the side files, and what resets the backup mark. Both stay checks on the iPhone (task 9).
+  - Rejected: trusting the documentation of `erase()`, which has no text on this.
 
 ## Reviews
 
