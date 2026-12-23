@@ -20,8 +20,9 @@ script enforces it.
    notifications) with plain explanations; Shortcuts setup walkthrough using ws1's content.
    Health is asked for only when Ryan turns on sleep data in Settings, as they have no tracker now.
 2. **Subjects:** create/edit subject, link study apps, preview its signature, optional class schedule.
-3. **Today:** today's sessions by subject and minutes; one-tap subject confirmation; manual
-   Start/Stop for paper.
+   Never offer the control sound as a subject's sound: an adaptation night would then cue that subject.
+3. **Today:** today's sessions by subject and minutes; one-tap subject confirmation; the question when a session ended, if nobody saw
+   it; manual Start/Stop for paper. This screen and the report show the sessions that the app shell gives, not the whole store.
 4. **Start Night flow:** sound source picker (earbuds, nightstand ~0.5 m, dresser ~1 m, across the
    room ~2 m+) → hearing check (fade-in, big "I hear it" button; if `heard()` or starting the night
    throws because the sound output changed, explain and run the check again,
@@ -29,7 +30,9 @@ script enforces it.
    `.notRunning`: offer to try again, perhaps with the volume up) → lights-out screen (dark,
    minimal, shows tonight's plan in one line, End Night button).
 5. **Morning report** with Swift Charts: minutes per subject this week; which nights each subject
-   was cued; cues delivered and stops; share of cues in Health-deep sleep, or "unverified" if no
+   was cued, taken from the cues that played, not from the plan (a studied subject that is in neither `cued` nor `uncuedControl` shows as
+   not cued, without a reason, and never as not studied);
+   cues delivered and stops; share of cues in Health-deep sleep, or "unverified" if no
    tracker data; a quick self-check entry (practice-problem score per subject) for cued vs uncued,
    saved through `SelfCheckStore` as a 0 to 1 share correct, dated to the start of the local day.
    A second entry for the same subject that day replaces the first.
@@ -38,24 +41,32 @@ script enforces it.
 7. **Failures in plain words:** microphone not allowed (Start Night is refused, with the way to Settings); storage full; a night
    that ended unexpectedly ("Nightcue stopped during the night", without a time: the summary has none; the sign is that the last stop isn't `.userEnded` and the app shell says no night is running); more than 8 subjects, so that two share a sound. The Start Night
    screen asks not to change the volume after the hearing check, and to plug in the phone.
+   The lights-out screen asks to lock the phone, as there are no cues while it is unlocked, says that this needs a passcode, and never keeps the display on. If a night had
+   no cues because the phone was never seen to lock, the report says so, but only if the app shell says "no", not "unknown".
    Before the check it asks to stop other sound, such as music on a sleep timer.
    If `heard()` throws, name all the causes: nobody tapped, a call, a change of output, or other sound. Don't only suggest more volume.
    The app shell says whether the microphone is allowed, before the hearing check: the audio contract has no error for it.
 
 ## From the app shell, through initializers
 - Actions to start and end a night (source, ceiling, noise level), and to start and stop a study session.
+- The usable sessions of a range, those whose end needs confirming, the running one, and an action to confirm an end.
+- Whether the phone was seen to lock during the last night: yes, no or unknown.
 - The list of signature IDs, and ws1's Shortcuts setup content.
 - The pink noise level is chosen here. No contract can play a preview yet, so ws0 brings that to Ryan. The level starts at -50 dBFS and goes up to -30 at most. Ryan can change both.
 
 ## Privacy on the lock screen
-Widgets, Live Activities, Control Center controls and notifications show no subject names by default, only
+Notifications never show a subject name. Widgets, Live Activities and Control Center controls show none by default, only
 neutral words such as "Study session running". Showing names is a setting, off until Ryan turns it on.
 ws0 owns where it is stored, in the App Group, so that ws1's widgets read the same one. Missing or unreadable means off.
+Next to the setting, say that names can then also show on a Mac or Apple Watch with the same Apple Account. An app can't
+prevent that for Live Activities (Apple engineer, forum 765634). Names never show in CarPlay or in
+notifications, also with the setting on: ws1's brief says how. Don't hide widgets with a stricter file
+protection: it would also change files that the extension makes (Apple's text on the entitlement; not tested).
 
 ## Acceptance criteria
 - Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying
   who handles it.
-- A test with an unusual subject name proves that no notification text contains it while the setting is off.
+- A test with an unusual subject name proves that no part of a notification contains it (title, text, button titles), with the setting off and on.
 - Previews for every screen in light and dark mode with fake data.
 - UI test: complete the Start Night flow with fakes; the hearing-check level reaches the injected
   start-night action as the ceiling. The UI never calls `beginNight` itself: ws0's coordinator does.

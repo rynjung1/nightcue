@@ -24,6 +24,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 18 | Privacy check, second part: what the first audit found missing, and a check before each push | accepted at 41fcb17 (round 2) |
 | 19 | Conformance suites: noise level, noise off and microphone back after an interruption (the fake too), a night without subjects, a silent microphone, sounds of 5 s | next, before ws2, ws3 or ws4 has a module accepted |
 | 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | proposed |
+| 21 | A fake hearing check whose time the test controls (a stall broke CI on pull request 7) | accepted, pull request 8 |
+| 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | next, after pull request 8 |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -1344,6 +1346,13 @@ right line, and the acceptance checks again in a scratch git checkout. CI has no
 - **D49. The engine keeps pink noise at -30 dBFS or below,** the same limit as ws5's screen. Rejected: a limit only in the screen.
 - **D50. A night ends by itself after 12 hours.** Otherwise a forgotten End Night leaves the microphone on all day. Rejected: a fixed hour
   in the morning, which is wrong after a late or an early start.
+- **D51. Build turns between 15 and 25 GB free** (Ryan asked for turns near the limit; the numbers are mine). With ws1 and ws2 building
+  together, free space fell from 25 to 14 GB within the hour, much of it swap. Rejected: turns only below 20 GB, as the last 5 GB went
+  in minutes. ws1 goes first and has the iPhone on 2026-12-23 (Ryan), then ws2.
+- **D53. ws0's manager merges without asking** (Ryan, 2026-12-23): review passed, audit without critical or high, CI passed. Still Ryan's:
+  contract changes, a weaker privacy or safety rule, a merge without CI passing. One line to Ryan after each merge.
+- **D52. No subject names in CarPlay or notifications, also with names turned on.** Passengers can read the one, and Siri can read out the
+  other. Rejected: only mentioning it beside the setting, which would widen rule 10.
 
 ## Reviews
 
@@ -1917,6 +1926,107 @@ one-off pushes were all refused again. CI on this commit had not run when this w
   40 zeros of a deletion; `_printChanges` and `.print()`.
 - After the merge: update the main folder, start a workstream with `ws.sh`, then look once at `git config core.hooksPath`.
 
+### Audit of the brief corrections at c72397a (2026-12-23)
+0 critical, 0 high, 1 medium, 8 low, all repaired in the texts: what the record of two sleeps in one study day holds (medium); button titles of
+notifications; rule 11 and a test for CarPlay; `.userEnded` with a silent microphone; two stop reasons in one estimate; no false reason for
+"not cued"; ws3 makes its nights with task 4, without importing NightcuePolicy; a session that nobody ended; where "seen to lock" is kept.
+
+### Second audit of the brief corrections, at 0a24a15 (2026-12-23)
+0 critical, 0 high, 2 medium, 5 low. Logged, not repaired in the texts, for the reason given at pull request 6. This table goes before the
+briefs until the next pull request with briefs, and no task that depends on a line starts without it.
+
+| # | Severity | Finding | Decision | Owner |
+| --- | --- | --- | --- | --- |
+| 1 | medium | After a nap with cues, the evening keeps the nap's plan, and the afternoon's study is never cued | A start in the same sleep plans again if a usable session was added since the plan was made. A nap that used all the cue time leaves the evening silent: intended, the cap is for the day. Test 12:30, study, 23:00 | ws0, before task 9 |
+| 2 | medium | ws1 can't know that the loop stopped by itself: `StudySoundPlayer` has only `start` and `stop` | A contract change, CCR-11: a way to see that the loop still plays. Until then a session that is not seen to end counts as unconfirmed, also when it is settled | ws0 drafts, Ryan approves; ws1's task 4 may not count such a session as usable before that |
+| 3 | low | "Seen to lock" would go into iPhone backups | A small file in a folder left out of backups, like the store (D46) | ws0 task 10 |
+| 4 | low | A cue has only a sound, so a sound given to another subject later changes old nights in the report | Match with that night's `plan.cued` first, then with today's subjects | ws5 |
+| 5 | low | Old cues under a new plan mislead whose turn it is to stay uncued | `uncuedControl` becomes nil if that subject was already cued in the record; a new plan replaces the saved one only once it has played a cue | ws0, before task 9 |
+| 6 | low | Which lights-out time and onset the record keeps for the same sleep | The first ones. Sensing and CueController get the new start | ws0, before task 9 |
+| 7 | low | Nobody on ws4's side tests ws3's nights | ws4 adds a test that decodes every file in `Fixtures/nights/`, once they are in main | ws4 |
+
+### Task 21: a test that a slow machine can break
+**Why.** CI on pull request 7 failed in ws0's `aRisingCheckStopsAtItsTopAndEndsByItself` (run 51357273320, attempt 6). It sleeps 200 ms and
+expects a check that ends by itself after 5.1 s to be still going; the machine stalled for about 7 s. It can fail any pull request.
+
+**Acceptance criteria**
+1. `FakeHearingCheck(risingBy:engine:now:)` takes its time from `now: @escaping @Sendable () -> ContinuousClock.Instant`, by default the
+   real clock. Everything about its age uses it: `begin`, `sounding`, `heard()`. Callers without `now` behave as before.
+2. `aRisingCheckStopsAtItsTopAndEndsByItself` checks the same things as now, by setting the time, without a sleep.
+3. The other tests in NightcueCoreTests that sleep: for each, a stall of 10 s at any point can't make it fail, or it is repaired the same
+   way. List them in the log with the reason. No limit is loosened and no test skipped.
+4. NightcueCore is unchanged. All Shared tests pass with warnings as errors, three times in a row, and lint passes.
+
+**Acceptance test.** `aRisingCheckFollowsTheTimeItIsGiven` in `FakesTests.swift`. Rejected: longer waits, which only make the stall rarer.
+
+**Plan (implementer).** `now:` goes into `FakeHearingCheck`, and its test sets the time. The other tests sleep mostly inside the
+conformance suites, so the repair is there, in NightcueTestSupport: (1) the time limit on a call counts ticks of a timer, so a
+stall of the whole process costs one tick instead of all of it; (2) the audio suites can take their time from the test, not
+public; (3) the sleep suite's waiting counts a stall as one step. What could go wrong: a hanging call that is no longer reported, or a
+planted fault that is no longer caught in the set time. The planted faults show both. I check the stalls by really stopping the
+test process for 10 s at different moments.
+
+**Report (implementer), uncommitted, on top of 4fed78a**
+
+Files: `FakeAudio.swift`, `AudioConformance.swift`, `ConformanceReport.swift`, `SleepConformance.swift` in NightcueTestSupport;
+`FakeRulesTests.swift`, `ConformanceSuiteTests.swift` and the new `SetTime.swift` in NightcueCoreTests; this log.
+
+A stall fires every time limit at once, so also tests that never sleep could fail. Two repairs in the suites cover that:
+- A limit on a call counts ticks of 0.1 s. Ticks missed while the whole process stood still arrive as one. The limits are the same
+  3, 10 and 20 s on a machine that runs. A call that hangs or blocks its thread is still reported.
+- The sleep suite counts each round of its waiting as at most 0.1 s.
+
+| Test that sleeps, itself or in its suite | Why a stall of 10 s can't make it fail |
+| --- | --- |
+| `aRisingCheckStopsAtItsTopAndEndsByItself` | Repaired: the time is set, no sleep |
+| `audioSuitesCatch` | Repaired: hearing suite, rig and fake share a set time. The engine suite's 10 ms wait only gives a reader a head start; events are kept for it |
+| `everyGroupCleansUpAlsoAfterAFailure` | Repaired in the same way |
+| `aCallThatNeverReturnsIsReportedAndLeftBehind` | Repaired in the same way. It now takes 7 s instead of 31, so 10 s more stays under its 55 s |
+| `aSlowStartIsAllowed` | Repaired by the ticks: a 4 s start, limit 10 s, now 41 ticks of 100 with a stall |
+| `signalSuiteJudgesAlso` | Repaired by the ticks and the waiting. 21 s, so 10 s more stays under its limit of a minute |
+
+Results on this Mac:
+- Before the repair, a real stall of 10 s (the test process stopped with SIGSTOP) broke `aSlowStartIsAllowed` at both moments tried,
+  and `audioSuitesCatch` at one.
+- After it: 8 runs of NightcueCoreTests with two such stalls each, at 16 moments from 0 to 18 s: 38/38 every time.
+- All Shared tests, warnings as errors, three times in a row: 93/93 each time, 30 s. Strict lint, `check-imports.sh`, `check-privacy.sh` exit 0,
+  `test_task2_contracts.py` 4/4. NightcueCore is unchanged.
+
+**Known gaps**
+- **An acceptance test has the same weakness:** `hearingSuiteCatches(.endsTooLate)` runs in real time, 28 s in all. One stall of
+  10 s, 20 s into the run, breaks it, and it failed in 5 of 7 runs of all tests with two stalls: the check ended during the stall, so
+  nothing was too late to see. I did not touch it. `HearingCheckConformance.run(time:)` with `@testable import` would repair it.
+- The ticks cover a process that stands still as a whole. If the timer runs while a call gets no processor time for 3 s, it still fails.
+- A process that is stopped now gets more real time before a hang is reported. That is the point, but it is a change.
+
+**Not run:** thread sanitizer, which needs its own build copy and so a turn; Features and the app, which use NightcueTestSupport.
+
+### Task 21: ACCEPTED at 76beee1, pull request 8 (2026-12-23)
+Verifier: 93 of 93 Shared tests three times, warnings as errors; again 93 of 93 in four runs in which the test process was stopped for 10 s
+at 3, 8, 14 and 20 s. Lint, imports and the contracts script pass. Not run here: Features and the app (CI does).
+Reviewer PASS, 1 low: no planted hearing fault goes through the public, real-time `HearingCheckConformance.run(_:)` any more, so a later edit
+could blind it unseen. To task 19: plant `risesTooFast` and `soundsAfterCancel` there, on the real clock. The hearing faults in the acceptance tests now run in a
+set time as well (manager). The implementer's change of the suites goes further than asked, and is needed: a stall ran out every limit at once.
+
+Auditor: 0 critical, 0 high, 0 medium, 3 low, all to task 19 (owner ws0): (1) the same gap; (2) no test pins the limit of 3 s or the
+counting of a stall: assert that a hanging call is reported after 3 to 6 s; (3) on an overloaded machine the sleep suite's 20 s limit can
+end before its own 10 s of patience, a false alarm: raise the outer limit. **No real engine is accepted on these suites before task 19.**
+
+### Pull request 8: MERGED (2026-12-23)
+As e047cd0, a merge commit, under D53: review passed, audit 0 critical and 0 high, CI passed on 76beee1. Main's code equals that commit and its
+documents equal pull request 6, both audited, so main as merged is covered.
+
+### Pull request 6: MERGED (2026-12-23)
+As 4ba2cd2, a merge commit, approved by Ryan. CI passed on 4fed78a, and main equals that commit, so the audit of 9e8b773 plus a log commit
+covers main as merged.
+
+### Pull requests 5 and 4: MERGED (2026-12-23)
+- **5** (rules and briefs) as 86d4f5d: CI passed on b690827, its audited commit.
+- **4** (privacy check) as c053222. **One-time exception by Ryan, not a new rule:** merged before CI had finished, because GitHub had
+  no free Mac machines, on the strength of the full test run on this Mac at 371c18d. The review passed and the audit had nothing
+  critical or high. Main equals 82f41af, which differs from 371c18d only in this log. Of its CI run, "Features package and app" had
+  passed; "Shared package and scripts" was still waiting. CI on main is run 51330050356; a failure there is repaired at once.
+
 ### Audit of pull request 4 (2026-12-23)
 371c18d: 0 critical, 0 high, 3 medium, 9 low. All stay open for the merge and are owned by ws0. The briefs are repaired in the next small
 pull request, before ws1 or ws3 builds what they describe: both start with a spike.
@@ -1929,12 +2039,77 @@ pull request, before ws1 or ws3 builds what they describe: both start with a spi
 | 4 | low | The check misses text files of a night, iPhone identifiers, submodules, C code | Task 20 |
 | 5 | low | The check before each push is off until `ws.sh` runs from an updated main folder | After the merge, see task 18 |
 | 6 | low | The log names the iPhone's model and iOS version | Allowed: no identifier. CLAUDE.md rule 8 will say so |
-| 7 | low | A shortcut could keep a subject's name and sync it | ws1's brief, after the researcher's answer |
-| 8 | low | Widgets may show on a Mac or Watch | ws5's brief, after the researcher's answer |
+| 7 | low | A shortcut could keep a subject's name and sync it | ws1's brief: hidden from Shortcuts, only the UUID is known to the system |
+| 8 | low | Widgets may show on a Mac or Watch | ws5's brief: names are off by default, and the setting says so. An app can't prevent it for Live Activities (Apple engineer, forum 765634) |
 | 9 | low | A night that ends by the 12-hour rule looks like a failure | ws0's brief: it is saved as `.userEnded` |
 | 10 | low | A restart after 04:00 belongs to the next evening | ws0's brief: within 12 hours of an unfinished night, it continues that night |
 | 11 | low | The fake keeps its noise through an interruption | Task 19 |
 | 12 | low | "7 nights off" across a clock change | ws4's brief: round to whole days |
+
+### Audit of pull request 6 (2026-12-23)
+841fcf2: 0 critical, 0 high, 3 medium, 6 low. All nine repaired in the briefs on this branch, one each:
+a paper session's sound ends at 2 hours; the ceiling is lowered once per bout of stirring (ws4 was told at once); a night that starts
+unlocked; a second start after End Night; 12 hours from the latest start; who asks for an end time, and what "confirmed" means; the
+exception for subject names in rule 10; a notification button needs an unlocked phone; two outdated references.
+Also from ws4's audit of its task 1: a late `.play`, and actions after End Night. Both are in ws0's brief for `NightCoordinator`.
+
+### Second audit of pull request 6 (2026-12-23)
+9e8b773: 0 critical, 0 high, 3 medium, 6 low. Logged, not repaired in this pull request, as each change to the text needs a new audit. The
+texts are repaired in the next pull request with briefs. Until then this table goes before the briefs, and no task that depends on a
+line starts without it.
+
+| # | Severity | Finding | Decision | Owner |
+| --- | --- | --- | --- | --- |
+| 1 | medium | Reading the day's sessions also ends the running one, and has no range | Two calls: one settles, only at Start Night; one only reads, with `from` and `to` from ws0, and also returns the running session | ws1, before its task 4 (told) |
+| 2 | medium | A start just after the 2-hour end brings the loop back without a limit | It is a new session with its own 2 hours. An end by the limit, exactly 2 hours included, is unconfirmed until answered | ws1, before its task 4 (told) |
+| 3 | medium | Two sleeps in one study day, more than 12 hours apart, replace each other's record | The later start plans again, and adds to the saved record of that `night`; cue time already used counts. Test 05:00, then 22:00 | ws0, before task 9 |
+| 4 | low | Subject names may also show in CarPlay | It can (Apple: ActivityKit article, WWDC25 sessions 216 and 278). Names stay out of every view that CarPlay uses, and out of notifications, so rule 10 needs no second exception (D52) | ws1's and ws5's briefs |
+| 5 | low | The report can't know that the phone was never locked; the lock signal needs a passcode | ws0 passes the fact to the report; the lights-out screen mentions the passcode | ws0 task 10, ws5 |
+| 6 | low | ws4's D6 lowers the ceiling only within 60 s of a cue, the brief has no window | D6 holds | ws4 (told) |
+| 7 | low | ARCHITECTURE.md still has the old session rules | Update step 3 of the day flow | ws0, next pull request with briefs |
+| 8 | low | A night that stopped listening is later saved as `.userEnded` | Only if levels were still arriving; else the last real stop stays | ws0 task 10 |
+| 9 | low | `swift test` below 15 GB is unclear | It waits too. Above 15 GB it needs no turn, also after a clean-up | ws0, next pull request with briefs (ws4 told) |
+
+### From ws4, for `NightCoordinator` (2026-12-23)
+To go into ws0's brief with the next pull request with briefs, before task 9 starts:
+- Give `NightPlanner` at least `nights(last: 365)`: it works out from past nights whose turn it is to stay uncued. Source: ws4's audit
+  of its task 3 (ws4-policy-log.md at 2bf522e).
+- `CueController` (73c0aa8) and `NightPlanner` (3744545) are accepted by ws4. ws0 may use them once they are in main, not before.
+- ws3's brief: replay reads logged `SleepEstimate`s and `AudioEvent`s, never microphone levels (reported by ws4 as Ryan's decision). Files with
+  only levels can't be replayed. Format: ws4-policy-log.md, task 5, criterion 4.
+- ws5's brief: never offer the control sound as a subject's sound, or an adaptation night cues that subject.
+- ws5's brief: a studied subject that shares the sound of tonight's control is in neither `cued` nor `uncuedControl`. The report compares the
+  day's sessions with the plan, and shows it as not cued, not as not studied.
+
+### Review of pull request 7, ws4 (2026-12-23)
+2e08ac6: reviewer PASS, 6 low findings. Known and owned: D6's window, shared sounds, old estimates (NightCoordinator), `Tools` in CI.
+New, for a small ws4 task after the merge (told): a repeated estimate counts twice in the 4-minute average; stirring with an unusable time
+stops cues but doesn't lower the ceiling. Neither can play a cue above the ceiling. Only files that ws4 owns are changed.
+ws4 reproduced both: its task 8. **It must be in main before the app plays a first night cue.**
+
+### From ws4: checks for `Tools/replay` (2026-12-23)
+Once it is in main: add `Tools` to the strict lint in CLAUDE.md and CI, and `swift test --package-path Tools/replay` to CI. Owner: ws0.
+
+### From ws2: what the study sound waits for (2026-12-23)
+ws2 may own `Spikes/S4-study-audio/`, for the two iPhone cases of CCR-11. ws0 connects no study sound to the app shell before ws2's task 7d
+(headphones only, `isPlaying`) is accepted. ws2's hearing check (its task 8) is accepted only after task 19.
+
+### From ws1: S1 and the build of App Intents (2026-12-23)
+An `AppIntentsPackage` declaration hid all of S1's intents (shown on the simulator, not yet on the iPhone). In ws0's brief, for task 14.
+**Correction, same day:** without the declaration (build 2) the iPhone still listed nothing. So a listing on the simulator proves nothing for
+the iPhone. New suspect, not confirmed: the `.debug.dylib` of Debug builds; build 3 is a Release build. Task 14 is checked on the iPhone.
+**Build 3 is listed on the iPhone.** It is a Release build and also has no intent in a package; which of the two mattered isn't proven. Until it
+is, task 14 checks the real app's actions on the iPhone with a Release build.
+S2 waits until Ryan confirms that the S1 app and its automations are deleted: its start action is also offered to Siri and Spotlight.
+
+### From ws1: S1's first result (2026-12-23)
+The day flow stands for an app on the iPhone, shown with Google Docs: an automation started the sound 5 times out of 5, music played on, and
+the loop ran for more than 9 minutes in the background without a gap. Open: the Focus from the iPad (trial 10), the lock rule (5), intents
+in a package (9). ARCHITECTURE.md's day flow keeps waiting for trial 10.
+
+### From ws1: GoodNotes is used on the iPad (2026-12-23)
+ws1 tries a shared Focus as a bridge to the iPhone (its brief, d96e70b). The day flow in ARCHITECTURE.md, also finding 7 above, waits for
+the result of S1 trial 10. An iPad app with iCloud sync is an idea for later: it would break rule 10, so it needs Ryan's decision first.
 
 ### Audits of pull request 5, the rules (2026-12-23)
 - **838beb9:** 0 critical, 2 high, 6 medium, 7 low. High: a spike's project could publish the team ID; recorded nights had no safe place
@@ -2023,6 +2198,12 @@ fakes. At most two pairs at once for now: this Mac has about 25 GB free, and wor
 
 - **Told, not blocking (2026-12-23):** the store is left out of iPhone backups (D46). Ryan can reverse it.
 - **Open, not urgent (2026-12-23):** public commits carry Ryan's email address. GitHub's no-reply address can replace it from now on.
+- **Told (2026-12-23):** if Ryan turns on subject names, iOS can also show them on their Mac or Apple Watch. Off by default.
+- **Approved (2026-12-23): CCR-11 and CCR-12**, below. ws0 builds them as task 22, right after pull request 8.
+- **CCR-13: approved according to ws2's manager (2026-12-23), to be confirmed by Ryan to ws0** before it goes into the contracts. The study
+  loop may go on when the output moves to other headphones (text in ws2's log). ws0 asked for two
+  additions: what ends its 2 seconds of waiting (`stop()`, a new `start`, a hearing check, a night), and never louder than before, with a fade.
+- **For a public version, later (Ryan):** perhaps a way to mark a Bluetooth device as a speaker, as iOS can't always tell one from headphones.
 - **Coming:** CCR-10, the volume buttons, after spike S2.
 
 ## Contract Change Requests
@@ -2253,3 +2434,36 @@ A change of output device stops the pink noise within 50 ms, before `.routeChang
 set for the old output. It stays off until the next `beginNight`. The night goes on: microphone levels still arrive.
 
 **Affects:** ws2 and the ws0 coordinator.
+
+### CCR-11: whether the study loop still plays (approved by Ryan 2026-12-23, second wording)
+
+**Change** (second wording, after ws2's comments). `StudySoundPlayer` gets `var isPlaying: Bool { get async }`: true only while a loop
+started by `start` is being played. False before the first start, while a start is still going or one loop replaces another, after `stop()`, after a
+`start` that threw, and as soon as the loop has stopped by itself: earbuds out, a call, another app interrupting ours, the audio system starting
+again, or the engine stopping without notice. Music that plays alongside leaves it true. It never starts or stops anything.
+Contract text also, for Ryan's rule that the study sound plays only through headphones: without them `start` throws and nothing can be heard.
+It may first wait a short, limited time for headphones to connect, in silence. A Bluetooth speaker can look the same to iOS as Bluetooth headphones, so
+the contract doesn't promise to refuse one.
+
+**When in doubt, false.** True is not proof that Ryan hears the sound until ws2 has measured two cases on the iPhone: AirPods that the iPad
+takes over, and a start during a call. Until then ws1 doesn't count an end as observed because of `isPlaying` alone.
+
+**Why.** ws1 can't tell a loop that still plays from one that stopped unseen, so a forgotten session would count too many minutes.
+**Rejected.** A stream of events: ws1 needs the answer only at a lock, at Start Night and when a screen opens, and a missed event would stay wrong.
+A closure from the app shell: a private way around the contract that no conformance suite checks.
+**Touches.** ws0: Core, CONTRACTS.md, the fake with a way to stop the loop unseen, the study sound suite. ws2: its player. ws1: uses it.
+
+### CCR-12: a session knows whether its end is confirmed (proposed by ws1, approved by Ryan 2026-12-23)
+
+**Change.** `StudySession` gets `endConfirmed: Bool`: false while running and when the end is our estimate, true when the end was observed or Ryan
+gave it. `finish(_ id: UUID, at time: Date, confirmed: Bool)` replaces `finish(_:at:)`, without a default. A repeated call replaces the end and
+the flag; a refused one changes neither. `begin` returns false; `assign` leaves the flag alone. Contract text: a session counts for a plan
+or a report only with an `end` and with `endConfirmed` true.
+
+**Why.** After a relaunch the store can't tell a guessed end from an observed one, so guessed minutes would count in the night plan.
+**Rejected** (ws1's log at 88b646e): no `end` until confirmed, which looks like a running session and loses the estimate; the flag only in ws1's store, though ws0
+and ws5 need it; a list of reasons, which nobody uses.
+**Touches.** ws0: Core, CONTRACTS.md, the fake store, the session suite. The initializer of `StudySession` takes `endConfirmed` last, false by default, so ws4's
+tests still build. No stored data exists yet. The planner's rule doesn't change: ws0 passes only usable sessions.
+
+**Order.** After pull request 8, in one pull request of its own. It needn't wait for pull request 7: the initializer's default keeps ws4's tests building.

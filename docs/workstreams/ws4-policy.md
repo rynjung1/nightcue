@@ -27,6 +27,9 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
    - On stirring while cueing: `.stopCues(.stirring)` and `.lowerCeiling(byDecibels: 3)`; every
      later `.play` stays at or below `plan.ceiling` minus all reductions so far tonight; resume
      only after 5 minutes without stirring.
+   - Lower by 3 dB once per bout of stirring: at the first stirring estimate, if it comes within 60 s of a cue, or within one
+     `cueInterval` if that is longer, in observed time (ws4's D6 and D14). Further ones only repeat the stop, as stirring
+     can last for as long as the phone is unlocked. Test 10 minutes of stirring without a break.
    - On signal loss, route change, interruption: stop. After a route change, no more cues tonight.
    - Every stirring, signal loss, route change and interruption gets a `.stopCues` in the same call, even before
      the first cue, after the last one, or when it repeats. Never return a `.play` beside any stop.
@@ -39,11 +42,12 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
    - "Today" is what the planner is given: ws0's coordinator passes the sessions of the study day, which runs from 04:00 to 04:00.
      Don't cut at midnight.
    - Leave out any record in `history` with the same `night` as the one being planned: it is tonight's own.
+   - Count nights off by rounding to whole days: a night is 23 or 25 hours when the clocks change. Test both.
    - Only nights with at least one cue count as history, for the adaptation night and for alternating the control.
 3. **Optional, do last: NightTuner.** Only useful once a tracker provides Health stages (Ryan has none). From past NightSummaries with Health stages, suggest the next window offset
    (shift toward when deep sleep actually happened relative to onset). Bounded change per night.
-4. **ReplaySimulator + `Tools/replay` CLI:** feed a recorded night (MicLevelSample/SleepEstimate
-   JSON + Health stages) through CueController and print: cues, stops, and the share of cues that
+4. **ReplaySimulator + `Tools/replay` CLI:** feed a recorded night (SleepEstimate and AudioEvent
+   JSON + Health stages, never microphone levels) through CueController and print: cues, stops, and the share of cues that
    landed in Health-deep sleep.
 
 ## Acceptance criteria (property tests over thousands of generated estimate streams)
