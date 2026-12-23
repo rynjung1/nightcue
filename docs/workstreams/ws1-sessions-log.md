@@ -66,6 +66,9 @@ after A is accepted and audited.
 | 8 | "GoodNotes is closed" runs Stop: go Home; lock; open Control Center | Which of the three fires it? |
 | 9 | Trial 1 with `S1StartFromPackageIntent` | Any difference |
 
+**App used (2026-12-23):** Google Docs in place of GoodNotes in every trial, as Ryan's iPhone has no GoodNotes. The trigger is the same; what the trials
+show is shown for Google Docs only.
+
 **Rules for every trial** (from the reviews and audits). Tap Stop, then New trial, before each start. A start counts only with its own "Sound started" row,
 not "Already playing". Judge by the red rows after "Sound started", not by the longest gap. An end by "our time limit" (20 minutes) is ours, not iOS's.
 Make the "is closed" automation only for trial 8.
@@ -211,6 +214,7 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
   means after 1a, which fixes its one medium finding.
 - **Open (2026-12-23):** the trials of task 1, part B, in the daytime. The signed build of the audited code installed without errors. Not checked yet:
   that it opens. Before the evening the spike and its automations are deleted.
+- **Question, before task 8:** Ryan's iPhone has no GoodNotes. Where does Ryan use GoodNotes, and should its setup steps stay in the iPhone app?
 
 ## Contract Change Requests
 
