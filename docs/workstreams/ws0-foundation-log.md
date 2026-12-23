@@ -1951,6 +1951,27 @@ estimate. The `player.isPlaying` rule also looks at the loops after asking, beca
 What could go wrong: a suite that refuses a correct store with study rules (my `StoreWithRules` shows that), or a check in the wrong rule, so
 that a planted fault is reported under another name.
 
+**Report (implementer), code at 7916460**
+
+Files: `Study.swift`, `Protocols.swift`, CONTRACTS.md; `FakeStores.swift`, `FakeAudio.swift`, `StoreConformance.swift`, `AudioConformance.swift`;
+`ConformanceSuiteTests.swift` (four more planted store faults and one planted player fault); this log.
+
+| Check | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors` | exit 0, 97/97, twice |
+| `swift format lint --strict --recursive Packages App WidgetExtension` | exit 0 |
+| `scripts/check-imports.sh`, `scripts/check-privacy.sh` | exit 0, exit 0 |
+| `test_task2_contracts.py` | 4/4 |
+
+Not run: Features and the app (no build turn, left to CI), thread sanitizer, anything on an iPhone.
+
+Wording to check: `start` now also says that if it throws, nothing is playing, including a loop that played before. CCR-11 says only that
+`isPlaying` is false then; the sentence comes from criterion 4.
+
+Known gaps of the player suite, for ws2's own tests: `isPlaying` during a start that is still going or a change of loop, after a start that
+threw, and after a call, another app, a restart of the audio system or an engine that stops without notice. The fake starts at once, so it
+never shows the first of these. Of the night edge cases, this touches only earbuds out, and only for the study sound.
+
 ### Audit of the brief corrections at c72397a (2026-12-23)
 0 critical, 0 high, 1 medium, 8 low, all repaired in the texts: what the record of two sleeps in one study day holds (medium); button titles of
 notifications; rule 11 and a test for CarPlay; `.userEnded` with a silent microphone; two stop reasons in one estimate; no false reason for
