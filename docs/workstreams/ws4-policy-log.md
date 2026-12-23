@@ -110,6 +110,14 @@ really cue, and stirring after a clock jump may come with a lowering.
 ### For task 4, from pull request 6
 Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
 
+**Implementer's plan.**
+- Files: `CueController.swift` and `CueControllerTests.swift`. No contract change, nothing outside my paths.
+- New state: the current level, whether a cue has played since the last lowering, the latest start of a wait, and whether a wait still has to
+  start at the next estimate (after an interruption). A wait's start only ever moves later. The calm run stays as it is.
+- Order in one answer: causes, the final stop if due, then the lowering. A lowering always comes with a stop, so never with a cue.
+- My reading: stirring in an estimate whose time is not a finite number starts its wait at the next estimate that has one.
+- What could go wrong: waits that overlap or are replaced by an earlier one, and a lowering counted twice or missed after the last cue.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
