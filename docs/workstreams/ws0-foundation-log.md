@@ -25,7 +25,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 19 | Conformance suites: noise level, noise off and microphone back after an interruption (the fake too), a night without subjects, a silent microphone, sounds of 5 s | next, before ws2, ws3 or ws4 has a module accepted |
 | 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | proposed |
 | 21 | A fake hearing check whose time the test controls (a stall broke CI on pull request 7) | accepted, pull request 8 |
-| 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | next, after pull request 8 |
+| 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | handed out |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -1926,6 +1926,31 @@ one-off pushes were all refused again. CI on this commit had not run when this w
   40 zeros of a deletion; `_printChanges` and `.print()`.
 - After the merge: update the main folder, start a workstream with `ws.sh`, then look once at `git config core.hooksPath`.
 
+### Task 22: CCR-11 and CCR-12
+**Goal.** The two changes at the end of this log, in the contracts, the fakes and the suites. Ryan approved both. CCR-13 is not part of it.
+
+**Acceptance criteria**
+1. docs/CONTRACTS.md, `Study.swift` and `Protocols.swift` say what CCR-11 and CCR-12 say, doc comments included, with the rule that a session counts
+   for a plan or a report only with an `end` and `endConfirmed`. `test_task2_contracts.py` passes. Nothing else in NightcueCore changes.
+2. `StudySession.init` takes `endConfirmed` last, false by default. `finish(_:at:confirmed:)` has no default.
+3. `FakeStudySessionStore` follows CCR-12, and `Call.finish` has `confirmed:`. The session suite checks the flag after `begin`, after `finish` both ways,
+   after a second `finish` both ways, after `assign`, and after a refused `finish`.
+4. `FakeStudySoundPlayer` has `isPlaying` and `stopByItself()`, which is not recorded as a call. A `start` that throws leaves nothing playing.
+5. `StudySoundRig` gets `func unplugHeadphones() async`. The suite gets two rules. `player.isPlaying`: false on a new player, true after `start`, false after
+   `stop` and after the headphones went. `player.headphones`: nothing plays after they went. That `start` throws without headphones is ws2's
+   own test: the suite can't ask it of the fake.
+6. All Shared tests pass with warnings as errors; lint, imports and privacy pass. Features and the app build: CI shows it.
+
+**Acceptance tests.** In `FakesTests.swift` (three new), and ten new planted faults: six in `StoreConformanceTests.swift`, four in `AudioConformanceTests.swift`.
+**Out of scope.** What ws1 and ws2 do with it. An error type for a start without headphones (CCR-10). CCR-13.
+
+**Plan (implementer).** First `Study.swift`, `Protocols.swift` and CONTRACTS.md with the same words, then the two fakes, then the two suites.
+Files: those, `FakeStores.swift`, `FakeAudio.swift`, `StoreConformance.swift`, `AudioConformance.swift`, and my own `ConformanceSuiteTests.swift`.
+The session suite also finishes a session again with the same end and only another flag, because that is what happens when Ryan confirms an
+estimate. The `player.isPlaying` rule also looks at the loops after asking, because asking must not start or stop anything.
+What could go wrong: a suite that refuses a correct store with study rules (my `StoreWithRules` shows that), or a check in the wrong rule, so
+that a planted fault is reported under another name.
+
 ### Audit of the brief corrections at c72397a (2026-12-23)
 0 critical, 0 high, 1 medium, 8 low, all repaired in the texts: what the record of two sleeps in one study day holds (medium); button titles of
 notifications; rule 11 and a test for CarPlay; `.userEnded` with a silent microphone; two stop reasons in one estimate; no false reason for
@@ -2012,6 +2037,10 @@ Auditor: 0 critical, 0 high, 0 medium, 3 low, all to task 19 (owner ws0): (1) th
 counting of a stall: assert that a hanging call is reported after 3 to 6 s; (3) on an overloaded machine the sleep suite's 20 s limit can
 end before its own 10 s of patience, a false alarm: raise the outer limit. **No real engine is accepted on these suites before task 19.**
 
+### Pull request 9: MERGED (2026-12-23)
+As fc0d4a0, a merge commit, under D53: documents only, audited at 0a24a15 (0 critical, 0 high), only log lines and main after that, CI passed on
+4b5d33e. Main is identical to that commit, so main as merged is covered. CI on main also passed at e047cd0.
+
 ### Pull request 8: MERGED (2026-12-23)
 As e047cd0, a merge commit, under D53: review passed, audit 0 critical and 0 high, CI passed on 76beee1. Main's code equals that commit and its
 documents equal pull request 6, both audited, so main as merged is covered.
@@ -2089,6 +2118,36 @@ ws4 reproduced both: its task 8. **It must be in main before the app plays a fir
 
 ### From ws4: checks for `Tools/replay` (2026-12-23)
 Once it is in main: add `Tools` to the strict lint in CLAUDE.md and CI, and `swift test --package-path Tools/replay` to CI. Owner: ws0.
+
+### From ws2: S4 is accepted, and how the study sound mixes (2026-12-23)
+S4 (005752f) waits for an evening Ryan chooses; its signed build then gets a turn of its own. Ryan heard every test level clearly over music,
+so the plan is a normal mix that doesn't lower the music. S4 has to confirm it on the iPhone. No contract change.
+
+### D54: the store lies in the app's private folder (2026-12-23, proposed by ws1)
+`NightcueStores(folder:)` gets a folder of its own in the app's Application Support, not in the App Group. Only the app opens the store (ws1's D8), so
+nothing is lost, and the widget extension can't reach study or sleep data at all. iOS can end an app suspended while it holds a file lock in a
+shared folder (0xdead10cc, Apple, cited by ws1); whether the private folder avoids that is checked in ws1's task 9. Unchanged: default file protection, and
+no backups (D46). No data has to move: no real store exists yet.
+The App Group keeps the widget's small file and the setting for names. The file is left out of backups, holds a name only while the setting allows
+it, is rewritten when the setting is turned off, and goes with "delete everything".
+If ws1's tasks 6 or 7 show an intent that must write from the extension, this is decided again.
+Rejected: staying in the App Group with background tasks around each write, which lowers the risk but keeps it.
+**No erasing after a failed opening.** A healthy store can fail to open before the first unlock. So no screen, and no code in the app shell, offers or
+starts erasing because opening failed: it says so and tries again later. `NightcueStores.erase(folder:)` serves only an explicit "delete everything".
+Owners: ws0 (app shell, delete-all action, brief of ws0 item on SwiftData in the App Group, ws5's brief), ws1 (its own brief).
+
+### From ws2: S2's night is put off (2026-12-23)
+By Ryan's report the evening test worked, but the iPhone holds no file of any night, though S2 writes one at each start. So the limits aren't
+confirmed. Ryan moves on for now; no new date. Until S2's night has a result: no real night with cues, and CCR-10 waits. The cause, by Ryan's
+answer: only the evening check was started, never the night, as the two buttons are easy to mix up. No sign of a fault in writing the file. ws2's task 3b makes that clear on the screen, tests the real folder, and reads the file
+of a two-minute start on the iPhone before Ryan is asked for another evening. Anything new on the iPhone needs Ryan's OK and is deleted before S2's night.
+
+### From ws4: pull request 7 is ready, and what the next brief update takes along (2026-12-23)
+Its head 05222fb only adds log lines to c5ad1ee (audit there: 0 critical, 0 high, 0 medium, 4 low, all logged by ws4). No contract file is
+touched and it merges cleanly with pull request 9. It goes in under D53 when CI passes at 05222fb. Then: audit main, `Tools` in lint and CI.
+Still missing from the briefs, owner ws0, next brief update: 365 nights; repeated stops recorded once; ws3's fixtures with estimates (compare
+with ws3's task on synthetic nights first); ws5's two lines; in ws4's brief the limit "within 60 s, or one interval if longer, of observed
+time since the cue". The details are in ws4's log.
 
 ### From ws2: what the study sound waits for (2026-12-23)
 ws2 may own `Spikes/S4-study-audio/`, for the two iPhone cases of CCR-11. ws0 connects no study sound to the app shell before ws2's task 7d
@@ -2200,9 +2259,11 @@ fakes. At most two pairs at once for now: this Mac has about 25 GB free, and wor
 - **Open, not urgent (2026-12-23):** public commits carry Ryan's email address. GitHub's no-reply address can replace it from now on.
 - **Told (2026-12-23):** if Ryan turns on subject names, iOS can also show them on their Mac or Apple Watch. Off by default.
 - **Approved (2026-12-23): CCR-11 and CCR-12**, below. ws0 builds them as task 22, right after pull request 8.
-- **CCR-13: approved according to ws2's manager (2026-12-23), to be confirmed by Ryan to ws0** before it goes into the contracts. The study
-  loop may go on when the output moves to other headphones (text in ws2's log). ws0 asked for two
-  additions: what ends its 2 seconds of waiting (`stop()`, a new `start`, a hearing check, a night), and never louder than before, with a fade.
+- **CCR-13: approved by Ryan to ws0 directly (2026-12-23).** The daytime study loop may go on, or start again within 2 s, when the output moves
+  from headphones to other headphones. It fades in, never louder than before, and nothing is heard from the phone's speaker. `stop()`, a new
+  `start`, a hearing check or a night ends the wait for good; so do a call, an interruption and a services reset. `isPlaying` is false while
+  it is silent. Night sounds and the hearing check still never come back by themselves. Full text: ws2's log. ws0 builds it as task 23, right
+  after task 22 and in the same pull request. Rejected: adding it to task 22, which is already being built.
 - **For a public version, later (Ryan):** perhaps a way to mark a Bluetooth device as a speaker, as iOS can't always tell one from headphones.
 - **Coming:** CCR-10, the volume buttons, after spike S2.
 

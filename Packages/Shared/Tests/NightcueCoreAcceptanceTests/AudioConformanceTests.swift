@@ -467,7 +467,17 @@ private actor SilentStartRig: AudioConformanceRig, HearingCheck {
 private struct BrokenPlayerRig: StudySoundRig, StudySoundPlayer {
     enum Fault: CaseIterable {
         case neverStarts, neverStops, keepsTheOldLoop
-        var rule: String { self == .neverStops ? "player.stop" : "player.start" }
+        case alwaysSaysItPlays, neverSaysItPlays, saysItPlaysWithoutHeadphones,
+            playsWithoutHeadphones
+        var rule: String {
+            switch self {
+            case .neverStarts, .keepsTheOldLoop: "player.start"
+            case .neverStops: "player.stop"
+            case .alwaysSaysItPlays, .neverSaysItPlays, .saysItPlaysWithoutHeadphones:
+                "player.isPlaying"
+            case .playsWithoutHeadphones: "player.headphones"
+            }
+        }
     }
     let fault: Fault
     let base = FakeStudySoundPlayer()
@@ -477,6 +487,19 @@ private struct BrokenPlayerRig: StudySoundRig, StudySoundPlayer {
         if fault != .neverStarts { try await base.start(signature: signature, mode: mode) }
     }
     func stop() async { if fault != .neverStops { await base.stop() } }
+    var isPlaying: Bool {
+        get async {
+            switch fault {
+            case .alwaysSaysItPlays: true
+            case .neverSaysItPlays: false
+            // It only knows about its own calls.
+            case .saysItPlaysWithoutHeadphones:
+                if case .start = base.calls.last { true } else { false }
+            default: await base.isPlaying
+            }
+        }
+    }
+    func unplugHeadphones() async { if fault != .playsWithoutHeadphones { base.stopByItself() } }
     func playingSignatures() async -> [SignatureID] {
         guard let playing = base.playing else { return [] }
         return fault == .keepsTheOldLoop && playing != firstSound
