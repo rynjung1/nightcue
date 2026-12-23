@@ -1073,6 +1073,12 @@ its Shared job never got a machine. So a failing test on GitHub has not been sho
    `gh run rerun <run> --failed`.
 2. A newer push to a pull request cancels the older run, also when it changes only a log.
 
+### Task 8: fresh clone and freeze, implementer's part
+
+**Plan (implementer).** In `ci.yml`, give every push to main its own concurrency group. Then, on a throwaway branch, add one
+failing test to Shared and one to Features, with nothing else wrong, so each job has to fail at its test step. What could go
+wrong: a job never gets a machine, or fails at an earlier step and proves nothing. I read which step failed and its message.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed

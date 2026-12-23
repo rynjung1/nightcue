@@ -9,9 +9,10 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request replaces the older run. Runs on main always finish.
+# A newer push to a pull request replaces the older run. Every push to main gets its own group, because a
+# newer run also replaces one that is still waiting in the same group, even without cancel-in-progress.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # `bash` here means `bash -eo pipefail`, so a failure inside a pipe counts too.
