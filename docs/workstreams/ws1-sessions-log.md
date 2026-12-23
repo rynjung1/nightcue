@@ -593,6 +593,26 @@ files: the brief asks that only of deleting everything.
   reads the labels, and correct the steps. The simulator isn't Ryan's iPhone, but it is the same app.
 - No contract change and no file outside my paths needed.
 
+**Report (implementer, 2026-12-23)**
+- **Files:** `SetupGuide.swift`, `SetupGuideTests.swift` (3 tests).
+- **Run on the final code,** on NC-ws1: `xcodebuild test -scheme Features-Package`: exit 0, 71 tests, 25 of them the acceptance tests, the 5 of this task included. `-scheme Nightcue`: exit 0, 3 tests. `swift format lint`,
+  `check-privacy.sh`, `check-imports.sh`: exit 0; `test_task17_privacy.py`: OK. No compiler warnings. Not run: Shared, as nothing of mine there changed.
+- **Where each word comes from.** Seen on Ryan's iPhone in S1 (iOS 26.5.2): App, Is Opened, Run Immediately. All the others were read on NC-ws1 (iOS 26.5), by a small UI test in the scratch folder that made an
+  automation for Maps, and are **seen on the simulator only**:
+  - Automation, New Automation, the plus sign, the search for App, Choose, Is Closed, Next, Create New Shortcut, Search Actions, and the two blue checkmarks.
+- **What Apple's guide would have got wrong.** Its text for iOS 26 says Create Personal Automation, Add Action, Next and Done at the end. On the screen the button is New Automation the first time and a plus sign after
+  that; then Create New Shortcut and Search Actions; and "Done" is only the name for VoiceOver: what Ryan sees is a blue checkmark, also after choosing the app.
+- "Is Opened" has its checkmark from the start, and choosing "Is Closed" doesn't take it away. So the step that turns the other one off is needed.
+- **Not checked:**
+  - "In the action, choose Google Docs": the action doesn't exist before task 6. Its wording depends on how the intent shows its parameter. Task 6 has to look at it.
+  - The names Google Docs and Quizlet in the list of apps: neither is on the simulator.
+  - The six steps for the AirPods: from the brief and Apple's page 104988 (2026-10-07), which has these words. No iPad was looked at, and whether the setting helps is trial 10.
+- **Known gaps:**
+  - **iOS 27** adds automations in another way (Apple: open a shortcut, Edit, Automation, a trigger). These steps are wrong there.
+  - Shortcuts in another language shows other words. The steps are in English only.
+  - Shortcuts saves an automation as soon as Create New Shortcut is tapped, also if Ryan stops there: "No actions" is shown under it. Starting over then makes a second one. No step says so.
+- **Left on NC-ws1:** nothing. The test automations and the test app are deleted.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
