@@ -164,9 +164,14 @@ final class NightController {
     /// Why the last start did nothing, or how the check or the night ended.
     private(set) var message: String?
     private(set) var saved = SavedLine(text: "")
-    /// After a completed check, which is easily taken for the start of the night.
+    private static let checkDone =
+        "Check done. It is good for one night, started within 60 minutes."
+    /// After a completed check, which is easily taken for the start of the night. Not once a start was
+    /// refused: then the message says what to do.
     var nextStep: String? {
-        guard !isRunning, !isChecking, checkResult != nil else { return nil }
+        guard !isRunning, !isChecking, checkResult != nil, message == Self.checkDone else {
+            return nil
+        }
         return "No night runs yet. \"\(Self.startTitle)\" below begins it."
     }
 
@@ -307,7 +312,7 @@ final class NightController {
             return
         }
         checkResult = CheckResult(level: level, terms: terms, time: uptime())
-        endCheck(message: "Check done. It is good for one night, started within 60 minutes.")
+        endCheck(message: Self.checkDone)
     }
 
     func cancelCheck() {

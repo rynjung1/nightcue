@@ -175,6 +175,19 @@ struct SavedTests {
         #expect(reader.rows(in: url) == SavedRows())
     }
 
+    /// A night has several megabytes, so what was counted is not read again.
+    @Test func onlyNewRowsAreRead() throws {
+        try FileManager.default.createDirectory(at: night.folder, withIntermediateDirectories: true)
+        let url = night.folder.appending(path: "night-1.csv")
+        let reader = NightReader(folder: night.folder)
+        try Data("L,10.1,-50.0\nL,10.2,-50.0\n".utf8).write(to: url)
+        #expect(reader.rows(in: url).count == 2)
+        // The same length with more line ends, and one new row.
+        try Data("\n\n\n\n\n\n\n\n\n\n\n\n\nL,10.2,-50.0\nL,10.3,-50.0\n".utf8).write(to: url)
+        let rows = SavedRows(count: 3, last: Date(timeIntervalSince1970: 10.3))
+        #expect(reader.rows(in: url) == rows)
+    }
+
     /// A check alone is not a night, and the screen says so until one runs.
     @Test func afterACheckTheScreenSaysThatNoNightRuns() async throws {
         #expect(controller.nextStep == nil)
@@ -186,8 +199,13 @@ struct SavedTests {
         #expect(step.contains("\"Start the night\""))
         #expect(NightController.startTitle == "Start the night")
         #expect(!controller.isRunning && !night.filesExist)
-        // Also after a start that did nothing.
-        await controller.start(noiseLevel: .nan)
+        // A refused start says itself what to do.
+        night.hardware.outputVolume = 0.6
+        await controller.start(noiseLevel: -40)
+        #expect(!controller.isRunning && controller.checkResult != nil)
+        #expect(controller.message?.contains("Do a new hearing check first") == true)
+        #expect(controller.nextStep == nil)
+        await night.check()
         #expect(controller.nextStep == step)
         await controller.start(noiseLevel: -40)
         #expect(controller.isRunning && controller.nextStep == nil)

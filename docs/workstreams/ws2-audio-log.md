@@ -743,6 +743,15 @@ morning, so don't read all of it each time. Second risk: the screen reports a ni
 - Seen on NC-ws2: only the first screen. **Not seen, only tested through their texts:** the screen after a check and during a night, and the red.
 - **Not run:** anything on the iPhone.
 
+#### Report for task 3b, round 1 fixes (implementer, 2026-12-23)
+1. The orange line is gone after a refused start, and a new check brings it back. *Not quite as asked:* a completed check shows a message itself
+   ("Check done. ..."), so "nil while a message is shown" would hide the line always. It shows with exactly that message, and with no other.
+2. `onlyNewRowsAreRead`: early bytes changed at the same length, one row added, and the count grows by one.
+
+- NC-ws2: 87 tests, no failure and no warnings, in one run; the one for the iPhone is skipped there. On the Mac: 75 passed, and 3 planted faults
+  caught: the line after a refusal, the line never shown, and the whole file read each time.
+- Lint, privacy and import checks: clean. Build files deleted, NC-ws2 off. **Not run:** a Release build of this commit, anything on the iPhone.
+
 ### Task 7c3: S4, the music briefly lowered
 
 **Goal.** Ryan can compare D14's two ways on one evening, and we know whether iOS lowers music only briefly on a locked phone.
