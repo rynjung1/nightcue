@@ -1,6 +1,6 @@
 # ws2-audio: S2 on the iPhone (task 3 evening, task 4 night)
 
-Draft until task 2b is accepted. The manager runs everything on the Mac; Ryan does what is on the iPhone. About 45 minutes in the evening.
+Draft until task 2b is accepted. The manager runs everything on the Mac; Ryan does what is on the iPhone. About an hour in the evening.
 The iPhone is only used after ws1 is done with it for the day (D1).
 
 ## 1. Before anything is installed
@@ -13,9 +13,11 @@ Ryan confirms:
 
 The manager checks: iCloud doesn't sync the Mac's Desktop, `git check-ignore` covers `recordings/`, at least 15 GB is free, ws0 gave the
 turn, and the build is the accepted commit. Then install, and run `filesHaveTheDefaultProtection` alone on the iPhone.
+If that test fails: **no night**, as the file might not be writable on a locked phone.
 
 ## 2. The limits, shown before the first night
-Each new night needs a new check. "Silent" means at once, and still silent a minute later. If any line fails: **no night**.
+Each new night needs a new check. "Silent" means at once, and still silent a minute later. If any line fails: **no night**, and part 5
+follows right away.
 
 | # | Do | Must happen |
 | --- | --- | --- |
@@ -28,24 +30,27 @@ Each new night needs a new check. "Silent" means at once, and still silent a min
 | 7 | Volume up, with the app open | Silent for the night. End |
 | 8 | New check, tones 2 minutes ahead, Start, lock | Tones every 10 s, no louder than in the check. End |
 | 9 | With earbuds: new check, Start, both earbuds into the case | Silent, nothing from the speaker |
+| 10 | New check, Start, lock, decline a call. Then let a timer ring and stop it | Silent from the call on, and after the timer too |
+| 11 | New check, Start, lock, answer a call for 2 minutes, hang up | Silent from the call on, also after hanging up |
+| 12 | New check, Start, close the app from the app switcher, open it again | Silent, and nothing starts by itself |
 
 ## 3. Short device test
-The noise stops at the first event of a night, so tests A to C each start with a new check. The file shows the rest.
+The noise stops at the first event of a night, so tests A and C each start with a new check. The file shows the rest.
 
 | | Do, with the phone locked | What we learn |
 | --- | --- | --- |
 | A | Volume up and down: buttons, then Control Center. Once on the speaker, once with earbuds | Does the app see it, by event or by asking, and how late? For CCR-10 |
-| B | Timer rings and is stopped; a call is declined; a call of 2 minutes is answered | Does the microphone come back, and how? Does S2 change how loud the timer or the call is? |
-| C | One earbud out and back; both out and quickly back | What iOS reports. Is one ear louder? |
+| B | From lines 10 and 11, no new test | Does the microphone come back, and how? Did S2 change how loud the timer or the call was? |
+| C | One earbud out and back; both out and quickly back | What iOS reports. Is one ear louder? **If a tone is louder than in the check, or anything plays from the speaker: the night is on the speaker only, without earbuds** |
 | D | Play music in another app for 30 s | Is it seen? |
 | E | Low Power Mode on and off | Do levels go on? |
-| F | Close the app from the app switcher during a night, open it again | No sound by itself; the file holds all but the last 10 s |
+| F | From line 12, no new test | The file holds all but the last 10 s |
 | G | Take the microphone permission away during a night, then try to start | What iOS does; nothing starts without it |
 
 Never asked and denied permission: seen at the first start, before allowing it.
 
 ## 4. The night
-**Only if every line of part 2 passed.** If A shows that a locked phone doesn't report the volume, S2 can still run, within its limits: Ryan
+**Only if every line of part 2 passed,** and `filesHaveTheDefaultProtection` too. If A shows that a locked phone doesn't report the volume, S2 can still run, within its limits: Ryan
 doesn't touch the volume after the check. Real nights with cues wait for CCR-10 in any case.
 1. Charger in, phone where it will lie. Close other apps that play sound.
 2. New hearing check, lying down. Don't touch the volume after it.
@@ -53,8 +58,10 @@ doesn't touch the volume after the check. Real nights with cues wait for CCR-10 
 4. Low Power Mode on for part of the night: switch it on at the start.
 5. Stop at any time: "End the night", or close the app.
 
-## 5. In the morning
-Ryan: "End the night", then keep the app open until no red line shows. Note the battery level, and whether anything woke you.
+## 5. In the morning, or the same evening if there is no night
+The files of parts 2 and 3 also hold levels and times of the room, so this part always runs, also after a cancelled night.
+
+Ryan: "End the night", then keep the app open until no red line shows. After a night, note the battery level and whether anything woke you.
 
 The manager, with the cable in:
 ```
