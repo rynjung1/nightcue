@@ -31,6 +31,8 @@ final class FakeHardware: NightHardware {
     var outputVolume: Float = 0.5
     var isMonoAudio = false
     var isOtherAudioPlaying = false
+    var bufferDuration = 0.01
+    var isBufferRequestRefused = false
     var inputTypes = ["MicrophoneBuiltIn"]
     var power = Power(battery: 0.8, isCharging: true, isLowPowerMode: false)
     var onChange: (@MainActor (AudioChange) -> Void)?
@@ -163,10 +165,10 @@ final class Night {
     }
 
     /// Lets time pass as on the phone: a tick each second, and levels while the recording runs.
-    func run(seconds: Int) {
+    func run(seconds: Int, level: Double = -50) {
         for _ in 0..<seconds {
             clock.advance(1)
-            hardware.deliverLevel()
+            hardware.deliverLevel(level)
             controller.tick()
         }
     }

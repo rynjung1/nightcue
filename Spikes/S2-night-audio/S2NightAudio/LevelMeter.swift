@@ -2,6 +2,9 @@ import Foundation
 
 /// The loudness of 100 ms of input.
 struct Level: Equatable, Sendable {
+    /// What a microphone that is running but muted or broken gives. A real room is louder.
+    static let digitalSilence = -160.0
+
     var start: Date
     /// Finite and in -160...0. Digital silence is -160.
     var dBFS: Double
@@ -46,7 +49,7 @@ struct LevelMeter: Sendable {
     }
 
     private static func dBFS(power: Double) -> Double {
-        guard power > 0 else { return -160 }
-        return max(-160, min(10 * log10(power), 0))
+        guard power > 0 else { return Level.digitalSilence }
+        return max(Level.digitalSilence, min(10 * log10(power), 0))
     }
 }

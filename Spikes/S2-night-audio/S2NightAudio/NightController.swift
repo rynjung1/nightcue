@@ -85,9 +85,13 @@ protocol NightHardware: AnyObject {
     var outputVolume: Float { get }
     var isMonoAudio: Bool { get }
     var isOtherAudioPlaying: Bool { get }
+    /// What iOS really gives, in seconds.
+    var bufferDuration: Double { get }
+    /// Whether iOS refused the last request for short buffers.
+    var isBufferRequestRefused: Bool { get }
     var inputTypes: [String] { get }
     var power: Power { get }
-    /// Sets up the audio session and activates it.
+    /// Sets up the audio session, asks for short buffers and activates it.
     func activateSession() throws
     func deactivateSession()
     /// Starts a new recording in place of any old one. `onLevels` may be called on any thread.
@@ -121,6 +125,8 @@ final class NightController {
     static let longestNight = 12.0 * 3600
     /// No levels for this long means that the recording is lost.
     static let silenceLimit = 3.0
+    /// Nothing but digital silence for this long means the same.
+    static let longestDigitalSilence = 10.0
     static let retryInterval = 5.0
     static let powerInterval = 300.0
     static let longestCheckAge = 3600.0
@@ -137,6 +143,7 @@ final class NightController {
     /// The answer that the next night may use. Never stored.
     private(set) var checkResult: CheckResult?
     private(set) var noise = NoiseState.off
+    /// Whether levels arrive, and not only digital silence.
     private(set) var isRecording = false
     /// Whether tonight's file can't be written.
     private(set) var writingFails = false
@@ -172,6 +179,9 @@ final class NightController {
     @ObservationIgnored private var lastPowerAt = 0.0
     @ObservationIgnored private var lastAttempt = 0.0
     @ObservationIgnored private var arrivals = Arrivals()
+    /// After a loss or a retry, only a level above digital silence shows that the microphone works.
+    @ObservationIgnored private var needsSound = false
+    @ObservationIgnored private var lastBuffers = ""
 
     /// Starts nothing. `uptime` is a clock that never jumps, for every interval.
     init(
@@ -364,6 +374,8 @@ final class NightController {
             toneLevel = tone
             nextTone = 0
             tonesPlayed = 0
+            needsSound = false
+            lastBuffers = ""
             // The recording comes first, so that its start can't disturb the noise.
             try startRecording()
             try hardware.startNight(level, tone: tone)
@@ -427,7 +439,8 @@ final class NightController {
             end(cause: "12-hours")
             return
         }
-        if let latest = arrivals.latest, uptime() - latest < Self.silenceLimit {
+        if isMicrophoneWorking {
+            needsSound = false
             if !isRecording {
                 isRecording = true
                 waitsForRecording = false
@@ -435,7 +448,7 @@ final class NightController {
                 log("recording on input=\(hardware.inputTypes.joined(separator: "+"))")
             }
         } else {
-            recordingLost()
+            recordingLost(isSilent: arrivals.digitalSilence >= Self.longestDigitalSilence)
             if uptime() - lastAttempt >= Self.retryInterval { restartRecording() }
         }
         askThePhone()
@@ -454,6 +467,13 @@ final class NightController {
             lastOtherAudio = otherAudio
             log("other-audio \(otherAudio ? "on" : "off")")
         }
+        let duration = String(format: "%.2f", locale: Self.plain, hardware.bufferDuration * 1000)
+        let request = hardware.isBufferRequestRefused ? "refused" : "accepted"
+        let buffers = "buffer ms=\(duration) request=\(request)"
+        if buffers != lastBuffers {
+            lastBuffers = buffers
+            log(buffers)
+        }
     }
 
     /// Plays the tone that is due now, if any. Called several times a second. Each tone gets one chance,
@@ -466,7 +486,9 @@ final class NightController {
             nextTone += 1
             if late > Self.toneTolerance {
                 log("tone left-out cause=late")
-            } else if let latest = arrivals.latest, uptime() - latest <= Self.toneTolerance {
+            } else if isMicrophoneWorking, let latest = arrivals.latest,
+                uptime() - latest <= Self.toneTolerance
+            {
                 guard hardware.playNightTone(), let toneLevel else { return }
                 tonesPlayed += 1
                 log("tone level=" + String(format: "%.1f", locale: Self.plain, toneLevel.dBFS))
@@ -543,13 +565,14 @@ final class NightController {
         let arrivals = Arrivals()
         self.arrivals = arrivals
         try hardware.startRecording { [file, uptime] levels in
-            arrivals.note(at: uptime())
+            arrivals.note(levels, at: uptime())
             file?.add(levels)
         }
     }
 
     private func restartRecording() {
         recordingLost()
+        needsSound = true
         // Also if the recording had not come back yet: what arrived before this attempt is no sign.
         arrivals = Arrivals()
         // At every attempt: the time iOS gave after the loss may have run out by now.
@@ -563,13 +586,22 @@ final class NightController {
         }
     }
 
-    private func recordingLost() {
+    /// The one rule for the state of the recording and for the tones.
+    private var isMicrophoneWorking: Bool {
+        guard let latest = arrivals.latest, uptime() - latest < Self.silenceLimit,
+            arrivals.digitalSilence < Self.longestDigitalSilence
+        else { return false }
+        return arrivals.hasSound || !needsSound
+    }
+
+    private func recordingLost(isSilent: Bool = false) {
         guard isRecording else { return }
+        needsSound = true
         // Levels from before the loss don't count as a sign that the recording is back.
         arrivals = Arrivals()
         isRecording = false
         waitForRecording()
-        log("recording off")
+        log(isSilent ? "recording off cause=silence" : "recording off")
     }
 
     private func waitForRecording() {
@@ -629,11 +661,41 @@ final class NightController {
     }
 }
 
-/// When the levels of one recording last arrived, on the `uptime` clock.
+/// When the levels of one recording arrived, on the `uptime` clock, and whether they were only digital
+/// silence.
 private final class Arrivals: Sendable {
-    private let time = Mutex<TimeInterval?>(nil)
+    private struct State {
+        var latest: TimeInterval?
+        /// The first of the levels that have been digital silence without a break until now.
+        var silentSince: TimeInterval?
+        var hasSound = false
+    }
 
-    var latest: TimeInterval? { time.withLock { $0 } }
+    private let state = Mutex(State())
 
-    func note(at uptime: TimeInterval) { time.withLock { $0 = uptime } }
+    var latest: TimeInterval? { state.withLock { $0.latest } }
+    /// Whether any level was above digital silence.
+    var hasSound: Bool { state.withLock { $0.hasSound } }
+    /// For how long every level has been digital silence, in seconds.
+    var digitalSilence: TimeInterval {
+        state.withLock {
+            guard let latest = $0.latest, let since = $0.silentSince else { return 0 }
+            return latest - since
+        }
+    }
+
+    func note(_ levels: [Level], at uptime: TimeInterval) {
+        guard !levels.isEmpty else { return }
+        state.withLock {
+            $0.latest = uptime
+            for level in levels {
+                if level.dBFS > Level.digitalSilence {
+                    $0.hasSound = true
+                    $0.silentSince = nil
+                } else if $0.silentSince == nil {
+                    $0.silentSince = uptime
+                }
+            }
+        }
+    }
 }

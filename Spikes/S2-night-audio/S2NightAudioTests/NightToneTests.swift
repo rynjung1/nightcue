@@ -208,6 +208,12 @@ struct NightToneTests {
         run(until: wait + 45)
         #expect(phone.nightTones == [wait, wait + 30, wait + 40])
         #expect(night.text(controller.file).contains("tone left-out cause=no-levels"))
+        // Too short a gap to count as a loss, but the last level is 2 s old when the next tone is due.
+        run(until: wait + 48)
+        night.clock.advance(2)
+        controller.playDueTone()
+        #expect(controller.isRecording)
+        #expect(phone.nightTones == [wait, wait + 30, wait + 40])
     }
 
     // MARK: The watch

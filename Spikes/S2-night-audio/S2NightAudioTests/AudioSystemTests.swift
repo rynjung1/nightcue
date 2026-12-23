@@ -375,6 +375,43 @@ struct AudioSystemTests {
         system.deactivateSession()
     }
 
+    /// 10 ms, at every activation, and the audio starts even if iOS refuses.
+    @Test func shortBuffersAreAskedFor() throws {
+        // The real request.
+        let session = AVAudioSession.sharedInstance()
+        let real = AudioSystem()
+        for _ in 0..<2 {
+            try session.setPreferredIOBufferDuration(0.04)
+            try real.activateSession()
+            #expect(abs(session.preferredIOBufferDuration - 0.01) < 0.0001)
+            #expect(!real.isBufferRequestRefused)
+        }
+        #expect(real.bufferDuration == session.ioBufferDuration)
+        real.deactivateSession()
+
+        // Refused, then accepted.
+        let asked = Mutex<[Double]>([])
+        var readings = PhoneReadings()
+        readings.askForBufferDuration = { duration in
+            let count = asked.withLock {
+                $0.append(duration)
+                return $0.count
+            }
+            if count == 1 { throw AudioFailure.noOutput }
+        }
+        let system = AudioSystem(readings: readings)
+        try system.activateSession()
+        #expect(system.isBufferRequestRefused)
+        system.watch(Self.terms(isCheck: false))
+        try startSilence(system)
+        #expect(system.sound?.engine.isRunning == true)
+        system.stopSound()
+        try system.activateSession()
+        #expect(!system.isBufferRequestRefused)
+        #expect(asked.withLock { $0 } == [0.01, 0.01])
+        system.deactivateSession()
+    }
+
     @Test func onlyAnEngineInUseCounts() async throws {
         let system = AudioSystem()
         var count = 0
@@ -472,6 +509,8 @@ private final class PhoneWithoutMicrophone: NightHardware {
     }
 
     var outputs: Set<Output> { system.outputs }
+    var bufferDuration: Double { system.bufferDuration }
+    var isBufferRequestRefused: Bool { system.isBufferRequestRefused }
     var inputTypes: [String] { system.inputTypes }
     var power: Power { system.power }
     func activateSession() throws { try system.activateSession() }

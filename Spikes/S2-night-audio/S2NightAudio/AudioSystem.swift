@@ -2,7 +2,8 @@ import AVFoundation
 import Synchronization
 import UIKit
 
-/// What the app reads from the phone about its audio, on any thread. Tests replace some of it.
+/// What the app reads from the phone about its audio, on any thread, and what it asks of it. Tests
+/// replace some of it.
 struct PhoneReadings: Sendable {
     var outputs: @Sendable () -> Set<Output> = {
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
@@ -16,6 +17,10 @@ struct PhoneReadings: Sendable {
     var bufferDuration: @Sendable () -> Double = {
         AVAudioSession.sharedInstance().ioBufferDuration
     }
+    /// Only a wish: iOS may give another duration, or refuse.
+    var askForBufferDuration: @Sendable (Double) throws -> Void = {
+        try AVAudioSession.sharedInstance().setPreferredIOBufferDuration($0)
+    }
 }
 
 /// The real phone. The only place that touches the audio session.
@@ -23,7 +28,11 @@ struct PhoneReadings: Sendable {
 final class AudioSystem: NightHardware {
     var onChange: (@MainActor (AudioChange) -> Void)?
 
+    /// Short, because a stop takes effect only with the next buffer.
+    static let wantedBufferDuration = 0.01
+
     private let session = AVAudioSession.sharedInstance()
+    private(set) var isBufferRequestRefused = false
     /// The noise or the tone. One at a time, so they can't add up.
     private(set) var sound: SoundPlayer?
     private var recorder: AVAudioEngine?
@@ -59,6 +68,8 @@ final class AudioSystem: NightHardware {
 
     var isMonoAudio: Bool { readings.isMonoAudio() }
 
+    var bufferDuration: Double { readings.bufferDuration() }
+
     var isOtherAudioPlaying: Bool { session.isOtherAudioPlaying }
 
     var inputTypes: [String] { session.currentRoute.inputs.map(\.portType.rawValue) }
@@ -82,6 +93,13 @@ final class AudioSystem: NightHardware {
 
     func activateSession() throws {
         try chooseCategory()
+        do {
+            try readings.askForBufferDuration(Self.wantedBufferDuration)
+            isBufferRequestRefused = false
+        } catch {
+            // Sound with other buffers is better than none. The file says so.
+            isBufferRequestRefused = true
+        }
         try session.setActive(true)
         if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
             // Only a wish: levels from another microphone are better than none.
