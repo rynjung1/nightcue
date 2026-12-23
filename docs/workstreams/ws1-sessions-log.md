@@ -570,6 +570,43 @@ Split off from task 2b, because it doesn't need CCR-12. From the audit of task 3
 - **What could go wrong:** deleting a long history the first time takes more than a second. Then: in pieces, or after the opening. The numbers decide.
 - No contract change and no file outside my paths needed.
 
+**Report (implementer, 2026-12-23)**
+- **Files:** `StoreFile.swift` (`forgetChanges`, called once at the end of `open`), `NightcueStores.swift` (comments only), `StoreTests.swift` (3 new tests). No model was changed.
+- **Run on the final code,** on NC-ws1: `xcodebuild test -scheme Features-Package`: exit 0, 75 tests, 26 of them the acceptance tests. `StoreTests` and `StoreSizeAcceptanceTests` 10 times: exit 0, 172 passes, no
+  failure. `-scheme Nightcue`: exit 0, 3 tests. `swift format lint`, `check-privacy.sh`, `check-imports.sh`: exit 0; `test_task17_privacy.py`: OK. No compiler warnings. Not run: Shared, as nothing there changed.
+- **Criterion 1:** with a history that SQLite refuses to delete, the store opens, keeps everything and sets no mark; the next opening trims. Trimming beside a clean-up that can't finish leaves its mark.
+- **Criterion 2,** one run on the simulator, 10 nights of 400 saves, a cue more with each save up to 180, one opening per night:
+
+  | | with trimming | without |
+  | --- | --- | --- |
+  | size of the files, closed | 336 KB | 808 KB |
+  | openings after a night | 2 to 3 ms | 0 to 1 ms |
+  | next opening after the ten nights | 9 ms | 5 ms |
+  | `deleteAll()` of the nights | 11 ms | 28 ms |
+
+  - The first trimming of a long history: 4,000 changes 27 ms, 40,000 changes 117 ms (4 ms without). So it stays far below a second here. Not measured on an iPhone.
+  - **A year, by calculation, not measured** (365 nights, growing evenly): about 8 MB with trimming, 26 MB without.
+- **Criterion 3 (D10): a value can be logged, in one of the cases I made. Models unchanged, as the spec asks; the manager decides.** The forms below were the same in the test's output and in the simulator's system log.
+
+  | Case | What happened | Logged |
+  | --- | --- | --- |
+  | Two containers save the same night or score, the second one from an old read | no error; for the score I checked who wins: the last save | nothing |
+  | One changes a score that the other has deleted | no error | nothing |
+  | A real race past our lock: 600 saves by two containers, twice | no failed save, no row lost | no value |
+  | SQLite refuses to change a score (a trigger) | the process ends | the content, length only: `SQLite bind[n] = <NSData len=n>` |
+  | **SQLite refuses to insert a night or a score** (a trigger) | the process ends | **the date: `SQLite bind[4] = (timestamp)value`; the subject id: `SQLite bind[5] = value`;** the content, length only |
+
+  - So a collision of two saves logged no date or id. A refused insert logs both, at the level "error", in plain text, several times. The first save of each night and score is an insert; a later save changes only the content.
+  - I refused the insert by a trigger. Which real failures end in the same lines isn't known: a full phone or a damaged file might. Not tried.
+  - No subject name, score or cue was logged: they are in the block of data.
+  - **My proposal:** leave the models as they are. It takes a refused insert, the queries need the fields, and an id is random and means nothing without the store. The date does say which night. The other way is to
+    keep the fields in the block and read every row for a query, which costs little at a few hundred rows.
+- **Known gaps:**
+  - Every opening now writes. If something outside our lock held the store's write lock, Core Data waited 240 s for one insert and then tried again (seen once). I'd expect an opening to wait too, but didn't test it. In
+    the app nothing else opens the store. That makes "a widget must not open it" matter more.
+  - The space of trimmed changes stays in the file and is used again. Only a `deleteAll()` makes the file smaller.
+- **Cleaned up:** the measuring copy, its stores and logs, and my build files are deleted; NC-ws1 is shut down.
+
 ### Task 2b: study sessions in the store (spec, not handed out: waits for CCR-12 in main)
 
 **Goal.** Sessions are kept with everything the rules of task 4 need, and the store stays small over a year of nights.

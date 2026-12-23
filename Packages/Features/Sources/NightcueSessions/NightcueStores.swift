@@ -20,9 +20,9 @@ public struct NightcueStores: Sendable {
     /// second at most. If that fails too, the store opens all the same and the next opening tries
     /// again.
     ///
-    /// - Parameter folder: A folder of its own, for nothing else.
     /// An ``erase(folder:)`` that was cut short is finished before the store is opened.
     ///
+    /// - Parameter folder: A folder of its own, for nothing else.
     /// - Throws: ``NightcueStoresError`` if the folder can't be made, if the store is damaged or
     ///   can't be read yet, or if an `erase` that was cut short can't be finished. A store that
     ///   Ryan didn't ask to erase is never deleted or replaced.
@@ -36,6 +36,10 @@ public struct NightcueStores: Sendable {
     /// Whether a clean-up after a `deleteAll()` was due when this opening began, also if it is done
     /// by now. The deletion may even have been cut short before it deleted anything: then what it
     /// was meant to delete is still there.
+    ///
+    /// It covers one `deleteAll()`, not several in a row: if the app is killed between two of them,
+    /// this stays false. To delete everything, use ``erase(folder:)``, which covers all kinds, or
+    /// keep a mark of your own until the last one is done.
     public var wasCleanUpDueAtOpening: Bool { file.wasCleanUpDue }
 
     /// Whether a clean-up after a `deleteAll()` is due now: deleted text may still be in a file.
@@ -49,6 +53,9 @@ public struct NightcueStores: Sendable {
     ///
     /// If it is cut short, the next opening finishes it before it opens the store. It does nothing
     /// if there is no store in the folder, and leaves files alone that aren't the store's.
+    ///
+    /// Never move or rename the folder while the store is open: it is recognised by its path, so an
+    /// open store would then look closed and could be erased.
     ///
     /// - Throws: ``NightcueStoresError``. With the step `stillOpen` nothing was changed: let go of
     ///   every ``NightcueStores`` of this folder, and of its stores, first. It waits half a second

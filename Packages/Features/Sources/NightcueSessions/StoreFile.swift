@@ -70,6 +70,8 @@ actor StoreFile {
                 try await file.cleanUp(until: .now + min(patience, .seconds(1)))
             }
         }
+        // Only to save space, so a failure is no reason to stay closed. The next opening tries again.
+        try? await file.forgetChanges()
         return file
     }
 
@@ -117,6 +119,18 @@ actor StoreFile {
                 context.autosaveEnabled = false
                 try work(context)
                 try context.save()
+            }
+        }
+    }
+
+    /// Deletes SwiftData's record of past changes. Nothing here reads it, and with a night saved once
+    /// a minute it would grow for as long as the app is used. This is not a clean-up: text of deleted
+    /// rows can still be in the files, so it leaves the mark alone.
+    private func forgetChanges() throws {
+        try Self.attempt(.write) {
+            try Self.writing.withLock {
+                try ModelContext(container).deleteHistory(
+                    HistoryDescriptor<DefaultHistoryTransaction>())
             }
         }
     }

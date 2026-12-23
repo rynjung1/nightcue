@@ -57,6 +57,15 @@ private final class Connection {
         try #require(code == SQLITE_OK, "\(statement): \(code)")
     }
 
+    /// The first number that a query returns.
+    func number(_ query: String) throws -> Int {
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try #require(sqlite3_prepare_v2(database, query, -1, &statement, nil) == SQLITE_OK)
+        try #require(sqlite3_step(statement) == SQLITE_ROW)
+        return Int(sqlite3_column_int64(statement, 0))
+    }
+
     deinit { sqlite3_close(database) }
 }
 
@@ -280,6 +289,86 @@ private final class Connection {
             for id in ids { try await store.save(subject("Last", id: id)) }
             #expect(try await store.all().count == ids.count)
             #expect(try await Set(other.all().map(\.id)) == Set(ids))
+        }
+    }
+
+    // MARK: Old changes
+
+    private func rememberedChanges(_ folder: URL) throws -> Int {
+        try Connection(folder).number("SELECT COUNT(*) FROM ACHANGE")
+    }
+
+    @Test func aHistoryThatCannotBeDeletedDoesNotKeepTheStoreClosed() async throws {
+        try await withFolder { folder in
+            let one = subject("One")
+            let score = SelfCheckScore(subjectID: one.id, date: .now, score: 0.5)
+            do {
+                let stores = try await NightcueStores(folder: folder)
+                try await stores.subjects.save(one)
+                try await stores.selfChecks.save(score)
+            }
+            let other = try Connection(folder)
+            for table in ["ACHANGE", "ATRANSACTION"] {
+                try other.run(
+                    "CREATE TRIGGER stop\(table) BEFORE DELETE ON \(table) "
+                        + "BEGIN SELECT abs(-9223372036854775808); END")
+            }
+            func expectAllKept(_ stores: NightcueStores) async throws {
+                #expect(!stores.wasCleanUpDueAtOpening)
+                #expect(await !stores.isCleanUpDue())
+                #expect(try await stores.subjects.all() == [one])
+                let scores = try await stores.selfChecks.scores(
+                    from: .distantPast, to: .distantFuture)
+                #expect(scores == [score])
+            }
+            do {
+                let stores = try await NightcueStores(folder: folder)
+                #expect(try rememberedChanges(folder) == 2, "The trigger didn't stop anything")
+                try await expectAllKept(stores)
+            }
+            try other.run("DROP TRIGGER stopACHANGE; DROP TRIGGER stopATRANSACTION")
+            let stores = try await NightcueStores(folder: folder)
+            #expect(try rememberedChanges(folder) == 0)
+            try await expectAllKept(stores)
+        }
+    }
+
+    @Test func forgettingChangesIsNoCleanUp() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            let reader: Connection
+            do {
+                let file = try await StoreFile.open(folder)
+                try await StoredSubjects(file: file).save(subject(mark.long))
+                reader = try Connection(folder)
+                try reader.run("BEGIN; SELECT * FROM sqlite_master")
+                try await file.noteCleanUpDue()
+                try await file.deleteRows(of: SubjectRecord.self)
+            }
+            // The reader stops the clean-up, but not the deleting of the history.
+            let stores = try await NightcueStores(folder: folder)
+            #expect(try rememberedChanges(folder) == 0)
+            #expect(stores.wasCleanUpDueAtOpening)
+            #expect(await stores.isCleanUpDue())
+            #expect(try !files(holding: [mark], in: folder).isEmpty)
+            try reader.run("COMMIT")
+        }
+    }
+
+    @Test func openingWhileAnotherOpeningSavesLosesNothing() async throws {
+        try await withFolder { folder in
+            let store = try await NightcueStores(folder: folder).subjects
+            let saved = (0..<100).map { subject("Name \($0)") }
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { for one in saved { try await store.save(one) } }
+                group.addTask {
+                    for _ in 0..<20 { _ = try await NightcueStores(folder: folder).subjects.all() }
+                }
+                try await group.waitForAll()
+            }
+            #expect(try await Set(store.all()) == Set(saved))
+            let again = try await NightcueStores(folder: folder).subjects
+            #expect(try await Set(again.all()) == Set(saved))
         }
     }
 
