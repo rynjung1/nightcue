@@ -1834,7 +1834,7 @@ bundles held their manifest; the changes to task 6's and task 7's scripts were n
    files, except `Fixtures/nights/*.json` and asset catalogues; packages from the internet in the project file.
 2. `scripts/hooks/pre-push` checks every commit that is about to be published, each one as committed, not the working folder. It
    refuses the push if one fails or can't be checked, and never prints a team ID.
-3. `scripts/ws.sh` switches the hook on (`core.hooksPath` = `scripts/hooks`), for the whole repo.
+3. `scripts/ws.sh` switches the hook on for the whole repo (changed in round 1, see the review).
 4. All Verify commands and acceptance scripts pass.
 
 **Tests.** `test_task17_privacy.py` (24 now) and one check in `test_task7_ci.py`. All passed with a trial fix on a scratch copy.
@@ -1885,6 +1885,25 @@ team ID in a commit or tag message; a missing commit; a missing check script. Ea
 - The names of branches and tags are not checked, nor are author names and addresses.
 
 **Not verified.** CI on this commit when this was written. Thread sanitizer not run: no Swift code changed.
+
+### Task 18: CHANGES REQUESTED at d4f19f0, round 1 (2026-12-23)
+- Verifier: all green, Shared compiled from nothing: 92; Features 8; app 2 and 1 skipped by design; scripts 15, 4, 9, 9, 24; lint and checks.
+- Reviewer: CHANGES NEEDED, one item. Paths: nothing outside the task's list.
+- Item 1 (criterion 3, main risk): the hook can be switched off without a word. Claude Code turns a relative `core.hooksPath` into a full
+  one when it makes a worktree (reviewer, read in version 2.1.274, not seen happening), and git looks for a relative one in the
+  worktree that pushes. **Criterion 3 is now:** `ws.sh` sets the full path of the main folder's `scripts/hooks`, also when it is
+  started from a worktree, and doesn't start if that hook is missing or not executable. So branches without the hook are checked too.
+  Rejected: only a check that the main folder has the hook, which leaves older branches unchecked.
+- Accepted: `NSUserActivity` is refused; ws1 can ask for a change if it needs it for Siri.
+
+### Audits of pull request 5, the rules (2026-12-23)
+- **838beb9:** 0 critical, 2 high, 6 medium, 7 low. High: a spike's project could publish the team ID; recorded nights had no safe place
+  on the phone. Both fixed in 929364b, with the rest, except the email address (Needs Ryan) and a preview of the pink noise.
+- **929364b:** 0 critical, 1 high, 4 medium, 5 low. High: spike S2 plays sound all night without the night's limits. Fixed in b690827,
+  with the rest. The Desktop of this Mac is not synced to iCloud (checked).
+- **To task 9:** a second start keeps the plan; a running study session is finished first; study sound is allowed again if Start
+  Night is left. **To task 19:** the rig asks for sounds of 60 s, which clashes with the 5 s limit on a cue.
+- **For a later change request, with CCR-10:** an error for a forbidden microphone, a preview of the pink noise.
 
 ### First audit: whole repo at 91aa12d (2026-12-23)
 0 critical, 6 high, 9 medium, 6 low. The modules are still empty, so nearly all are gaps in briefs, contracts and suites. The manager

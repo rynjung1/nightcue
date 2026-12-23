@@ -317,7 +317,7 @@ class BeforeEachPush(unittest.TestCase):
         self.git("init", "-q", "-b", "main")
         for key, value in {
             "user.name": "Test", "user.email": "test@example.invalid", "commit.gpgsign": "false",
-            "core.hooksPath": "scripts/hooks",
+            "core.hooksPath": str(self.root / "scripts/hooks"),
         }.items():  # fmt: skip
             self.git("config", key, value)
         self.git("remote", "add", "origin", remote)
@@ -369,6 +369,20 @@ class BeforeEachPush(unittest.TestCase):
         self.commit("App/Leak.swift", "import Network\n")
         self.commit("App/Leak.swift", "import Foundation\n")
         self.assertRefused("App/Leak.swift:1")
+
+    def test_a_branch_without_the_hook_is_checked_too(self):
+        self.git("checkout", "-q", "-b", "old")
+        self.git("rm", "-r", "-q", "--cached", "scripts")
+        self.git("commit", "-q", "-m", "before the hook")
+        other = self.root.parent / "other"
+        self.git("worktree", "add", "-q", "-b", "ws9", other)
+        self.assertFalse((other / "scripts").exists())
+        (other / "Leak.swift").write_text("import Network\n")
+        self.git("-C", other, "add", "Leak.swift")
+        self.git("-C", other, "commit", "-q", "-m", "leak")
+        result = self.git("-C", other, "push", "-q", "origin", "HEAD", ok=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Leak.swift:1", result.stderr)
 
     def test_a_forced_team_id_file_is_not_pushed_or_printed(self):
         self.commit("Config/Local.xcconfig", f"DEVELOPMENT_TEAM = {TEAM}\n")
