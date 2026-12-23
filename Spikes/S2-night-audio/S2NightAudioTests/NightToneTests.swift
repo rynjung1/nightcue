@@ -37,9 +37,12 @@ struct NightToneTests {
                 try #require(NoiseLevel(-160)), tone: level,
                 engine: try offlineEngine(sampleRate: 48_000, channels: 2))
             try player.start()
+            // The peaks of the noise alone. A tone below them can't be told from them.
+            let noise = levels(try renderSum(player, frames: 96_000), rate: 48_000).max() ?? 0
+            #expect(noise < -140)
             #expect((player.renderer as? NightRenderer)?.playTone() == true)
             let loudest = levels(try renderSum(player, frames: 96_000), rate: 48_000).max() ?? 0
-            #expect(loudest <= max(expected, -150) + 0.001)
+            #expect(loudest <= max(expected + 0.001, noise + 6))
             if expected > -100 { #expect(loudest > expected - 0.01) }
 
             // Whatever is asked for. Only a lower level is accepted.

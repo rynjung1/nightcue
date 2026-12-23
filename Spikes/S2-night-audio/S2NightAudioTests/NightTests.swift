@@ -174,10 +174,13 @@ struct NightTests {
         await expectSilenceForTheNight(after: .mediaServicesReset, cause: "media-reset")
     }
 
-    /// Except for one line in the file.
+    /// Except for one line in the file. Levels that were still waiting may be written with it.
     @Test func sameOutputNotificationChangesNothing() async {
         await night.start()
-        let before = night.text(controller.file)
+        func events() -> [Substring] {
+            night.text(controller.file).split(separator: "\n").filter { $0.hasPrefix("E,") }
+        }
+        let before = events()
         for _ in 0..<5 {
             phone.onChange?(
                 .route(phone.outputs, reason: "category", before: ["BluetoothA2DPOutput"]))
@@ -189,8 +192,9 @@ struct NightTests {
         #expect(phone.sessionActivations == 1)
         let line =
             "E,\(night.clock.now.timeIntervalSince1970),"
-            + "route reason=category before=BluetoothA2DPOutput after=BluetoothA2DPOutput\n"
-        #expect(night.text(controller.file) == before + String(repeating: line, count: 5))
+            + "route reason=category before=BluetoothA2DPOutput after=BluetoothA2DPOutput"
+        #expect(
+            events().map(String.init) == before.map(String.init) + Array(repeating: line, count: 5))
     }
 
     // MARK: Recording

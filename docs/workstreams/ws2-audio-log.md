@@ -349,6 +349,26 @@ Written down after the code, not before it as the procedure asks. My mistake.
 - *No levels.* A tone is left out if the last level is more than 1 s old. A tone that already sounds then still finishes its 2 s.
 - *Delay.* `PhoneReadings` holds what is read from the phone, so that a test can put its own delay into the real `AudioSystem`.
 
+#### Report for task 2b, part 1 of the runs (implementer, 2026-12-23)
+
+- Full S2 suite, first run: 73 tests, 2 failed, 1 skipped. Both failures were faults of the tests, and only the tests were changed.
+  `nightToneNeverPassesTheCheck` took the peaks of the noise for a tone at -160 dBFS; it now measures the noise alone first.
+  `sameOutputNotificationChangesNothing` compared the whole file, but a new event also writes out levels that were waiting; it now
+  compares the event lines.
+- Second run: 73 tests in 6 suites, 72 passed, 1 skipped (`filesHaveTheDefaultProtection`, task 3).
+- Run with the Mac's microphone and speaker on the simulator, 124 s, from a scratch copy with a driver in place of the taps: check answered
+  after 3 s at -70.9 dBFS, noise at -160, three tones 10 s apart at -70.9 (built-in speaker). 1238 levels, longest gap 0.1 s, so the tones
+  didn't disturb the recording. The file, the copy and the app are deleted, and the microphone permission is reset.
+- Lint and privacy check: clean.
+- Not run yet: the 21 planted faults (part 2).
+
+*Not covered:*
+- On the real system, volume and Mono Audio changes are made up by the tests; the simulator's own were never changed. Other apps' audio
+  comes from the fake only.
+- That a tone is at the ear what the check was: both levels end at the engine's output. The delay in the test is made up too.
+- Timers and tones with the phone locked, earbuds, an app killed in the night, and the screen itself: nobody has tapped through it.
+- A tone that already sounds when the levels stop finishes its 2 s (agreed with the manager).
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
