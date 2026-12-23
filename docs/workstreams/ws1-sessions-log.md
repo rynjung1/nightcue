@@ -205,6 +205,34 @@ first doesn't, trial 9 is answered: real intents can't live in a package this wa
   use the names. Rejected: only leaving out `AppIntentsPackage`, since the intent would still be in the binary.
 - *Simulator.* Install the old code (9365e2c), then both new versions, each on its own, and look at what Shortcuts on NC-ws1 has indexed.
 - *What could go wrong.* The simulator lists the actions of the old code too. Then it can't show the fault, and only the iPhone decides.
+**Report (implementer, 2026-12-23), code at e6adc0a.**
+- *Files.* In the spike: `App/Intents.swift`, `App/S1App.swift`, the project and a second scheme, `S1Kit/Package.swift`, the package's intent (moved to
+  `S1PackageIntent`), one import in `PlayerTests.swift`; and this log.
+- *Runs, on this code, one at a time.* Check script: 11 of 11 passed; the new device checks look right. S1Kit's tests on NC-ws1: 24 of 24 passed, now with
+  `-scheme S1Kit-Package`: with two libraries in the package, `-scheme S1Kit` has no test action any more and fails. Lint clean, `check-privacy.sh` exit 0, no warnings.
+  The other Verify commands: not run, nothing in `Packages/` or the app changed.
+- *Cause, on the simulator: our `AppIntentsPackage` declaration.* With it, iOS on NC-ws1 refused the metadata of the whole app, also of the intents in the
+  app itself (`aggregateMetadataIsEmpty` in the log of `linkd`). Each version was installed on its own; what the system and Shortcuts had indexed was then read:
+
+  | Version | Actions indexed |
+  | --- | --- |
+  | Old code, 9365e2c | none (2 of 2 installs) |
+  | Old shape plus `AppShortcutsProvider` | none (2 of 2); also none with ad hoc signing, and none in a Release build |
+  | The same app, only the file `extract.packagedata` removed | all three |
+  | Final `S1IntentAudio`, declaration dropped, intent still in the package | all three; also in a Release build |
+  | `S1IntentAudioNoPackage` | the two app intents |
+
+  So a missing `AppShortcutsProvider` was not the cause there, and an intent can live in a package without the declaration. Why iOS refuses it is not known.
+- *Change to the plan.* Neither version has the declaration now. The package's intent is still in the app's metadata and in its binary.
+- *Criterion 5.* The library of Shortcuts on NC-ws1 shows "S1 Spike" with S1 Start and S1 Stop for the final `S1IntentAudio`. For the old code it showed nothing of S1. The action
+  search inside an automation was not opened: only its index was read, and that it uses this index is an inference.
+- *Not verified.* The iPhone: the same symptom fits, but its log was not read. Whether an action runs when Shortcuts starts it, for either kind of intent. A signed
+  iPhone build. That the package's intent runs is trial 9.
+- *For ws0 and task 6.* `AppIntentsPackage` with a local, statically linked package had this effect here, Xcode 26.6 and the iOS of NC-ws1. A check of what is in the built metadata doesn't
+  show it: all three intents were there. A test for the real app has to look at what the system lists. Widgets and dynamic frameworks were not tried.
+- *Correction.* My first comparison of the final versions read entries left from the version before. The table's last two rows come from runs that started from an empty index,
+  except the Release build, which followed a version with nothing indexed.
+
 
 ## Decisions
 
