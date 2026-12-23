@@ -17,7 +17,14 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    and run all night: pink noise playing, mic tap producing 100 ms RMS levels to a file, a barely
    audible test tone (set with a hearing check that evening) every 10 s for 10 minutes at 1 a.m. Record: did it survive until morning, battery used
    while charging, any interruption, does the mic level show the tone (so `cuePlaying` gating is
-   needed). Report before task 2.
+   needed). Report before task 2. Part of the night runs in Low Power Mode.
+   **This spike plays sound next to a sleeping person, so it is held to the night's limits, and shows Ryan that they work before the first
+   night:** noise at most -30 dBFS; the check starts at -80, rises by at most 5 dB per second and stops at -20; the tone is never above
+   that evening's check, and lasts at most 5 s. Any change of output, and any interruption, stops the tone and the noise at once
+   for the rest of the night; recording goes on. It never starts sound by itself after a restart. Ryan doesn't touch the volume after
+   the check. A larger volume than at the check, if the app can see it, stops the tone too.
+   Signing: the spike's project includes the ignored `Config/Local.xcconfig`, as `Config/Base.xcconfig` does. A new worktree doesn't
+   have that file: ask Ryan to copy it. Push the project only once the privacy check is in main (CLAUDE.md rule 10).
 2. **Signature sounds:** 8 original, distinct, soft loops (2–4 s) plus one control sound, generated
    in code or bundled; no copyrighted audio. Each gets a SignatureID. Publish the list of
    subject IDs and the control ID: the app shell passes them to ws4's planner and ws5's screens.
@@ -41,7 +48,34 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    only to choose how fast the hearing check rises, within CCR-7's limit. Never its starting level, and never the
    ceiling.
 
+## Safety rules from the first audit (2026-12-23)
+- **Recorded nights:** on the phone, the file of levels lies in a folder with `isExcludedFromBackup` set. In the morning, copy it by
+  cable to `Spikes/S2-night-audio/recordings/` on the Mac, which git ignores, and delete it from the phone. Never by AirDrop or iCloud.
+  On 2026-12-23 this Mac's Desktop was not synced to iCloud. Check again before the first recorded night: iCloud ignores .gitignore.
+- **Microphone:** `beginNight` throws, and starts nothing, unless `recordPermission` is granted. Without permission iOS delivers
+  silence, not an error.
+- **Unplugged while studying:** when earbuds are unplugged or drop, the study loop stops. It never goes on from the phone's speaker.
+- **Other sound during the check and the night:** the check doesn't start while another app plays, and is cancelled if one starts. Music
+  would hide the signature, so Ryan would tap too late and the ceiling would be too high. The researcher confirms how to tell.
+- **Study sound:** `StudySoundPlayer.start` throws and plays nothing while a hearing check or a night is running, and starting a check
+  or a night stops the study loop.
+- **One cue ends by itself:** each `play` sounds the signature once, for at most 5 s. It never loops; only the study sound does.
+  The engine suite now asks for sounds of 60 s or loops: ws0 changes that (task 19) before your engine task.
+- **After an interruption:** the microphone starts again and levels arrive. The noise stays off (invariant 8). If the restart fails, try
+  again; no levels arrive meanwhile, so Sensing reports a lost signal. iOS may never report the end: also try when other signs show
+  that the audio is free. Report `.interruptionEnded` only once the audio session is active and the microphone runs again. Handle `AVAudioEngineConfigurationChange` too.
+- **Pink noise** is never louder than -30 dBFS, whatever `beginNight` is given.
+- **The volume buttons** change every sound after the ceiling. Spike S2 also measures this, before the engine is built: does
+  `outputVolume` report a change on a locked phone, on the speaker and on earbuds, by event and by asking each second? Reports say it
+  may not. The result goes to ws0 for a change request (CCR-10). No real night with cues before that is settled; S2 itself is
+  the one exception, within its limits above.
+- **Short device test, with S2:** microphone never asked, denied, and revoked while running; a declined call, an answered call and an
+  alarm on a locked phone, and whether the audio can start again from the background.
+
 ## Acceptance criteria
+- Each safety rule above has a test, or a device check with what was seen.
+- Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying
+  who handles it.
 - Pass the NightAudioEngine, StudySoundPlayer, HearingCheck conformance suites.
 - A test of your own for CCR-7's 50 ms limit on fades and ramps, on rendered audio: the suites can't measure it.
 - A test of your own: a hearing check that nobody answers and that ends by itself doesn't count as completed, so

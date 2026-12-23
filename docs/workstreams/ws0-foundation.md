@@ -50,7 +50,14 @@ Simulator: `NC-ws0`
    (researcher: confirm the current App Intents dependency-injection API).
 4. Host ws1's widget and Control Center control in the extension.
 5. Process Contract Change Requests; review and merge workstream PRs; keep main green.
-6. `docs/DEVICE-RUNBOOK.md`: how Ryan runs a real night and what to check in the morning.
+6. Promises the other briefs rely on: the microphone permission is checked before the hearing check; the study sound is stopped before
+   the check and refused until the night has ended, or Start Night is left without a night; a running study session is finished before the
+   night is planned; the study day runs from 04:00 to 04:00 local time; a second start on one evening
+   keeps that night's plan, with the new ceiling and the cue time that is left, and continues its record, without the earlier
+   `.userEnded`; the summary is saved at the start and through the night; a full phone never makes
+   a night unsafe; one action deletes all data; the setting that shows subject names has one place in the App Group, and is off if missing.
+   Each night edge case in `.claude/agents/auditor.md` has a test in the coordinator, or a line in the log saying who handles it.
+7. `docs/DEVICE-RUNBOOK.md`: how Ryan runs a real night and what to check in the morning.
 
 ## Out of scope
 Feature logic of other modules. Any backend. App Store submission.

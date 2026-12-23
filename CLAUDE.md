@@ -44,6 +44,14 @@ Tools/replay/                 replay CLI for logged nights          (owner: ws4)
 8. Never commit secrets, audio recordings, or health data. Test fixtures are synthetic.
 9. Claims about Apple API behaviour need a source or a device test (use the researcher
    subagent). Don't settle them from memory.
+10. Nothing leaves the phone. In Swift outside tests: no networking or http(s) URLs, no iCloud or CloudKit,
+    no recording audio to files. No subject names, scores or sleep data in logs, `print` or crash text. Stores keep
+    the default file protection, so they can be written while the phone is locked. No Team ID in any file: every
+    project, spikes too, takes it only from the ignored `Config/Local.xcconfig`. Never pick a team in Xcode's Signing
+    tab, which writes it into the project file. `scripts/check-privacy.sh` checks this, in CI and before each push. Until
+    it is in main (pull request 4), check by hand, and don't push a project made for a spike.
+11. Nothing that can be seen or heard on a locked phone names a subject by default: widgets, Live Activities, controls,
+    notifications, Now Playing, and App Intent dialogs, results and suggestions (Siri, Spotlight).
 
 ## Verify (WS0 makes these exact; run in this order)
 ```
@@ -57,6 +65,18 @@ open the app ("Busy", "Application failed preflight checks").
 
 Each workstream uses its own simulator (named in its brief) so parallel test runs
 don't collide.
+
+## Audit gate
+The manager runs the `auditor` subagent, fresh each time, giving it only the commit or range and the brief paths:
+- after each accepted task that touches data, audio, permissions, storage or the night flow;
+- before every PR to main is merged, on its final commit;
+- after every workstream merge, on main as merged.
+
+Not for small tooling fixes. Every finding is fixed or logged, with a reason and an owner, before the next task
+or the merge. Critical and high findings are fixed, not only logged. The one exception is a finding that needs a device
+test or a contract change first: the log then names its owner and what may not happen until it is settled. A commit that
+only logs findings needs no new audit. The night edge cases it covers are listed in
+`.claude/agents/auditor.md`: use that list when writing criteria and tests.
 
 ## Commits and branches
 - Commit message: `<ws-id>: <what changed>`.

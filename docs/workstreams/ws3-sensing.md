@@ -20,6 +20,8 @@ Simulator: `NC-ws3`
    with pink noise playing, plus Health sleep stages from Ryan's tracker if he wears one. Can
    rustling/turning over be separated from steady noise? Output: a recommended stirring threshold,
    and synthetic level-only JSON fixtures in `Fixtures/nights/` for ws4's replay simulator.
+   On the phone, recorded levels lie in a folder with `isExcludedFromBackup` set. Copy them by cable to `Fixtures/private/`, then
+   delete them from the phone. A recorder of your own is signed like ws2's spike (see its brief).
    The repo is public: real-night data, including level-only recordings, stays in
    `Fixtures/private/`. Log conclusions only, not the recorded data.
 2. **StirringDetector** (pure): from MicLevelSample stream, flags stirring when level rises above a
@@ -32,14 +34,19 @@ Simulator: `NC-ws3`
    Take every time from the samples (`sample.time`), never from the clock: estimates are stamped and paced by the
    samples, so a logged night can be replayed at once and the conformance suite, which sends 45 minutes at once, works.
    A stall is the exception: noticing that samples stopped needs a timer.
+   Digital silence counts as a stall: after 10 s of samples at -160 dBFS, `signalOK = false`. A real room is never that quiet; a
+   muted or forbidden microphone is.
 5. **Optional, do last: HealthKitSleepHistory: SleepHistoryProvider.** Ryan has no sleep tracker, so this only matters if he adds one later (for example an under-mattress sensor that syncs to Health). Reads sleep analysis samples (core, deep, REM,
    awake) for a time range; handles no tracker, denied permission, and overlapping sources.
 6. **Optional, personal build only:** a watch heart-rate/motion source. Not for the first milestone.
 
 ## Acceptance criteria
+- Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying
+  who handles it.
 - Pure detectors have table-driven tests with synthetic level streams, including a cue overlap,
   a 15 s stall, and a phone unlock mid-night.
-- `signalOK` goes false within one estimate of a 10 s stall.
+- `signalOK` goes false within one estimate of a 10 s stall, and of 10 s of samples at -160 dBFS. Neither ever counts as calm
+  sleep for onset or `pDeep`.
 - If built, the HealthKit reader passes the SleepHistoryProvider conformance suite with a fake store and returns
   an empty array, not an error, when no stages exist.
 
