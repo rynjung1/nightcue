@@ -7,6 +7,12 @@ enum Mode: String, Sendable, CaseIterable {
     case activation = "activation only"
     case silence = "activation with silence"
     case sound = "with the sound"
+    case lowerA = "lower, way A"
+    case lowerB = "lower, way B"
+
+    var hasSound: Bool { self != .activation && self != .silence }
+    /// One pass a minute, with other apps lowered during it, instead of a loop.
+    var lowers: Bool { self == .lowerA || self == .lowerB }
 }
 
 /// Starts and ends one run at a time, and records what the phone says meanwhile.
@@ -28,6 +34,11 @@ final class Probe: Sendable {
     static let restartDelay = 0.3
     /// How long the muted engine runs on after a change of outputs, so that its own notice is recorded.
     static let linger = 1.0
+    /// From the start of one pass to the start of the next, and how long one may be, in seconds.
+    static let passInterval = 60.0
+    static let longestPass = 12.0
+    /// How long the same headphones may be missing after way B switched the session.
+    static let returnTime = 2.0
 
     #if DEBUG
     static let build = "Debug"
@@ -36,6 +47,17 @@ final class Probe: Sendable {
     #endif
 
     struct Ended: Error {}
+    /// The session was activated, but the engine didn't start.
+    private struct NoEngine: Error {}
+
+    private enum Phase {
+        /// The music is as loud as ever.
+        case quiet
+        /// It is lowered, and the pass comes next.
+        case lowered
+        /// Until the time by which the pass must be over.
+        case passing(Double)
+    }
 
     private struct Run {
         let id: Int
@@ -43,12 +65,15 @@ final class Probe: Sendable {
         let level: DBFS
         let start: Double
         let voice: Voice
+        /// What the session granted.
+        var rate: Double?
         /// Made for the sample rate of the present engine. Nil until it is ready.
-        var renderer: SoundRenderer?
+        var sound: Sound?
         /// The number of the present engine: how many have halted or failed while the run was silent.
         var engine = 0
         /// Whether that engine was started and hasn't halted. Before that a halt is an older engine's.
         var hasEngine = false
+        var engineSince = 0.0
         /// When the next engine is due.
         var restartsAt: Double?
         /// The headphones that are there now, and since when.
@@ -60,6 +85,15 @@ final class Probe: Sendable {
         /// When the muted engine is halted, if not at once.
         var lingersUntil: Double?
         var samplesTaken = 0
+
+        // Only for the ways that lower the music.
+        var phase = Phase.quiet
+        var nextPass = 0.0
+        var passes = 0
+        var passStart: Double?
+        var passEnd: Double?
+        /// While way B has switched the session and the headphones may be missing: until when.
+        var returnsBy: Double?
 
         /// Returns whether these headphones are new.
         mutating func see(_ outputs: Outputs, at time: Double) -> Bool {
@@ -78,11 +112,14 @@ final class Probe: Sendable {
         var count = 0
         /// Grows with every notice about outputs.
         var changes = 0
+        /// Whether the session was activated and not yet deactivated.
+        var isActive = false
     }
 
     private let hardware: any AudioHardware
+    private let session: any MusicSession
     private let now: @Sendable () -> Double
-    private let makeSound: @Sendable (Double, DBFS) throws -> SoundRenderer
+    private let makeSound: @Sendable (Double, DBFS) throws -> Sound
     /// The buffer and the sample rate that iOS granted.
     private let grants: @Sendable () -> String
     /// Seconds since the start, and what happened. Must return soon.
@@ -94,13 +131,15 @@ final class Probe: Sendable {
 
     /// Touches no audio.
     init(
-        hardware: any AudioHardware, now: @escaping @Sendable () -> Double,
+        hardware: any AudioHardware, session: any MusicSession,
+        now: @escaping @Sendable () -> Double,
         ticks: Bool = true,
-        makeSound: @escaping @Sendable (Double, DBFS) throws -> SoundRenderer = Probe.signature,
+        makeSound: @escaping @Sendable (Double, DBFS) throws -> Sound = Probe.signature,
         grants: @escaping @Sendable () -> String = { "" },
         record: @escaping @Sendable (Double, String) -> Void
     ) {
         self.hardware = hardware
+        self.session = session
         self.now = now
         self.ticks = ticks
         self.makeSound = makeSound
@@ -110,13 +149,16 @@ final class Probe: Sendable {
     }
 
     /// Always the same one.
-    static func signature(sampleRate: Double, level: DBFS) throws -> SoundRenderer {
+    static func signature(sampleRate: Double, level: DBFS) throws -> Sound {
         let samples = SignatureCatalog.subjects.first.flatMap {
             SignatureCatalog.samples(for: $0, sampleRate: sampleRate)
         }
         guard let samples else { throw Ended() }
-        return try SoundRenderer(
+        // One that doesn't loop would end after 5 s.
+        let renderer = try SoundRenderer(
             samples: samples, sampleRate: sampleRate, level: level, loops: true)
+        return Sound(
+            renderer: renderer, frames: min(samples.count, Int(longestPass * sampleRate)))
     }
 
     // MARK: From outside
@@ -132,18 +174,23 @@ final class Probe: Sendable {
                 id: state.count, mode: mode, level: level, start: time, voice: voice)
             return state.count
         }
-        let loudness = mode == .sound ? ", \(Int(level.value)) dBFS" : ""
+        let loudness = mode.hasSound ? ", \(Int(level.value)) dBFS" : ""
         record(0, "START \(mode.rawValue)\(loudness), from \(origin), \(Self.build) build")
-        let rate = try await onQueue {
+        let rate: Double? = try await onQueue {
             // First, so that a run that is over by now has its samples too.
             if self.ticks { self.tickLater(id) }
-            do { return try self.begin(id, mode, voice) } catch {
-                // The first one isn't tried again.
+            // What an earlier run left, with the music low perhaps.
+            self.switchOff()
+            do { return try self.begin(id, mode, voice) } catch is NoEngine {
+                self.handleHalt(id, "first engine failed", engine: 0)
+                return nil
+            } catch {
+                // A refused activation is an answer, and isn't tried again.
                 self.end(id, "didn't start")
                 throw error
             }
         }
-        guard mode == .sound else { return }
+        guard mode.hasSound, let rate else { return }
         try prepare(id, engine: 0, rate: rate, level: level)
         await settle()
     }
@@ -152,10 +199,10 @@ final class Probe: Sendable {
     /// while, and the silence plays meanwhile.
     private func prepare(_ id: Int, engine: Int, rate: Double, level: DBFS) throws {
         do {
-            let renderer = try makeSound(rate, level)
+            let sound = try makeSound(rate, level)
             state.withLock {
                 // A newer engine may have another rate.
-                if $0.run?.id == id, $0.run?.engine == engine { $0.run?.renderer = renderer }
+                if $0.run?.id == id, $0.run?.engine == engine { $0.run?.sound = sound }
             }
         } catch {
             // For an engine that has halted meanwhile it doesn't matter.
@@ -192,22 +239,30 @@ final class Probe: Sendable {
         guard isGoingOn(id) else { throw Ended() }
         note("before activation: \(Self.types(hardware.outputs()))")
         let rate: Double
+        state.withLock { $0.isActive = true }
         do { rate = try hardware.activate(.study) } catch {
             note("activation failed, code \((error as NSError).code)")
             throw error
         }
+        state.withLock { if $0.run?.id == id { $0.run?.rate = rate } }
         note("after activation: \(Self.types(hardware.outputs()))\(grants())")
         guard isGoingOn(id) else { throw Ended() }
         guard mode != .activation else { return rate }
-        // From before the start, because it may halt during that.
-        state.withLock { if $0.run?.id == id { $0.run?.hasEngine = true } }
-        do { try hardware.play { voice.render(into: $0) } } catch {
+        do { try startEngine(id, voice) } catch {
             note("engine failed, code \((error as NSError).code)")
-            throw error
+            throw NoEngine()
         }
         note("engine started")
         guard isGoingOn(id) else { throw Ended() }
         return rate
+    }
+
+    private func startEngine(_ id: Int, _ voice: Voice) throws {
+        // On record from before the start, because it may halt during that.
+        state.withLock { if $0.run?.id == id { $0.run?.hasEngine = true } }
+        try hardware.play { voice.render(into: $0) }
+        let time = now()
+        state.withLock { if $0.run?.id == id { $0.run?.engineSince = time } }
     }
 
     /// In place of an engine that halted or failed while the run was silent. The voice stays closed until
@@ -218,7 +273,7 @@ final class Probe: Sendable {
         do { rate = try begin(run.id, run.mode, run.voice) } catch {
             return handleHalt(run.id, "engine \(run.engine) failed", engine: run.engine)
         }
-        guard run.mode == .sound else { return }
+        guard run.mode.hasSound else { return }
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             try? prepare(run.id, engine: run.engine, rate: rate, level: run.level)
         }
@@ -237,11 +292,17 @@ final class Probe: Sendable {
             guard let run = state.run, !run.isOver, run.outputs == nil, state.changes == changes
             else { return (nil, false) }
             let isNew = state.run?.see(outputs, at: time) == true
-            guard let seen = state.run?.seen, time - seen.since >= Self.steady,
-                time - run.start < Self.patience, let renderer = run.renderer
+            guard let seen = state.run?.seen,
+                time - max(seen.since, run.engineSince) >= Self.steady,
+                time - run.start < Self.patience, let sound = run.sound
             else { return (nil, isNew) }
             state.run?.outputs = outputs
-            run.voice.open(renderer)
+            // Otherwise the first pass comes with the next tick.
+            if run.mode.lowers {
+                state.run?.nextPass = time
+            } else {
+                run.voice.open(sound, once: false)
+            }
             return (run.id, isNew)
         }
         if isNew { note("headphones there, \(Self.types(outputs))") }
@@ -251,7 +312,8 @@ final class Probe: Sendable {
             end(id, "outputs changed", lingers: true)
             return
         }
-        note("sound on, \(Self.types(outputs))")
+        let isLowering = state.withLock { $0.run?.mode.lowers == true }
+        note("\(isLowering ? "headphones steady" : "sound on"), \(Self.types(outputs))")
     }
 
     private func tickLater(_ id: Int) {
@@ -267,6 +329,8 @@ final class Probe: Sendable {
         }
     }
 
+    /// On the queue, unless a test calls it while nothing else goes on.
+    ///
     /// Takes the samples that are due, looks after the headphones, and ends what has lasted long enough.
     func tick() {
         let time = now()
@@ -288,15 +352,20 @@ final class Probe: Sendable {
         }
         if elapsed >= Self.longest {
             end(run.id, "10 minutes")
+        } else if run.outputs != nil, run.mode.lowers {
+            continuePasses(run, outputs)
         } else if let own = run.outputs {
             if own != outputs { end(run.id, "outputs changed", lingers: true) }
         } else if elapsed >= Self.patience {
-            end(run.id, run.mode == .sound ? "no headphones" : "done")
+            end(run.id, run.mode.hasSound ? "no headphones" : "done")
         } else {
             if let due = run.restartsAt, time >= due { restart(run) }
             openIfAllowed()
         }
     }
+
+    /// As the timer does it, for tests.
+    func tickOnQueue() async { try? await onQueue { self.tick() } }
 
     /// Only for the present run: a newer one has halted this one already.
     private func finish(_ id: Int) {
@@ -310,9 +379,149 @@ final class Probe: Sendable {
             note(run.voice.isSilent ? "faded, \(time) ms" : "no fade within \(time) ms")
         }
         state.withLock { if $0.run?.id == id { $0.run?.lingersUntil = nil } }
-        hardware.halt()
-        hardware.deactivate()
+        switchOff()
         note("halted and deactivated")
+    }
+
+    // MARK: Passes with the music lowered
+
+    /// Called with every tick once the headphones are steady.
+    private func continuePasses(_ run: Run, _ outputs: Outputs) {
+        let time = now()
+        if let end = run.returnsBy, time >= end {
+            // From here on a notice about outputs counts again.
+            state.withLock { if $0.run?.id == run.id { $0.run?.returnsBy = nil } }
+        }
+        if run.outputs != outputs {
+            if time >= run.returnsBy ?? 0 { end(run.id, "outputs changed", lingers: true) }
+            return
+        }
+        switch run.phase {
+        case .quiet:
+            guard time >= run.nextPass, run.sound != nil else { return }
+            // Before the change: from here on the music may be low.
+            setPhase(.lowered, run.id)
+            guard change(run, ducks: true) else { return }
+            openPass(run.id)
+        case .lowered: openPass(run.id)
+        case .passing(let deadline):
+            if run.voice.isSilent {
+                finishPass(run, at: time)
+            } else if time >= deadline {
+                end(run.id, "the pass didn't end")
+            }
+        }
+    }
+
+    private func setPhase(_ phase: Phase, _ id: Int) {
+        state.withLock { if $0.run?.id == id { $0.run?.phase = phase } }
+    }
+
+    /// Opens the voice for one pass, if the sound still goes to the same headphones. Otherwise a later tick
+    /// tries again or ends the run.
+    private func openPass(_ id: Int) {
+        let changes = state.withLock { $0.changes }
+        let outputs = hardware.outputs()
+        let time = now()
+        let opened: Run? = state.withLock { state in
+            guard let run = state.run, run.id == id, !run.isOver, run.outputs == outputs,
+                state.changes == changes, let sound = run.sound
+            else { return nil }
+            state.run?.returnsBy = nil
+            state.run?.sound = nil
+            state.run?.passes += 1
+            state.run?.passStart = time
+            state.run?.nextPass = time + Self.passInterval
+            state.run?.phase = .passing(time + Self.longestPass + 1)
+            run.voice.open(sound, once: true)
+            return run
+        }
+        guard let opened else { return }
+        // iOS moves the sound before it says so.
+        guard hardware.outputs() == outputs else {
+            end(id, "outputs changed", lingers: true)
+            return
+        }
+        var text = "PASS \(opened.passes + 1), \(Self.types(outputs))"
+        if let start = opened.passStart, let end = opened.passEnd {
+            text +=
+                ", \(Self.seconds(time - start)) after the last began, gap \(Self.seconds(time - end))"
+        }
+        note(text)
+    }
+
+    private func finishPass(_ run: Run, at time: Double) {
+        state.withLock { if $0.run?.id == run.id { $0.run?.passEnd = time } }
+        note("pass over")
+        guard change(run, ducks: false) else { return }
+        setPhase(.quiet, run.id)
+        guard let rate = state.withLock({ $0.run?.rate }) else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            try? prepare(run.id, engine: run.engine, rate: rate, level: run.level)
+        }
+    }
+
+    /// Lowers the music or gives it back, in the way of this run. If that fails the run ends, which
+    /// deactivates the session. Returns whether the run goes on.
+    private func change(_ run: Run, ducks: Bool) -> Bool {
+        let option = ducks ? "duckOthers on" : "duckOthers off"
+        do {
+            if run.mode == .lowerA {
+                try timed(option) { try session.setDucking(ducks) }
+            } else {
+                let time = now()
+                state.withLock {
+                    guard $0.run?.id == run.id else { return }
+                    // The switch itself may take the headphones away for a moment.
+                    $0.run?.returnsBy = time + Self.returnTime
+                    $0.run?.hasEngine = false
+                }
+                hardware.halt()
+                // If this fails, the activation shows what it means.
+                try? timed("deactivation") { try session.setActive(false) }
+                guard isGoingOn(run.id) else { throw Ended() }
+                try timed(option) { try session.setDucking(ducks) }
+                try timed("activation") { try session.setActive(true) }
+                guard isGoingOn(run.id) else { throw Ended() }
+                try timed("engine") { try startEngine(run.id, run.voice) }
+            }
+        } catch {
+            end(run.id, ducks ? "the music can't be lowered" : "the music can't be given back")
+            return false
+        }
+        return isGoingOn(run.id)
+    }
+
+    private func timed(_ what: String, _ work: () throws -> Void) throws {
+        let start = ContinuousClock.now
+        let result = Result { try work() }
+        let time = Int((ContinuousClock.now - start) / .milliseconds(1))
+        switch result {
+        case .success: note("\(what): done, \(time) ms")
+        case .failure(let error):
+            note("\(what): FAILED, code \((error as NSError).code), \(time) ms")
+            throw error
+        }
+    }
+
+    /// Halts and deactivates, which also gives the music back. Does nothing if nothing was activated.
+    private func switchOff() {
+        hardware.halt()
+        let wasActive = state.withLock { state in
+            defer { state.isActive = false }
+            return state.isActive
+        }
+        guard wasActive else { return }
+        do { try timed("deactivation") { try session.setActive(false) } } catch {
+            // The music must not stay low.
+            try? timed("duckOthers off") { try session.setDucking(false) }
+            try? timed("deactivation again") { try session.setActive(false) }
+        }
+        hardware.deactivate()
+    }
+
+    private static func seconds(_ time: Double) -> String {
+        String(format: "%.1f s", locale: Locale(identifier: "en_US_POSIX"), time)
     }
 
     // MARK: Silence, on any thread
@@ -338,6 +547,8 @@ final class Probe: Sendable {
             if fades { run.voice.fadeOut() } else { run.voice.mute() }
             state.run?.isOver = true
             state.run?.fades = fades && run.outputs != nil
+            // Without an engine there is nothing to wait for, and nothing keeps the app awake.
+            let lingers = lingers && run.hasEngine
             state.run?.lingersUntil = lingers ? time + Self.linger : nil
             return (true, !lingers)
         }
@@ -362,19 +573,15 @@ final class Probe: Sendable {
             state.run?.engine += 1
             state.run?.restartsAt = time + Self.restartDelay
             // It may have the wrong rate now. Without it nothing can open the voice.
-            state.run?.renderer = nil
+            state.run?.sound = nil
             return .engine(run.engine + 1)
         }
         switch next {
         case .none: return
-        case .end: end(id, what, lingers: isOver(id))
+        case .end: end(id, what)
         case .engine(let number):
             note("\(what) while silent, new engine \(number) of \(Self.restarts)")
         }
-    }
-
-    private func isOver(_ id: Int) -> Bool {
-        state.withLock { $0.run?.id == id && $0.run?.isOver == true }
     }
 
     /// On the thread of the notice. The sound is silent before this returns.
@@ -391,6 +598,8 @@ final class Probe: Sendable {
             let (own, isNew) = state.withLock { state -> (Outputs?, Bool) in
                 state.changes += 1
                 guard let run = state.run else { return (nil, false) }
+                // Way B's own switch. The voice is closed, and opens only in the same headphones.
+                if run.returnsBy != nil { return (outputs, false) }
                 if run.isOver || run.outputs != nil { return (run.outputs, false) }
                 return (nil, state.run?.see(outputs, at: time) == true)
             }

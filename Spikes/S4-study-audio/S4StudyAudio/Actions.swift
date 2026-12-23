@@ -33,6 +33,26 @@ struct SoundAction: AudioPlaybackIntent {
     }
 }
 
+struct LowerAAction: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "S4: lower, way A"
+    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+    func perform() async throws -> some IntentResult {
+        try await S4.start(.lowerA, from: "Shortcuts")
+        return .result()
+    }
+}
+
+struct LowerBAction: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "S4: lower, way B"
+    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+    func perform() async throws -> some IntentResult {
+        try await S4.start(.lowerB, from: "Shortcuts")
+        return .result()
+    }
+}
+
 struct StopAction: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "S4: stop"
     static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed

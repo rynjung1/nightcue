@@ -21,7 +21,7 @@ struct S4StudyAudioApp: App {
         file: .applicationSupportDirectory.appending(path: "S4/record.txt"))
 
     static let probe = Probe(
-        hardware: PhoneAudio(), now: clock(),
+        hardware: PhoneAudio(), session: PhoneSession(), now: clock(),
         grants: {
             let session = AVAudioSession.sharedInstance()
             let buffer = (session.ioBufferDuration * 1000).formatted(

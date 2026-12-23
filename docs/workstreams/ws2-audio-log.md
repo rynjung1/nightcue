@@ -734,6 +734,35 @@ a night with S2.
 **`isPlaying` may count as "it is heard" only if** A4 and B1 to B3 never give true without sound in the AirPods. Otherwise the case is named in the
 log and in the contract text, through ws0, and ws1 goes on treating it as unproven.
 
+#### Report for task 7c3 (implementer, 2026-12-23)
+**How it works**
+- S4 changes the session through a small interface of its own (`MusicSession.swift`). `PhoneAudio` is unchanged and only starts and halts the engines
+  in between: its `activate` would always remove `.duckOthers`, and its `deactivate` hides errors.
+- The first pass comes once the headphones are steady, the next ones 60 s after the start of the last. The app's timer looks every 0.1 s, so the
+  music comes back up to 0.1 s after the pass, and the measured gap is that exact too.
+- *Way B* may lose the headphones for up to 2 s after each switch without ending the run. The voice is closed meanwhile and opens only in the same
+  headphones. During a pass a loss counts at once, as before.
+- A failed change ends the run, in both ways. Only way B's deactivation may fail: the row says so, and the activation after it decides.
+- Every end deactivates. If that fails: option off, and a second try. A new start also deactivates first, if the run before was still active.
+- A pass that isn't over 13 s after its start ends the run, so that the music can't stay low.
+- After a change of outputs the music may stay low for the extra second of 7c2.
+- *Criterion 6:* a, b and c as asked. The extra second is left out if no engine runs.
+
+**Checked**
+- On NC-ws2: 51 tests, all passed in three separate runs, no warnings. The Release build succeeds without warnings and lists six actions, none of
+  which opens the app. The app was opened once: all buttons fit. Nothing was started in it.
+- Two of the tests use the real session and `PhoneAudio`, with digital silence: the option goes on and off on the active session, and in way B an
+  engine starts and asks for sound after each switch.
+- 18 planted faults on the Mac, all caught. Lint, privacy and import checks: clean. NC-ws2 is off, build output deleted.
+
+**Not run:** Shortcuts, a run started in the app by hand, anything audible, anything on the iPhone.
+
+**For the measuring**
+- *Way A may give the music back late or not at all:* Apple's header says that other audio stays lowered for as long as the session is active, and that
+  the session must be deactivated to restore it (AVAudioSessionTypes.h, DuckOthers). E2 shows it. A stop always deactivates.
+- *Way B on a locked phone:* for a moment there is neither an engine nor an active session. The app asks for no extra background time then, so that
+  E2 shows what iOS does. Only the first 17 s after a start are covered. So count passes from the second on.
+
 #### Report for task 7c2 (implementer, 2026-12-23)
 1. *A halt in the silent wait* brings a new activation and a new engine, up to 5 times within the 15 s, also in the mode "with silence". The sound
    for the old rate is dropped at the halt, so nothing can be let through until the new one is ready. A call in the middle of it ends the run.
