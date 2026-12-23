@@ -21,8 +21,9 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 8a | Hearing check gets a top level and ends by itself (CCR-9) | accepted at 543419e (round 1) |
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | done: merged as 7586da9, tagged `v0-contracts` |
 | 17 | Privacy check in CI, and a privacy manifest in the app and the widget extension | accepted at de5a467 (round 2) |
-| 18 | Privacy check, second part: what the first audit found missing, and a check before each push | round 2, in review |
-| 19 | Conformance suites: noise level, microphone after an interruption, a night without subjects, a silent microphone | next, before ws2, ws3 or ws4 has a module accepted |
+| 18 | Privacy check, second part: what the first audit found missing, and a check before each push | accepted at 41fcb17 (round 2) |
+| 19 | Conformance suites: noise level, noise off and microphone back after an interruption (the fake too), a night without subjects, a silent microphone, sounds of 5 s | next, before ws2, ws3 or ws4 has a module accepted |
+| 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | proposed |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -1907,6 +1908,33 @@ one-off pushes were all refused again. CI on this commit had not run when this w
   started from a worktree, and doesn't start if that hook is missing or not executable. So branches without the hook are checked too.
   Rejected: only a check that the main folder has the hook, which leaves older branches unchecked.
 - Accepted: `NSUserActivity` is refused; ws1 can ask for a change if it needs it for Siri.
+
+### Task 18: ACCEPTED at 41fcb17, round 2 (2026-12-23)
+- Checked at 371c18d, which adds only documents. Verifier: all green, Shared compiled from nothing: 92; Features 8; app 2 and 1 skipped
+  by design; scripts 15, 4, 9, 11, 25; lint and all checks.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- To a later small task (20): a test that a check which fails to run refuses the push; a push of a bare file or folder object; the
+  40 zeros of a deletion; `_printChanges` and `.print()`.
+- After the merge: update the main folder, start a workstream with `ws.sh`, then look once at `git config core.hooksPath`.
+
+### Audit of pull request 4 (2026-12-23)
+371c18d: 0 critical, 0 high, 3 medium, 9 low. All stay open for the merge and are owned by ws0. The briefs are repaired in the next small
+pull request, before ws1 or ws3 builds what they describe: both start with a spike.
+
+| # | Severity | Finding | Next |
+| --- | --- | --- | --- |
+| 1 | medium | Using the phone after falling asleep doesn't stop cues | ws3's brief: an unlock counts as stirring for as long as the phone is unlocked |
+| 2 | medium | ws0 can't know which study sessions run, are unconfirmed or too short | ws1's brief: one public function that settles the day's sessions |
+| 3 | medium | Studying on paper ends 2 minutes after the phone locks | ws1's brief: the lock rule is only for study in an app |
+| 4 | low | The check misses text files of a night, iPhone identifiers, submodules, C code | Task 20 |
+| 5 | low | The check before each push is off until `ws.sh` runs from an updated main folder | After the merge, see task 18 |
+| 6 | low | The log names the iPhone's model and iOS version | Allowed: no identifier. CLAUDE.md rule 8 will say so |
+| 7 | low | A shortcut could keep a subject's name and sync it | ws1's brief, after the researcher's answer |
+| 8 | low | Widgets may show on a Mac or Watch | ws5's brief, after the researcher's answer |
+| 9 | low | A night that ends by the 12-hour rule looks like a failure | ws0's brief: it is saved as `.userEnded` |
+| 10 | low | A restart after 04:00 belongs to the next evening | ws0's brief: within 12 hours of an unfinished night, it continues that night |
+| 11 | low | The fake keeps its noise through an interruption | Task 19 |
+| 12 | low | "7 nights off" across a clock change | ws4's brief: round to whole days |
 
 ### Audits of pull request 5, the rules (2026-12-23)
 - **838beb9:** 0 critical, 2 high, 6 medium, 7 low. High: a spike's project could publish the team ID; recorded nights had no safe place
