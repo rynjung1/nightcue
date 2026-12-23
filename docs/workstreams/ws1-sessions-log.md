@@ -346,8 +346,32 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
 
 ## Contract Change Requests
 
-None. Possible: `StudySession` has no field for "end not observed" or "end confirmed", which the brief's rules on asking for an
-end time need. To settle before task 4.
+### Proposed (2026-12-23): a session knows whether its end is confirmed. Number from ws0; waits for Ryan, together with CCR-11
+
+**Change**
+- `StudySession` gets `endConfirmed: Bool`. False while it runs and when the end is only our estimate; true when the end was observed or Ryan gave it.
+- `finish(_ id: UUID, at time: Date, confirmed: Bool)` replaces `finish(_:at:)`. A repeated call replaces both the end and the flag. No default value, so that each
+  caller has to decide. `begin` returns false. `assign` leaves the flag as it is. A refused `finish` changes neither.
+- Contract text: a session counts for a plan or a report only if `end` is set and `endConfirmed` is true.
+
+**Why.** An end by the 2-hour limit, by Start Night, or after a loop that stopped unseen has to be asked for, also after the app was closed and opened again. Today
+such an end looks the same in the store as an observed one, so a guessed length would count as studied minutes in the night plan.
+
+**How ws1 uses it.** Observed: "closed" or "Focus off" runs Stop, a manual stop, a lock seen while the loop is known to play. Not observed: all the rest. When a
+session continues within 2 minutes, ws1 calls `finish` again with the old end and `confirmed: false`: if the app is then killed, the old end doesn't
+pass for the real one.
+
+**Rejected**
+- `end` stays nil until confirmed: then a running session and one that waits for an answer look the same, and the estimate to offer Ryan is lost.
+- The flag only in ws1's own store: ws0 and ws5 need it to leave the session out and to ask, so it would be a private copy of a shared fact.
+- A list of reasons for the end instead of yes or no: nothing in the plan, the report or the question uses the reason.
+
+**What it touches.** ws0: Core, docs/CONTRACTS.md, the fake store and its call log, the conformance suites (new: the flag after `begin`, after `finish` both ways, replaced by a second
+`finish`, untouched by `assign` and by a refused `finish`) and tests that make a `StudySession`. ws4: its planner tests make sessions, in pull request 7; the planner's rule
+doesn't change if ws0 passes only the usable sessions. Stored data: none yet.
+
+**Until it is approved.** Task 4 waits, and so does the part of task 2 that stores sessions. ws0's rule holds meanwhile: a session not seen to end needs confirming, also when the
+settling call ends it, and so does a silent one in an app. "Started" doesn't count as "playing".
 
 ## Open with ws0
 
