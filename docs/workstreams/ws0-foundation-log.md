@@ -2046,6 +2046,14 @@ Known gaps
 - On a slow machine the count runs behind the clock, so a loop that comes back a little late can be missed there. Set time has no such gap.
 - A call or a services reset during the wait: the suite can't cause one. ws2's own tests, with the ones the task names.
 
+**Review of task 23, round 1 (a406b5d): CHANGES REQUESTED.** Reviewer: PASS, 4 low. The contract text equals the approved text.
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | The second look can make the suite forget a forbidden loop | Round 2 |
+| 2 | low | "Once" is only checked as "not two at the same time" | Round 2: one return at most |
+| 3 | low | ws2's rig makes the samples again at every look; the suite could take over 10 s with it (estimated) | ws2, task 7d: keep the samples per signature |
+| 4 | low | ws2's rig calls a loop with a longer fade-in, or one that goes on in the middle, unknown | Round 2 clarifies the comment; ws2 adapts its rig in task 7d |
+
 ### Task 24: `Tools` in lint and CI
 **Goal.** CI lints, builds and tests `Tools/replay`, so that a change to the shared code can't break it, or its privacy test, unseen.
 **Acceptance criteria**
@@ -2053,6 +2061,8 @@ Known gaps
    `Tools`, and the replay tests with warnings as errors. Nothing else in it changes, and its comments stay true.
 2. `test_task7_ci.py` passes, and so do both commands here.
 **Rejected.** A job of its own: it would wait for a third machine. **Out of scope.** The privacy check's gaps (task 20).
+
+**ACCEPTED at dc4cd56, round 1.** Two lines changed; `test_task7_ci.py` 11/11. That it works on GitHub is shown by the pull request's CI.
 
 **Plan (implementer).** Two changes in `ci.yml`: `Tools` in the lint step, and a step for the replay tests right after the shared tests. What could go
 wrong: the package builds the shared code a second time, in a folder of its own, which costs CI some time.
