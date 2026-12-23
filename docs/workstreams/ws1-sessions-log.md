@@ -630,6 +630,20 @@ From the audit of task 3b, finding 1, and small points of its review.
 **Out of scope.** Sessions; the app ending on a refused insert (task 9).
 **Main risk.** Nights or scores that come back in the wrong order, or are missing from a range, because bytes sort differently from dates.
 
+**Plan (implementer, 2026-12-23)**
+- **Files:** `SubjectRecord.swift`, `NightRecord.swift`, `ScoreRecord.swift`, `RecordCoding.swift` (bytes of an id and of a date), comments in `NightcueStores.swift`, the unit tests; `Folder.swift` or
+  `StoreFile.swift` only if criterion 6 needs it.
+- **Bytes:** an id is its 16 bytes, a date the 8 bytes of its number of seconds. Minus zero is stored as zero, and a date that isn't a number keeps its stand-in, so equal dates have equal bytes.
+- **Finding:** saving looks for equal bytes, which a query can do. `Data` isn't `Comparable` in Swift, so I expect that neither a range nor sorting can be written as a query. Then a read fetches the keys alone, turns
+  them back into dates, picks and sorts those, and fetches only the chosen rows. So nothing depends on how bytes sort. A key that has the wrong length makes the read throw (D11).
+  - The chosen rows are fetched with a second query and not one by one from the first: a row that another opening deletes in between is then missing, where touching it could end the app.
+- **Tests:** ids and dates to bytes and back; the range at its two ends, with odd dates and before 2001; 2,000 scores in one range; the changes of criterion 5; every field is `Data`.
+- **Criterion 6:** in the scratch copy each test folder gets the name of its test, so the warning names it. Then: open, save, let go, `erase`, many times, with a look before the files go at whether SQLite still has
+  the store open. If it does, `erase` waits for that, inside its half second.
+- **Criteria 3 and 4** in the scratch copy, as in task 3b.
+- **What could go wrong:** SwiftData fetching whole rows although only the keys were asked for (I look at its SQL); a query with thousands of chosen dates; two dates that are equal but have different bytes.
+- No contract change and no file outside my paths needed.
+
 ### Task 2b: study sessions in the store (spec, not handed out: waits for CCR-12 in main)
 
 **Goal.** Sessions are kept with everything the rules of task 4 need, and the store stays small over a year of nights.
