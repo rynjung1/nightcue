@@ -332,6 +332,20 @@ the current code should pass.
 - What could go wrong: private text in an error. The cause of a failure is dropped where it happens and never reaches the printing.
 - Until ws0 gives a turn for the extra build folder: only a type-check against the modules already built, which writes nothing.
 
+**Implementer's report (code at 5625dd3).**
+- Files, new in `Tools/replay/`: `Package.swift`, `Sources/ReplayReport/ReplayReport.swift`, `Sources/replay/main.swift`,
+  `Tests/ReplayReportTests/ReplayReportTests.swift` (7 tests). In `Packages/Shared` only doc comments: `RecordedNight.swift`, `ReplaySimulator.swift`.
+- `swift test --package-path Tools/replay` with warnings as errors, a clean build: 7 passed, 0 failed. `Packages/Shared`, existing build folder:
+  `--filter NightcuePolicy` 106 passed (76 acceptance, 30 mine), `--filter NightcueCore` 90 passed, 0 failed. Strict lint with `Tools`,
+  `check-imports.sh` (it doesn't read `Tools`) and `check-privacy.sh`: no violations.
+- The tool itself, on made-up files outside the repo: two good nights gave the lines of criterion 2 and exit code 0. A good one among broken JSON,
+  a missing file, a window that ends before it starts and a folder: the good one shown, four error lines, 1. No arguments: 2. German number
+  settings: still a decimal point.
+- Not run: `xcodebuild`, Linux, a real night.
+- Edge cases: none of its own.
+- Known gaps: `swift run` adds its own build lines to standard error, before the tool's. If the ceiling reaches -160, the drop shown
+  (for example 2.0 dB) gives away how loud the night started; that is nearly silent, so I left it.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
