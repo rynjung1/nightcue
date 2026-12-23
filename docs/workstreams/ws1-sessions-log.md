@@ -1,14 +1,14 @@
 # ws1-sessions log
 
-Status: Ryan approved the plan on 2026-12-23. Task 1, part A is accepted and audited. Task 1a is with the implementer; the install on
-the iPhone follows it.
+Status: Ryan approved the plan on 2026-12-23. Task 1, part A is accepted and audited. Task 1a is accepted and audited at 9365e2c.
+Next: install on the iPhone, then Ryan's trials (task 1, part B).
 
 ## Tasks
 
 | # | Task | Status |
 | --- | --- | --- |
-| 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials after 1a |
-| 1a | Spike S1: the loop ends by itself; two small faults from the audit | handed out 2026-12-23 |
+| 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials next |
+| 1a | Spike S1: the loop ends by itself; two small faults from the audit | accepted at 9365e2c and audited |
 | 2 | Store, part 1: SwiftData container, folder left out of backups, SubjectStore and StudySessionStore | proposed |
 | 3 | Store, part 2: NightLogStore and SelfCheckStore; `deleteAll()` leaves no bytes behind; failed saves and opens | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -65,6 +65,10 @@ after A is accepted and audited.
 | 7 | A call, declined once and answered once, then lock. During the answered call, open GoodNotes | The same. Does a start sound during the call? |
 | 8 | "GoodNotes is closed" runs Stop: go Home; lock; open Control Center | Which of the three fires it? |
 | 9 | Trial 1 with `S1StartFromPackageIntent` | Any difference |
+
+**Rules for every trial** (from the reviews and audits). Tap Stop, then New trial, before each start. A start counts only with its own "Sound started" row,
+not "Already playing". Judge by the red rows after "Sound started", not by the longest gap. An end by "our time limit" (20 minutes) is ours, not iOS's.
+Make the "is closed" automation only for trial 8.
 
 **What the result decides** (fixed before the trials)
 - **The day flow stands** if trials 1 and 2 give sound 5 times out of 5, within 5 s, with GoodNotes in front; Spotify plays on; and trial 4 has
@@ -187,6 +191,19 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
 
 The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the store and session rules, ws2 to ws5 and ws0 for the night.
 
+### Task 1a: ACCEPTED at 9365e2c, round 1 (2026-12-23)
+- Verifier: check script 9 of 9, S1Kit 24 of 24, lint and privacy check exit 0; no warnings in a fresh build of S1Kit. The app target's warnings were not
+  looked at again; its own files have not changed since the clean build at d14fef5.
+- Reviewer: CHANGES NEEDED, one item. The player's count and the deadline are both exactly 1200 s, so the table can say "the player stopped by itself"
+  instead of "our time limit". This breaks criterion 1 in a window of milliseconds.
+- **Accepted all the same, by the manager.** The sound ends on time either way, and no trial lasts 20 minutes, so no answer can come out wrong.
+  Rejected: another round, which would cost Ryan's daytime with the iPhone for a label in throwaway code.
+- Most likely remaining fault, a limit that needs the beat: read and ruled out. The player's own count ends the sound without our code.
+- Audit of 1ccd551..9365e2c: 0 critical, 0 high, 0 medium, 3 low. No privacy findings.
+  1. A loop left from an earlier trial can end in the middle of the next: now in the rules for every trial.
+  2. The same label fault as the reviewer's: logged above, ws1, not fixed.
+  3. No test covers the deadline check on a start or a beat: logged, ws1, not fixed, throwaway code. Task 5's 2-hour limit gets such a test.
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
@@ -201,6 +218,13 @@ end time need. To settle before task 4.
 
 ## Open with ws0
 
-- ws0's audit of pull request 4 planned two changes to this brief that are not in main: finding 2 (one public function that settles
-  the day's sessions) and finding 3 (the lock rule is only for study in an app, not on paper). Needed before task 4.
+- **Session rules for task 4, from ws0's manager (2026-12-23).** They replace what the brief in pull request 6 says; the text follows in ws0's next
+  pull request. Check the brief in main against this before writing task 4.
+  1. Two calls. One settles the running session, and ws0 calls it only at Start Night. The other only reads and changes nothing: it takes `from`
+     and `to`, and returns the usable sessions, those whose end needs confirming, and the running one. ws0 passes the study day, 04:00 to 04:00 local.
+  2. A session's sound stops at 2 hours, answered or not, also for paper. A start after that is a new session with its own 2 hours, even
+     within the 2-minute reopen window.
+  3. An end made by the 2-hour limit is unconfirmed until answered. That includes exactly 2 hours: an edge test.
+  4. The 2-minute lock rule is only for study in an app. Paper goes on with a locked phone.
+  Open: `StudySession` can't hold "unconfirmed end" or "confirmed". Whether that needs a change request is settled before task 4.
 - Task 9 checks the real store in the App Group folder. The place for that is `Tests/AppAcceptanceTests/`, which ws0 owns.
