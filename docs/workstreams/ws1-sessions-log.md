@@ -777,6 +777,9 @@ Night edge cases: 6 and 10 are handled for subjects as far as a simulator can sh
 - **Open (2026-12-23), Ryan's plan for tonight:** if the actions are listed by about 7 pm, trials 1 to 4. If not, Ryan deletes S1, S2 runs tonight, and S1 is
   installed again tomorrow. ws0 and ws2 are told which.
 
+- **Open (2026-12-23):** the setup steps of task 8 are for iOS 26, which Ryan's iPhone has. Apple's guide for iOS 27 describes another way to add an automation, without "Run Immediately" (implementer's
+  source in the plan of task 8). If Ryan updates to iOS 27, tell ws1 first: the steps, and whether the automations still run by themselves, have to be checked again.
+
 ## Contract Change Requests
 
 ### CCR-12, approved by Ryan (2026-12-23, told by ws0's manager): a session knows whether its end is confirmed
