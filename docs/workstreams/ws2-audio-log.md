@@ -183,6 +183,35 @@ with only the suite it targets: caught each time. Privacy, imports and lint: cle
 - *Files:* `.csv`, a random part in each name, and a file that the night didn't make is never opened.
 - *What could go wrong:* the simulator may not report the file protection.
 
+#### Report, task 1b (implementer, 2026-12-23)
+
+*Done.* Criteria 1 to 4 and 6. Criterion 5 is open: the simulator reports no protection for the files (the attribute is nil), so
+`filesHaveTheDefaultProtection` is skipped there. It has never passed or been seen to catch a fault. It runs on an iPhone: task 3.
+
+*Files.* In `Spikes/S2-night-audio/`: `PinkNoise`, `NightFile`, `NightController`, `NightScreen`, `AudioSystem` (with the new `NoiseSwitch`),
+and the four test files.
+
+*Ran, on NC-ws2 (Debug), one at a time, with 17 GB or more free:*
+- The Verify command: 37 tests in 3 suites, 36 passed and 1 skipped (above), no Swift compiler warnings. The run before it failed on that
+  one test only, before it was marked for the iPhone.
+- The real microphone and noise together for 11 s, noise at -60 dBFS, with posted notifications, not committed: 100 levels arrived, the noise
+  went off at the interruption and stayed off, the recording came back twice, and the file was closed. The numbers are deleted and
+  the microphone permission is reset.
+- 9 planted faults caught, at least one for each named test except the skipped one. Two others were not caught, because the rule still
+  held with them: two channels sent to a one-channel output came out within the limit, and four channels were still refused by the
+  audio format. They were replaced by faults that do break the rule (6 dB louder on one channel; four channels played as two), which are
+  among the 9.
+- Privacy check and lint: clean. `check-privacy.sh` refuses a made-up night file with the new kind of name.
+
+*Not covered:*
+- What iOS does after the app's output, such as folding two channels into one for a mono earbud or the Mono Audio setting. The limit is
+  shown up to the engine's output only.
+- Apple's documentation should be checked for the thread on which interruptions are posted. If it is the main thread, a blocked main thread
+  still delays that notice, whatever the app does. The tests post from another thread. For the researcher.
+- The engine is still stopped on the main thread. Until then it runs, but gives only silence.
+- A change of the real recording engine's configuration, and whether iOS grants the time asked for at the end.
+- Release build, tapping through the screen, killing the app, anything on an iPhone.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on

@@ -374,7 +374,11 @@ struct NightTests {
         #expect(names.allSatisfy { $0.hasSuffix(".csv") })
     }
 
-    @Test func filesHaveTheDefaultProtection() async throws {
+    @Test(
+        .enabled(
+            if: ProcessInfo.processInfo.environment["SIMULATOR_UDID"] == nil,
+            "The simulator reports no file protection. For the iPhone, task 3."))
+    func filesHaveTheDefaultProtection() async throws {
         await night.start()
         #expect(!night.text(controller.file).isEmpty)
         let file = try #require(controller.file)
