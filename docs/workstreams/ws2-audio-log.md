@@ -541,6 +541,20 @@ Each task that plays sound has these in its criteria, with a test:
 
 **Main risk.** A lost output is noticed too late, and the loop goes on through the phone's speaker.
 
+#### Plan for task 7 (implementer)
+
+- *Files.* `AudioHardware.swift` (the protocol and its types), `AudioOwner.swift` (all rules), `StudyLoop.swift` (levels, and the way in).
+- *One queue.* Every start, stop, claim and release is one block on a serial queue of its own, so they run one after another and no hardware
+  call meets the main thread. Only there may a stop wait for its fade.
+- *A notice doesn't use the queue to silence.* It marks the sound as lost and stops the renderer under a lock, on its own thread; the
+  clean-up follows on the queue. A stop or a claim silences the same way before it queues, so a slow engine start can't delay it.
+- *A start* is on record before it touches the hardware, so every loss from then on counts. The outputs are read again after the engine has
+  started, which also catches a change whose notice came too early to be compared.
+- *The outputs to compare with* are read after the activation, because activating may change them. Outside the phone's own speaker and
+  receiver, an output that was there before and is gone after counts as lost: earbuds that drop just then must not move the loop to the speaker.
+- *An owner that goes away* while a sound plays stops it.
+- *What could go wrong:* the 100 ms wait for a fade after a changed output, when the engine renders nothing any more. It only delays the halt.
+
 ### Task 6: levels
 
 **Goal.** The one place where a level becomes sound, with a ceiling that only falls. Tasks 7 to 9 build on it.
