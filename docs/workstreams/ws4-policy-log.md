@@ -10,8 +10,8 @@ Ryan gave the go on 2026-12-23.
 | 2 | CueController: lower the ceiling on stirring, 5 calm minutes before cues return, property tests over generated nights | accepted at 6709b37 |
 | 2b | CueController: only observed minutes count towards the 5 calm minutes | accepted at 73c0aa8 |
 | 3 | NightPlanner, an ordinary night: who qualifies, minutes, weights, defaults, whose turn it is as the control | accepted at 40433d2 |
-| 4 | NightPlanner: adaptation nights, shared signatures, history with a wrong date | handed out |
-| 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | proposed |
+| 4 | NightPlanner: adaptation nights, shared signatures, history with a wrong date | accepted at 3744545 |
+| 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | handed out |
 | 6 | `Tools/replay`: a thin command-line runner around task 5 | proposed |
 | 7 | Milestone: edge-case table, final audit, pull request to main | proposed |
 | - | NightTuner | parked: optional, and Ryan has no sleep tracker |
@@ -243,6 +243,32 @@ faults were caught. The implementer's own tests that plan without history will n
 - Known gaps: a subject that sits out because it shares the control's sound is neither cued nor the control, and the plan has no field
   for that, so a report can't tell it from one not studied. A subject given the adaptation sound itself as its signature isn't caught here.
 
+### Task 5: ReplaySimulator
+
+**Goal.** A logged night runs through the real `CueController`, and the result says what it would have done and how many cues met deep sleep.
+In `Sources/NightcuePolicy/`, all public:
+- `struct RecordedNight: Codable, Sendable` with `plan`, `steps` and `healthStages: [SleepStageInterval]`, and an initializer in that order.
+  `RecordedNight.Step` is `.estimate(SleepEstimate)` or `.event(AudioEvent)`, in the order in which they arrived (D5).
+- `struct ReplayResult: Sendable` with `cues: [CueEvent]`, `stops` (each a `time: Date?` and a `reason`), `finalCeiling`,
+  `cuesInDeepSleep: Int`, `cuesWithKnownStage: Int` and `shareInDeepSleep: Double?`.
+- `enum ReplaySimulator` with `static func run(_ night: RecordedNight) -> ReplayResult`.
+
+**Acceptance criteria**
+1. The controller gets every step once, in order. Every `.play` becomes a `CueEvent` with that estimate's time and `pDeep`, every
+   `.stopCues` a stop. A stop from an event has the time of the estimate before it, or nil if there was none.
+2. `finalCeiling` is the plan's ceiling minus all lowerings, not below -160.
+3. A stage covers a cue from its start up to, but not including, its end. `.unknown` counts as no stage. A cue is in deep sleep if every
+   known stage that covers it is deep (D11). `shareInDeepSleep` is deep cues divided by cues with a known stage, nil if there are none.
+4. JSON: a step is `{"estimate": {...}}` or `{"event": {...}}`, with Core's own coding inside, so that files in `Fixtures/nights/` stay readable.
+   Broken JSON throws, and never crashes.
+5. It is pure: no I/O, clock, randomness, logging or force unwraps. Reading files is task 6. All checks pass.
+
+**Acceptance tests.** `ReplayTests.swift` (10). A trial version passed them in a small program outside the package, and all 8 planted faults were
+caught. Also new: `aBreakDoesNotChangeWhoseTurnItIs`, which the reviewer of task 4 suggested and which the current code should pass.
+**Out of scope.** The command-line tool (task 6). Microphone levels (D5). Recording nights on the phone.
+**Main risk.** A share that looks like proof although no tracker recorded the night.
+**Night edge cases.** None of its own: it runs after the night.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
@@ -273,6 +299,8 @@ faults were caught. The implementer's own tests that plan without history will n
 - **D10. The turn decides the control first, and subjects that share its sound sit the night out.** Cueing the sound would cue the control too. If
   that leaves nobody, there is no control. Rejected: preferring a control with a sound of its own, because the same subject would then be uncued
   every night; and cueing nothing, which would waste the night.
+- **D11. Stages that disagree are not deep sleep.** With two trackers, a cue counts as deep only if both say so. Rejected: believing the
+  first one, which would depend on the order of the file.
 
 ## Reviews
 
@@ -343,6 +371,24 @@ e1edff1, so CueController may now be used and merged.
 | 1 | medium | One record with a wrong, later date can keep a subject uncued every night | Task 4, criterion 1 |
 | 2 | medium | Adaptation nights and shared sounds are missing | Task 4. **Until it is accepted: no merge of NightPlanner to main, and no use in NightCoordinator** |
 | 3 | low | Nobody says how much history the planner needs | Task 4, criterion 5; ws0's manager is told to pass at least 365 nights |
+
+### Task 4: ACCEPTED at 3744545 (2026-12-23), round 1
+- **Verifier**, in the existing build folder: 179 of 179 tests, strict lint, import and privacy checks all exit 0. The source type-checks with
+  warnings as errors.
+- **Reviewer:** PASS. It suggested a test for turns across a break: added with task 5.
+- **Paths:** only owned ones.
+- **Own check:** 40,000 random days with shared sounds, clock changes and records from the future, against a separately written planner and with
+  shuffled inputs, no difference.
+
+**Audit of 40433d2..3744545:** 0 critical, 0 high, 0 medium, 3 low. No privacy findings. Both medium findings of task 3's audit are fixed, so
+NightPlanner may now be used and merged.
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | low | ws0's brief doesn't say yet that the planner needs 365 nights | Open, owner ws0: sent to its manager. Checked at the milestone |
+| 2 | low | After a flight across about 12 time zones, nights off can be one too many or too few | Accepted: one night gets the other kind of sound, below the ceiling. An exact count needs the local date in the contract |
+| 3a | low | A subject that sat out because of a shared sound can't be told from one that wasn't studied | Open, owner ws5: the report can compare the day's sessions with the plan |
+| 3b | low | A subject with the adaptation sound would be cued on an adaptation night | Open, owner ws5: that sound is never offered for a subject. ws0 passes the list |
 
 ## Needs Ryan
 

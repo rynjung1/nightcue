@@ -129,6 +129,19 @@ private func expectAdaptation(_ plan: NightPlan) {
     }
 }
 
+@Test func aBreakDoesNotChangeWhoseTurnItIs() {
+    let subjects = [maths, subject(1, sound: "sig-01")]
+    var history = [past(evening - day)]
+    // Three nights in a row, then 10 days later an adaptation night, then an ordinary one.
+    let nights = [0.0, 1, 2, 12, 13].map { index in
+        let tonight = plan(subjects, on: evening + index * day, history: history)
+        history.append(summary(tonight))
+        return tonight
+    }
+    #expect(nights.map(\.isAdaptationNight) == [false, false, false, true, false])
+    #expect(nights.map(\.uncuedControl) == [0, 1, 0, nil, 1].map { $0.map { subjects[$0].id } })
+}
+
 @Test func theControlsSoundIsNeverCued() {
     // Subjects 0 and 1 share a sound.
     let subjects = [maths, subject(1, sound: "sig-00"), subject(2, sound: "sig-02")]
