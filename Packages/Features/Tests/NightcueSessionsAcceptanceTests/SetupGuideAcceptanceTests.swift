@@ -47,7 +47,9 @@ import Testing
 
     @Test func theAirPodsStepsAreForTheIPad() {
         let text = SetupGuide.airPodsOnIPad.joined(separator: "\n")
-        for word in ["iPad", "Settings", "Connect to This iPad", "When Last Connected to This iPad"] {
+        for word in [
+            "iPad", "Settings", "Connect to This iPad", "When Last Connected to This iPad",
+        ] {
             #expect(text.contains(word), "\(word)")
         }
     }
