@@ -1,0 +1,281 @@
+import Foundation
+import NightcueCore
+import SQLite3
+import SwiftData
+import Testing
+
+@testable import NightcueSessions
+
+private func subject(_ name: String, id: SubjectID = UUID()) -> Subject {
+    Subject(
+        id: id, name: name, signatureID: SignatureID(rawValue: "sig-01"), studyApps: [.quizlet],
+        schedule: [
+            WeeklySlot(weekday: 6, startMinute: 900, endMinute: 950),
+            WeeklySlot(weekday: 2, startMinute: 600, endMinute: 650),
+        ])
+}
+
+/// Another connection to the store's file, to get in its way.
+private final class Connection {
+    private var database: OpaquePointer?
+
+    init(_ folder: URL) throws {
+        let path = StoreFile.database(in: folder).path
+        try #require(
+            sqlite3_open_v2(path, &database, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+        sqlite3_busy_timeout(database, 1_000)
+    }
+
+    func run(_ statement: String) throws {
+        let code = sqlite3_exec(database, statement, nil, nil, nil)
+        try #require(code == SQLITE_OK, "\(statement): \(code)")
+    }
+
+    deinit { sqlite3_close(database) }
+}
+
+@Suite struct StoreTests {
+    private func withFolder(_ test: (URL) async throws -> Void) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await test(folder)
+    }
+
+    private func files(holding marks: [Mark], in folder: URL) throws -> [String] {
+        try ByteSearch.traces(of: marks, under: folder).filter { !$0.found.isEmpty }.map(\.path)
+    }
+
+    private func isMarked(_ folder: URL) -> Bool {
+        FileManager.default.fileExists(atPath: StoreFile.mark(in: folder).path)
+    }
+
+    // MARK: Killed halfway
+
+    @Test func killedAfterTheMarkAndBeforeTheDelete() async throws {
+        try await withFolder { folder in
+            let saved = subject("One")
+            do {
+                let file = try await StoreFile.open(folder)
+                try await StoredSubjects(file: file).save(saved)
+                try await file.noteCleanUpDue()
+            }
+            #expect(isMarked(folder))
+            let store = try await NightcueStores(folder: folder).subjects
+            #expect(try await store.all() == [saved])
+            #expect(!isMarked(folder))
+        }
+    }
+
+    @Test func killedAfterTheDeleteAndBeforeTheCleanUp() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            do {
+                let file = try await StoreFile.open(folder)
+                try await StoredSubjects(file: file).save(subject(mark.long))
+                try await file.noteCleanUpDue()
+                try await file.deleteRows(of: SubjectRecord.self)
+            }
+            #expect(isMarked(folder))
+            #expect(try !files(holding: [mark], in: folder).isEmpty)
+            let store = try await NightcueStores(folder: folder).subjects
+            #expect(try await store.all().isEmpty)
+            #expect(try files(holding: [mark], in: folder) == [])
+            #expect(!isMarked(folder))
+        }
+    }
+
+    // MARK: Failures
+
+    /// The trigger makes an error inside SQLite, which stands for one like a full disk. A trigger
+    /// that breaks a rule, `RAISE(ABORT)`, can't be used: Core Data takes it for two saves that
+    /// collide, and ends the process.
+    @Test func aFailedSaveChangesNothing() async throws {
+        try await withFolder { folder in
+            let store = try await NightcueStores(folder: folder).subjects
+            let first = subject("One")
+            try await store.save(first)
+            let other = try Connection(folder)
+            for event in ["INSERT", "UPDATE"] {
+                try other.run(
+                    "CREATE TRIGGER stop\(event) BEFORE \(event) ON ZSUBJECTRECORD "
+                        + "BEGIN SELECT abs(-9223372036854775808); END")
+            }
+            let failing = [subject("Two"), subject("One renamed", id: first.id)]
+            for one in failing {
+                let error = await #expect(throws: NightcueStoresError.self) {
+                    try await store.save(one)
+                }
+                #expect(error?.step == .write)
+            }
+            #expect(try await store.all() == [first])
+            try other.run("DROP TRIGGER stopINSERT; DROP TRIGGER stopUPDATE")
+
+            let third = subject("Three")
+            try await store.save(third)
+            #expect(try await Set(store.all()) == [first, third])
+            let again = try await NightcueStores(folder: folder).subjects
+            #expect(try await Set(again.all()) == [first, third])
+        }
+    }
+
+    /// Core Data logs the text values of a row when two saves collide. That can't be tested, as it
+    /// also ends the process, so no field may be text.
+    @Test func noFieldIsText() {
+        let fields = Schema([SubjectRecord.self]).entities.flatMap(\.attributes)
+        #expect(fields.count == 2)
+        let texts = fields.filter { $0.valueType is String.Type || $0.valueType is String?.Type }
+        #expect(texts.map(\.name) == [])
+    }
+
+    @Test func aFailedDeleteIsReportedAndCanBeRepeated() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            let file = try await StoreFile.open(folder, patience: .milliseconds(200))
+            let store = StoredSubjects(file: file)
+            let saved = subject(mark.short)
+            try await store.save(saved)
+            let other = try Connection(folder)
+            try other.run(
+                "CREATE TRIGGER stop BEFORE DELETE ON ZSUBJECTRECORD "
+                    + "BEGIN SELECT abs(-9223372036854775808); END")
+            let error = await #expect(throws: NightcueStoresError.self) {
+                try await store.deleteAll()
+            }
+            #expect(error?.step == .write)
+            #expect(try await store.all() == [saved])
+
+            try other.run("DROP TRIGGER stop")
+            try await store.deleteAll()
+            #expect(try await store.all().isEmpty)
+            #expect(try files(holding: [mark], in: folder) == [])
+            #expect(!isMarked(folder))
+        }
+    }
+
+    @Test func anErrorKeepsNoTextOfItsCause() {
+        let cause = NSError(domain: "MATH", code: 7, userInfo: ["row": "MATH 239"])
+        let error = NightcueStoresError(.write, cause)
+        #expect(error == NightcueStoresError(.write, code: 7))
+        #expect(!"\(error) \(error.localizedDescription)".contains("MATH"))
+    }
+
+    // MARK: During a clean-up
+
+    @Test func aSaveDuringAHeldUpCleanUpSurvives() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            let file = try await StoreFile.open(folder, patience: .seconds(1))
+            let store = StoredSubjects(file: file)
+            try await store.save(subject(mark.long))
+            let reader = try Connection(folder)
+            try reader.run("BEGIN; SELECT * FROM sqlite_master")
+
+            let deleting = Task { try await store.deleteAll() }
+            while try await !store.all().isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+            let next = subject("Next")
+            try await store.save(next)
+            let error = await #expect(throws: NightcueStoresError.self) {
+                try await deleting.value
+            }
+            #expect(error?.step == .cleanUp)
+            #expect(isMarked(folder))
+            #expect(try await store.all() == [next])
+
+            try reader.run("COMMIT")
+            let again = try await NightcueStores(folder: folder).subjects
+            #expect(try await again.all() == [next])
+            #expect(try files(holding: [mark], in: folder) == [])
+            #expect(!isMarked(folder))
+        }
+    }
+
+    @Test func aCancelledDeleteStillFinishes() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            let store = try await NightcueStores(folder: folder).subjects
+            try await store.save(subject(mark.short))
+            let deleting = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                try await store.deleteAll()
+            }
+            try await deleting.value
+            #expect(try await store.all().isEmpty)
+            #expect(try files(holding: [mark], in: folder) == [])
+        }
+    }
+
+    @Test func deletingWhileAnotherOpeningSavesAndDeletes() async throws {
+        try await withFolder { folder in
+            let store = try await NightcueStores(folder: folder).subjects
+            let other = try await NightcueStores(folder: folder).subjects
+            for _ in 0..<5 {
+                let marks = (0..<10).map { Mark("old \($0)") }
+                for mark in marks { try await store.save(subject(mark.short)) }
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    group.addTask { try await store.deleteAll() }
+                    group.addTask { try await other.deleteAll() }
+                    group.addTask {
+                        for number in 0..<20 { try await other.save(subject("New \(number)")) }
+                    }
+                    try await group.waitForAll()
+                }
+                #expect(try files(holding: marks, in: folder) == [])
+                #expect(!isMarked(folder))
+            }
+        }
+    }
+
+    @Test func twoOpeningsSavingTheSameSubjectsMakeOneRowEach() async throws {
+        try await withFolder { folder in
+            let store = try await NightcueStores(folder: folder).subjects
+            let other = try await NightcueStores(folder: folder).subjects
+            let ids = (0..<5).map { _ in UUID() }
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for opening in [store, other, store, other] {
+                    group.addTask {
+                        for number in 0..<50 {
+                            let id = ids[number % ids.count]
+                            try await opening.save(subject("Name \(number)", id: id))
+                            if number % 7 == 0 { try await opening.delete(id) }
+                        }
+                    }
+                }
+                try await group.waitForAll()
+            }
+            for id in ids { try await store.save(subject("Last", id: id)) }
+            #expect(try await store.all().count == ids.count)
+            #expect(try await Set(other.all().map(\.id)) == Set(ids))
+        }
+    }
+
+    // MARK: Values
+
+    @Test func keepsUnusualNamesAndTheOrderOfClassTimes() async throws {
+        try await withFolder { folder in
+            let saved = [
+                "", " ", "数学 📐", "e\u{301}", "a\"b'c\\", String(repeating: "x", count: 50_000),
+            ]
+            .map { subject($0) }
+            let store = try await NightcueStores(folder: folder).subjects
+            for one in saved { try await store.save(one) }
+            let found = try await NightcueStores(folder: folder).subjects.all()
+            #expect(found.count == saved.count)
+            #expect(Set(found) == Set(saved))
+        }
+    }
+
+    @Test func aSecondOpeningSeesARename() async throws {
+        try await withFolder { folder in
+            let store = try await NightcueStores(folder: folder).subjects
+            let other = try await NightcueStores(folder: folder).subjects
+            let first = subject("One")
+            try await store.save(first)
+            #expect(try await other.all() == [first])
+            let renamed = subject("Two", id: first.id)
+            try await store.save(renamed)
+            #expect(try await other.all() == [renamed])
+            try await other.save(first)
+            #expect(try await store.all() == [first])
+        }
+    }
+}

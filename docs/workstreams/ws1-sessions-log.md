@@ -404,6 +404,24 @@ files: the brief asks that only of deleting everything.
   readable. "Gone for the reader" holds only when the clean-up is what failed.
 - No contract change and no file outside my paths needed.
 
+**Report (implementer, 2026-12-23)**
+- **Files:** `NightcueStores.swift`, `StoreFile.swift`, `CleanUp.swift`, `SubjectRecord.swift` in Sources (`Placeholder.swift` removed); `StoreTests.swift`, 12 tests.
+- **Run on the final code,** on NC-ws1: `xcodebuild test -scheme Features-Package`: exit 0, 34 tests, 8 of them the acceptance tests. Store and acceptance tests 5 more times: exit 0, 100 of 100.
+  `-scheme Nightcue`: exit 0, 3 tests. `swift format lint`, `check-privacy.sh`, `check-imports.sh`: exit 0. No compiler warnings. Not run: Shared, as nothing there changed.
+- **Found while testing, and changed from the plan:**
+  1. **Core Data writes text values to its log** when it takes a failed save for a collision: the first version's log showed the subject's name in plain text. Now a record is an id and one
+     block of data (the subject as JSON), and the same failure logged only `<NSData len=214>`. A test checks that no field of the model is text. **Tasks 2b and 3 need the same.**
+  2. **Such a failure ends the process,** and Swift can't catch it. Seen with a trigger that breaks a rule of the database, with and without a unique id. With the unique mark, a refused insert was
+     even dropped without an error. So the id is not marked unique, and one write runs at a time in the whole process, which also keeps two openings from making two rows with one id (tested). Another
+     process that writes could still cause a collision: one more reason for D8.
+  3. An SQLite error that isn't a broken rule is thrown as it should be: nothing changes and the store works on. The tests use that kind, as a stand-in for a full disk.
+- **`deleteAll()` when the rows can't be deleted:** it throws with step `write`, the subjects stay readable and the mark stays. The next opening then only cleans, which is harmless.
+- **Night edge cases:** 6 (killed): the state after a kill at both points is tested, not a real kill. 7 (locked phone): default file protection, not verified before task 9. 10 (storage
+  full): only the stand-in above. The rest doesn't touch this task.
+- **Not verified:** the iPhone; a real kill; a really full disk; a store before the first unlock; whether the system log on an iPhone shows what the test's output showed.
+- **Known gaps:** the folder is marked for backups at each opening, not after each save. A record that can't be decoded makes `all()` throw, and hides the other subjects until it is repaired.
+  A clean-up blocks other writes for the length of one try, about 0.2 s when a reader is in the way.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
