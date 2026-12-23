@@ -21,13 +21,25 @@ struct Power: Equatable, Sendable {
 
 /// What the phone reports about its audio.
 enum AudioChange: Equatable, Sendable {
-    /// A route notification. The outputs may still be the same.
-    case route
+    /// A route notification, with the outputs at that moment. They may still be the same.
+    case route(Set<Output>)
     case interruptionBegan
     case interruptionEnded
     /// An audio engine that is in use stopped because its hardware changed.
     case engineConfiguration
     case mediaServicesReset
+
+    /// Why this change silences a night that started on these outputs, or nil if it doesn't. The one
+    /// rule for both the controller and `NoiseSwitch`, so that they can't disagree.
+    func stopCause(startedOn outputs: Set<Output>) -> String? {
+        switch self {
+        case .route(let now): now == outputs ? nil : "output-change"
+        case .interruptionBegan: "interruption"
+        case .interruptionEnded: nil
+        case .engineConfiguration: "engine-configuration"
+        case .mediaServicesReset: "media-reset"
+        }
+    }
 }
 
 /// The phone, as the night needs it. Tests use a fake.
@@ -46,7 +58,9 @@ protocol NightHardware: AnyObject {
     func startRecording(onLevels: @escaping @Sendable ([Level]) -> Void) throws
     func stopRecording()
     var isRecordingEngineRunning: Bool { get }
-    func startNoise(_ level: NoiseLevel) throws
+    /// Starts the noise. A change that stops a night on these outputs silences it by itself, without
+    /// waiting for the main thread, and is always reported through `onChange` too.
+    func startNoise(_ level: NoiseLevel, on outputs: Set<Output>) throws
     /// Silences the noise at once and throws its player away.
     func stopNoise()
     /// Asks iOS for a little time while no audio keeps the app awake.
@@ -69,7 +83,10 @@ final class NightController {
     private(set) var isRunning = false
     private(set) var noise = NoiseState.off
     private(set) var isRecording = false
+    /// Whether tonight's file can't be written.
     private(set) var writingFails = false
+    /// How many ended nights still have lines that are not in their file.
+    private(set) var unsavedNights = 0
     private(set) var outputTypes: [String] = []
     /// Why the last start did nothing, or how the night ended.
     private(set) var message: String?
@@ -77,8 +94,12 @@ final class NightController {
     @ObservationIgnored private(set) var file: NightFile?
     @ObservationIgnored private let hardware: any NightHardware
     @ObservationIgnored private let folder: URL
+    @ObservationIgnored private let flushInterval: Double
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let uptime: @Sendable () -> TimeInterval
+    /// Counts the starts, so that a report about an old file isn't taken for one about tonight's.
+    @ObservationIgnored private var nightNumber = 0
+    @ObservationIgnored private var waitsForRecording = false
     @ObservationIgnored private var startedAt = 0.0
     @ObservationIgnored private var startOutputs: Set<Output> = []
     @ObservationIgnored private var lastOutputs: Set<Output> = []
@@ -89,13 +110,15 @@ final class NightController {
 
     /// Starts nothing. `uptime` is a clock that never jumps, for every interval.
     init(
-        hardware: any NightHardware, folder: URL, now: @escaping () -> Date = Date.init,
+        hardware: any NightHardware, folder: URL, flushInterval: Double = NightFile.flushInterval,
+        now: @escaping () -> Date = Date.init,
         uptime: @escaping @Sendable () -> TimeInterval = {
             Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9
         }
     ) {
         self.hardware = hardware
         self.folder = folder
+        self.flushInterval = flushInterval
         self.now = now
         self.uptime = uptime
         showOutputs()
@@ -134,8 +157,10 @@ final class NightController {
 
     private func begin(_ level: NoiseLevel) {
         let time = now()
-        let file = NightFile(folder: folder, start: time) { [weak self] fails in
-            DispatchQueue.main.async { self?.showWriting(fails: fails) }
+        nightNumber += 1
+        let file = NightFile(folder: folder, start: time, flushInterval: flushInterval) {
+            [weak self, nightNumber] fails in
+            DispatchQueue.main.async { self?.writingReport(fails: fails, night: nightNumber) }
         }
         self.file = file
         startedAt = uptime()
@@ -145,7 +170,7 @@ final class NightController {
             lastOutputs = startOutputs
             // The recording comes first, so that its start can't disturb the noise.
             try startRecording()
-            try hardware.startNoise(level)
+            try hardware.startNoise(level, on: startOutputs)
         } catch {
             hardware.stopNoise()
             hardware.stopRecording()
@@ -163,22 +188,28 @@ final class NightController {
         lastPower = nil
         logPowerIfDue()
         // The outputs may have changed while the audio started.
-        handle(.route)
+        handle(.route(hardware.outputs))
     }
 
     private func end(cause: String) {
         guard isRunning else { return }
         isRunning = false
+        // Without audio iOS may suspend the app at any moment, so ask for time first.
+        waitsForRecording = false
+        unsavedNights += 1
+        updateAwake()
         hardware.stopNoise()
         hardware.stopRecording()
         hardware.deactivateSession()
-        hardware.keepAwake(false)
         noise = .off
         isRecording = false
+        writingFails = false
         message = "The night has ended (\(cause))."
         logPower()
         log("end cause=\(cause)")
-        file?.close()
+        file?.close { [weak self] in
+            DispatchQueue.main.async { self?.nightSaved() }
+        }
         file = nil
     }
 
@@ -192,7 +223,8 @@ final class NightController {
         if let latest = arrivals.latest, uptime() - latest < Self.silenceLimit {
             if !isRecording {
                 isRecording = true
-                hardware.keepAwake(false)
+                waitsForRecording = false
+                updateAwake()
                 log("recording on input=\(hardware.inputTypes.joined(separator: "+"))")
             }
         } else {
@@ -209,33 +241,29 @@ final class NightController {
             showOutputs()
             return
         }
+        if let cause = change.stopCause(startedOn: startOutputs) { silence(cause: cause) }
         switch change {
-        case .route:
-            let outputs = hardware.outputs
-            if outputs != startOutputs { silence(cause: "output-change") }
+        case .route(let outputs):
             guard outputs != lastOutputs else { return }
             lastOutputs = outputs
             showOutputs()
             log("output now=\(types(outputs))")
             if !hardware.isRecordingEngineRunning { restartRecording() }
         case .engineConfiguration:
-            silence(cause: "engine-configuration")
             log("engine-configuration")
             if !hardware.isRecordingEngineRunning { restartRecording() }
         case .interruptionBegan:
-            silence(cause: "interruption")
             log("interruption began")
             hardware.stopRecording()
             recordingLost()
             arrivals = Arrivals()
-            hardware.keepAwake(true)
+            waitForRecording()
             // Leave the audio to the alarm or call for a moment. `tick` tries again.
             lastAttempt = uptime()
         case .interruptionEnded:
             log("interruption ended")
             if !isRecording { restartRecording() }
         case .mediaServicesReset:
-            silence(cause: "media-reset")
             log("media-reset")
             restartRecording()
         }
@@ -265,7 +293,7 @@ final class NightController {
     private func restartRecording() {
         recordingLost()
         // At every attempt: the time iOS gave after the loss may have run out by now.
-        hardware.keepAwake(true)
+        waitForRecording()
         do {
             try hardware.activateSession()
             try startRecording()
@@ -280,9 +308,17 @@ final class NightController {
         // Levels from before the loss don't count as a sign that the recording is back.
         arrivals = Arrivals()
         isRecording = false
-        hardware.keepAwake(true)
+        waitForRecording()
         log("recording off")
     }
+
+    private func waitForRecording() {
+        waitsForRecording = true
+        updateAwake()
+    }
+
+    /// Asks again each time, because the time iOS gave before may have run out.
+    private func updateAwake() { hardware.keepAwake(waitsForRecording || unsavedNights > 0) }
 
     // MARK: Log and screen
 
@@ -315,8 +351,17 @@ final class NightController {
 
     private func showOutputs() { outputTypes = hardware.outputs.map(\.type).sorted() }
 
-    private func showWriting(fails: Bool) {
-        if writingFails != fails { writingFails = fails }
+    private func writingReport(fails: Bool, night: Int) {
+        if isRunning, night == nightNumber {
+            if writingFails != fails { writingFails = fails }
+        } else if fails {
+            updateAwake()
+        }
+    }
+
+    private func nightSaved() {
+        unsavedNights -= 1
+        updateAwake()
     }
 }
 

@@ -5,31 +5,49 @@ import Testing
 
 @MainActor
 struct SoundTests {
-    /// 11 s, so past the seam of the loop.
     @Test(arguments: [44_100.0, 48_000]) func renderedNoiseStaysUnderTheLimit(rate: Double) throws {
-        let player = try offlinePlayer(try #require(NoiseLevel(0)), sampleRate: rate)
-        let samples = try render(player, frames: Int(rate) * 11)
-        #expect(samples.count == Int(rate) * 11)
+        try expectNoiseUnderTheLimit(rate: rate, channels: 2)
+    }
 
-        var sums = [0.0]
-        for sample in samples {
-            sums.append(sums[sums.count - 1] + Double(sample) * Double(sample))
+    @Test(arguments: [44_100.0, 48_000]) func noiseLimitHoldsOnOneChannel(rate: Double) throws {
+        try expectNoiseUnderTheLimit(rate: rate, channels: 1)
+    }
+
+    @Test func moreChannelsAreRefused() {
+        #expect(throws: AudioFailure.self) {
+            try offlinePlayer(try #require(NoiseLevel(-30)), sampleRate: 48_000, channels: 4)
         }
-        let second = Int(rate)
-        var loudest = 0.0
-        for start in 0...(samples.count - second) {
-            loudest = max(loudest, sums[start + second] - sums[start])
+    }
+
+    /// Checks every output channel for 11 s, so past the seam of the loop.
+    private func expectNoiseUnderTheLimit(rate: Double, channels: Int) throws {
+        let player = try offlinePlayer(
+            try #require(NoiseLevel(0)), sampleRate: rate, channels: AVAudioChannelCount(channels))
+        let rendered = try renderChannels(player, frames: Int(rate) * 11)
+        #expect(rendered.count == channels)
+        for samples in rendered {
+            #expect(samples.count == Int(rate) * 11)
+            var sums = [0.0]
+            for sample in samples {
+                sums.append(sums[sums.count - 1] + Double(sample) * Double(sample))
+            }
+            let second = Int(rate)
+            var loudest = 0.0
+            for start in 0...(samples.count - second) {
+                loudest = max(loudest, sums[start + second] - sums[start])
+            }
+            let level = 10 * log10(loudest / rate)
+            #expect(level <= -30)
+            #expect(level > -30.1)  // nothing on the way changes the level
+            let peak = samples.map(abs).max() ?? 0
+            #expect(20 * log10(Double(peak)) <= -12)
         }
-        let level = 10 * log10(loudest / rate)
-        #expect(level <= -30)
-        #expect(level > -31)  // it does play
-        let peak = samples.map(abs).max() ?? 0
-        #expect(20 * log10(Double(peak)) <= -12)
     }
 
     @Test(arguments: [44_100.0, 48_000]) func noiseIsSilentWithin50ms(rate: Double) async throws {
         for change in [
-            AudioChange.route, .interruptionBegan, .engineConfiguration, .mediaServicesReset,
+            AudioChange.route([FakeHardware.speaker]), .interruptionBegan, .engineConfiguration,
+            .mediaServicesReset,
         ] {
             let night = Night()
             let player = try offlinePlayer(try #require(NoiseLevel(-30)), sampleRate: rate)

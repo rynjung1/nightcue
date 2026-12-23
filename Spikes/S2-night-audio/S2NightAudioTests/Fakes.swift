@@ -14,8 +14,9 @@ final class TestClock: Sendable {
 
 @MainActor
 final class FakeHardware: NightHardware {
-    static let speaker = Output(type: "Speaker", uid: "uid-of-the-speaker")
-    static let earbuds = Output(type: "BluetoothA2DPOutput", uid: "00:11:22:33:44:55-secret")
+    nonisolated static let speaker = Output(type: "Speaker", uid: "uid-of-the-speaker")
+    nonisolated static let earbuds = Output(
+        type: "BluetoothA2DPOutput", uid: "00:11:22:33:44:55-secret")
 
     var microphonePermission = MicrophonePermission.granted
     var permissionAfterAsking = MicrophonePermission.denied
@@ -57,7 +58,7 @@ final class FakeHardware: NightHardware {
         isRecordingEngineRunning = false
         onLevels = nil
     }
-    func startNoise(_ level: NoiseLevel) throws {
+    func startNoise(_ level: NoiseLevel, on outputs: Set<Output>) throws {
         noiseStarts.append(level)
         isNoisePlaying = true
     }
@@ -66,6 +67,8 @@ final class FakeHardware: NightHardware {
         player?.silence()
     }
     func keepAwake(_ on: Bool) { isKeptAwake = on }
+
+    func notifyRoute() { onChange?(.route(outputs)) }
 
     func deliverLevel(_ dBFS: Double = -50) { onLevels?([Level(start: clock.now, dBFS: dBFS)]) }
 }
@@ -81,7 +84,7 @@ final class Night {
     init() {
         hardware = FakeHardware(clock: clock)
         controller = NightController(
-            hardware: hardware, folder: folder, now: { [clock] in clock.now },
+            hardware: hardware, folder: folder, flushInterval: 0.2, now: { [clock] in clock.now },
             uptime: { [clock] in clock.uptime })
     }
 
@@ -116,31 +119,60 @@ final class Night {
     }
 }
 
-/// Renders a player without a phone: `frames` frames, each from its louder channel.
+/// Returns once everything that was sent to the main queue before has run.
 @MainActor
-func render(_ player: NoisePlayer, frames: Int) throws -> [Float] {
+func settle() async {
+    await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+}
+
+/// Renders a player without a phone: `frames` frames of each output channel.
+@MainActor
+func renderChannels(_ player: NoisePlayer, frames: Int) throws -> [[Float]] {
     let engine = player.engine
     let format = engine.manualRenderingFormat
-    var samples: [Float] = []
+    var channels = [[Float]](repeating: [], count: Int(format.channelCount))
     guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 256) else { return [] }
-    while samples.count < frames {
-        let count = AVAudioFrameCount(min(256, frames - samples.count))
+    var done = 0
+    while done < frames {
+        let count = AVAudioFrameCount(min(256, frames - done))
         guard try engine.renderOffline(count, to: buffer) == .success,
             let data = buffer.floatChannelData
         else { break }
-        for frame in 0..<Int(buffer.frameLength) {
-            let left = data[0][frame]
-            let right = data[Int(format.channelCount) - 1][frame]
-            samples.append(abs(left) > abs(right) ? left : right)
+        for channel in channels.indices {
+            channels[channel] += UnsafeBufferPointer(
+                start: data[channel], count: Int(buffer.frameLength))
+        }
+        done += Int(buffer.frameLength)
+    }
+    return channels
+}
+
+/// The same, with each frame from its louder channel.
+@MainActor
+func render(_ player: NoisePlayer, frames: Int) throws -> [Float] {
+    let channels = try renderChannels(player, frames: frames)
+    guard var loudest = channels.first else { return [] }
+    for channel in channels.dropFirst() {
+        for frame in loudest.indices where abs(channel[frame]) > abs(loudest[frame]) {
+            loudest[frame] = channel[frame]
         }
     }
-    return samples
+    return loudest
 }
 
 @MainActor
-func offlinePlayer(_ level: NoiseLevel, sampleRate: Double) throws -> NoisePlayer {
+func offlinePlayer(
+    _ level: NoiseLevel, sampleRate: Double, channels: AVAudioChannelCount = 2
+) throws -> NoisePlayer {
     let engine = AVAudioEngine()
-    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2))
+    let layout = try #require(
+        AVAudioChannelLayout(
+            layoutTag: channels == 1
+                ? kAudioChannelLayoutTag_Mono
+                : channels == 2
+                    ? kAudioChannelLayoutTag_Stereo : kAudioChannelLayoutTag_Quadraphonic
+        ))
+    let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channelLayout: layout)
     try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 256)
     let player = try NoisePlayer(level: level, engine: engine)
     try player.start()

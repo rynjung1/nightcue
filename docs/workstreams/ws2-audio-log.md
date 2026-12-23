@@ -170,6 +170,19 @@ with only the suite it targets: caught each time. Privacy, imports and lint: cle
 
 **Main risk.** The noise is silenced from the notification, but the controller still believes it plays, or the other way round.
 
+#### Plan for task 1b (implementer)
+
+- *Channels:* the noise uses as many equal channels as the output has, from its source to the output, so nothing is spread or folded on the
+  way. More than two channels: the night doesn't start.
+- *Stops:* a `NoiseSwitch` behind a lock holds tonight's noise and the outputs it started on. The notification silences the noise on its own
+  thread through the one-way switch, then tells the controller. The engine itself is still stopped on the main thread. Against the main
+  risk, both use the same rule (`AudioChange.stopCause`) on the same facts: a route change carries the outputs read at that moment, and
+  whether an engine is in use is decided once.
+- *End:* the controller counts nights whose file isn't closed and asks for background time while there are any, again after each failure.
+  Reports carry the number of their night.
+- *Files:* `.csv`, a random part in each name, and a file that the night didn't make is never opened.
+- *What could go wrong:* the simulator may not report the file protection.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on

@@ -25,8 +25,12 @@ struct NightScreen: View {
                 Button("Start") { Task { await controller.start(noiseLevel: noiseLevel) } }
             }
             if let message = controller.message { Text(message) }
+            if controller.unsavedNights > 0 {
+                Text("The end of an earlier night isn't saved yet. Keep the app open.")
+                    .foregroundStyle(.red)
+            }
             if controller.writingFails {
-                Text("The file can't be written. Trying again.").foregroundStyle(.red)
+                Text("Tonight's file can't be written. Trying again.").foregroundStyle(.red)
             }
         }
     }

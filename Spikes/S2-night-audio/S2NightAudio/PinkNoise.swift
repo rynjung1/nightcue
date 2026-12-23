@@ -105,7 +105,9 @@ final class NoiseRenderer: @unchecked Sendable {
 
     deinit { samples.deallocate() }
 
-    /// Fades out in 10 ms, for good.
+    var isSilenced: Bool { silenced.load(ordering: .acquiring) }
+
+    /// Fades out in 10 ms, for good. Any thread may call this.
     func silence() { silenced.store(true, ordering: .releasing) }
 
     /// Runs on the audio thread: no locks, no allocation.
@@ -124,21 +126,26 @@ final class NoiseRenderer: @unchecked Sendable {
 @MainActor
 final class NoisePlayer {
     let engine: AVAudioEngine
-    private let renderer: NoiseRenderer
+    /// For whoever must silence the noise without waiting for the main thread.
+    let renderer: NoiseRenderer
 
-    /// Tests pass an engine in manual rendering mode.
+    /// Refuses outputs with more than two channels: the limit is only shown for one and two. Tests pass an engine in manual rendering mode.
     init(level: NoiseLevel, engine: AVAudioEngine = AVAudioEngine()) throws {
         self.engine = engine
-        let sampleRate = engine.outputNode.outputFormat(forBus: 0).sampleRate
-        // Two equal channels: the mixer may change the level of a single one when it spreads it.
-        guard sampleRate > 0,
-            let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)
+        let output = engine.outputNode.outputFormat(forBus: 0)
+        let sampleRate = output.sampleRate
+        // As many equal channels as the output has, all the way. Spreading or folding channels in the
+        // mixer would change the level.
+        guard sampleRate > 0, (1...2).contains(output.channelCount),
+            let format = AVAudioFormat(
+                standardFormatWithSampleRate: sampleRate, channels: output.channelCount)
         else { throw AudioFailure.noOutput }
         renderer = NoiseRenderer(
             samples: PinkNoise.loop(level: level, sampleRate: sampleRate), sampleRate: sampleRate)
         let node = Self.sourceNode(renderer, format: format)
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: format)
+        engine.connect(engine.mainMixerNode, to: engine.outputNode, format: format)
     }
 
     func start() throws {

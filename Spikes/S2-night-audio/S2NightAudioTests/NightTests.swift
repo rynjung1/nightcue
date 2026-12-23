@@ -34,7 +34,8 @@ struct NightTests {
 
     @Test func launchStartsNothing() async {
         let changes: [AudioChange] = [
-            .route, .interruptionBegan, .interruptionEnded, .engineConfiguration,
+            .route([FakeHardware.speaker]), .interruptionBegan, .interruptionEnded,
+            .engineConfiguration,
             .mediaServicesReset,
         ]
         for change in changes { phone.onChange?(change) }
@@ -100,7 +101,8 @@ struct NightTests {
         night.run(seconds: 60)
         #expect(controller.isRecording)
         for later in [
-            AudioChange.interruptionEnded, .route, .mediaServicesReset, .interruptionBegan,
+            AudioChange.interruptionEnded, .route([FakeHardware.speaker]), .mediaServicesReset,
+            .interruptionBegan,
         ] {
             phone.onChange?(later)
             night.run(seconds: 60)
@@ -108,7 +110,7 @@ struct NightTests {
             #expect(controller.isRecording)
         }
         phone.outputs = [FakeHardware.earbuds]  // the first output is back
-        phone.onChange?(.route)
+        phone.notifyRoute()
         await controller.start(noiseLevel: -40)  // no new night while this one runs
         night.run(seconds: 3600)
         #expect(!phone.isNoisePlaying)
@@ -125,7 +127,7 @@ struct NightTests {
         await night.start()
         // The same type with another UID is another output.
         phone.outputs = [Output(type: FakeHardware.earbuds.type, uid: "another")]
-        phone.onChange?(.route)
+        phone.notifyRoute()
         #expect(!phone.isNoisePlaying)
         controller.end()
 
@@ -133,10 +135,10 @@ struct NightTests {
         await night.start()
         phone.noiseStarts = []
         phone.outputs = [FakeHardware.speaker]
-        phone.onChange?(.route)
+        phone.notifyRoute()
         #expect(controller.noise == .silenced(cause: "output-change"))
         phone.outputs = [FakeHardware.earbuds]
-        phone.onChange?(.route)
+        phone.notifyRoute()
         phone.onChange?(.interruptionEnded)
         night.run(seconds: 3600)
         #expect(!phone.isNoisePlaying)
@@ -162,7 +164,7 @@ struct NightTests {
     @Test func sameOutputNotificationChangesNothing() async {
         await night.start()
         let before = night.text(controller.file)
-        for _ in 0..<5 { phone.onChange?(.route) }
+        for _ in 0..<5 { phone.notifyRoute() }
         #expect(phone.isNoisePlaying)
         #expect(controller.noise == .playing)
         #expect(controller.isRecording)
@@ -273,7 +275,7 @@ struct NightTests {
         let file = controller.file
         night.run(seconds: 20)
         phone.outputs = [FakeHardware.speaker]
-        phone.onChange?(.route)
+        phone.notifyRoute()
         phone.onChange?(.interruptionBegan)
         phone.onChange?(.interruptionEnded)
         phone.onChange?(.engineConfiguration)
@@ -296,7 +298,7 @@ struct NightTests {
         ] { #expect(text.contains(event)) }
         // Nothing but the two kinds of lines, with letters, digits and a few signs.
         for line in text.split(separator: "\n") {
-            #expect(line.wholeMatch(of: /L \d+\.\d -?\d+\.\d|E \d+\.\d [A-Za-z0-9 =+%.-]+/) != nil)
+            #expect(line.wholeMatch(of: /L,\d+\.\d,-?\d+\.\d|E,\d+\.\d,[A-Za-z0-9 =+%.-]+/) != nil)
         }
     }
 
@@ -332,11 +334,53 @@ struct NightTests {
     }
 
     @Test func levelsReachTheFileWithoutAnEnd() async throws {
-        let file = NightFile(folder: night.folder, start: .now) { _ in }
+        #expect(NightFile.flushInterval <= 5)
+        let file = NightFile(folder: night.folder, start: .now, flushInterval: 0.2) { _ in }
         file.add([Level(start: .now, dBFS: -50)])
-        try await Task.sleep(for: .seconds(NightFile.flushInterval + 0.5))
+        try await Task.sleep(for: .milliseconds(300))
         file.add([Level(start: .now, dBFS: -51)])
         #expect(night.text(file).contains("-50.0"))
+    }
+
+    /// The clock of these tests stands still, so both nights start in the same second.
+    @Test func nightsInTheSameSecondKeepTheirFiles() async throws {
+        await controller.start(noiseLevel: -40)
+        let first = try #require(controller.file)
+        controller.end()
+        let before = night.text(first)
+        #expect(before.contains("end cause=tap"))
+        await controller.start(noiseLevel: -50)
+        let second = try #require(controller.file)
+        #expect(night.text(second).contains("start noise=-50.0"))
+        #expect(second.url != first.url)
+        #expect(night.text(first) == before)
+    }
+
+    /// Even a file that has the name of this night's file is left alone.
+    @Test func aFileFromBeforeIsNeverChanged() throws {
+        let file = NightFile(folder: night.folder, start: .now) { _ in }
+        try FileManager.default.createDirectory(at: night.folder, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: file.url)
+        file.add("start", at: .now)
+        #expect(night.text(file) == "old")
+    }
+
+    /// `check-privacy.sh` refuses `.csv` files anywhere outside the made-up nights.
+    @Test func nightFilesAreRefusedByThePrivacyCheck() async throws {
+        await night.start()
+        _ = night.text(controller.file)
+        let names = try FileManager.default.contentsOfDirectory(atPath: night.folder.path)
+        #expect(!names.isEmpty)
+        #expect(names.allSatisfy { $0.hasSuffix(".csv") })
+    }
+
+    @Test func filesHaveTheDefaultProtection() async throws {
+        await night.start()
+        #expect(!night.text(controller.file).isEmpty)
+        let file = try #require(controller.file)
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.url.path)
+        let protection = attributes[.protectionKey] as? FileProtectionType
+        #expect(protection == .completeUntilFirstUserAuthentication)
     }
 
     // MARK: End
@@ -360,5 +404,106 @@ struct NightTests {
         file?.add([Level(start: .now, dBFS: -50)])
         #expect(night.text(file) == text)
         #expect(phone.noiseStarts.count == 1)
+    }
+
+    /// Breaks or repairs the disk: while broken, a file lies where the folder should be. Files that are
+    /// already open keep working.
+    private func breakDisk(_ broken: Bool) throws {
+        let files = FileManager.default
+        let aside = night.folder.deletingLastPathComponent().appending(path: "aside")
+        if broken {
+            if files.fileExists(atPath: night.folder.path) {
+                try files.moveItem(at: night.folder, to: aside)
+            } else {
+                try files.createDirectory(
+                    at: night.folder.deletingLastPathComponent(), withIntermediateDirectories: true)
+            }
+            try Data().write(to: night.folder)
+        } else {
+            try files.removeItem(at: night.folder)
+            if files.fileExists(atPath: aside.path) {
+                try files.moveItem(at: aside, to: night.folder)
+            }
+        }
+    }
+
+    /// Waits up to 5 s.
+    private func wait(until condition: () -> Bool) async throws {
+        for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    @Test func endStaysAwakeUntilTheFileIsClosed() async throws {
+        await night.start()
+        let file = try #require(controller.file)
+        #expect(night.text(file).contains("start noise"))
+        #expect(!phone.isKeptAwake)
+
+        // A slow disk.
+        let release = DispatchSemaphore(value: 0)
+        file.queue.async { release.wait() }
+        controller.end()
+        #expect(phone.isKeptAwake)
+        #expect(controller.unsavedNights == 1)
+        await settle()
+        #expect(phone.isKeptAwake)
+        release.signal()
+        try await wait { controller.unsavedNights == 0 }
+        #expect(!phone.isKeptAwake)
+        #expect(night.text(file).hasSuffix("end cause=tap\n"))
+
+        // A disk that fails. The time iOS gave runs out, and the next failure asks again.
+        try breakDisk(true)
+        await controller.start(noiseLevel: -40)
+        let second = try #require(controller.file)
+        controller.end()
+        #expect(phone.isKeptAwake)
+        phone.isKeptAwake = false
+        try await wait { phone.isKeptAwake }
+        #expect(phone.isKeptAwake)
+        #expect(controller.unsavedNights == 1)
+        try breakDisk(false)
+        try await wait { controller.unsavedNights == 0 }
+        #expect(controller.unsavedNights == 0)
+        #expect(!phone.isKeptAwake)
+        #expect(night.text(second).hasSuffix("end cause=tap\n"))
+    }
+
+    @Test func anOldFileDoesNotChangeTheWarning() async throws {
+        // An old night that could not be written, held back until the new one is in its file.
+        try breakDisk(true)
+        await controller.start(noiseLevel: -40)
+        let old = try #require(controller.file)
+        old.queue.sync {}
+        await settle()
+        #expect(controller.writingFails)
+        let release = DispatchSemaphore(value: 0)
+        old.queue.async { release.wait() }
+        controller.end()
+        #expect(!controller.writingFails)
+        try breakDisk(false)
+        await controller.start(noiseLevel: -40)
+        #expect(night.text(controller.file).contains("start noise"))
+        await settle()
+        #expect(!controller.writingFails)
+
+        // The old file fails again: no warning about tonight.
+        try breakDisk(true)
+        release.signal()
+        old.queue.sync {}
+        await settle()
+        #expect(!controller.writingFails)
+        #expect(controller.unsavedNights == 1)
+
+        // Tonight's file fails and the old one works again: the warning stays.
+        controller.end()
+        await controller.start(noiseLevel: -40)
+        controller.file?.queue.sync {}
+        await settle()
+        #expect(controller.writingFails)
+        try breakDisk(false)
+        try await wait { controller.unsavedNights == 0 }
+        #expect(controller.unsavedNights == 0)
+        #expect(controller.writingFails)
+        #expect(night.text(old).hasSuffix("end cause=tap\n"))
     }
 }
