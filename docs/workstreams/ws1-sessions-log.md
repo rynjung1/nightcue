@@ -1,7 +1,7 @@
 # ws1-sessions log
 
 Status: Ryan approved the plan on 2026-12-23. Task 1, part A is accepted and audited. Task 1a is accepted and audited at 9365e2c.
-Next: install on the iPhone, then Ryan's trials (task 1, part B).
+The spike is on Ryan's iPhone: his trials are next (task 1, part B).
 
 ## Tasks
 
@@ -209,7 +209,8 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
 - **Closed (2026-12-23):** Ryan freed disk space; ws0 coordinates builds. Ryan approved installing S1 on the iPhone if the audit is clear: that
   means after 1a, which fixes its one medium finding.
-- **Coming:** Ryan's time for the trials of task 1, part B, once part A is accepted.
+- **Open (2026-12-23):** the trials of task 1, part B, in the daytime. The signed build of the audited code installed without errors. Not checked yet:
+  that it opens. Before the evening the spike and its automations are deleted.
 
 ## Contract Change Requests
 
