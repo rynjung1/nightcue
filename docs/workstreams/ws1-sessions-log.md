@@ -580,6 +580,19 @@ files: the brief asks that only of deleting everything.
 **Main risk.** A step that names something Ryan can't find on the screen. Ryan follows the steps on the iPhone in task 9.
 **No audit:** fixed texts only, no data, sound or permission. The audit before the pull request covers them.
 
+**Plan (implementer, 2026-12-23)**
+- **Files:** `SetupGuide.swift` and `SetupGuideTests.swift`.
+- The four automations are made by one function from app, trigger and action, so that their texts can't drift apart.
+- **What Apple's guide says** (read 2026-12-23 through a page reader, support.apple.com/guide/shortcuts):
+  - iOS 26, `apdfbdbd7123/9.0/ios/26` and `apde31e9638b/9.0/ios/26`: Automation, the plus icon in the upper-right corner, a trigger, its options, Next, a blank automation, Add Action, Done. For the trigger App: "Tap Choose, then select
+    an app from the list", "Is Opened", "Is Closed". It still says "Create Personal Automation" and "Ask Before Running", where Ryan's iPhone showed Run Immediately. So its text is older than the screen.
+  - **iOS 27, `apdfbdbd7123/ios/27`, is another way altogether:** open or make a shortcut, tap Edit, then Automation, choose a trigger. No "Run Immediately" on that page; instead "Allow Running When Locked" behind the Info
+    button, under Privacy. The log doesn't say which version Ryan's iPhone has. These steps are for iOS 26.
+- **"Is Opened" and "Is Closed"** get a step each: one is turned on, the other off.
+- **What could go wrong:** the words between Run Immediately and the action are the least sure. When ws1 has the build turn again, I look at Shortcuts on NC-ws1 (iOS 26.5) with a small UI test in the scratch folder that
+  reads the labels, and correct the steps. The simulator isn't Ryan's iPhone, but it is the same app.
+- No contract change and no file outside my paths needed.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
