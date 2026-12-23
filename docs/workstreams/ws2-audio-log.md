@@ -457,6 +457,19 @@ Written down after the code, not before it as the procedure asks. My mistake.
 
 **Main risk.** The sounds pass the numbers but are unpleasant or hard to tell apart. Only Ryan's ears settle that.
 
+#### Plan for task 5 (implementer)
+
+- *Files.* `SignatureCatalog.swift` (the public list and `samples`), `SignatureRecipes.swift` (the nine sounds as data: notes, timbre,
+  length) and `SignatureSynth.swift` (turns a recipe into samples by adding sine tones).
+- *One pass is whole.* Every note begins after the start of the loop and has faded out before its end. So the loop has no seam by
+  construction, and a cue, which plays one pass, is never cut off.
+- *Loudness.* The synth adds up a second copy in which each tone is weighted by the A curve, and scales the sound by that copy's level. It
+  needs no filter and holds at any sample rate.
+- *Differences.* Each sound gets its own mix of timbre, rhythm and contour: plucked rise, single bowl, rocking flute, even wooden steps down,
+  slow chords, gliding hum, one repeated string, high pairs of bells. The control is a breath of many unrelated tones without a pitch.
+- *Rates* from 8 to 384 kHz; anything else gives nil.
+- *What could go wrong:* tones of 2 to 4 s with quiet gaps have high peaks, so equal loudness may leave little room below 1.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
