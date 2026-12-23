@@ -43,7 +43,8 @@ struct NightTests {
     @Test func launchStartsNothing() async {
         let changes: [AudioChange] = [
             .route([FakeHardware.speaker]), .interruptionBegan, .interruptionEnded,
-            .engineConfiguration, .mediaServicesReset, .volume(1), .leftForeground,
+            .engineConfiguration, .mediaServicesReset, .volume(1), .monoAudio(true),
+            .leftForeground,
         ]
         for change in changes { phone.onChange?(change) }
         night.run(seconds: 60)
@@ -173,16 +174,23 @@ struct NightTests {
         await expectSilenceForTheNight(after: .mediaServicesReset, cause: "media-reset")
     }
 
+    /// Except for one line in the file.
     @Test func sameOutputNotificationChangesNothing() async {
         await night.start()
         let before = night.text(controller.file)
-        for _ in 0..<5 { phone.notifyRoute() }
+        for _ in 0..<5 {
+            phone.onChange?(
+                .route(phone.outputs, reason: "category", before: ["BluetoothA2DPOutput"]))
+        }
         #expect(phone.isNoisePlaying)
         #expect(controller.noise == .playing)
         #expect(controller.isRecording)
         #expect(phone.recordingAttempts.count == 1)
         #expect(phone.sessionActivations == 1)
-        #expect(night.text(controller.file) == before)
+        let line =
+            "E,\(night.clock.now.timeIntervalSince1970),"
+            + "route reason=category before=BluetoothA2DPOutput after=BluetoothA2DPOutput\n"
+        #expect(night.text(controller.file) == before + String(repeating: line, count: 5))
     }
 
     // MARK: Recording
@@ -325,9 +333,11 @@ struct NightTests {
             #expect(!name.contains(output.uid))
         }
         for event in [
-            "start noise=-40.0 check=-50.0 volume=0.50 output=BluetoothA2DPOutput",
+            "start noise=-40.0 check=-50.0 tone=-56.0 volume=0.50 check-volume=0.50 tones-in=10800"
+                + " mono=false output=BluetoothA2DPOutput",
             "recording on input=MicrophoneBuiltIn",
-            "noise off cause=output-change", "output now=Speaker", "interruption began",
+            "noise off cause=output-change", "route reason=unknown before=none after=Speaker",
+            "interruption began",
             "interruption ended", "engine-configuration", "media-reset", "recording off",
             "power battery=80% charging=true low=true", "end cause=tap",
         ] { #expect(text.contains(event)) }

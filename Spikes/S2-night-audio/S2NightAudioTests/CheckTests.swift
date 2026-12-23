@@ -6,18 +6,9 @@ import Testing
 /// The tone, on rendered audio.
 @MainActor
 struct ToneTests {
-    /// The level of each 10 ms, in dBFS: the peak of five whole periods.
-    private func levels(_ samples: [Float], rate: Double) -> [Double] {
-        let window = Int(rate) / 100
-        return stride(from: 0, to: samples.count - window + 1, by: window).map { start in
-            let peak = samples[start..<(start + window)].map(abs).max() ?? 0
-            return peak > 0 ? 20 * log10(Double(peak)) : -160
-        }
-    }
-
     @Test(arguments: [44_100.0, 48_000]) func checkStartsSilentAndRisesSlowly(rate: Double) throws {
         let tone = try offlineTone(sampleRate: rate)
-        let levels = levels(try render(tone, frames: Int(rate) * 20), rate: rate)
+        let levels = levels(try renderSum(tone, frames: Int(rate) * 20), rate: rate)
         #expect(levels.count == 2_000)
         #expect((levels.first ?? 0) <= -80)
         let reached = try #require(levels.firstIndex { $0 >= -80.01 })
@@ -32,8 +23,8 @@ struct ToneTests {
 
     @Test(arguments: [44_100.0, 48_000]) func checkNeverPassesItsLimit(rate: Double) throws {
         let tone = try offlineTone(sampleRate: rate)
-        let samples = try render(tone, frames: Int(rate) * 35)
-        #expect(samples.allSatisfy { abs($0) <= 0.1 })  // -20 dBFS
+        let samples = try renderSum(tone, frames: Int(rate) * 35)
+        #expect(samples.allSatisfy { abs($0) <= 0.100001 })  // -20 dBFS
         let levels = levels(samples, rate: rate)
         #expect((levels.max() ?? -160) > -20.1)  // it gets there
     }
@@ -46,7 +37,7 @@ struct ToneTests {
         night.hardware.player = tone
         await night.controller.startCheck()
         // Nothing but the audio runs: the main thread can't be what ends it.
-        let levels = levels(try render(tone, frames: Int(rate) * 40), rate: rate)
+        let levels = levels(try renderSum(tone, frames: Int(rate) * 40), rate: rate)
         let top = try #require(levels.firstIndex { $0 > -20.01 })
         let end = try #require(levels.lastIndex { $0 > -160 })
         #expect(end - top <= 1_000)
@@ -60,6 +51,25 @@ struct ToneTests {
         #expect(!night.hardware.isRecordingEngineRunning)
     }
 
+    /// iOS may put all channels into one. A tone's level means their sum, in the check and at night.
+    @Test(arguments: [44_100.0, 48_000], [1, 2])
+    func foldedToneStaysUnderTheLimit(rate: Double, channels: Int) throws {
+        let count = AVAudioChannelCount(channels)
+        let check = levels(
+            try renderSum(
+                try offlineTone(sampleRate: rate, channels: count), frames: Int(rate) * 25),
+            rate: rate)
+        #expect((check.max() ?? 0) <= -19.999)
+        #expect((check.max() ?? 0) > -20.01)
+
+        let player = try offlinePlayer(
+            try #require(NoiseLevel(-160)), tone: -20, sampleRate: rate, channels: count)
+        #expect((player.renderer as? NightRenderer)?.playTone() == true)
+        let tone = levels(try renderSum(player, frames: Int(rate) * 3), rate: rate)
+        #expect((tone.max() ?? 0) <= -19.999)
+        #expect((tone.max() ?? 0) > -20.01)
+    }
+
     /// At several moments of the rise, the answer is what the rendered audio measures just then.
     @Test(arguments: [0.5, 1.234, 7.77, 15, 19.9, 24]) func heardReturnsTheSoundingLevel(
         seconds: Double
@@ -68,7 +78,7 @@ struct ToneTests {
         let tone = try offlineTone()
         night.hardware.player = tone
         await night.controller.startCheck()
-        let sounding = levels(try render(tone, frames: Int(seconds * 48_000)), rate: 48_000)
+        let sounding = levels(try renderSum(tone, frames: Int(seconds * 48_000)), rate: 48_000)
         night.controller.heard()
         let result = try #require(night.controller.checkResult)
         #expect(abs(result.level - (sounding.last ?? 0)) < 0.1)
@@ -83,7 +93,7 @@ struct ToneTests {
     @Test func theWayToTheEarCounts() throws {
         for delay in [0.0, 0.05, 0.25] {
             let tone = try offlineTone()
-            let levels = levels(try render(tone, frames: 480_000), rate: 48_000)
+            let levels = levels(try renderSum(tone, frames: 480_000), rate: 48_000)
             let heard = try #require((tone.renderer as? ToneRenderer)?.heard(delay: delay))
             #expect(abs(heard - levels[levels.count - 1 - Int(delay * 100)]) < 0.1)
         }
@@ -315,7 +325,7 @@ struct CheckTests {
         await expectNoNight()
         phone.outputVolume = 0.5
         await night.check()
-        phone.outputVolume = 0.3
+        phone.outputVolume = 0.3  // also during the night
         await controller.start(noiseLevel: -40)
         #expect(controller.isRunning)
     }

@@ -17,19 +17,20 @@ final class SoundPlayer {
     /// For whoever must silence the sound without waiting for the main thread.
     let renderer: any SoundRenderer
 
-    /// The noise. Tests pass an engine in manual rendering mode.
-    static func noise(_ level: NoiseLevel, engine: AVAudioEngine = AVAudioEngine()) throws
-        -> SoundPlayer
-    {
+    /// The noise and the tones of a night. Tests pass an engine in manual rendering mode.
+    static func night(
+        _ level: NoiseLevel, tone: NightToneLevel, engine: AVAudioEngine = AVAudioEngine()
+    ) throws -> SoundPlayer {
         try SoundPlayer(engine: engine) { sampleRate, channels in
             let loop = PinkNoise.loop(level: level, sampleRate: sampleRate, channels: channels)
-            return NoiseRenderer(samples: loop, sampleRate: sampleRate)
+            return NightRenderer(
+                noise: loop, tone: tone, sampleRate: sampleRate, channels: channels)
         }
     }
 
     /// The rising tone of a hearing check.
     static func tone(engine: AVAudioEngine = AVAudioEngine()) throws -> SoundPlayer {
-        try SoundPlayer(engine: engine) { sampleRate, _ in ToneRenderer(sampleRate: sampleRate) }
+        try SoundPlayer(engine: engine) { ToneRenderer(sampleRate: $0, channels: $1) }
     }
 
     /// Refuses outputs with more than two channels: the limit is only shown for one and two.

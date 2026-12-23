@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 /// How loud the noise is, as the RMS of its loudest second with all output channels added up, because
 /// iOS may fold them into one. Never above `highest`.
@@ -86,41 +85,5 @@ enum PinkNoise {
             if index >= settling { result.append(output) }
         }
         return result
-    }
-}
-
-/// Fills the audio buffers. Once silenced it can never sound again.
-///
-/// `@unchecked Sendable`: `position` and `gain` are touched only by the thread that renders, `samples`
-/// never changes, and `silenced` is atomic.
-final class NoiseRenderer: SoundRenderer, @unchecked Sendable {
-    private let samples: UnsafeMutableBufferPointer<Float>
-    private let step: Float
-    private var position = 0
-    private var gain: Float = 0
-    private let silenced = Atomic<Bool>(false)
-
-    init(samples loop: [Float], sampleRate: Double) {
-        samples = .allocate(capacity: loop.count)
-        _ = samples.initialize(from: loop)
-        step = Float(1 / (0.01 * sampleRate))  // 10 ms from silence to full, and back
-    }
-
-    deinit { samples.deallocate() }
-
-    var isSilenced: Bool { silenced.load(ordering: .acquiring) }
-
-    /// Fades out in 10 ms, for good. Any thread may call this.
-    func silence() { silenced.store(true, ordering: .releasing) }
-
-    /// Runs on the audio thread: no locks, no allocation.
-    func render(into output: UnsafeMutablePointer<Float>, frames: Int) {
-        let target: Float = silenced.load(ordering: .acquiring) ? 0 : 1
-        for frame in 0..<frames {
-            gain = target > gain ? min(gain + step, target) : max(gain - step, target)
-            output[frame] = samples[position] * gain
-            position += 1
-            if position == samples.count { position = 0 }
-        }
     }
 }

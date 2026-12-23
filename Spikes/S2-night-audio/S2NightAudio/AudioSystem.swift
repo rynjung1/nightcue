@@ -2,6 +2,22 @@ import AVFoundation
 import Synchronization
 import UIKit
 
+/// What the app reads from the phone about its audio, on any thread. Tests replace some of it.
+struct PhoneReadings: Sendable {
+    var outputs: @Sendable () -> Set<Output> = {
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        return Set(outputs.map { Output(type: $0.portType.rawValue, uid: $0.uid) })
+    }
+    var volume: @Sendable () -> Float = { AVAudioSession.sharedInstance().outputVolume }
+    /// UIKit gives it only on the main thread.
+    var isMonoAudio: @MainActor @Sendable () -> Bool = { UIAccessibility.isMonoAudioEnabled }
+    /// In seconds.
+    var outputLatency: @Sendable () -> Double = { AVAudioSession.sharedInstance().outputLatency }
+    var bufferDuration: @Sendable () -> Double = {
+        AVAudioSession.sharedInstance().ioBufferDuration
+    }
+}
+
 /// The real phone. The only place that touches the audio session.
 @MainActor
 final class AudioSystem: NightHardware {
@@ -13,13 +29,13 @@ final class AudioSystem: NightHardware {
     private var recorder: AVAudioEngine?
     let soundSwitch = SoundSwitch()
     private var volumeWatch: NSKeyValueObservation?
-    private let readOutputs: @Sendable () -> Set<Output>
+    private let readings: PhoneReadings
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 
     /// Chooses the category, so that the outputs shown before the start are the ones a night would
-    /// use. Doesn't activate the session: that waits for a tap. Tests replace `readOutputs`.
-    init(readOutputs: @escaping @Sendable () -> Set<Output> = AudioSystem.currentOutputs) {
-        self.readOutputs = readOutputs
+    /// use. Doesn't activate the session: that waits for a tap.
+    init(readings: PhoneReadings = PhoneReadings()) {
+        self.readings = readings
         UIDevice.current.isBatteryMonitoringEnabled = true
         try? chooseCategory()
         observe()
@@ -37,15 +53,11 @@ final class AudioSystem: NightHardware {
 
     var isInForeground: Bool { UIApplication.shared.applicationState == .active }
 
-    var outputs: Set<Output> { readOutputs() }
+    var outputs: Set<Output> { readings.outputs() }
 
-    /// On any thread: route notifications don't arrive on the main thread.
-    nonisolated static func currentOutputs() -> Set<Output> {
-        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
-        return Set(outputs.map { Output(type: $0.portType.rawValue, uid: $0.uid) })
-    }
+    var outputVolume: Float { readings.volume() }
 
-    var outputVolume: Float { session.outputVolume }
+    var isMonoAudio: Bool { readings.isMonoAudio() }
 
     var isOtherAudioPlaying: Bool { session.isOtherAudioPlaying }
 
@@ -131,18 +143,13 @@ final class AudioSystem: NightHardware {
 
     // MARK: Sound
 
-    func watchTerms(forCheck: Bool) -> SoundTerms {
-        let terms = SoundTerms(outputs: outputs, volume: outputVolume, isCheck: forCheck)
-        soundSwitch.watch(terms)
-        // A change after the reading above but before the watch may have no other witness.
-        let outputsNow = outputs
-        let volumeNow = outputVolume
-        if outputsNow != terms.outputs { report(.route(outputsNow)) }
-        if volumeNow != terms.volume { report(.volume(volumeNow)) }
-        return terms
+    func watch(_ terms: SoundTerms) { soundSwitch.watch(terms) }
+
+    func startNight(_ noise: NoiseLevel, tone: NightToneLevel) throws {
+        try play(SoundPlayer.night(noise, tone: tone))
     }
 
-    func startNoise(_ level: NoiseLevel) throws { try play(SoundPlayer.noise(level)) }
+    func playNightTone() -> Bool { (sound?.renderer as? NightRenderer)?.playTone() ?? false }
 
     func startTone() throws { try play(SoundPlayer.tone()) }
 
@@ -160,8 +167,9 @@ final class AudioSystem: NightHardware {
     }
 
     func toneHeard() -> Double? {
-        // What is rendered now is heard only after the latency, over Bluetooth much later.
-        (sound?.renderer as? ToneRenderer)?.heard(delay: session.outputLatency)
+        // What is rendered now is heard one buffer and the latency later, over Bluetooth much later.
+        let delay = readings.outputLatency() + readings.bufferDuration()
+        return (sound?.renderer as? ToneRenderer)?.heard(delay: delay)
     }
 
     func stopSound() {
@@ -186,8 +194,14 @@ final class AudioSystem: NightHardware {
     // MARK: Notifications
 
     private func observe() {
-        listen(to: AVAudioSession.routeChangeNotification) { [readOutputs] _ in
-            .route(readOutputs())
+        listen(to: AVAudioSession.routeChangeNotification) { [readings] note in
+            let before = note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
+            return .route(
+                readings.outputs(),
+                reason: Self.reason(note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt),
+                before: (before as? AVAudioSessionRouteDescription)?.outputs.map(
+                    \.portType.rawValue)
+                    ?? [])
         }
         listen(to: AVAudioSession.mediaServicesWereResetNotification) { _ in .mediaServicesReset }
         listen(to: AVAudioSession.interruptionNotification) { note in
@@ -204,8 +218,26 @@ final class AudioSystem: NightHardware {
             return .engineConfiguration
         }
         listen(to: UIApplication.willResignActiveNotification) { _ in .leftForeground }
+        listen(to: UIAccessibility.monoAudioStatusDidChangeNotification) { [readings] _ in
+            // It changed. If it can't be read here, that alone is enough to stop.
+            .monoAudio(
+                Thread.isMainThread ? MainActor.assumeIsolated { readings.isMonoAudio() } : nil)
+        }
         volumeWatch = session.observe(\.outputVolume, options: .new) { [weak self] _, change in
             if let volume = change.newValue { self?.report(.volume(volume)) }
+        }
+    }
+
+    private nonisolated static func reason(_ value: UInt?) -> String {
+        switch value.flatMap(AVAudioSession.RouteChangeReason.init) {
+        case .newDeviceAvailable: "new-device"
+        case .oldDeviceUnavailable: "old-device-gone"
+        case .categoryChange: "category"
+        case .override: "override"
+        case .wakeFromSleep: "wake"
+        case .noSuitableRouteForCategory: "no-suitable-route"
+        case .routeConfigurationChange: "configuration"
+        default: "unknown"
         }
     }
 

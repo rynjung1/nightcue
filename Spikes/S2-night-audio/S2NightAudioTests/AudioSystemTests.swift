@@ -14,7 +14,7 @@ import UIKit
 struct AudioSystemTests {
     enum Notice: CaseIterable, Sendable {
         case interruptionBegan, unclearInterruption, interruptionWithoutType, mediaReset,
-            engineInUse, otherOutput
+            engineInUse, otherOutput, louderVolume, monoAudio
 
         var cause: String {
             switch self {
@@ -22,10 +22,26 @@ struct AudioSystemTests {
             case .mediaReset: "media-reset"
             case .engineInUse: "engine-configuration"
             case .otherOutput: "output-change"
+            case .louderVolume: "volume-above-check"
+            case .monoAudio: "mono-audio-change"
             }
         }
 
-        func post(engine: AVAudioEngine, route: Route) {
+        /// What the app makes of it.
+        var change: AudioChange {
+            switch self {
+            case .interruptionBegan, .unclearInterruption, .interruptionWithoutType:
+                .interruptionBegan
+            case .mediaReset: .mediaServicesReset
+            case .engineInUse: .engineConfiguration
+            case .otherOutput: .route([FakeHardware.speaker])
+            case .louderVolume: .volume(0.6)
+            case .monoAudio: .monoAudio(true)
+            }
+        }
+
+        /// The volume can't be changed on the simulator, so it is reported as its observer does.
+        func post(engine: AVAudioEngine, route: Route, system: AudioSystem) {
             switch self {
             case .interruptionBegan:
                 AudioSystemTests.postInterruption(AVAudioSession.InterruptionType.began.rawValue)
@@ -37,6 +53,12 @@ struct AudioSystemTests {
             case .otherOutput:
                 route.outputs = [FakeHardware.speaker]
                 AudioSystemTests.post(AVAudioSession.routeChangeNotification)
+            case .louderVolume:
+                route.volume = 0.6
+                system.report(.volume(0.6))
+            case .monoAudio:
+                route.isMonoAudio = true
+                AudioSystemTests.post(UIAccessibility.monoAudioStatusDidChangeNotification)
             }
         }
     }
@@ -54,14 +76,15 @@ struct AudioSystemTests {
     }
 
     /// Posts from another thread and holds the main thread until that is done. False if it takes 5 s.
-    private func postWhileMainIsBlocked(_ notice: Notice, engine: AVAudioEngine, route: Route)
-        -> Bool
-    {
+    private func postWhileMainIsBlocked(
+        _ notice: Notice, engine: AVAudioEngine, on phone: PhoneWithoutMicrophone
+    ) -> Bool {
+        let (route, system) = (phone.route, phone.system)
         // Only passed on as the sender of the notification.
         nonisolated(unsafe) let engine = engine
         let done = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
-            notice.post(engine: engine, route: route)
+            notice.post(engine: engine, route: route, system: system)
             done.signal()
         }
         return done.wait(timeout: .now() + 5) == .success
@@ -71,7 +94,26 @@ struct AudioSystemTests {
     private func startSilentNight(_ controller: NightController) async {
         await controller.startCheck()
         controller.heard()
-        await controller.start(noiseLevel: -160)
+        await startNight(controller)
+    }
+
+    /// With tones in 2 hours, so that none is due during a test.
+    private func startNight(_ controller: NightController) async {
+        let time = Calendar.current.dateComponents([.hour, .minute], from: .now + 7_200)
+        await controller.start(
+            noiseLevel: -160,
+            toneTime: ToneTime(hour: time.hour ?? 0, minute: time.minute ?? 0))
+    }
+
+    private static func terms(isCheck: Bool) -> SoundTerms {
+        SoundTerms(
+            outputs: [FakeHardware.earbuds], volume: 0.5, isMonoAudio: false, isCheck: isCheck)
+    }
+
+    private func startSilence(_ system: AudioSystem) throws {
+        try system.startNight(
+            try #require(NoiseLevel(-160)),
+            tone: try #require(NightToneLevel(check: -160, outputs: [])))
     }
 
     // MARK: From notifications to silence
@@ -96,7 +138,7 @@ struct AudioSystemTests {
         #expect(controller.noise == .playing)
         #expect(engine.isRunning)
 
-        notice.post(engine: engine, route: phone.route)
+        notice.post(engine: engine, route: phone.route, system: phone.system)
         await settle()
         #expect(controller.noise == .silenced(cause: notice.cause))
         #expect(!engine.isRunning)
@@ -126,12 +168,14 @@ struct AudioSystemTests {
         #expect(!player.renderer.isSilenced)
 
         // From here to `settle` the main thread does nothing else, so the controller can't know yet.
-        #expect(postWhileMainIsBlocked(notice, engine: player.engine, route: phone.route))
+        #expect(postWhileMainIsBlocked(notice, engine: player.engine, on: phone))
         #expect(player.renderer.isSilenced)
         #expect(controller.noise == .playing)
 
         // Even if the outputs are back by then, the controller comes to the same result.
         phone.route.outputs = [FakeHardware.earbuds]
+        phone.route.volume = 0.5
+        phone.route.isMonoAudio = false
         await settle()
         #expect(controller.noise == .silenced(cause: notice.cause))
         #expect(phone.system.sound == nil)
@@ -152,7 +196,7 @@ struct AudioSystemTests {
         #expect(controller.isChecking)
         let player = try #require(phone.system.sound)
         #expect(!player.renderer.isSilenced)
-        #expect(postWhileMainIsBlocked(notice, engine: player.engine, route: phone.route))
+        #expect(postWhileMainIsBlocked(notice, engine: player.engine, on: phone))
         #expect(player.renderer.isSilenced)
         controller.heard()
         #expect(controller.checkResult == nil)
@@ -161,22 +205,23 @@ struct AudioSystemTests {
         #expect(phone.system.sound == nil)
     }
 
-    @Test func leavingTheAppOrAnotherVolumeStopsOnlyACheck() async throws {
+    @Test func leavingTheAppOrALowerVolumeStopsOnlyACheck() async throws {
         for isCheck in [true, false] {
             for change in 0..<2 {
                 let system = AudioSystem()
-                let terms = system.watchTerms(forCheck: isCheck)
+                let terms = Self.terms(isCheck: isCheck)
+                system.watch(terms)
                 if isCheck {
                     try system.startTone()
                 } else {
-                    try system.startNoise(try #require(NoiseLevel(-160)))
+                    try startSilence(system)
                 }
                 system.report(.volume(terms.volume))
                 #expect(system.sound?.renderer.isSilenced == false)
                 if change == 0 {
                     Self.post(UIApplication.willResignActiveNotification)
                 } else {
-                    system.report(.volume(terms.volume + 0.1))
+                    system.report(.volume(terms.volume - 0.1))
                 }
                 #expect(system.sound?.renderer.isSilenced == isCheck)
                 system.stopSound()
@@ -196,11 +241,13 @@ struct AudioSystemTests {
             await controller.startCheck()
             controller.heard()
         }
-        phone.duringStart = { engine in notice.post(engine: engine, route: phone.route) }
+        phone.duringStart = { engine in
+            notice.post(engine: engine, route: phone.route, system: phone.system)
+        }
         if isCheck {
             await controller.startCheck()
         } else {
-            await controller.start(noiseLevel: -160)
+            await startNight(controller)
         }
         #expect(phone.wasSilentAtStart == true)
         await settle()
@@ -216,8 +263,7 @@ struct AudioSystemTests {
         for isCheck in [true, false] {
             for breaks in [true, false] {
                 let sound = SoundSwitch()
-                sound.watch(
-                    SoundTerms(outputs: [FakeHardware.earbuds], volume: 0.5, isCheck: isCheck))
+                sound.watch(Self.terms(isCheck: isCheck))
                 sound.silence(for: breaks ? .interruptionBegan : .interruptionEnded)
                 let player =
                     isCheck
@@ -229,6 +275,40 @@ struct AudioSystemTests {
                 #expect(samples.allSatisfy { $0 == 0 } == breaks)
             }
         }
+    }
+
+    /// Every cause, while a tone sounds and while one is still to come, with the main thread blocked.
+    @Test(arguments: Notice.allCases, [true, false])
+    func everyStopAlsoStopsTheTones(notice: Notice, isSounding: Bool) async throws {
+        // On the real system: from the notification on, no tone is accepted.
+        let phone = PhoneWithoutMicrophone()
+        let folder = FileManager.default.temporaryDirectory.appending(path: "s2-\(UUID())/Nights")
+        defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+        let controller = NightController(hardware: phone, folder: folder)
+        await startSilentNight(controller)
+        await settle()
+        let real = try #require(phone.system.sound)
+        if isSounding { #expect(phone.system.playNightTone()) }
+        #expect(postWhileMainIsBlocked(notice, engine: real.engine, on: phone))
+        #expect(!phone.system.playNightTone())
+        await settle()
+        #expect(!phone.system.playNightTone())
+        controller.end()
+
+        // On rendered audio, through the same switch.
+        let sound = SoundSwitch()
+        sound.watch(Self.terms(isCheck: false))
+        let player = try offlinePlayer(try #require(NoiseLevel(-160)), sampleRate: 48_000)
+        let renderer = try #require(player.renderer as? NightRenderer)
+        sound.use(renderer, engine: ObjectIdentifier(player.engine))
+        if isSounding { #expect(renderer.playTone()) }
+        let before = levels(try renderSum(player, frames: 24_000), rate: 48_000)
+        #expect(((before.last ?? 0) > -51) == isSounding)
+        if !isSounding { #expect(renderer.playTone()) }  // asked for, but not rendered yet
+        sound.silence(for: notice.change)
+        #expect(!renderer.playTone())
+        let after = try renderSum(player, frames: 48_000 * 3)
+        #expect(after.dropFirst(2_400).allSatisfy { $0 == 0 })
     }
 
     // MARK: From notifications to changes
@@ -245,21 +325,62 @@ struct AudioSystemTests {
         Self.post(AVAudioSession.routeChangeNotification)
         await settle()
         // The phone may add route notifications of its own.
-        let route = AudioChange.route(system.outputs)
-        #expect(changes.contains(route))
+        #expect(changes.contains(.route(system.outputs)))
         #expect(
-            changes.filter { $0 != route } == [
+            changes.filter { if case .route = $0 { false } else { true } } == [
                 .interruptionBegan, .interruptionEnded, .interruptionBegan, .interruptionBegan,
                 .mediaServicesReset,
             ])
+    }
+
+    @Test func routeNoticesCarryTheirReasonAndTheTypesBefore() async {
+        let system = AudioSystem()
+        var changes: [AudioChange] = []
+        system.onChange = { changes.append($0) }
+        let route = AVAudioSession.sharedInstance().currentRoute
+        #expect(!route.outputs.isEmpty)
+        Self.post(
+            AVAudioSession.routeChangeNotification, nil,
+            [
+                AVAudioSessionRouteChangeReasonKey:
+                    AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
+                AVAudioSessionRouteChangePreviousRouteKey: route,
+            ])
+        await settle()
+        let types = route.outputs.map(\.portType.rawValue)
+        #expect(
+            changes.contains(.route(system.outputs, reason: "old-device-gone", before: types)))
+    }
+
+    /// With a made-up latency and buffer, the answer is the level of that much earlier.
+    @Test func theRealDelayIsSubtracted() async throws {
+        var readings = PhoneReadings()
+        readings.outputLatency = { 0.5 }
+        readings.bufferDuration = { 0.3 }
+        let system = AudioSystem(readings: readings)
+        system.watch(
+            SoundTerms(
+                outputs: system.outputs, volume: system.outputVolume, isMonoAudio: false,
+                isCheck: true))
+        try system.startTone()
+        try await Task.sleep(for: .seconds(2))
+        let player = try #require(system.sound)
+        let renderer = try #require(player.renderer as? ToneRenderer)
+        let rate = player.engine.outputNode.outputFormat(forBus: 0).sampleRate
+        let frame = renderer.latestFrame
+        let level = try #require(system.toneHeard())
+        #expect(Double(frame) / rate > 1)
+        #expect(abs(level - CheckRise(sampleRate: rate).dBFS(at: frame - Int(0.8 * rate))) < 0.2)
+        system.stopSound()
+        system.deactivateSession()
     }
 
     @Test func onlyAnEngineInUseCounts() async throws {
         let system = AudioSystem()
         var count = 0
         system.onChange = { if $0 == .engineConfiguration { count += 1 } }
-        _ = system.watchTerms(forCheck: false)
-        try system.startNoise(try #require(NoiseLevel(-160)))
+        system.watch(Self.terms(isCheck: false))
+        try startSilence(system)
         let first = try #require(system.sound?.engine)
         await settle()
         #expect(count == 0)
@@ -274,8 +395,8 @@ struct AudioSystemTests {
         #expect(count == 1)
 
         // Replaced, then stopped: a late notice from an old engine means nothing.
-        _ = system.watchTerms(forCheck: false)
-        try system.startNoise(try #require(NoiseLevel(-160)))
+        system.watch(Self.terms(isCheck: false))
+        try startSilence(system)
         let second = try #require(system.sound?.engine)
         #expect(!first.isRunning)
         Self.post(.AVAudioEngineConfigurationChange, first)
@@ -291,22 +412,42 @@ struct AudioSystemTests {
     }
 }
 
-/// The outputs that a test pretends to have, readable from any thread.
+/// What a test pretends that the phone reads, from any thread.
 final class Route: Sendable {
-    private let current = Mutex<Set<Output>>([FakeHardware.earbuds])
+    private struct State {
+        var outputs: Set<Output> = [FakeHardware.earbuds]
+        var volume: Float = 0.5
+        var isMonoAudio = false
+    }
+
+    private let state = Mutex(State())
     var outputs: Set<Output> {
-        get { current.withLock { $0 } }
-        set { current.withLock { $0 = newValue } }
+        get { state.withLock { $0.outputs } }
+        set { state.withLock { $0.outputs = newValue } }
+    }
+    var volume: Float {
+        get { state.withLock { $0.volume } }
+        set { state.withLock { $0.volume = newValue } }
+    }
+    var isMonoAudio: Bool {
+        get { state.withLock { $0.isMonoAudio } }
+        set { state.withLock { $0.isMonoAudio = newValue } }
     }
 }
 
-/// The real phone, except for the microphone, the outputs and the question whether the app is in front.
+/// The real phone, except for the microphone, what is in `Route`, and whether the app is in front.
 @MainActor
 private final class PhoneWithoutMicrophone: NightHardware {
     let route = Route()
     let system: AudioSystem
 
-    init() { system = AudioSystem { [route] in route.outputs } }
+    init() {
+        var readings = PhoneReadings()
+        readings.outputs = { [route] in route.outputs }
+        readings.volume = { [route] in route.volume }
+        readings.isMonoAudio = { [route] in route.isMonoAudio }
+        system = AudioSystem(readings: readings)
+    }
 
     var microphonePermission: MicrophonePermission { .granted }
     func askForMicrophone() async {}
@@ -337,11 +478,13 @@ private final class PhoneWithoutMicrophone: NightHardware {
     func deactivateSession() { system.deactivateSession() }
     var outputVolume: Float { system.outputVolume }
     var isOtherAudioPlaying: Bool { false }
-    func watchTerms(forCheck: Bool) -> SoundTerms { system.watchTerms(forCheck: forCheck) }
-    func startNoise(_ level: NoiseLevel) throws {
-        try system.startNoise(level)
+    var isMonoAudio: Bool { system.isMonoAudio }
+    func watch(_ terms: SoundTerms) { system.watch(terms) }
+    func startNight(_ noise: NoiseLevel, tone: NightToneLevel) throws {
+        try system.startNight(noise, tone: tone)
         wasSilentAtStart = system.sound?.renderer.isSilenced
     }
+    func playNightTone() -> Bool { system.playNightTone() }
     func startTone() throws {
         try system.startTone()
         wasSilentAtStart = system.sound?.renderer.isSilenced

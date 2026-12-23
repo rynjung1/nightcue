@@ -13,7 +13,7 @@ enum Tone {
     }
 }
 
-/// How loud the tone of a hearing check is at each moment, counted in frames of rendered audio. A
+/// How loud the tone of a hearing check is at each moment with all output channels added up, counted in frames of rendered audio. A
 /// blocked main thread can't change it.
 struct CheckRise: Sendable {
     static let lowest = -80.0
@@ -45,13 +45,14 @@ struct CheckRise: Sendable {
 final class ToneRenderer: SoundRenderer, @unchecked Sendable {
     private let rise: CheckRise
     private let step: Double
+    private let channels: Double
     private var position = 0
     private var envelope = 0.0
-    /// The first frame of the buffer rendered last. -1 before the first one.
     private let latest = Atomic<Int>(-1)
     private let silenced = Atomic<Bool>(false)
 
-    init(sampleRate: Double) {
+    init(sampleRate: Double, channels: Int) {
+        self.channels = Double(channels)
         rise = CheckRise(sampleRate: sampleRate)
         step = 1 / (0.01 * sampleRate)  // 10 ms from silence to full, and back
     }
@@ -60,13 +61,16 @@ final class ToneRenderer: SoundRenderer, @unchecked Sendable {
 
     func silence() { _ = silenceIfSounding() }
 
+    /// The first frame of the buffer rendered last. -1 before the first one.
+    var latestFrame: Int { latest.load(ordering: .acquiring) }
+
     /// Silences the tone and returns the level that was sounding, or nil if it had already ended or
     /// been silenced. `delay` is the time in seconds from rendering to hearing.
     ///
     /// Never too high: it takes the start of the latest buffer, because what comes after that can't
     /// have been heard yet.
     func heard(delay: Double) -> Double? {
-        let frame = latest.load(ordering: .acquiring)
+        let frame = latestFrame
         guard silenceIfSounding() else { return nil }
         guard frame >= 0 else { return -160 }
         return rise.dBFS(at: frame - Int((max(0, delay) * rise.sampleRate).rounded(.up)))
@@ -89,7 +93,7 @@ final class ToneRenderer: SoundRenderer, @unchecked Sendable {
             if envelope == 0 {
                 output[frame] = 0
             } else {
-                let gain = pow(10, rise.dBFS(at: position) / 20) * envelope
+                let gain = pow(10, rise.dBFS(at: position) / 20) / channels * envelope
                 output[frame] = Float(gain * Tone.sample(at: position, sampleRate: rise.sampleRate))
             }
             position += 1

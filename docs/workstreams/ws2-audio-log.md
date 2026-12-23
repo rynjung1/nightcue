@@ -332,6 +332,23 @@ sounding and waiting, main thread blocked), `noToneWithoutLevels`, `fileHoldsTon
 
 **Main risk.** A tone that was already scheduled still plays after a stop.
 
+#### Plan for task 2b (implementer)
+
+Written down after the code, not before it as the procedure asks. My mistake.
+
+- *One renderer for noise and tones (the main risk).* `NightRenderer` replaces `NoiseRenderer` and mixes both behind the one-way switch, so
+  whatever silences the noise silences a sounding tone in the same 10 ms fade. No tone is scheduled ahead: each is asked for when it is
+  due, and refused after a stop. One that was accepted but not rendered yet stays silent too.
+- *Level.* The gain is divided by the number of channels, so a level is the sum, in the check and at night. `NightToneLevel` can't be made
+  above the check's level, nor on anything but the built-in speaker alone above 6 dB below it.
+- *Time.* `ToneTime` looks through the coming minutes for the first one at which the clock shows the time; a time that is skipped that night
+  starts nothing. The moment is then kept on the clock that never jumps. A 0.2 s timer asks for due tones.
+- *Terms.* A night takes over the check's outputs, volume and Mono Audio. They are watched by event and asked for every second, by the same
+  rule (`AudioChange.stopCause`). UIKit gives the Mono Audio setting only on the main thread: a notice on another thread stops the night
+  without reading it.
+- *No levels.* A tone is left out if the last level is more than 1 s old. A tone that already sounds then still finishes its 2 s.
+- *Delay.* `PhoneReadings` holds what is read from the phone, so that a test can put its own delay into the real `AudioSystem`.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on

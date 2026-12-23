@@ -3,6 +3,8 @@ import SwiftUI
 struct NightScreen: View {
     let controller: NightController
     @State private var noiseLevel = -40.0
+    @State private var toneTime =
+        Calendar.current.date(bySettingHour: 1, minute: 0, second: 0, of: .now) ?? .now
 
     var body: some View {
         Form {
@@ -14,6 +16,7 @@ struct NightScreen: View {
             if controller.isRunning {
                 Section("Tonight") {
                     LabeledContent("Noise", value: noise)
+                    LabeledContent("Tones played", value: "\(controller.tonesPlayed)")
                     LabeledContent("Microphone", value: controller.isRecording ? "On" : "No levels")
                 }
                 Button("End the night", role: .destructive) { controller.end() }
@@ -36,7 +39,10 @@ struct NightScreen: View {
                     Slider(value: $noiseLevel, in: -70...NoiseLevel.highest, step: 1)
                     Text("\(Int(noiseLevel)) dBFS")
                 }
-                Button("Start") { Task { await controller.start(noiseLevel: noiseLevel) } }
+                Section("Tones, 10 minutes long") {
+                    DatePicker("From", selection: $toneTime, displayedComponents: .hourAndMinute)
+                }
+                Button("Start") { start() }
                     .disabled(controller.checkResult == nil)
             }
             if let message = controller.message { Text(message) }
@@ -48,6 +54,12 @@ struct NightScreen: View {
                 Text("Tonight's file can't be written. Trying again.").foregroundStyle(.red)
             }
         }
+    }
+
+    private func start() {
+        let shown = Calendar.current.dateComponents([.hour, .minute], from: toneTime)
+        let time = ToneTime(hour: shown.hour ?? 1, minute: shown.minute ?? 0)
+        Task { await controller.start(noiseLevel: noiseLevel, toneTime: time) }
     }
 
     private var noise: String {

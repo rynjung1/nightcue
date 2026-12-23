@@ -13,9 +13,16 @@ struct S2NightAudioApp: App {
     }
 
     init() {
-        // Also runs while the phone is locked, as long as the app has audio.
-        let timer = Timer(timeInterval: 1, repeats: true) { _ in
-            MainActor.assumeIsolated { Self.controller.tick() }
+        // Both also run while the phone is locked, as long as the app has audio.
+        repeatEvery(1) { Self.controller.tick() }
+        // Often enough that no tone is late.
+        repeatEvery(0.2) { Self.controller.playDueTone() }
+    }
+
+    private func repeatEvery(_ seconds: Double, _ action: @escaping @MainActor @Sendable () -> Void)
+    {
+        let timer = Timer(timeInterval: seconds, repeats: true) { _ in
+            MainActor.assumeIsolated { action() }
         }
         RunLoop.main.add(timer, forMode: .common)
     }

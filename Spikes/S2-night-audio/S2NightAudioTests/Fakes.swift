@@ -7,8 +7,14 @@ import Testing
 /// A clock that tests move by hand.
 final class TestClock: Sendable {
     private let elapsed = Mutex(0.0)
+    /// How far the clock on the wall was moved. `uptime` doesn't notice.
+    private let moved = Mutex(0.0)
     var uptime: Double { elapsed.withLock { $0 } }
-    var now: Date { Date(timeIntervalSince1970: 1_000_000 + uptime) }
+    /// Starts at 22:00 GMT, so 01:00 is 3 hours ahead.
+    var now: Date {
+        Date(timeIntervalSince1970: 1_029_600 + uptime + moved.withLock { $0 })
+    }
+    func moveWallClock(_ seconds: Double) { moved.withLock { $0 += seconds } }
     func advance(_ seconds: Double) { elapsed.withLock { $0 += seconds } }
 }
 
@@ -23,6 +29,7 @@ final class FakeHardware: NightHardware {
     var isInForeground = true
     var outputs: Set<Output> = [FakeHardware.earbuds]
     var outputVolume: Float = 0.5
+    var isMonoAudio = false
     var isOtherAudioPlaying = false
     var inputTypes = ["MicrophoneBuiltIn"]
     var power = Power(battery: 0.8, isCharging: true, isLowPowerMode: false)
@@ -33,6 +40,9 @@ final class FakeHardware: NightHardware {
     var isRecordingEngineRunning = false
     var isNoisePlaying = false
     var noiseStarts: [NoiseLevel] = []
+    var nightToneLevels: [NightToneLevel] = []
+    /// When each tone of the night was played, on the clock that never jumps.
+    var nightTones: [Double] = []
     var toneStarts = 0
     /// The level that the fake tone has, while no `player` is set.
     var toneLevel = -50.0
@@ -66,9 +76,7 @@ final class FakeHardware: NightHardware {
         isRecordingEngineRunning = false
         onLevels = nil
     }
-    func watchTerms(forCheck: Bool) -> SoundTerms {
-        SoundTerms(outputs: outputs, volume: outputVolume, isCheck: forCheck)
-    }
+    func watch(_ terms: SoundTerms) {}
     func startTone() throws {
         toneStarts += 1
         toneSounds = true
@@ -84,9 +92,16 @@ final class FakeHardware: NightHardware {
     }
     /// The tone ends by itself.
     func endTone() { toneSounds = false }
-    func startNoise(_ level: NoiseLevel) throws {
-        noiseStarts.append(level)
+    func startNight(_ noise: NoiseLevel, tone: NightToneLevel) throws {
+        noiseStarts.append(noise)
+        nightToneLevels.append(tone)
+        nightTones = []
         isNoisePlaying = true
+    }
+    func playNightTone() -> Bool {
+        guard isNoisePlaying else { return false }
+        nightTones.append(clock.uptime)
+        return (player?.renderer as? NightRenderer)?.playTone() ?? true
     }
     func stopSound() {
         isNoisePlaying = false
@@ -103,6 +118,12 @@ final class FakeHardware: NightHardware {
 /// A controller on a fake phone, with a folder of its own.
 @MainActor
 final class Night {
+    static let calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
+
     let clock = TestClock()
     let hardware: FakeHardware
     let folder = FileManager.default.temporaryDirectory.appending(path: "s2-\(UUID())/Nights")
@@ -112,6 +133,7 @@ final class Night {
         hardware = FakeHardware(clock: clock)
         controller = NightController(
             hardware: hardware, folder: folder, flushInterval: 0.2, now: { [clock] in clock.now },
+            calendar: { Self.calendar },
             uptime: { [clock] in clock.uptime })
     }
 
@@ -168,6 +190,26 @@ func settle() async {
     await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
 }
 
+/// Renders a player without a phone: `frames` frames with all output channels added up.
+@MainActor
+func renderSum(_ player: SoundPlayer, frames: Int) throws -> [Float] {
+    let channels = try renderChannels(player, frames: frames)
+    guard var sum = channels.first else { return [] }
+    for channel in channels.dropFirst() {
+        for frame in sum.indices { sum[frame] += channel[frame] }
+    }
+    return sum
+}
+
+/// The peak of each 10 ms, in dBFS. For the tone these are five whole periods.
+func levels(_ samples: [Float], rate: Double) -> [Double] {
+    let window = Int(rate) / 100
+    return stride(from: 0, to: samples.count - window + 1, by: window).map { start in
+        let peak = samples[start..<(start + window)].map(abs).max() ?? 0
+        return peak > 0 ? 20 * log10(Double(peak)) : -160
+    }
+}
+
 /// Renders a player without a phone: `frames` frames of each output channel.
 @MainActor
 func renderChannels(_ player: SoundPlayer, frames: Int) throws -> [[Float]] {
@@ -205,24 +247,27 @@ func render(_ player: SoundPlayer, frames: Int) throws -> [Float] {
 
 @MainActor
 func offlinePlayer(
-    _ level: NoiseLevel, sampleRate: Double, channels: AVAudioChannelCount = 2
+    _ level: NoiseLevel, tone: Double = -50, sampleRate: Double, channels: AVAudioChannelCount = 2
 ) throws -> SoundPlayer {
-    let player = try SoundPlayer.noise(
-        level, engine: try offlineEngine(sampleRate: sampleRate, channels: channels))
+    let player = try SoundPlayer.night(
+        level, tone: try #require(NightToneLevel(check: tone, outputs: [FakeHardware.speaker])),
+        engine: try offlineEngine(sampleRate: sampleRate, channels: channels))
     try player.start()
     return player
 }
 
 @MainActor
-func offlineTone(sampleRate: Double = 48_000) throws -> SoundPlayer {
+func offlineTone(sampleRate: Double = 48_000, channels: AVAudioChannelCount = 2) throws
+    -> SoundPlayer
+{
     let player = try SoundPlayer.tone(
-        engine: try offlineEngine(sampleRate: sampleRate, channels: 2))
+        engine: try offlineEngine(sampleRate: sampleRate, channels: channels))
     try player.start()
     return player
 }
 
 @MainActor
-private func offlineEngine(sampleRate: Double, channels: AVAudioChannelCount) throws
+func offlineEngine(sampleRate: Double, channels: AVAudioChannelCount) throws
     -> AVAudioEngine
 {
     let engine = AVAudioEngine()
