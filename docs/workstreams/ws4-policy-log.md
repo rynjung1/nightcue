@@ -416,6 +416,19 @@ times and long jumps, and its rules follow D13 and D14. All but the unclear time
 - What could go wrong: the sum isn't reset at every cue; it is added after the blame check instead of before; estimates that can't be used for
   the average (lost signal) are left out of the observed time, though the spec counts them.
 
+**Implementer's report, code at 39f1468.** Committed locally, not pushed.
+- Changed: `CalmRun.swift`, `CueController.swift`, `CueControllerTests.swift` (5 new tests), this log.
+- `swift build --package-path Packages/Shared --build-tests`: complete, no warnings printed. Incremental, not a clean build.
+- `swift test --package-path Packages/Shared --skip-build --filter NightcuePolicy`: 115 tests passed, acceptance tests included.
+- The same with `--filter NightcueCore`: 90 tests passed.
+- `swift format lint --strict --recursive Packages App WidgetExtension Tools`: exit 0. `check-imports.sh`: 26 files, no violations.
+  `check-privacy.sh`: 34 files, no violations.
+- Not run: `xcodebuild`, Linux, a device, `Tools/replay` (its code didn't change).
+- Night edge cases: only line 9 (time changes) is touched. Repeated, backward, jumping and non-finite times are covered by tests.
+- Reading to check: the step after an estimate without a finite time adds nothing either, because it can't be measured from that estimate.
+- Known gap, follows from D14: if estimates come more than 60 s apart, nothing is observed, so stirring hours after the last cue still lowers
+  the ceiling, once for that cue.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
