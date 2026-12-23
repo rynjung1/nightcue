@@ -21,7 +21,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 8a | Hearing check gets a top level and ends by itself (CCR-9) | accepted at 543419e (round 1) |
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | done: merged as 7586da9, tagged `v0-contracts` |
 | 17 | Privacy check in CI, and a privacy manifest in the app and the widget extension | accepted at de5a467 (round 2) |
-| 18 | Privacy check, second part: what the first audit found missing, and a check before each push | handed out 2026-12-23 |
+| 18 | Privacy check, second part: what the first audit found missing, and a check before each push | round 2, in review |
 | 19 | Conformance suites: noise level, microphone after an interruption, a night without subjects, a silent microphone | next, before ws2, ws3 or ws4 has a module accepted |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
@@ -1341,6 +1341,8 @@ right line, and the acceptance checks again in a scratch git checkout. CI has no
 - **D48. A second start on the same evening continues that night's record:** cues and stops are added up, and the cues already
   played count towards the limit. Rejected: a separate record, as the store keeps one per evening.
 - **D49. The engine keeps pink noise at -30 dBFS or below,** the same limit as ws5's screen. Rejected: a limit only in the screen.
+- **D50. A night ends by itself after 12 hours.** Otherwise a forgotten End Night leaves the microphone on all day. Rejected: a fixed hour
+  in the morning, which is wrong after a late or an early start.
 
 ## Reviews
 
@@ -1911,9 +1913,14 @@ one-off pushes were all refused again. CI on this commit had not run when this w
   on the phone. Both fixed in 929364b, with the rest, except the email address (Needs Ryan) and a preview of the pink noise.
 - **929364b:** 0 critical, 1 high, 4 medium, 5 low. High: spike S2 plays sound all night without the night's limits. Fixed in b690827,
   with the rest. The Desktop of this Mac is not synced to iCloud (checked).
+- **b690827, the final commit:** 0 critical, 0 high, 6 medium, 6 low. Merged with these open, by Ryan's rule. All 12 are answered in the
+  briefs on this branch, so they reach main with pull request 4: what logs may hold, reloading widgets, limits for S3, a night that
+  ends by itself after 12 hours, a second start plans again if no cue was played, causes of a failed check, history without cues,
+  unconfirmed study time, gaps in the samples, other sound at night, and a running night in the report. The conflict between the two
+  branches: this branch took the files of pull request 5 unchanged, compared, then added to them.
 - **To task 9:** a second start keeps the plan; a running study session is finished first; study sound is allowed again if Start
   Night is left. **To task 19:** the rig asks for sounds of 60 s, which clashes with the 5 s limit on a cue.
-- **For a later change request, with CCR-10:** an error for a forbidden microphone, a preview of the pink noise.
+- **For a later change request, with CCR-10:** an error for a forbidden microphone and for other sound playing, a preview of the pink noise.
 
 ### First audit: whole repo at 91aa12d (2026-12-23)
 0 critical, 6 high, 9 medium, 6 low. The modules are still empty, so nearly all are gaps in briefs, contracts and suites. The manager

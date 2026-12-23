@@ -41,7 +41,8 @@ Tools/replay/                 replay CLI for logged nights          (owner: ws4)
 6. Night sound safety: every cue goes through CueController output, and
    NightAudioEngine clamps to the ceiling as a second guard. Never bypass either.
 7. Only NightcueAudio touches AVAudioSession. Others get audio data through Core protocols.
-8. Never commit secrets, audio recordings, or health data. Test fixtures are synthetic.
+8. Never commit secrets, audio recordings, or health data. Test fixtures are synthetic. Logs and commit messages hold
+   conclusions only: no device names or identifiers, and no levels or clock times from a real night.
 9. Claims about Apple API behaviour need a source or a device test (use the researcher
    subagent). Don't settle them from memory.
 10. Nothing leaves the phone. In Swift outside tests: no networking or http(s) URLs, no iCloud or CloudKit,
