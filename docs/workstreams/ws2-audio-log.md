@@ -819,6 +819,17 @@ locked phone. No other way to see the volume was found. Developers report that i
 *Unknown, for the iPhone (task 11; the first also from ws1's S1):* start from an automation with the app not running; how much reaches the speaker
 before the notice; the order of the notices; whether timers, Siri and other players interrupt a mixable session; Spotify and Apple Music.
 
+#### Plan for task 7b (implementer, 2026-12-23)
+- One source node connected straight to the output node, no mixer, so that no other gain is involved. It has the output's channel count and
+  the rate that `activate` returned (AVAudioEngine.h: the output node converts rates). The block renders into the first channel, divides by
+  the number of channels and copies to the others.
+- The engine is on record before it starts, and off record before it is stopped. A configuration notice counts only if its object is the
+  engine on record, so a late one or one from our own stop is ignored.
+- `halt` stops the engine, detaches the node and drops it, which frees `render` there. The engine itself is kept a second longer and freed on
+  a queue of its own: a notice that is still running may hold the last reference otherwise.
+- Observers without a queue run on the posting thread. Tests: the three asked for, the engine outliving its notice, and the owner with a
+  silent start on the real engine if that is possible without sound.
+
 ## Reviews
 
 ### Task 7 at 0db929b: ACCEPTED (2026-12-23)
