@@ -8,9 +8,9 @@ Ryan gave the go on 2026-12-23.
 | --- | --- | --- |
 | 1 | CueController: when to cue, rotation by weight, cap and window end, a stop on all four causes, silence after a route change | accepted at d17cce9 |
 | 2 | CueController: lower the ceiling on stirring, 5 calm minutes before cues return, property tests over generated nights | accepted at 6709b37 |
-| 2b | CueController: only observed minutes count towards the 5 calm minutes | handed out |
-| 3 | NightPlanner: who qualifies, minutes, weights, defaults, fixed order | proposed |
-| 4 | NightPlanner: adaptation nights, alternating control, shared signatures | proposed |
+| 2b | CueController: only observed minutes count towards the 5 calm minutes | accepted at 73c0aa8 |
+| 3 | NightPlanner, an ordinary night: who qualifies, minutes, weights, defaults, whose turn it is as the control | handed out |
+| 4 | NightPlanner: adaptation nights, shared signatures | proposed |
 | 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | proposed |
 | 6 | `Tools/replay`: a thin command-line runner around task 5 | proposed |
 | 7 | Milestone: edge-case table, final audit, pull request to main | proposed |
@@ -155,6 +155,32 @@ that a signal lost without any disturbance still costs 4 minutes.
 - Edge cases: 1, 2 and 8, a signal lost during a wait no longer shortens it. The others are unchanged.
 - Known gap: a clock that jumps forward by up to 60 s still shortens a wait by that much, as the task says.
 
+### Task 3: NightPlanner, an ordinary night
+
+**Goal.** `public struct NightPlanner: NightPlanning` with `public init(controlSignature: SignatureID)`, in `Sources/NightcuePolicy/`.
+
+**Acceptance criteria**
+1. It passes `NightPlanningConformance`.
+2. A subject qualifies with at least 600 s of study in total over the sessions given, whatever their dates. A session counts if it has ended,
+   its length is finite and above 0, and its subject is in `subjects`. The planner takes the sessions as "today" and never cuts at midnight.
+3. History that counts: nights with at least one cue, without the record whose `night` equals the one being planned, in order of `night`.
+4. With one qualifying subject it is cued, without a control. With two or more, exactly one is the control: the one cued on the most
+   nights that count since it last was the control (D9). Equal: the one whose turn is longest ago, never having had one first. Still
+   equal: the lowest `uuidString`.
+5. The others are cued, weighted by minutes and summing to 1, most studied first, equal ones by `uuidString`.
+6. Window 900...10,800, interval 10, cap 1,800. The control sound comes from the initializer; night and ceiling are passed on unchanged.
+7. The order of sessions, subjects and history changes nothing. A subject listed twice, or odd dates, never crash it.
+8. No randomness, clock, calendar, I/O, logging or force unwraps. Tests, strict lint, import and privacy checks pass.
+
+**Acceptance tests.** `PlannerTests.swift` (13). A trial planner passed them in a small program outside the package, and all 12 planted faults were
+caught. The test target doesn't compile until `NightPlanner` exists. Also new: `estimatesThatStopAfterStirringStartTheFiveMinutesAgain`,
+which the reviewer of task 2b suggested and which the current code should pass.
+
+**Out of scope, task 4.** Adaptation nights: here `isAdaptationNight` is always false. Subjects that share a signature.
+**Main risk.** An order that comes from a `Set` or `Dictionary` and so changes at each launch.
+**Night edge cases.** 9: criterion 2; ws0 cuts the study day. 11: nobody qualifies, so the plan is empty. 12: criteria 4 and 5; subjects beyond the
+cap are left to the rotation. The others don't reach the planner.
+
 ### For task 4, from pull request 6
 Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
 
@@ -181,6 +207,10 @@ Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
 - **D8. After a disturbance the calm run must be 5 minutes old too.** Movement can't be seen while the signal is lost, so that time proves
   nothing. It applies for the rest of the night, so a later signal loss also costs 5 minutes instead of 4. Rejected: going back to 4
   after the first full wait, which needs more state to save one minute.
+- **D9. "Waited longest" counts the nights on which the subject was cued since its last turn as the control.** So a new subject doesn't take the
+  first turn, and a holiday changes nothing. Turns come out equal, not shares: with one subject studied daily and two on alternate days, the
+  daily one is uncued on a third of its nights and the others on two thirds. Ryan was told on 2026-12-23; the rule stays unless they
+  change it. Rejected: balancing each subject towards half its own nights, which is not what Ryan chose.
 
 ## Reviews
 
@@ -219,6 +249,19 @@ e1edff1, so CueController may now be used and merged.
 | # | Severity | Finding | Outcome |
 | --- | --- | --- | --- |
 | 1 | low | Minutes without a signal count towards the 5 calm minutes | Task 2b. A forward clock jump of up to 60 s stays open, owner ws4's manager: it costs at most a minute |
+
+### Task 2b: ACCEPTED at 73c0aa8 (2026-12-23), round 1
+- **Verifier**, in the existing build folder: 148 of 148 tests, strict lint, import and privacy checks all exit 0. Core and Policy
+  sources type-check with warnings as errors.
+- **Reviewer:** PASS. It suggested a named test for estimates that stop: added with task 3.
+- **Paths:** only owned ones.
+- **Own check:** 40,000 new disturbed nights against the separate rules, 669,832 cues, no difference.
+
+**Audit of 6709b37..73c0aa8:** 0 critical, 0 high, 0 medium, 1 low. No privacy findings.
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | low | Up to 60 s without any estimate still count as calm, also when the first estimate after a call is old | Open, owner ws3: its brief already turns a gap of more than 10 s into a lost signal, which restarts the run. Checked at the milestone. Rejected: a shorter limit here, as no contract sets the pace of estimates |
 
 ## Needs Ryan
 

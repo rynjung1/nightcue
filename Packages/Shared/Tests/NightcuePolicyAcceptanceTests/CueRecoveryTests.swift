@@ -161,6 +161,13 @@ func onlyACueInTheLastMinuteCounts(time: TimeInterval, lowers: Bool) {
     #expect(night.cues.first { $0.time >= 1_000 }?.time == 1_900)
 }
 
+@Test func estimatesThatStopAfterStirringStartTheFiveMinutesAgain() {
+    var night = cueingNight()
+    night.estimate(at: 1_000, stirring: true)
+    night.sleep(from: 1_100, to: 1_600)
+    #expect(night.cues.first { $0.time >= 1_000 }?.time == 1_400)
+}
+
 @Test func theCapCountsAcrossDisturbances() {
     var night = NightRig(makePlan(maxCueTime: 300))
     for time in stride(from: 0.0, to: 10_000, by: 5) {
