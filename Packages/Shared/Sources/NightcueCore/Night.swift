@@ -64,7 +64,7 @@ public enum StopReason: String, Codable, Sendable {
 }
 
 /// Something a ``CueControlling`` wants the audio engine to do.
-public enum CueAction: Sendable, Equatable {
+public enum CueAction: Codable, Sendable, Equatable {
     /// Play one cue at a level.
     case play(SignatureID, level: DBFS)
     /// Lower tonight's ceiling by this many decibels. Always finite and at least 0.

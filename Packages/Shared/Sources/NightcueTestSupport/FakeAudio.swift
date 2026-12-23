@@ -334,19 +334,24 @@ public final class FakeHearingCheck: HearingCheck {
     // Locking order: this check may call the engine while holding its own lock, never the reverse.
     private let engine: FakeNightAudioEngine?
     private let levelAfter: @Sendable (Duration) -> DBFS
+    /// How many seconds after `begin` the check ends by itself.
+    private let lifetime: Double
     private let state = Locked(State())
 
     /// Creates a check whose `heard()` returns `levelWhenHeard`, exactly as given, optionally linked
-    /// to an engine.
+    /// to an engine. It never ends by itself.
     public init(levelWhenHeard: DBFS, engine: FakeNightAudioEngine? = nil) {
         levelAfter = { _ in levelWhenHeard }
+        lifetime = .infinity
         self.engine = engine
     }
 
-    /// Creates a check that starts at -80 dBFS and rises in real time, up to 0 dBFS, optionally
-    /// linked to an engine. The contract allows at most 5 dB per second.
+    /// Creates a check that starts at -80 dBFS and rises in real time, up to -20 dBFS, optionally
+    /// linked to an engine. It ends by itself 5 s after reaching -20. The contract allows at most 5 dB
+    /// per second.
     public init(risingBy decibelsPerSecond: Double, engine: FakeNightAudioEngine? = nil) {
-        levelAfter = { DBFS(value: min(-80 + decibelsPerSecond * ($0 / .seconds(1)), 0)) }
+        levelAfter = { DBFS(value: min(-80 + decibelsPerSecond * ($0 / .seconds(1)), -20)) }
+        lifetime = decibelsPerSecond > 0 ? 60 / decibelsPerSecond + 5 : .infinity
         self.engine = engine
     }
 
@@ -365,11 +370,11 @@ public final class FakeHearingCheck: HearingCheck {
     /// fade in: it sounds at that level from the start.
     public var sounding: SoundingSound? {
         state.withLock {
-            guard let signature = $0.running,
+            let age = ContinuousClock.now - $0.beganAt
+            guard let signature = $0.running, age / .seconds(1) < lifetime,
                 engine?.isCurrentHearingCheck($0.begun) ?? true
             else { return nil }
-            return SoundingSound(
-                signature: signature, level: levelAfter(ContinuousClock.now - $0.beganAt))
+            return SoundingSound(signature: signature, level: levelAfter(age))
         }
     }
 
@@ -385,16 +390,19 @@ public final class FakeHearingCheck: HearingCheck {
         }
     }
 
-    /// Ends the check and returns the level. Throws `.notRunning` if no check is in progress.
+    /// Ends the check and returns the level. Throws `.notRunning` if no check is in progress, also when
+    /// it has ended by itself.
     public func heard() async throws -> DBFS {
         try state.withLock {
             try $0.log.recordThrowing(.heard)
-            guard $0.running != nil else { throw HearingCheckError.notRunning }
+            let age = ContinuousClock.now - $0.beganAt
+            let isRunning = $0.running != nil && age / .seconds(1) < lifetime
             $0.running = nil
+            guard isRunning else { throw HearingCheckError.notRunning }
             if let engine, !engine.completeHearingCheck($0.begun) {
                 throw HearingCheckError.notRunning
             }
-            return levelAfter(ContinuousClock.now - $0.beganAt)
+            return levelAfter(age)
         }
     }
 

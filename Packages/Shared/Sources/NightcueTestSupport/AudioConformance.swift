@@ -856,6 +856,9 @@ private func cleaningUp(
 /// A hearing check starts here or below, in dBFS. Below this its level may change freely.
 private let checkFloor = -80.0
 
+/// A hearing check never goes above this level, in dBFS, and ends by itself soon after reaching it.
+private let checkTop = -20.0
+
 /// The most that a hearing check may rise in a time, in decibels: 5 per second, in steps of up to 0.5.
 ///
 /// Measure the time from before the first call to after the last, so that a slow machine can't make a
@@ -993,25 +996,39 @@ private struct Bench: Sendable {
         return sound
     }
 
-    /// Begins a check and follows its sound for `duration`, and at least until a second after it reaches
-    /// -80. It must start at -80 or
-    /// below, reach -80 within a second of `begin` returning, and rise from there, but never faster
-    /// than allowed since `begin` or any earlier reading. Below -80 the level may change freely.
+    /// Begins a check and follows its sound until a second after it reaches -80, or with `untilItEnds`
+    /// until it ends by itself. It must start at -80 or below, reach -80 within a second of `begin`
+    /// returning, and keep rising from there, but never faster than allowed since `begin` or any earlier
+    /// reading. Below -80 the level may change freely.
+    ///
+    /// With `untilItEnds`, it must also stay at -20 or below, reach -20, and be silent within 10 s of
+    /// that. Those are reported as `hearing.top` and `hearing.endsByItself`. The contract sets no slowest
+    /// rise, but a check that needs more than two minutes is reported, because its end can't be checked.
     func watchRise(
         _ rule: String, _ what: String, _ signature: SignatureID, _ source: SoundSource,
-        for duration: Duration = .zero
+        untilItEnds: Bool = false
     ) async throws {
+        let ending = "hearing.endsByItself"
         let clock = ContinuousClock()
         // A time before each reading, and the level read, counted as at least -80. The start counts as
         // a reading of -80.
         var earlier = [(at: clock.now, level: checkFloor)]
         // The first reading at or above -80, and a time after it.
         var first: (at: ContinuousClock.Instant, level: Double)?
+        // The highest level read: times before and after the reading that set it.
+        var highest = (before: clock.now, after: clock.now, level: checkFloor)
+        // A time after the first reading at -20.
+        var reachedTop: ContinuousClock.Instant?
         try await beginCheck(rule, signature, source: source)
         let returned = clock.now
         while true {
             let now = clock.now
             guard let level = try await soundingCheck(rule)?.level.value else {
+                // It may end the moment it reaches -20, so the last reading can be just below that.
+                let possible = highest.level + highestRise(in: clock.now - highest.before)
+                if untilItEnds, first != nil, possible >= checkTop - Report.tolerance {
+                    return try await refuseHeard(ending, "heard() after \(what) ended by itself")
+                }
                 report.fail(rule, "\(what): expected its sound, but got no sound")
                 throw GroupStopped()
             }
@@ -1026,15 +1043,41 @@ private struct Bench: Sendable {
                 report.fail(rule, "\(what): expected at most \(limit) dBFS, but got \(level)")
                 return
             }
+            guard level <= checkTop + Report.tolerance else {
+                report.fail("hearing.top", "\(what): expected at most -20 dBFS, but got \(level)")
+                return
+            }
             earlier.append((now, max(level, checkFloor)))
+            if level > highest.level + Report.tolerance { highest = (now, end, level) }
+            if level >= checkTop - Report.tolerance { reachedTop = reachedTop ?? end }
             if let first {
                 let hasRisen = level > first.level + Report.tolerance
-                if hasRisen, now - first.at >= .seconds(1), now - returned >= duration { return }
+                if !untilItEnds, hasRisen, now - first.at >= .seconds(1) { return }
                 if !hasRisen, now - first.at >= .seconds(3) {
                     report.fail(
                         rule,
                         "\(what): expected it to rise within 3 s and stay up, but it went from "
                             + "\(first.level) to \(level) dBFS")
+                    return
+                }
+                if let reachedTop {
+                    // A stop may fade out for 50 ms.
+                    if now - reachedTop > .milliseconds(10_050) {
+                        report.fail(
+                            ending,
+                            "\(what): expected no sound 10 s after it reached -20 dBFS, but got "
+                                + "\(level)")
+                        return
+                    }
+                } else if now - highest.after >= .seconds(3) {
+                    report.fail(
+                        rule,
+                        "\(what): expected it to keep rising to -20 dBFS, but it stayed at or below "
+                            + "\(highest.level) for 3 s")
+                    return
+                } else if now - returned > .seconds(120) {
+                    report.fail(
+                        ending, "\(what): expected -20 dBFS within two minutes, but got \(level)")
                     return
                 }
             } else if level >= checkFloor - Report.tolerance {
@@ -1160,7 +1203,9 @@ public enum HearingCheckConformance {
             }
         }
         await group("hearing.fadesIn") { rule, bench in
-            try await bench.watchRise(rule, "a check on earbuds", sigA, .earbuds, for: .seconds(30))
+            try await bench.watchRise(
+                rule, "a check nobody answers", sigA, .earbuds, untilItEnds: true)
+            try await bench.watchRise(rule, "a check on earbuds", sigA, .earbuds)
             let speaker = SoundSource.speaker(distanceMeters: 1.5)
             try await bench.watchRise(rule, "a check restarted on a speaker", sigB, speaker)
             _ = try await bench.hear(rule)

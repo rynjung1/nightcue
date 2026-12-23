@@ -40,7 +40,7 @@ public struct MicLevelSample: Codable, Sendable {
 }
 
 /// Something that happened to the audio system during the night.
-public enum AudioEvent: Sendable, Equatable {
+public enum AudioEvent: Codable, Sendable, Equatable {
     /// Earbuds unplugged, Bluetooth dropped, or the speaker changed.
     /// Only a real change of output device counts, not every route notification.
     case routeChanged

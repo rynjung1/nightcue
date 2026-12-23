@@ -23,7 +23,7 @@ private enum AudioFault: CaseIterable {
     case staysAtTheFloor, startsAtNegativeInfinity, speedsUpLate, fallsSilentLate
     case noiseReturnsAfterAnInterruption, startsJustUnderTheRange
     case noiseReturnsAfterACallWithAnOutputChange, noiseReturnsOnASecondOutputChange
-    case risesThenFallsBack
+    case risesThenFallsBack, stallsJustBelowTheTop
 
     var rule: String? {
         switch self {
@@ -45,7 +45,7 @@ private enum AudioFault: CaseIterable {
         case .noiseReturnsAfterAnInterruption, .noiseReturnsAfterACallWithAnOutputChange,
             .noiseReturnsOnASecondOutputChange:
             "engine.noise"
-        case .risesThenFallsBack: "hearing.fadesIn"
+        case .risesThenFallsBack, .stallsJustBelowTheTop: "hearing.fadesIn"
         case .notificationCancelsTheCheck: "hearing.ignoresRouteNotifications"
         case .hearsTooQuietly: "hearing.level"
         case .jumpsUp, .startsLoudOnASpeaker, .nextCheckStartsWhereTheLastEnded,
@@ -58,7 +58,7 @@ private enum AudioFault: CaseIterable {
 /// With `.none`, a correct engine that differs from the fake as a real one might: levels pass
 /// through linear gain, silence has no level, a night can't start during an interruption, the
 /// microphone also picks up the room, and the hearing check rises as fast as allowed, in the
-/// largest steps allowed.
+/// largest steps allowed, and stays at its top level for almost as long as allowed.
 private actor VariantRig: AudioConformanceRig {
     private final class Engine: NightAudioEngine {
         let rig: VariantRig
@@ -127,6 +127,7 @@ private actor VariantRig: AudioConformanceRig {
         }
         func heard() async throws -> DBFS {
             let risen = await rig.risenLevel()
+            if await rig.checkHasEnded { await base.cancel() }
             _ = try await base.heard()
             await rig.checkEnded(at: risen)
             return DBFS(value: max(risen.value, -160) - (rig.fault == .hearsTooQuietly ? 5 : 0))
@@ -193,6 +194,8 @@ private actor VariantRig: AudioConformanceRig {
         }
         firstCheckSound = firstCheckSound ?? signature
     }
+    /// It reaches -20 after 12 s.
+    private var checkHasEnded: Bool { ContinuousClock.now - checkBeganAt > .seconds(21.5) }
     private func risenLevel() -> DBFS {
         let seconds = (ContinuousClock.now - checkBeganAt) / .seconds(1)
         if fault == .staysAtTheFloor { return level(seconds < 0.15 ? -160 : -80) }
@@ -202,15 +205,16 @@ private actor VariantRig: AudioConformanceRig {
         }
         if fault == .risesThenFallsBack, seconds > 2 { return level(-80) }
         if fault == .speedsUpLate {
-            return level(min(-80 + 2 * seconds + max(0, 8 * (seconds - 20)), 0))
+            return level(min(-80 + 2 * seconds + max(0, 8 * (seconds - 15)), -20))
         }
         let jump = fault == .jumpsUp && seconds > 0.5 ? 6.0 : 0
-        return level(min(checkStart + jump + (10 * seconds).rounded(.down) / 2, 0))
+        let top = fault == .stallsJustBelowTheTop ? -21.0 : -20
+        return level(min(checkStart + jump + (10 * seconds).rounded(.down) / 2, top))
     }
     private func checkEnded(at level: DBFS) { lastHeard = level }
     func soundingHearingCheck() async -> SoundingSound? {
-        guard var sound = check.sounding else { return nil }
-        if fault == .fallsSilentLate, ContinuousClock.now - checkBeganAt > .seconds(20) {
+        guard var sound = check.sounding, !checkHasEnded else { return nil }
+        if fault == .fallsSilentLate, ContinuousClock.now - checkBeganAt > .seconds(10) {
             return nil
         }
         sound.level = risenLevel()

@@ -1095,6 +1095,23 @@ wrong: a job never gets a machine, or fails at an earlier step and proves nothin
 
 The branch's own run on 35de0df (51214849112) is red only because GitHub started neither job.
 
+### Task 8a: CCR-9
+
+**Plan (implementer)**
+
+*Approach.* The 30 s watch in `hearing.fadesIn` follows its check until it ends instead. Each reading is judged for the rise
+first, then for the top level, then for the end. If the sound is gone, that counts as the end only if the check could have
+reached -20 since its highest reading; otherwise it fell silent. Because that check now ends, a second short check comes before
+the restart on a speaker, or the restart would no longer be tested.
+
+*Files.* `docs/CONTRACTS.md`, `Protocols.swift`, `Sound.swift`, `Night.swift`, `AudioConformance.swift`, `FakeAudio.swift`,
+and my tests `ConformanceSuiteTests.swift` and `FakeRulesTests.swift`.
+
+*What could go wrong.*
+- A check that stalls just below -20 never reaches the top, so its end is never judged. Before the top, it must rise within
+  every 3 s. A check that rises, but needs over two minutes, is reported, although the contract sets no slowest rise.
+- A reading during the fade-out looks like a fall. So the end is judged from the highest reading, not the last one.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed

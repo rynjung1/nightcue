@@ -98,7 +98,7 @@ public struct SleepEstimate: Codable, Sendable {
     public var signalOK: Bool              // false if the input stream stalled
 }
 
-public enum AudioEvent: Sendable, Equatable {
+public enum AudioEvent: Codable, Sendable, Equatable {
     case routeChanged                      // earbuds unplugged, Bluetooth dropped, speaker change. Only a
                                            // real change of output device, not every notification
     case interruptionBegan                 // alarm, call, Siri
@@ -128,7 +128,7 @@ public enum StopReason: String, Codable, Sendable {
     case stirring, signalLost, windowEnded, capReached, routeChanged, interrupted, userEnded
 }
 
-public enum CueAction: Sendable, Equatable {
+public enum CueAction: Codable, Sendable, Equatable {
     case play(SignatureID, level: DBFS)
     case lowerCeiling(byDecibels: Double)  // always finite and at least 0
     case stopCues(StopReason)
@@ -265,17 +265,18 @@ public protocol NightAudioEngine: Sendable {
 public protocol HearingCheck: Sendable {
     /// Starts a slow fade-in of the signature from silence: it starts at -80 dBFS or below, where
     /// the level may change freely, reaches -80 within 1 s of this call returning, and keeps rising
-    /// from there by at most 5 dB per second, without jumps larger than 0.5 dB. While a check is
-    /// running, restarts from -80 dBFS or below with the new signature. If it throws, no check is
-    /// in progress, including one that was already running. Throws `.interrupted` while an
-    /// interruption is in progress. A change of output device, or an interruption, cancels a
-    /// running check; a route notification without a change does not. The sound stops whenever the
-    /// check ends, and never resumes.
+    /// from there by at most 5 dB per second, without jumps larger than 0.5 dB. It never goes above
+    /// -20 dBFS. If nobody answers, it ends by itself within 10 s of reaching -20, as after
+    /// `cancel()`. While a check is running, restarts from -80 dBFS or below with the new signature.
+    /// If it throws, no check is in progress, including one that was already running. Throws
+    /// `.interrupted` while an interruption is in progress. A change of output device, or an
+    /// interruption, cancels a running check; a route notification without a change does not. The
+    /// sound stops whenever the check ends, and never resumes.
     func begin(signature: SignatureID, source: SoundSource) async throws
     /// User tapped "I hear it": stops the sound and returns the level that was sounding at that
     /// moment, as `play` means levels, finite and in -160...0. Throws `.notRunning` if no check is
     /// in progress, including after `cancel()`, a second tap, a change of output device or an
-    /// interruption.
+    /// interruption, and after the check has ended by itself.
     func heard() async throws -> DBFS
     /// Stops the check and its sound, without a result.
     func cancel() async
