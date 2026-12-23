@@ -15,7 +15,7 @@ Ryan gave the go on 2026-12-23.
 | 6 | `Tools/replay`: a thin command-line runner around task 5 | accepted at 2ce665c |
 | 7 | Milestone: edge-case table, final audit, pull request to main | merged as 5a759cf, pull request 7 |
 | 8 | CueController: repeated estimates count once; stirring at an unclear time still lowers the ceiling | accepted at bea3861 |
-| 9 | CueController: an estimate out of order doesn't count the same seconds twice | handed out |
+| 9 | CueController: an estimate out of order doesn't count the same seconds twice | accepted at 93b0541 |
 | - | NightTuner | parked: optional, and Ryan has no sleep tracker |
 
 Baseline at c053222: `swift test --package-path Packages/Shared`, 92 tests passed.
@@ -683,6 +683,21 @@ The commit after c5ad1ee only logs this.
 | low | An estimate out of order counts the same seconds twice | Reproduced. Task 9 |
 | low | Nobody owns the test that the replay reads ws3's files | In the open table, owner ws4 manager |
 | low | The open table calls five brief items missing | Checked in the briefs on main: all there. Table updated |
+
+### Task 9: ACCEPTED at 93b0541 (2026-12-23), round 1
+- **Verifier**, in the existing build folder: 211 of 211 tests, strict lint with `Tools`, import and privacy checks all exit 0. The sources of the
+  controller type-check with warnings as errors.
+- **Reviewer:** PASS. With the next change to this module, owner ws4 manager: a test with one estimate far ahead and no new cue after it, and
+  "already counted or skipped" in the last comment of `observe`.
+- **Paths:** only the three files of criterion 4.
+- **Own check:** 40,000 new generated nights against separately written rules: 1,259,357 cues, 6,659 lowerings, no difference.
+- **The implementer's reading** (an infinite time never becomes the latest time) is right.
+- **Known limit, accepted:** after an estimate far ahead, or when the clock goes back, nothing is counted until the times catch up or a new cue
+  plays. Until then stirring still lowers the ceiling, once: the quiet side.
+- **Audit of 5a759cf..93b0541:** 0 critical, 0 high, 0 medium, 1 low: the log didn't show this acceptance yet. Fixed by this entry. No privacy
+  findings.
+
+The commit after 93b0541 only logs this.
 
 ## Needs Ryan
 
