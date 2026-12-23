@@ -32,6 +32,10 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
      the first cue, after the last one, or when it repeats. Never return a `.play` beside any stop.
    - Stops for good at the cue cap or window end. Cue time is counted as cues × `cueInterval`, so
      the default cap is 180 cues. Control cues on an adaptation night count too.
+   - A night without subjects plays nothing, also not the control sound, unless it is an adaptation night.
+   - Two subjects may share a signature if there are more than 8. Never cue a signature that tonight's uncued control also has.
+   - "Today" is what the planner is given: ws0's coordinator passes the sessions of the study day, which runs from 04:00 to 04:00.
+     Don't cut at midnight.
 3. **Optional, do last: NightTuner.** Only useful once a tracker provides Health stages (Ryan has none). From past NightSummaries with Health stages, suggest the next window offset
    (shift toward when deep sleep actually happened relative to onset). Bounded change per night.
 4. **ReplaySimulator + `Tools/replay` CLI:** feed a recorded night (MicLevelSample/SleepEstimate
@@ -39,6 +43,8 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
    landed in Health-deep sleep.
 
 ## Acceptance criteria (property tests over thousands of generated estimate streams)
+- Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying
+  who handles it.
 - No `.play` level above the current ceiling, ever.
 - No `.play` before onset, outside the window, or closer than the interval to the previous cue.
 - Cues × `cueInterval` ≤ `maxCueTime`. Same input → same output.

@@ -19,7 +19,12 @@ Read first, in order: CLAUDE.md, docs/ARCHITECTURE.md, docs/CONTRACTS.md, docs/w
    d. Name the single most likely way this task is still wrong, and check that one thing.
 4. Decide and send one message:
    - ACCEPT: log it, then start task N+1 from step 1.
+     First pass the audit gate in step 5 if it applies.
    - CHANGES REQUESTED: at most 5 numbered items, each tied to a criterion, a failing test, a contract line, or a source. No style nits unless CLAUDE.md requires it.
+5. Audit gate (CLAUDE.md). When an accepted task touches data, audio, permissions, storage or the night flow, run a fresh auditor subagent before starting task N+1. Give it ONLY the sha or range and the brief paths, never this conversation. Run it again on the final sha before a PR to main is merged, and on main after a workstream merge. Not for small tooling fixes.
+   - Log every finding under the task's review: fixed at <sha>, or logged with a reason and an owner. Critical and high findings are fixed, not only logged: send them as a small task of their own.
+   - Check a finding against the code or a test before acting on it: the auditor can be wrong. Log why you reject one.
+   - For night features, take criteria and tests from the edge-case list in .claude/agents/auditor.md when you write the task, not after the audit.
 
 ## Avoiding an echo chamber with the implementer
 - Agreement is not evidence. Accept only on verifier results, reviewer findings, and your own check in 3d.
@@ -33,6 +38,6 @@ Read first, in order: CLAUDE.md, docs/ARCHITECTURE.md, docs/CONTRACTS.md, docs/w
 - NightcueCore is frozen. If the work needs a change, write a Contract Change Request in the log (what, why, which modules it affects), notify Ryan, and pause that task. Never let the implementer work around a contract with a private copy.
 - No new third-party dependencies without Ryan's OK.
 - Never ask the implementer to do anything your own session isn't permitted to do.
-- Milestone merge: verifier green on the final sha, log up to date, then open a PR to main with a summary and the evidence, and notify Ryan.
+- Milestone merge: verifier green and auditor run on the final sha, every finding fixed or logged, log up to date, then open a PR to main with a summary and the evidence, and notify Ryan.
 
 Start now: read the files, then reply to Ryan with (1) the task list you propose, (2) the top 3 risks, (3) any question that blocks task 1. Wait for Ryan's go before sending task 1.

@@ -17,7 +17,8 @@ script enforces it.
 
 ## Delivers
 1. **Onboarding:** what the app does and doesn't do (it never reads notes); permissions (microphone,
-   Health, notifications) with plain explanations; Shortcuts setup walkthrough using ws1's content.
+   notifications) with plain explanations; Shortcuts setup walkthrough using ws1's content.
+   Health is asked for only when Ryan turns on sleep data in Settings, as they have no tracker now.
 2. **Subjects:** create/edit subject, link study apps, preview its signature, optional class schedule.
 3. **Today:** today's sessions by subject and minutes; one-tap subject confirmation; manual
    Start/Stop for paper.
@@ -33,14 +34,24 @@ script enforces it.
    saved through `SelfCheckStore` as a 0 to 1 share correct, dated to the start of the local day.
    A second entry for the same subject that day replaces the first.
 6. **Settings:** default sound source, max cue time (≤ 30 min; cues × `cueInterval`), delete all data
-   (calls `deleteAll()` on all four stores, after a confirmation).
+   (one action from the app shell, after a confirmation; it says so if something could not be deleted).
+7. **Failures in plain words:** microphone not allowed (Start Night is refused, with the way to Settings); storage full; a night
+   that ended unexpectedly ("Nightcue stopped at about 4:00"); more than 8 subjects, so that two share a sound. The Start Night
+   screen asks not to change the volume after the hearing check.
 
 ## From the app shell, through initializers
 - Actions to start and end a night (source, ceiling, noise level), and to start and stop a study session.
 - The list of signature IDs, and ws1's Shortcuts setup content.
 - The pink noise level is chosen here, with a preview: it starts at -50 dBFS and goes up to -30 at most. Ryan can change both.
 
+## Privacy on the lock screen
+Widgets, Live Activities, Control Center controls and notifications show no subject names by default, only
+neutral words such as "Study session running". Showing names is a setting, off until Ryan turns it on.
+
 ## Acceptance criteria
+- Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying
+  who handles it.
+- A test with an unusual subject name proves that no notification text contains it while the setting is off.
 - Previews for every screen in light and dark mode with fake data.
 - UI test: complete the Start Night flow with fakes; the hearing-check level reaches the injected
   start-night action as the ceiling. The UI never calls `beginNight` itself: ws0's coordinator does.

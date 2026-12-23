@@ -11,6 +11,7 @@ Read first: CLAUDE.md, docs/ARCHITECTURE.md, docs/CONTRACTS.md, docs/workstreams
 1. Wait for "Task N ready at <sha>" from {{WS_ID}}-mgr.
 2. Before coding, add a short plan under task N in the log: approach, files, what could go wrong. If the plan needs a contract change or a file outside your paths, stop and tell the manager instead of working around it.
 3. Implement in small commits. Run the Verify commands from CLAUDE.md that cover your module, including the acceptance tests.
+   For night features, go through the edge-case list in .claude/agents/auditor.md and run `scripts/check-privacy.sh`. Report any case you did not handle as a known gap.
 4. Send ONE message to {{WS_ID}}-mgr: "Task N ready for review at <sha>", then: files changed; each command you ran with its actual result (pass/fail counts, warnings); what you could not verify, such as anything that needs a real device; known gaps. Put the same report in the log.
 5. Stop and wait for the review. Don't start the next task early.
 
@@ -21,6 +22,7 @@ Read first: CLAUDE.md, docs/ARCHITECTURE.md, docs/CONTRACTS.md, docs/workstreams
 - Any claim about Apple platform behaviour needs a source or a test. If unsure, say so and propose a short spike.
 - If a review item asks for work outside the task or the contract, flag it instead of doing it.
 - Same disagreement after two rounds: stop and let the manager escalate to Ryan.
+- A separate auditor, who has not seen your work, checks each milestone. Its findings reach you as tasks from the manager.
 - One message per handoff. No acknowledgements or status chatter.
 
 ## Code rules
