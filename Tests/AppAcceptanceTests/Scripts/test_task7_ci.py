@@ -65,6 +65,7 @@ class Workflow(unittest.TestCase):
                 self.assertIn(re.sub(r"['\"]", "", command), re.sub(r"['\"]", "", self.flat))
         self.assertIn("scripts/make-simulators.sh", self.flat)
         self.assertIn("scripts/check-imports.sh", self.flat)
+        self.assertIn("scripts/check-privacy.sh", self.flat)
         folder = ROOT / "Tests/AppAcceptanceTests/Scripts"
         for script in sorted(folder.glob("test_*.py")):
             self.assertIn(script.name, self.flat)
@@ -80,7 +81,7 @@ class StartScript(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = pathlib.Path(temp.name).resolve() / "repo"
-        for path in ["scripts/ws.sh", "docs/prompts", "docs/workstreams/ws2-audio.md"]:
+        for path in ["scripts", "docs/prompts", "docs/workstreams/ws2-audio.md"]:
             target = self.root / path
             target.parent.mkdir(parents=True, exist_ok=True)
             source = ROOT / path
@@ -93,10 +94,17 @@ class StartScript(unittest.TestCase):
         stand_in.write_text('#!/bin/sh\npwd >"$CALLS"\nprintf "%s\\0" "$@" >>"$CALLS"\n')
         stand_in.chmod(0o755)
 
-    def start(self, *args):
+    def git(self, *args, folder=None):
+        result = subprocess.run(
+            ["git", "-C", folder or self.root, "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+             "-c", "commit.gpgsign=false", *args], capture_output=True, text=True, timeout=30,
+        )  # fmt: skip
+        return result.stdout.strip()
+
+    def start(self, *args, folder=None):
         path = f"{self.bin}{os.pathsep}{os.environ['PATH']}"
         return subprocess.run(
-            [self.root / "scripts/ws.sh", *args], cwd=self.root / "docs", capture_output=True,
+            [self.root / "scripts/ws.sh", *args], cwd=folder or self.root / "docs", capture_output=True,
             text=True, timeout=30, env={**os.environ, "PATH": path, "CALLS": str(self.calls)},
         )  # fmt: skip
 
@@ -113,6 +121,33 @@ class StartScript(unittest.TestCase):
                 )
                 self.assertIn("ws2-audio", prompt)
                 self.assertNotIn("{{", prompt)
+                self.assertChecksEveryPush()
+
+    def assertChecksEveryPush(self):
+        # The main folder's hook, by its full path. Claude Code rewrites a relative path when it makes a
+        # worktree, and git looks for a relative one in the worktree that pushes, which may not have it.
+        self.assertEqual(self.git("config", "core.hooksPath"), str(self.root / "scripts/hooks"))
+
+    def test_uses_the_main_folders_hook_when_started_from_a_worktree(self):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "start")
+        other = self.root.parent / "other"
+        self.git("worktree", "add", "-q", other)
+        self.assertEqual(self.start("ws2-audio", "mgr", folder=other).returncode, 0)
+        self.assertChecksEveryPush()
+
+    def test_does_not_start_when_pushes_would_go_unchecked(self):
+        hook = self.root / "scripts/hooks/pre-push"
+        for name, spoil in {
+            "not executable": lambda: hook.chmod(0o644),
+            "missing": lambda: shutil.rmtree(hook.parent),
+        }.items():
+            with self.subTest(name):
+                spoil()
+                result = self.start("ws2-audio", "mgr")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("scripts/hooks/pre-push", result.stderr)
+                self.assertFalse(self.calls.exists())
 
     def test_refuses_wrong_arguments(self):
         for args in [[], ["ws2-audio"], ["ws2-audio", "boss"], ["ws9-nothing", "mgr"]]:

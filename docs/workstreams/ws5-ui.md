@@ -36,9 +36,10 @@ script enforces it.
 6. **Settings:** default sound source, max cue time (≤ 30 min; cues × `cueInterval`), delete all data
    (one action from the app shell, after a confirmation; it says so if something could not be deleted).
 7. **Failures in plain words:** microphone not allowed (Start Night is refused, with the way to Settings); storage full; a night
-   that ended unexpectedly ("Nightcue stopped during the night", without a time: the summary has none; the sign is that the last stop isn't `.userEnded`); more than 8 subjects, so that two share a sound. The Start Night
+   that ended unexpectedly ("Nightcue stopped during the night", without a time: the summary has none; the sign is that the last stop isn't `.userEnded` and the app shell says no night is running); more than 8 subjects, so that two share a sound. The Start Night
    screen asks not to change the volume after the hearing check, and to plug in the phone.
    Before the check it asks to stop other sound, such as music on a sleep timer.
+   If `heard()` throws, name all the causes: nobody tapped, a call, a change of output, or other sound. Don't only suggest more volume.
    The app shell says whether the microphone is allowed, before the hearing check: the audio contract has no error for it.
 
 ## From the app shell, through initializers

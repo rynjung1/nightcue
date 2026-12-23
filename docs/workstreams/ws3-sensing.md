@@ -21,7 +21,8 @@ Simulator: `NC-ws3`
    rustling/turning over be separated from steady noise? Output: a recommended stirring threshold,
    and synthetic level-only JSON fixtures in `Fixtures/nights/` for ws4's replay simulator.
    On the phone, recorded levels lie in a folder with `isExcludedFromBackup` set. Copy them by cable to `Fixtures/private/`, then
-   delete them from the phone. A recorder of your own is signed like ws2's spike (see its brief).
+   delete them from the phone. A recorder of your own keeps every limit and rule in ws2's brief for
+   spike S2 and recorded nights, is signed the same way, and plays no cue.
    The repo is public: real-night data, including level-only recordings, stays in
    `Fixtures/private/`. Log conclusions only, not the recorded data.
 2. **StirringDetector** (pure): from MicLevelSample stream, flags stirring when level rises above a
@@ -36,6 +37,7 @@ Simulator: `NC-ws3`
    A stall is the exception: noticing that samples stopped needs a timer.
    Digital silence counts as a stall: after 10 s of samples at -160 dBFS, `signalOK = false`. A real room is never that quiet; a
    muted or forbidden microphone is.
+   So does a gap of more than 10 s between two `sample.time` values, as after a call: the calm period starts again.
 5. **Optional, do last: HealthKitSleepHistory: SleepHistoryProvider.** Ryan has no sleep tracker, so this only matters if he adds one later (for example an under-mattress sensor that syncs to Health). Reads sleep analysis samples (core, deep, REM,
    awake) for a time range; handles no tracker, denied permission, and overlapping sources.
 6. **Optional, personal build only:** a watch heart-rate/motion source. Not for the first milestone.

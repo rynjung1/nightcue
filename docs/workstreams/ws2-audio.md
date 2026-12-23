@@ -56,14 +56,15 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
   silence, not an error.
 - **Unplugged while studying:** when earbuds are unplugged or drop, the study loop stops. It never goes on from the phone's speaker.
 - **Other sound during the check and the night:** the check doesn't start while another app plays, and is cancelled if one starts. Music
-  would hide the signature, so Ryan would tap too late and the ceiling would be too high. The researcher confirms how to tell.
+  would hide the signature, so Ryan would tap too late and the ceiling would be too high. The researcher confirms how to tell. During the
+  night, other sound never raises ours; what else to do follows from the short device test.
 - **Study sound:** `StudySoundPlayer.start` throws and plays nothing while a hearing check or a night is running, and starting a check
   or a night stops the study loop.
 - **One cue ends by itself:** each `play` sounds the signature once, for at most 5 s. It never loops; only the study sound does.
   The engine suite now asks for sounds of 60 s or loops: ws0 changes that (task 19) before your engine task.
 - **After an interruption:** the microphone starts again and levels arrive. The noise stays off (invariant 8). If the restart fails, try
   again; no levels arrive meanwhile, so Sensing reports a lost signal. iOS may never report the end: also try when other signs show
-  that the audio is free. Report `.interruptionEnded` only once the audio session is active and the microphone runs again. Handle `AVAudioEngineConfigurationChange` too.
+  that the audio is free, and when a hearing check begins, so that a call never blocks checks until the app starts again. Report `.interruptionEnded` only once the audio session is active and the microphone runs again. Handle `AVAudioEngineConfigurationChange` too.
 - **Pink noise** is never louder than -30 dBFS, whatever `beginNight` is given.
 - **The volume buttons** change every sound after the ceiling. Spike S2 also measures this, before the engine is built: does
   `outputVolume` report a change on a locked phone, on the speaker and on earbuds, by event and by asking each second? Reports say it

@@ -1,4 +1,4 @@
-# The Verify commands from CLAUDE.md, plus the import check and every acceptance script.
+# The Verify commands from CLAUDE.md, plus the import and privacy checks and every acceptance script.
 name: CI
 
 on:
@@ -38,12 +38,16 @@ jobs:
         run: swift format lint --strict --recursive Packages App WidgetExtension
       - name: Module imports
         run: scripts/check-imports.sh
+      - name: Privacy
+        run: scripts/check-privacy.sh
       - name: Shared tests, with warnings as errors
         run: swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors
       - name: Contracts match the document
         run: python3 Tests/AppAcceptanceTests/Scripts/test_task2_contracts.py -v
       - name: CI and start script
         run: python3 Tests/AppAcceptanceTests/Scripts/test_task7_ci.py -v
+      - name: Privacy check and manifests
+        run: python3 Tests/AppAcceptanceTests/Scripts/test_task17_privacy.py -v
 
   ios:
     name: Features package and app

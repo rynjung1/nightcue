@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 8a accepted. Left of task 8: a full CI run on the last commit, the merge, and the tag.
+Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged into main as 7586da9 and tagged `v0-contracts` (2026-12-22). Phase B is planned, below under Reviews.
 
 ## Tasks
 
@@ -19,7 +19,19 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 8a accepted. Le
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | accepted at 87047fe (round 1) |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | accepted at 057ddfa (round 1) |
 | 8a | Hearing check gets a top level and ends by itself (CCR-9) | accepted at 543419e (round 1) |
-| 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | checks done at 543419e; waiting for CI and the merge |
+| 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | done: merged as 7586da9, tagged `v0-contracts` |
+| 17 | Privacy check in CI, and a privacy manifest in the app and the widget extension | accepted at de5a467 (round 2) |
+| 18 | Privacy check, second part: what the first audit found missing, and a check before each push | accepted at 41fcb17 (round 2) |
+| 19 | Conformance suites: noise level, noise off and microphone back after an interruption (the fake too), a night without subjects, a silent microphone, sounds of 5 s | next, before ws2, ws3 or ws4 has a module accepted |
+| 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | proposed |
+| 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
+| 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
+| 11 | NightCoordinator: failures during a night | proposed |
+| 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
+| 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
+| 14 | App Intents reach the real StudySoundPlayer; the extension hosts ws1's widget and control | waits for ws1 |
+| 15 | The app shell's actions for ws5's screens | waits for ws5 |
+| 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
 
@@ -1143,6 +1155,69 @@ checked on earbuds only.
 **Not verified.** Real audio, and whether -20 dBFS is loud enough on a device (D37). CI on this commit: this report's push
 replaces the run.
 
+### Task 17: privacy check and manifests, implementer's part
+
+**Plan (implementer).** `scripts/check-privacy.sh` in Perl, like `check-imports.sh`. It blanks out comments only, so text in
+strings counts as code: a false alarm is loud, a missed leak is silent. In a git checkout it reads every file git doesn't
+ignore, elsewhere every file. Two CI steps in the Shared job, and one manifest in each synchronized folder, which should need
+no change to the project file. What could go wrong: a string or regex literal that looks like a comment start and hides the
+code after it; a team ID printed through a file name or an error message; the git mode, which the acceptance tests use only
+on this repo, so I run every fault in a scratch git repo too.
+
+**Report (implementer), code at 647a4f8**
+
+Files: `scripts/check-privacy.sh`, `App/PrivacyInfo.xcprivacy`, `WidgetExtension/PrivacyInfo.xcprivacy`,
+`.github/workflows/ci.yml` (two steps in the Shared job). The project file needed no change.
+
+| Command | Result on this Mac |
+| --- | --- |
+| `scripts/check-privacy.sh` | exit 0, 26 Swift files outside tests, 0.5 s |
+| `test_task17_privacy.py` | 12/12 |
+| `test_task6_project.py` | 9/9, both manifests in the Debug and Release bundles |
+| `test_task7_ci.py`, `test_task1_packages.py`, `test_task2_contracts.py` | 9/9, 15/15, 4/4 |
+| Shared tests, warnings as errors | 92/92 |
+| App tests on NC-ws0 | exit 0, 3 tests, of which the file protection test was skipped (D43) |
+| Features tests on NC-ws0 | exit 0, 8 test runs of 1 test; only the known App Intents warnings |
+| Strict lint, `check-imports.sh` | exit 0, exit 0 |
+
+One-off trial, not in the repo: the acceptance checks again inside a scratch git checkout, and 25 more leaks hidden behind
+strings, nested comments and regex literals, each reported on the right line. All passed.
+
+**Beyond the listed cases.** Also refused: `SafariServices`, `LinkPresentation`, `FoundationNetworking`, sockets, `ws(s)://`, the
+bare string "https", `AVCapture...`, `AVAssetExportSession`, `NSPersistentCloudKitContainer`, and iCloud keys in plists and the
+project file. A team ID of letters only counts at the start of a Swift string, after a team setting, or before `.com.`.
+
+**Known gaps**
+- Not seen: an address put together from pieces, protection passed as a bare `.complete`, code that isn't Swift, packages added
+  in the project file, a letters-only team ID elsewhere, and git history.
+- `ModelConfiguration` without `cloudKitDatabase:` is not reported. As far as I know its default is automatic, which I did not
+  check. The iCloud entitlements are refused either way.
+- False alarms are possible, on purpose: a forbidden name in a string, or a Swift string that is one word of ten capitals.
+- Tests inside `Spikes/` or `Tools/` count as code. Only `Tests/` and `Packages/*/Tests/` are exempt.
+- One comment or string of more than about 65,000 pieces gives exit 2, not a pass.
+- The pattern that skips comments is now in two scripts; `check-imports.sh` was outside this task.
+
+**Not verified.** CI: no run exists for this commit, since CI runs only on pull requests and main, and none is open. File
+protection on an iPhone. Thread sanitizer not run: no Swift code changed.
+
+**Round 2 (implementer)**
+
+1. Carriage returns, alone or before a newline, now count as line ends, for comments and for line numbers.
+2. Raw strings are read with their `\#( )` parts, nested to any depth. Regex literals inside `\( )` are not looked for: the
+   compiler doesn't accept a quote there either (`swiftc -parse`).
+3. Refused: `AF_INET...`, `sockaddr_in...`, `gethostby...`, and also `socket(`, `NetService`, `CFHost`, `DNSService...`.
+4. Any ten capitals standing alone in a file name are reported as a possible team ID, and masked in everything printed. A file
+   named with an ordinary word of ten capitals would be reported too.
+5. `URLFileProtection` follows the same rule as `FileProtectionType`. `.fileProtection =` accepts only the default class,
+   written out: a variable there is refused. `.complete` and `.none` are also refused right after a name containing "protection",
+   which narrows the first known gap above.
+
+Results on this Mac: `test_task17_privacy.py` 13/13, `check-privacy.sh` exit 0 with 26 files. Scripts for tasks 1, 2, 6, 7: 15/15,
+4/4, 9/9, 9/9. Shared 92/92, app exit 0 with the file protection test skipped, Features exit 0, no new warnings, lint and
+`check-imports.sh` exit 0. After those runs only the pattern in the privacy script changed (item 2, regex literals); it and its tests were run
+again. One-off trial, not in the repo: 36 hidden or unusual leaks, all of which `swiftc -parse` accepts, each reported on the
+right line, and the acceptance checks again in a scratch git checkout. CI has not run on this commit.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
@@ -1238,6 +1313,37 @@ replaces the run.
   replay. Rejected: leaving it to ws4's replay tool, as a later change needs Ryan.
 - **D40. Open points in the briefs are settled there, not in the contract:** who starts a night, who passes on signature IDs, the
   noise level, the cue time setting and short sessions. Rejected: new protocols in Core.
+- **D41. Audit gate** (Ryan's rule, 2026-12-23): `.claude/agents/auditor.md`, CLAUDE.md and both prompts. My details: before a PR is
+  merged and again on main after a workstream merge; the auditor gets only the commit or range and the brief paths; critical and
+  high findings are fixed, not only logged; the edge-case list lives only in auditor.md, and briefs point to it. Rejected: a
+  copy of the list in every brief, since copies drift apart.
+- **D42. The privacy check goes a little further than Ryan's list:** also web views, speech recognition, other ways to write
+  audio, iCloud entitlements, file protection other than the default, and a team ID in any file, tests and documents too. It
+  never prints the ID, as CI logs are public. Links in comments are allowed: they are sources, not traffic. Reading a
+  bundled sound with `AVAudioFile(forReading:)` is allowed. It can't see raw samples written as plain data: the auditor looks for
+  that. Rejected: only a list of forbidden imports, which misses URLSession.
+- **D43. File protection is proven on the iPhone, not the simulator.** Developers report that the simulator neither enforces nor
+  reports it (researcher; forum reports, no Apple statement). So: the script refuses any other class, a probe in
+  AppAcceptanceTests runs only on an iPhone, and ws1 checks its real store there. Rejected: a simulator test that accepts "no
+  class", which proves nothing. Writable while locked holds only after the first unlock: after a restart at night nothing can
+  be read or written until Ryan unlocks (Apple, "Encrypting Your App's Files").
+- **D44. The manifests declare no tracking and no collected data.** Apple: data processed only on the device is not "collected"
+  (App privacy details). APIs that need a reason are declared when code first uses them, and a test compares the two. The
+  extension gets its own. Rejected: declaring UserDefaults in advance, which would be untrue today.
+- **D45. No subject names by default on lock screen surfaces** (Ryan's rule): also in Control Center controls and notification text. The
+  names are left out, not marked `.privacySensitive()`: iOS still shows marked content unless the user turns on hiding (Apple, WidgetKit).
+  In the briefs of ws5 and ws1, which makes the widgets. Rejected: only ws5's brief.
+- **D46. The store is left out of iPhone backups.** App Group files are in iCloud Backup (Apple engineer, forum 693766), so study and
+  sleep data would leave the phone. Apple documents leaving out a folder, but calls it guidance, not a guarantee: ws1 checks it.
+  Cost: the history is lost with the phone. Ryan was told on 2026-12-23 and can reverse it. Rejected: relying on Apple's encryption
+  of backups, as rule 10 says nothing leaves the phone.
+- **D47. The study day runs from 04:00 to 04:00 local time.** Start Night at 00:30 still belongs to the evening before. One
+  function in the app shell, with `Calendar`. Rejected: midnight, which finds no study after a late evening.
+- **D48. A second start on the same evening continues that night's record:** cues and stops are added up, and the cues already
+  played count towards the limit. Rejected: a separate record, as the store keeps one per evening.
+- **D49. The engine keeps pink noise at -30 dBFS or below,** the same limit as ws5's screen. Rejected: a limit only in the screen.
+- **D50. A night ends by itself after 12 hours.** Otherwise a forgotten End Night leaves the microphone on all day. Rejected: a fixed hour
+  in the morning, which is wrong after a late or an early start.
 
 ## Reviews
 
@@ -1655,12 +1761,269 @@ after `cancel()`." "Keeps rising" holds until then. `heard()` throws `.notRunnin
   and `FakeClock`, which has no suite (D38).
 - Commits after 543419e change only documents.
 
+### Task 8: DONE (2026-12-22)
+- CI run 51225961060, attempt 2, on 47dcb97: both jobs ran fresh and passed. Ryan approved the merge, as a merge commit, and
+  the tag. Main holds exactly the files of 47dcb97. **The contracts are frozen**: NightcueCore changes need a CCR approved by
+  Ryan.
+
+### Phase B: plan (2026-12-22)
+**Order.** 9 to 11 need only fakes, so they start now. 13 comes before the first device spike (S1 or S2). 12 grows as each
+module lands. 14 to 16 wait for the workstreams named in the table.
+
+**Order changed (2026-12-23).** 17, 18, 19, the rest of 13, then 9. Ryan wants workstreams in parallel as soon as possible, so the
+rules go to main in a small pull request of their own (CLAUDE.md, prompts, auditor, briefs). ws1, ws2 and ws4 start from it. The
+privacy check follows in PR 4; each workstream then merges main.
+
+### Task 13: first signed build (2026-12-23)
+At 9d0eab7, Debug, for Ryan's iPhone 14: passed. App and extension are validly signed with a development certificate and carry
+exactly their entitlements (App Group in both, HealthKit only in the app), and both profiles include the iPhone. They run
+out on 2027-12-23. The team ID is in no tracked file. When the iPhone first
+connected, Xcode copied its debugging files and free space fell to 13 GB for a moment, then came back to 19 GB.
+
+### Task 13: app tests on the iPhone (2026-12-23)
+At 36bc8a7, from a separate copy, on Ryan's iPhone 14 with iOS 26.5.2, with Ryan's OK: 3 of 3 passed, none skipped. The app can write
+to the shared App Group folder. Every file of a SwiftData store made there has the class `completeUntilFirstUserAuthentication`, so
+the default holds in an App Group too (D43). Not shown yet: a save while the phone is really locked, and the first unlock after
+a restart. ws1 checks both on its real store. The app stays installed: it shows only a placeholder.
+
+### Task 17: privacy check and privacy manifests
+
+**Goal.** A leak fails CI, and the app says truthfully what it does with data.
+
+**Acceptance criteria**
+1. `scripts/check-privacy.sh [root]` (default: this repo): exit 0 clean, 1 with each violation as `file:line`, 2 if it could not
+   check. Its rules are those in `test_task17_privacy.py` and D42. It never prints a team ID.
+2. CI runs the script and the new test file.
+3. `App/PrivacyInfo.xcprivacy` and `WidgetExtension/PrivacyInfo.xcprivacy`, both in the built bundles, Debug and Release (D44).
+4. All Verify commands and acceptance scripts pass, without new warnings. The file protection test is skipped on the
+   simulator: expected (D43).
+
+**Tests.** `test_task17_privacy.py` (12), `test_privacy_manifests` in `test_task6_project.py`, one more line in
+`test_task7_ci.py`, and `aSharedStoreHasTheDefaultFileProtection`. With a trial fix on a scratch copy, all 12 passed and both
+bundles held their manifest; the changes to task 6's and task 7's scripts were not run there.
+**May change.** `scripts/check-privacy.sh`, `.github/workflows/ci.yml`, the two manifests, and the project file if needed.
+**Out of scope.** Store, widgets, notifications: ws1 and ws5.
+**Main risk.** A comment or string that hides real code from the check, such as `"/*"` inside a string.
+**After acceptance.** The first audit, over the whole repo, since the work so far has never had one.
+
+### Task 17: CHANGES REQUESTED at 91aa12d, round 1 (2026-12-23)
+- Verifier: all green: Shared 92, Features 8, app 2 and 1 skipped by design, scripts 15, 4, 9, 9 and 12, lint and both checks.
+- Reviewer: CHANGES NEEDED. The manager planted all five findings: each leak compiles and gave exit 0, and the ID was printed.
+- Paths: nothing outside the task's list.
+- Items, each with a failing test in `test_task17_privacy.py` (13 tests now, 9 planted faults missed):
+  1. A lone carriage return ends a `//` comment in Swift. Code after it is hidden (criterion 1, main risk).
+  2. A raw string with `\#( )` that holds another raw string hides code (criterion 1, main risk).
+  3. Plain sockets pass: `AF_INET`, `sockaddr_in`, `gethostbyname` (criterion 1, D42: no networking).
+  4. A letters-only team ID in a file name is printed, and not caught when the file itself is clean (criterion 1).
+  5. `URLFileProtection.complete` and `.fileProtection = .complete` pass (criterion 1, D42).
+- Accepted as known gaps: an address put together from pieces or escapes, and packages added in the project file (next task).
+
+### Task 17: ACCEPTED at de5a467, round 2 (2026-12-23)
+- Verifier: all green: Shared 92 (nothing there had changed or was rebuilt), Features 8, app 2 and 1 skipped by design, scripts 15,
+  4, 9, 9 and 13, lint and both checks.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- Most likely remaining fault, that the script reads a git checkout differently from the tests' plain folders: planted a tracked and an
+  untracked leak in one. Both were caught on the right line, and the ignored team ID file was left alone.
+- To task 18: a test in a git checkout, WatchConnectivity, CoreBluetooth, Handoff, and an address right after `\n` in a string.
+- Audit gate: the first audit, below, ran on round 1's commit. Round 2 changed only the script. The next audit is on the final commit of PR 4.
+
+### Task 18: privacy check, second part
+
+**Goal.** What the first audit found missing fails the check, and a leak is stopped before it is public, not after.
+
+**Acceptance criteria**
+1. `scripts/check-privacy.sh` also refuses: WatchConnectivity, CoreBluetooth and Handoff; the pasteboard and share sheets; `print` and
+   logging, except in Tools/ and Spikes/; an address right after `\n` in a string; sound files outside NightcueAudio's sources; data
+   files, except `Fixtures/nights/*.json` and asset catalogues; packages from the internet in the project file.
+2. `scripts/hooks/pre-push` checks every commit that is about to be published, each one as committed, not the working folder. It
+   refuses the push if one fails or can't be checked, and never prints a team ID.
+3. `scripts/ws.sh` switches the hook on for the whole repo (changed in round 1, see the review).
+4. All Verify commands and acceptance scripts pass.
+
+**Tests.** `test_task17_privacy.py` (24 now) and one check in `test_task7_ci.py`. All passed with a trial fix on a scratch copy.
+**May change.** `scripts/`, and `.github/workflows/ci.yml` if needed.
+**Out of scope.** Swift code.
+**Main risk.** A hook that passes silently when it could not check, for example in a new worktree or on a new branch.
+**Not covered.** `git push --no-verify`, and a clone where nobody ran `ws.sh`. CI still catches those, but after publishing.
+
+**Plan (implementer).** `check-privacy.sh` gets `--commit <commit>`, which reads files and message straight from git. An exported
+copy could differ from what is published: `git archive` leaves out files marked `export-ignore`, and on this Mac two names that
+differ only in case become one file. The hook lists the commits the remote doesn't have yet and checks each with that option; any
+failure, also of git itself, refuses the push. What could go wrong: a failing `git rev-list` that looks like "nothing to check";
+settings that git gives to hooks (`GIT_DIR`) pointing the check at another repo; false alarms from `print` in ordinary text.
+
+**Report (implementer), code at fa4ecb6**
+
+Files: `scripts/check-privacy.sh`, `scripts/hooks/pre-push` (new), `scripts/ws.sh`. `ci.yml` needed no change.
+
+| Command | Result on this Mac |
+| --- | --- |
+| `test_task17_privacy.py` | 24/24, 6 s |
+| `test_task7_ci.py`, `test_task6_project.py`, `test_task1_packages.py`, `test_task2_contracts.py` | 9/9, 9/9, 15/15, 4/4 |
+| `check-privacy.sh`, `check-imports.sh`, strict lint | exit 0, exit 0, exit 0 |
+| Shared tests, warnings as errors | 92/92 |
+| App tests on NC-ws0 | exit 0, 3 tests, the file protection test skipped (D43) |
+| Features tests on NC-ws0 | exit 0, 8 test runs of 1 test, no new warnings |
+| `check-privacy.sh --commit` on all 94 commits up to b3ad332 | 89 clean; the first 5 give exit 2, as they hold no Swift |
+
+One-off trial, not in the repo: pushes from a new worktree on a new branch, from a subfolder, to an address instead of a remote's
+name, and of two branches at once; a leak hidden by `export-ignore`, by a name that differs only in case, or by `git replace`; a
+team ID in a commit or tag message; a missing commit; a missing check script. Each push was refused.
+
+**Beyond the listed cases**
+- Commit and tag messages are searched for a team ID, as they are published too.
+- `GroupActivities`, `MessageUI`, `.copyable(`, `puts`, `standardError` and packages with a `url:` in any Package.swift.
+- Creating an `NSUserActivity`, or SwiftUI's `.userActivity(`. As far as I know these are offered to Handoff unless switched off, which
+  I did not check. `isEligibleForHandoff = false` is allowed. If ws1 needs an activity for Siri, this rule needs a second look.
+- Data files include xml (a Health export), zip and similar. A `.json` settings file, such as `.claude/settings.json`, would be
+  refused as well.
+
+**Known gaps**
+- **The hook is not on in this repo yet.** `core.hooksPath` is set only when `ws.sh` next runs, and I did not change Ryan's git
+  settings by hand. I ran the hook on my own push with `git -c core.hooksPath=scripts/hooks push`.
+- **A branch without `scripts/hooks` is pushed unchecked, without a warning.** Git looks for the folder in the worktree that
+  pushes. So a workstream started before this reaches main has no check until it merges main.
+- The hook uses the check script in the working folder, so an unfinished edit to that script counts.
+- A recording or data file without a known ending is not seen, nor are messages in `fatalError`.
+- The names of branches and tags are not checked, nor are author names and addresses.
+
+**Not verified.** CI on this commit when this was written. Thread sanitizer not run: no Swift code changed.
+
+**Round 2 (implementer).** `ws.sh` now sets the full path of the main folder's `scripts/hooks`, also when started from a worktree. If
+that `pre-push` is missing or not executable, it names the file and stops before it changes a setting or starts Claude. The comment is
+corrected. This replaces the first two known gaps above: branches without the hook are checked too, once `ws.sh` has run with the
+hook on main. What remains: until then `ws.sh` in this repo refuses to start a session, because the main folder has no hook yet;
+and the hook and check script used are those of whatever the main folder has checked out.
+
+Results on this Mac: `test_task7_ci.py` 11/11, `test_task17_privacy.py` 25/25, scripts for tasks 1, 2 and 6 15/15, 4/4, 9/9. Shared 92/92,
+app exit 0 with the file protection test skipped, Features exit 0, no new warnings, lint and both checks exit 0. The earlier
+one-off pushes were all refused again. CI on this commit had not run when this was written.
+
+### Task 18: CHANGES REQUESTED at d4f19f0, round 1 (2026-12-23)
+- Verifier: all green, Shared compiled from nothing: 92; Features 8; app 2 and 1 skipped by design; scripts 15, 4, 9, 9, 24; lint and checks.
+- Reviewer: CHANGES NEEDED, one item. Paths: nothing outside the task's list.
+- Item 1 (criterion 3, main risk): the hook can be switched off without a word. Claude Code turns a relative `core.hooksPath` into a full
+  one when it makes a worktree (reviewer, read in version 2.1.274, not seen happening), and git looks for a relative one in the
+  worktree that pushes. **Criterion 3 is now:** `ws.sh` sets the full path of the main folder's `scripts/hooks`, also when it is
+  started from a worktree, and doesn't start if that hook is missing or not executable. So branches without the hook are checked too.
+  Rejected: only a check that the main folder has the hook, which leaves older branches unchecked.
+- Accepted: `NSUserActivity` is refused; ws1 can ask for a change if it needs it for Siri.
+
+### Task 18: ACCEPTED at 41fcb17, round 2 (2026-12-23)
+- Checked at 371c18d, which adds only documents. Verifier: all green, Shared compiled from nothing: 92; Features 8; app 2 and 1 skipped
+  by design; scripts 15, 4, 9, 11, 25; lint and all checks.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- To a later small task (20): a test that a check which fails to run refuses the push; a push of a bare file or folder object; the
+  40 zeros of a deletion; `_printChanges` and `.print()`.
+- After the merge: update the main folder, start a workstream with `ws.sh`, then look once at `git config core.hooksPath`.
+
+### Audit of pull request 4 (2026-12-23)
+371c18d: 0 critical, 0 high, 3 medium, 9 low. All stay open for the merge and are owned by ws0. The briefs are repaired in the next small
+pull request, before ws1 or ws3 builds what they describe: both start with a spike.
+
+| # | Severity | Finding | Next |
+| --- | --- | --- | --- |
+| 1 | medium | Using the phone after falling asleep doesn't stop cues | ws3's brief: an unlock counts as stirring for as long as the phone is unlocked |
+| 2 | medium | ws0 can't know which study sessions run, are unconfirmed or too short | ws1's brief: one public function that settles the day's sessions |
+| 3 | medium | Studying on paper ends 2 minutes after the phone locks | ws1's brief: the lock rule is only for study in an app |
+| 4 | low | The check misses text files of a night, iPhone identifiers, submodules, C code | Task 20 |
+| 5 | low | The check before each push is off until `ws.sh` runs from an updated main folder | After the merge, see task 18 |
+| 6 | low | The log names the iPhone's model and iOS version | Allowed: no identifier. CLAUDE.md rule 8 will say so |
+| 7 | low | A shortcut could keep a subject's name and sync it | ws1's brief, after the researcher's answer |
+| 8 | low | Widgets may show on a Mac or Watch | ws5's brief, after the researcher's answer |
+| 9 | low | A night that ends by the 12-hour rule looks like a failure | ws0's brief: it is saved as `.userEnded` |
+| 10 | low | A restart after 04:00 belongs to the next evening | ws0's brief: within 12 hours of an unfinished night, it continues that night |
+| 11 | low | The fake keeps its noise through an interruption | Task 19 |
+| 12 | low | "7 nights off" across a clock change | ws4's brief: round to whole days |
+
+### Audits of pull request 5, the rules (2026-12-23)
+- **838beb9:** 0 critical, 2 high, 6 medium, 7 low. High: a spike's project could publish the team ID; recorded nights had no safe place
+  on the phone. Both fixed in 929364b, with the rest, except the email address (Needs Ryan) and a preview of the pink noise.
+- **929364b:** 0 critical, 1 high, 4 medium, 5 low. High: spike S2 plays sound all night without the night's limits. Fixed in b690827,
+  with the rest. The Desktop of this Mac is not synced to iCloud (checked).
+- **b690827, the final commit:** 0 critical, 0 high, 6 medium, 6 low. Merged with these open, by Ryan's rule. All 12 are answered in the
+  briefs on this branch, so they reach main with pull request 4: what logs may hold, reloading widgets, limits for S3, a night that
+  ends by itself after 12 hours, a second start plans again if no cue was played, causes of a failed check, history without cues,
+  unconfirmed study time, gaps in the samples, other sound at night, and a running night in the report. The conflict between the two
+  branches: this branch took the files of pull request 5 unchanged, compared, then added to them.
+- **To task 9:** a second start keeps the plan; a running study session is finished first; study sound is allowed again if Start
+  Night is left. **To task 19:** the rig asks for sounds of 60 s, which clashes with the 5 s limit on a cue.
+- **For a later change request, with CCR-10:** an error for a forbidden microphone and for other sound playing, a preview of the pink noise.
+
+### First audit: whole repo at 91aa12d (2026-12-23)
+0 critical, 6 high, 9 medium, 6 low. The modules are still empty, so nearly all are gaps in briefs, contracts and suites. The manager
+checked the claims against the contract, briefs and suites. "Rule" means: now a binding line in that brief or task, with a test.
+
+| # | Severity | Finding | What was done |
+| --- | --- | --- | --- |
+| 1 | high | Data reaches iCloud Backup | Rule: ws1, D46 |
+| 2 | high | The study sound can play during the check and the night | Rule: tasks 9 and 14, ws1, ws2 |
+| 3 | high | A silent microphone counts as calm sleep | Rule: ws2 (permission), ws3 (silence is a stall); task 19 |
+| 4 | high | A killed night is lost | Rule: task 10, ARCHITECTURE night flow, ws5 |
+| 5 | high | A second start erases the first and resets the limit | Rule: tasks 9 and 10, D48 |
+| 6 | high | Volume buttons raise every sound after the check | **Open.** Needs spike S2's result, then CCR-10 and Ryan. Blocks every real night with cues (ws2, task 16) |
+| 7 | medium | A leak is public before CI sees it; the spike's file has no place | Task 18; rule: ws2 |
+| 8 | medium | "Delete all" can leave data behind | Rule: ws1, task 15, ws5 |
+| 9 | medium | The lock screen rule misses intents, Siri, Spotlight, Now Playing | CLAUDE.md rule 11, ws1 |
+| 10 | medium | Ways past the privacy check | Sockets, URLFileProtection, line ends: task 17 round 2. The rest: task 18 |
+| 11 | medium | A cue has no greatest length | Rule: ws2, 5 s |
+| 12 | medium | Nothing says what happens after an interruption | Rule: ws2; task 19 |
+| 13 | medium | Noise has no limit in the engine and is never measured | Rule: ws2, D49; task 19 |
+| 14 | medium | "Today" is undefined | D47; rule: task 9, ws4 |
+| 15 | medium | No suite night without subjects | Rule: ws4; task 19 |
+| 16 | low | Health is asked for too early | ws5. The usage text is checked again if NightTuner is built |
+| 17 | low | More than 8 subjects share sounds | Rule: ws4, ws5 |
+| 18 | low | Edge-case line missing in ws1 and ws5 | Added |
+| 19 | low | A test's name claims too much | Renamed `aSharedStoreHasTheDefaultFileProtection` |
+| 20 | low | Ryan's email is in the public commits | Needs Ryan |
+| 21 | low | `stops` can grow without limit | Rule: task 10 |
+
+Platform facts (researcher): without permission the app "records only silence" (Apple). iOS kills the app when a permission is changed in
+Settings (Apple engineer, forum), which finding 4's fix covers. The end of an interruption is not always reported (Apple). Unknown,
+so for the device: volume changes on a locked phone, and starting the audio again from the background.
+
+**Rules for later tasks, from this audit**
+- **9:** stops the study sound before the hearing check, and refuses to start it until the night has ended. No hearing check during a
+  night. The study day (D47), tested on both nights when the clocks change, after midnight, and after a change of time zone.
+  A second start on one evening gets only the cue time that is left (D48).
+- **10:** the summary is saved at the start, then after changes, at most once a minute, and at the end. Dropping the coordinator
+  in the middle of a night leaves everything up to the last save. A night without `.userEnded` is shown as ended unexpectedly. A stop is
+  recorded only when its reason changes.
+- **11:** storage full at the start, during and at the end: cues stay safe, and the night goes on if it had started.
+- **15:** one action deletes everything: it ends the night and the session, deletes all four stores and our settings, reloads the
+  widgets, and goes on after an error, which it reports.
+- **18:** the script also refuses audio and data files outside a list of allowed ones, packages added in the project file, the
+  pasteboard, share sheets, and `print` or logging in Sources. A hook runs it before each push.
+
+**What each task must prove**
+- **9.** A ceiling comes only from a hearing check completed for this night: never stored, defaulted or reused (D20). The
+  coordinator alone calls `beginNight`, and only lowers `plan.maxCueTime`. If the start fails, nothing keeps sounding.
+- **10.** Microphone levels reach Sensing; estimates and audio events reach the controller one at a time, in order; its actions
+  run in order on the engine. A stop is never overtaken by a cue. The summary holds what was really played.
+- **11.** An engine that throws, a stream that ends, a store that can't save, and End Night at any moment: each leaves silence, and
+  no cue after the end.
+- **12.** A Release build never falls back to a fake: what is missing is shown as unavailable.
+- **13.** The signed app and extension carry their entitlements. The team ID stays out of the repo (D33).
+
+**Main risk.** A stop that arrives late because the coordinator is busy with a cue. Task 10's tests come first for that.
+
+**Other workstreams.** All five can start from main. Suggested: ws4 first, which needs no iPhone and little disk space; then
+ws2 and ws1, whose first task is a spike on Ryan's iPhone; ws3 after ws2's spike, whose recordings it uses; ws5 at any time, on
+fakes. At most two pairs at once for now: this Mac has about 25 GB free, and work stops below 15 GB.
+
 ## Needs Ryan
 
 - **Closed (2026-12-21).** Ryan confirmed to the manager directly: CCR-2 parts B to G and CCR-3 to CCR-7 are approved, the
   new wording of CLAUDE.md rule 3 is approved (Q8), and the pink noise stops when the output changes (Q7).
 
-Nothing is open.
+- **Closed (2026-12-22):** the Apple Team ID is in the ignored `Config/Local.xcconfig` of the ws0 worktree, and Xcode is signed in
+  to that account. Other worktrees need their own copy (task 13).
+- **Closed (2026-12-23):** Ryan accepted Apple's new license agreement, and the signed build for the iPhone passed. See "Task 13:
+  first signed build".
+
+- **Told, not blocking (2026-12-23):** the store is left out of iPhone backups (D46). Ryan can reverse it.
+- **Open, not urgent (2026-12-23):** public commits carry Ryan's email address. GitHub's no-reply address can replace it from now on.
+- **Coming:** CCR-10, the volume buttons, after spike S2.
 
 ## Contract Change Requests
 
