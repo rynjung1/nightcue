@@ -17,7 +17,7 @@ iPhone is used only overnight (D1).
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
 | 7 | Audio owner and study sound: the rules, on pretend hardware | **accepted** 2026-12-23, at 0db929b; audited |
-| 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | code reviewed and audited at 3c5caeb; waits for clean runs with the corrected tests |
+| 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | **accepted** 2026-12-23: code at 3c5caeb, tests at 74c6e12; audited |
 | 7c | Measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | planned, after S2; needs an evening with Ryan |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | to do; needs 7c, and CCR-11 in main. **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
@@ -666,6 +666,7 @@ interruptions, whether sound is rendered, and seconds since the start: no port n
 log and in the contract text, through ws0, and ws1 goes on treating it as unproven.
 
 ### Task 7d: headphones only, `isPlaying`, and what 7b left open (to be written after 7c)
+- The level over music, as chosen by Ryan's ears (D14), and the level without music.
 - D13, with the wait that 7c shows to be needed.
 - `isPlaying`: also checks that sound is still rendered, and reads the outputs again.
 - Each `play` gets a number, which its `engineHalted` carries; the owner ignores an older one (review 1, audit 3).
@@ -805,6 +806,12 @@ throwaway model: the right one passes, and 11 of 11 planted faults are caught.
   its own after 7b, once it is known which device the earbuds are connected to. Rejected: the phone's speaker, which an automation could
   start in a quiet room.
 
+- **D14. Over music the study sound gets louder; the music isn't lowered** (2026-12-23). Beside Spotify, Ryan couldn't hear S1's pulse at normal
+  volume. Computed: that pulse has about -36 dBA at each ear, and ours at -14 dBFS about -39, as each ear gets half (rule 3). Ryan picks from files at
+  -14, -9, -5 and 0 dBFS, and for studying without music at -26, -20 and -14, in both cases with each ear's half taken off. The iPhone confirms it (7c). Rejected: `.duckOthers`,
+  as iOS decides how far, and it holds as long as our session is active. It is the fallback if 0 dBFS is still too soft. By day only: the
+  night's levels and ceiling don't change.
+
 ### Platform facts (researcher, 2026-12-23)
 *From Apple's documentation:*
 - A non-mixable session can't be activated in the background ([cannotInterruptOthers](https://developer.apple.com/documentation/coreaudiotypes/avaudiosession/errorcode/cannotinterruptothers)).
@@ -906,7 +913,10 @@ which then doesn't play. A halted engine is freed after one second; a notice tha
 
 ## Reviews
 
-### Task 7b at 3c5caeb: code passed, not accepted yet (2026-12-23)
+### Task 7b: ACCEPTED (2026-12-23), code at 3c5caeb, tests at 74c6e12
+**The repeat at 74c6e12:** all 91 Features tests passed, three times in a row, no compiler warnings; privacy, imports and lint clean. Only tests and
+this log changed after 3c5caeb. What follows is the first round.
+
 **Evidence.** Reviewer: PASS, two low findings. Audit: 0 critical, 0 high, 1 medium, 5 low. Verifier: two runs with all 91 Features tests passed,
 **the third failed** in `aStopCancelsAStartNotYetHeard` and `aLossStopsStartsThatWait`. `aStopFadesBeforeItHalts` had failed once for the implementer.
 
@@ -1173,6 +1183,7 @@ a tap, starts noise, and the recording has an engine of its own.
   checks that sound is still rendered and reads the outputs again, for an engine that stops without a notice. Open until the iPhone test: the iPad
   takes the AirPods, and a start during a call. Until then true alone is no proof of studying. Asked for in the text: `start` may wait a short,
   limited time for headphones, with nothing audible; and no promise to refuse a Bluetooth speaker, which can look like headphones by its port type.
+- **Open (2026-12-23):** the level of the study sound, with and without music: files in `levels`, next to the nine sounds (D14).
 - **Agreed (2026-12-23):** first S1's trials, then S1 and its automations are deleted, then S2: tonight if there is time, otherwise the night after.
 - **Closed (2026-12-23):** earbuds put in while the speaker plays: can't happen with D13.
 
