@@ -370,17 +370,18 @@ the current code should pass.
 
 | Point | Owner | Where it stands on 2026-12-23 |
 | --- | --- | --- |
-| Drop a cue whose estimate is old; ignore actions after End Night | ws0 | In its brief in pull request 6 |
-| Pass the planner at least 365 nights | ws0 | Sent, not in a pushed brief yet |
-| Fixtures with estimates, which replay can read | ws3's brief, edited by ws0 | Sent, not in a pushed brief yet |
-| Never offer the control sound for a subject; show who sat out because of a shared sound | ws5's brief, edited by ws0 | Sent, not in a pushed brief yet |
+| Drop a cue whose estimate is old; ignore actions after End Night | ws0 | In its brief on main |
+| Pass the planner at least 365 nights | ws0 | Not in the brief on main; ws0 says it is written for its next brief update |
+| Fixtures with estimates, which replay can read | ws3's brief, edited by ws0 | Not in the brief on main; ws0 says it is written for its next brief update |
+| Never offer the control sound for a subject; show who sat out because of a shared sound | ws5's brief, edited by ws0 | Not in the brief on main; ws0 says it is written for its next brief update |
 | Turn a gap of more than 10 s into a lost signal | ws3 | In its brief on main |
-| Execute every stop, but record one only when its reason differs from the stop of the previous estimate: a lost microphone repeats it all night | ws0 | Sent with the milestone |
-| Name D6's time limit in this module's brief | ws0, in pull request 6 | Sent with the milestone |
+| Execute every stop, but record one only when its reason differs from the stop of the previous estimate: a lost microphone repeats it all night | ws0 | Not in the brief on main; ws0 says it is written for its next brief update |
+| Name the time limit of D6 and D14 in this module's brief | ws0 | Not in the brief on main; ws0 says it is in its next brief update |
 | Lint and CI for `Tools` | ws0 | Accepted by its manager, after the merge |
 | Recording real nights for replay | Ryan | Not to be built without their OK |
 
-**Known limits, accepted.** A clock that jumps forward by up to 60 s shortens a wait by as much. The 4-minute average counts estimates, not time:
+**Known limits, accepted.** A clock that jumps forward by up to 60 s shortens a wait by as much, and the
+gap between two cues. After a gap of up to 60 s, stirring may not be blamed on the cue before it. The 4-minute average counts estimates, not time:
 ws3 paces them by its samples. A flight across about 12 time zones can shift the count of nights off by one. The thresholds for deep sleep
 are SleepStim's and unproven for `pDeep` from a phone.
 
@@ -613,6 +614,22 @@ The commit after f4048e9 only logs this, so it needs no new audit. After the mer
 
 **CI of pull request 7 at 2e08ac6:** never green in one attempt. The Shared job passed once and failed twice in ws0's timing test
 `aRisingCheckStopsAtItsTopAndEndsByItself`; the app job never got a machine. ws0 repairs the test.
+
+### Task 7: final check at c5ad1ee, with main merged in (2026-12-23)
+- **Verifier:** 207 of 207 tests in Shared, 7 of 7 in `Tools/replay`, strict lint with `Tools`, import, privacy and contract checks all exit 0.
+  The policy sources were built from scratch with warnings as errors. No changed path outside this workstream's.
+- **CI at c5ad1ee:** the Shared job passed, with ws0's repaired test. The app job had no machine yet when this was written.
+- **ws0's review** of task 8: no changes asked.
+- **Audit of e047cd0..c5ad1ee:** 0 critical, 0 high, 0 medium, 4 low. No privacy findings.
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | low | The brief has no time limit for lowering the ceiling, the code has | The code stays (D6, D14). Owner of the brief's line: ws0, in the open table |
+| 2 | low | Four hand-offs are still missing from the briefs on main | Owner ws0, before NightCoordinator, ws3's fixtures and ws5's subject screen start. The open table is up to date again |
+| 3 | low | A clock step or gap of up to 60 s counts as observed time, also for blame and between cues | Accepted, added to the known limits. It can't exceed the ceiling, and ws3 is to report a stall of more than 10 s as a lost signal |
+| 4 | low | No CI for `Tools/replay` | Owner ws0, in the open table; before the tool is used on a real night |
+
+The commit after c5ad1ee only logs this.
 
 ## Needs Ryan
 
