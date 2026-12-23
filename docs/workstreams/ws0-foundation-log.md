@@ -1112,6 +1112,37 @@ and my tests `ConformanceSuiteTests.swift` and `FakeRulesTests.swift`.
   every 3 s. A check that rises, but needs over two minutes, is reported, although the contract sets no slowest rise.
 - A reading during the fade-out looks like a fall. So the end is judged from the highest reading, not the last one.
 
+**Report (implementer), code at bb99337**
+
+| Command | Result |
+| --- | --- |
+| `swift test` for Shared, warnings as errors, after a clean | 92/92, exit 0, 31 s |
+| The same with the thread sanitizer | 92/92, exit 0, no reports |
+| 9 audio and hearing tests, four repeats while Xcode was building | 0 of 4 failed |
+| `xcodebuild test -scheme Nightcue`, NC-ws0 | 2/2, exit 0; only the known App Intents warning |
+| `xcodebuild test -scheme Features-Package`, NC-ws0 | 8/8, exit 0; the same 8 App Intents warnings |
+| `test_task1`, `test_task2`, `test_task6`, `test_task7` | 15/15, 4/4, 8/8, 9/9 |
+| Strict lint; `check-imports.sh` | exit 0; 22 files, exit 0 |
+
+All 134 planted faults are caught, plus one new one of mine: a check that stalls at -21 dBFS (`hearing.fadesIn`).
+
+**Choices the text left open**
+- Before -20, the level must reach a new high within every 3 s. Otherwise a check that stalls just below the top would never be
+  asked to end.
+- A check that needs over two minutes to reach -20 is reported under `hearing.endsByItself`. The contract sets no slowest rise,
+  so a conforming but very slow check would be reported too. Tried once, not kept as a test because of its length: 1 dB per
+  second passes, 0.4 is reported.
+- `FakeHearingCheck(risingBy:)` ends 5 s after it reaches -20.
+
+**Other changes in my tests.** `fallsSilentLate` now falls silent after 10 s and `speedsUpLate` speeds up after 15 s, because the
+check now ends before the old times could be judged. My correct variant ends 9.5 s after reaching -20, close to the limit.
+
+**What the suite doesn't cover.** A sound that comes back some time after the check has ended by itself. Ending by itself is
+checked on earbuds only.
+
+**Not verified.** Real audio, and whether -20 dBFS is loud enough on a device (D37). CI on this commit: this report's push
+replaces the run.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
