@@ -36,13 +36,14 @@ script enforces it.
 6. **Settings:** default sound source, max cue time (≤ 30 min; cues × `cueInterval`), delete all data
    (one action from the app shell, after a confirmation; it says so if something could not be deleted).
 7. **Failures in plain words:** microphone not allowed (Start Night is refused, with the way to Settings); storage full; a night
-   that ended unexpectedly ("Nightcue stopped at about 4:00"); more than 8 subjects, so that two share a sound. The Start Night
-   screen asks not to change the volume after the hearing check.
+   that ended unexpectedly ("Nightcue stopped during the night", without a time: the summary has none); more than 8 subjects, so that two share a sound. The Start Night
+   screen asks not to change the volume after the hearing check, and to plug in the phone.
+   The app shell says whether the microphone is allowed, before the hearing check: the audio contract has no error for it.
 
 ## From the app shell, through initializers
 - Actions to start and end a night (source, ceiling, noise level), and to start and stop a study session.
 - The list of signature IDs, and ws1's Shortcuts setup content.
-- The pink noise level is chosen here, with a preview: it starts at -50 dBFS and goes up to -30 at most. Ryan can change both.
+- The pink noise level is chosen here. No contract can play a preview yet, so ws0 brings that to Ryan. The level starts at -50 dBFS and goes up to -30 at most. Ryan can change both.
 
 ## Privacy on the lock screen
 Widgets, Live Activities, Control Center controls and notifications show no subject names by default, only

@@ -20,6 +20,8 @@ Simulator: `NC-ws3`
    with pink noise playing, plus Health sleep stages from Ryan's tracker if he wears one. Can
    rustling/turning over be separated from steady noise? Output: a recommended stirring threshold,
    and synthetic level-only JSON fixtures in `Fixtures/nights/` for ws4's replay simulator.
+   On the phone, recorded levels lie in a folder with `isExcludedFromBackup` set. Copy them by cable to `Fixtures/private/`, then
+   delete them from the phone. A recorder of your own is signed like ws2's spike (see its brief).
    The repo is public: real-night data, including level-only recordings, stays in
    `Fixtures/private/`. Log conclusions only, not the recorded data.
 2. **StirringDetector** (pure): from MicLevelSample stream, flags stirring when level rises above a
