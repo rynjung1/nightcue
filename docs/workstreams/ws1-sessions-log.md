@@ -198,6 +198,14 @@ a package making iOS refuse the metadata. Both are experiments.
 **On the iPhone.** Delete the old app, install the first version, open it once, look in Shortcuts. If the actions are missing, the same with the second. If the second works and the
 first doesn't, trial 9 is answered: real intents can't live in a package this way, and ws0 must know.
 
+**Plan (implementer, 2026-12-23).**
+- *Shortcuts.* `S1Shortcuts` (`AppShortcutsProvider`) in the app target; `updateAppShortcutParameters()` in `didFinishLaunching`. Build number 2.
+- *Two versions.* The package's intent moves to a library of its own, `S1PackageIntent`, in the same package. A second target uses the same `App/` folder but
+  neither links that library nor names it (one compilation condition). Product and module name stay `S1IntentAudio` in both, as the system may
+  use the names. Rejected: only leaving out `AppIntentsPackage`, since the intent would still be in the binary.
+- *Simulator.* Install the old code (9365e2c), then both new versions, each on its own, and look at what Shortcuts on NC-ws1 has indexed.
+- *What could go wrong.* The simulator lists the actions of the old code too. Then it can't show the fault, and only the iPhone decides.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
