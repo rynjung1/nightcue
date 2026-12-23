@@ -374,6 +374,8 @@ the current code should pass.
 | Fixtures with estimates, which replay can read | ws3's brief, edited by ws0 | Sent, not in a pushed brief yet |
 | Never offer the control sound for a subject; show who sat out because of a shared sound | ws5's brief, edited by ws0 | Sent, not in a pushed brief yet |
 | Turn a gap of more than 10 s into a lost signal | ws3 | In its brief on main |
+| Execute every stop, but record one only when its reason differs from the stop of the previous estimate: a lost microphone repeats it all night | ws0 | Sent with the milestone |
+| Name D6's time limit in this module's brief | ws0, in pull request 6 | Sent with the milestone |
 | Lint and CI for `Tools` | ws0 | Accepted by its manager, after the merge |
 | Recording real nights for replay | Ryan | Not to be built without their OK |
 
@@ -397,8 +399,8 @@ are SleepStim's and unproven for `pDeep` from a phone.
   `MicLevelSample`, because only ws3's code turns those into estimates, and this module may not import it.
 - **D6. "Stirring while cueing" means a cue in the last 60 s, and costs 3 dB once.** Several stirring estimates in a row are one
   disturbance. Rejected: 3 dB per estimate, which would silence the night after one turn in bed; and lowering for a cue long ago,
-  which didn't cause the stirring. The 60 s is a judgement; replay can test it. ws0's brief change in pull request 6 asks for the
-  same, once per bout, because ws3 keeps `stirring` true for as long as the phone is unlocked.
+  which didn't cause the stirring. The 60 s is a judgement; replay can test it. ws0's brief change in pull request 6 also asks
+  for once per bout, because ws3 keeps `stirring` true for as long as the phone is unlocked, but it doesn't name the 60 s. ws0 is asked to add it.
 - **D7. The wait after an interruption starts at the first estimate after its end,** because `AudioEvent` has no time. Rejected: a
   change to the contract. The audit showed that an old estimate could still shorten the wait: D8 closes that.
 - **D8. After a disturbance the calm run must be 5 minutes old too.** Movement can't be seen while the signal is lost, so that time proves
@@ -531,6 +533,21 @@ NightPlanner may now be used and merged.
   file name or content was shown.
 - **The implementer's readings** (the real drop at -160, rounding of an exact half) are right.
 - **Audit:** part of the milestone's audit, which follows at once.
+
+### Task 7: milestone, checked at f4048e9 (2026-12-23)
+- **Verifier**, in the existing build folders: 196 of 196 tests in Shared, 7 of 7 in `Tools/replay`, strict lint with `Tools`, import, privacy and
+  contract checks all exit 0. No changed path outside this workstream's. Nothing was recompiled in this run; the pull request's CI builds
+  Shared from scratch with warnings as errors.
+- **Not run:** xcodebuild, a simulator, a device, Linux.
+- **Audit of c053222..f4048e9:** 0 critical, 0 high, 0 medium, 3 low. No privacy findings.
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | low | A lost microphone or an unlocked phone repeats its stop at every estimate, which could fill the night's record | The controller stays: the contract asks for the repeated stop. Owner ws0, in the open table |
+| 2 | low | The brief change in pull request 6 has no time limit for lowering the ceiling, the code has | D6 stays, its text is corrected here. Owner ws0, in the open table |
+| 3 | low | No CI for `Tools/replay` | Owner ws0, already in the open table |
+
+The commit after f4048e9 only logs this, so it needs no new audit. After the merge, main is audited again.
 
 ## Needs Ryan
 
