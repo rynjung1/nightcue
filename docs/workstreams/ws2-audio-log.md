@@ -12,15 +12,15 @@ iPhone is used only overnight (D1).
 | 2 | S2 app, part 2: hearing check, and a noise limit that holds if iOS folds the channels into one | **accepted** 2026-12-23, at f24e793; audited |
 | 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | **accepted** 2026-12-23, with 2c; audited |
 | 2c | S2 app: short audio buffers, a silent microphone counts as lost, and a test that missed a planted fault | **accepted** 2026-12-23, at 32f91d9; audited |
-| 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | ready; waits for Ryan and the iPhone. Instructions: ws2-audio-evening.md |
+| 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | running since 2026-12-23, afternoon: S2 is on the iPhone as an optimized build of the accepted code, `filesHaveTheDefaultProtection` passed there. Instructions: ws2-audio-evening.md |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
 | 7 | Audio owner and study sound: the rules, on pretend hardware | **accepted** 2026-12-23, at 0db929b; audited |
 | 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | **accepted** 2026-12-23: code at 3c5caeb, tests at 74c6e12; audited |
 | 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app **accepted** 2026-12-23, at ed3b599; audited |
-| 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | changes requested 2026-12-23, round 1, at afe0557. After 7c3 comes the measuring, on an evening that Ryan chooses, not the one of S1 or S2 |
-| 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14) | planned, after 7c2 and before the measuring |
+| 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | **accepted** 2026-12-23, at 15c16bd; audited |
+| 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | handed out 2026-12-23. Then the measuring, on an evening that Ryan chooses, not one of S2 |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | to do; needs 7c, and CCR-11 in main. **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
@@ -688,7 +688,7 @@ a night with S2.
 
 **Main risk.** A new engine sounds on the speaker, or after the run is over.
 
-### Task 7c3: S4, the music briefly lowered (handed out after 7c2)
+### Task 7c3: S4, the music briefly lowered
 
 **Goal.** Ryan can compare D14's two ways on one evening, and we know whether iOS lowers music only briefly on a locked phone.
 
@@ -702,7 +702,13 @@ a night with S2.
 3. *Every end gives the music back:* stop, limit, loss, call, reset and failure all deactivate the session.
 4. Rows: each change with its result and how long it took, route reasons, configuration changes, and the gap between passes as measured.
 5. 7c's criteria 2 and 3 hold: never from the iPhone's speaker, 10 minutes at most, nothing starts by itself after an end.
-6. Tests for 2, 3 and 5 on pretend hardware; no warnings; privacy, imports, lint.
+6. *From the audit and review of 7c2,* for the ways that exist already too:
+   a. A first engine that fails after a successful activation gets a new one like any later one. A refused first activation still ends the run.
+   b. The 0.5 s of steady headphones also count from the start of the present engine, so that a second halt still finds the run silent.
+   c. An engine that halts during its extra second ends that second: halted and deactivated at once, also without a timer. Otherwise the music
+      could stay low on a phone that suspends the app.
+   d. Tests for a, b and c, and for a new start, a reset, and the end of the 15 s while a new engine is due.
+7. Tests for 2, 3 and 5 on pretend hardware; no warnings; privacy, imports, lint.
 
 **Out of scope.** Pausing other apps (`.interruptSpokenAudioAndMixWithOthers`), and any change in `Packages/`.
 **Main risk.** The music stays low, or way B is suspended or refused on a locked phone.
@@ -1069,6 +1075,13 @@ channels, and whether 10 ms buffers are granted. The owner together with the rea
 which then doesn't play. A halted engine is freed after one second; a notice that takes longer could still free it from inside.
 
 ## Reviews
+
+### Task 7c2 at 15c16bd: ACCEPTED (2026-12-23), round 2
+**Evidence.** Verifier: Release build for the simulator without warnings; 36 of 36 tests passed, three times in a row; privacy, imports and lint clean.
+Reviewer: PASS, no material findings. Audit: 0 critical, 0 high, 0 medium, 3 low. All files in owned paths. The five items of round 1 are done.
+**Open, all low, now in task 7c3 (implementer):** a first engine that fails ends the run; the 0.5 s don't start again with a new engine; a halt in the
+extra second waits for a timer; three timing cases have no test. **Accepted:** headphones that go and return before any look aren't noticed; the
+sound still opens only on headphones.
 
 ### Task 7c2 at afe0557, round 1: CHANGES REQUESTED (2026-12-23)
 **Evidence.** Verifier: 28 of 28 tests passed, three times in a row, no compiler warnings; privacy, imports and lint clean. **Not run:** the Release
