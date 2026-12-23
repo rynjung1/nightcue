@@ -1344,6 +1344,9 @@ right line, and the acceptance checks again in a scratch git checkout. CI has no
 - **D49. The engine keeps pink noise at -30 dBFS or below,** the same limit as ws5's screen. Rejected: a limit only in the screen.
 - **D50. A night ends by itself after 12 hours.** Otherwise a forgotten End Night leaves the microphone on all day. Rejected: a fixed hour
   in the morning, which is wrong after a late or an early start.
+- **D51. Build turns between 15 and 25 GB free** (Ryan asked for turns near the limit; the numbers are mine). With ws1 and ws2 building
+  together, free space fell from 25 to 14 GB within the hour, much of it swap. Rejected: turns only below 20 GB, as the last 5 GB went
+  in minutes. ws1 goes first and has the iPhone on 2026-12-23 (Ryan), then ws2.
 
 ## Reviews
 
@@ -1948,6 +1951,7 @@ pull request, before ws1 or ws3 builds what they describe: both start with a spi
 a paper session's sound ends at 2 hours; the ceiling is lowered once per bout of stirring (ws4 was told at once); a night that starts
 unlocked; a second start after End Night; 12 hours from the latest start; who asks for an end time, and what "confirmed" means; the
 exception for subject names in rule 10; a notification button needs an unlocked phone; two outdated references.
+Also from ws4's audit of its task 1: a late `.play`, and actions after End Night. Both are in ws0's brief for `NightCoordinator`.
 
 ### Audits of pull request 5, the rules (2026-12-23)
 - **838beb9:** 0 critical, 2 high, 6 medium, 7 low. High: a spike's project could publish the team ID; recorded nights had no safe place

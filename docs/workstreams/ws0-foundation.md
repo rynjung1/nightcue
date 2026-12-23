@@ -46,6 +46,8 @@ Simulator: `NC-ws0`
    injected; an end-to-end test runs a whole night with fakes and FakeClock in under a second.
    It alone calls `beginNight`, and lowers `plan.maxCueTime` to the user's setting. It passes the signature IDs, the start and
    stop actions and the Shortcuts content between modules, which can't import each other.
+   CueController has no clock: drop a `.play` whose estimate is more than 5 seconds old, or a held-up app could play a burst of cues.
+   At End Night stop feeding it, and ignore any action that arrives later. Test both. Don't use it before ws4's task 2 is accepted.
 3. Wire App Intents dependencies so `StartStudySession` can reach the real `StudySoundPlayer`
    (researcher: confirm the current App Intents dependency-injection API).
 4. Host ws1's widget and Control Center control in the extension.

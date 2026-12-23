@@ -69,6 +69,16 @@ open the app ("Busy", "Application failed preflight checks").
 Each workstream uses its own simulator (named in its brief) so parallel test runs
 don't collide.
 
+## Disk space and build turns
+Check `df -h /System/Volumes/Data` before each build. Builds also fill the memory, and macOS then uses the disk for it.
+- 25 GB free or more: every workstream may build.
+- 15 to 25 GB: one workstream at a time, one run at a time. The ws0 manager gives out the turns; say when you are done. A turn covers
+  `xcodebuild`, simulator runs and extra build copies, also by subagents. Plain `swift test` in the existing build folder needs none.
+- Below 15 GB: nobody starts a build. Tell the ws0 manager, who tells Ryan.
+
+After every review, manager and implementer delete the build files they made, and shut down their simulator when it isn't
+needed. Look before deleting, and leave other workstreams' files alone.
+
 ## Audit gate
 The manager runs the `auditor` subagent, fresh each time, giving it only the commit or range and the brief paths:
 - after each accepted task that touches data, audio, permissions, storage or the night flow;
