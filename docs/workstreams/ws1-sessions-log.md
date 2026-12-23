@@ -1,12 +1,12 @@
 # ws1-sessions log
 
-Status: plan proposed 2026-12-23, waiting for Ryan's go. No task has been handed out.
+Status: Ryan approved the plan on 2026-12-23. Task 1 is with the implementer.
 
 ## Tasks
 
 | # | Task | Status |
 | --- | --- | --- |
-| 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | proposed; needs Ryan's iPhone |
+| 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | handed out 2026-12-23 |
 | 2 | Store, part 1: SwiftData container, folder left out of backups, SubjectStore and StudySessionStore | proposed |
 | 3 | Store, part 2: NightLogStore and SelfCheckStore; `deleteAll()` leaves no bytes behind; failed saves and opens | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -18,9 +18,77 @@ Status: plan proposed 2026-12-23, waiting for Ryan's go. No task has been handed
 
 Specs are written one at a time, when a task is handed out.
 
+### Task 1: spike S1, sound started by a Shortcuts automation
+
+**Goal.** Learn on Ryan's iPhone whether the day flow in ARCHITECTURE.md can work, before anything is built on it. The code is thrown
+away; the answer is kept. The task has two parts, with a review between them: **A**, the app, now; **B**, the trials on the iPhone, only
+after A is accepted and audited.
+
+**What we know** (researcher, 2026-12-23)
+- An intent that doesn't open the app launches it in the background without scenes (Apple, WWDC22 10032). Apple staff name
+  `AudioPlaybackIntent` as a common way to start audio from Shortcuts, and say the `audio` background mode is needed (forum 763149).
+- Unclear: whether a mixable session may be activated there. One developer got `'!pla'` after a push, on iOS 15 (forum 739647).
+  Unclear too: whether the loop keeps the app alive after `perform()` returns.
+- There is no supported way to see the lock itself (Apple DTS, forum 744170). The protected-data notifications stand in for it: they come
+  some 10 s or more after the lock, need a passcode, and are missed if the app is suspended first.
+- Intents in a Swift package are supported (Apple, WWDC25 275 and 244), but sources disagree on how reliable that is. Ours will live in one.
+
+**Acceptance criteria, part A**
+1. `Spikes/S1-intent-audio/S1IntentAudio.xcodeproj`, scheme `S1IntentAudio`, bundle ID `com.rynjung.nightcue.s1`, iOS 26.5. The team comes
+   only from the ignored `Config/Local.xcconfig`. No entitlements, no microphone, no permission, only the `audio` background mode.
+2. `S1StartIntent` (`AudioPlaybackIntent`) and `S1StopIntent`, in the app target, run without opening the app. Start sets `.playback` with
+   `.mixWithOthers`, activates the session, starts a loop and returns without waiting for the loop to end. A second start doesn't add a second sound.
+3. `S1StartFromPackageIntent` does the same through the same code, but is declared in a local Swift package inside the spike's folder. The report says
+   whether it is in the built app's metadata. If it is not, that is a finding, not a failure.
+4. The loop is made in code, soft (peak at most -30 dBFS), and pulses, so that Ryan can tell it from music. It stops when earbuds are
+   unplugged and on an interruption, and never starts again by itself: only a start intent or the app's Start button starts it.
+5. The app keeps a list of events in one file with the default protection, left out of backups: process launch and whether in the
+   background; intent start, sound started and the time between; the error code if a step fails; sound stopped and why; route change; interruption
+   began and ended; both protected-data notifications; and once a second, app state, `isProtectedDataAvailable` and whether the loop really
+   runs. The observers are in place when an intent launches the app without a scene. Nothing else is recorded: no name of what plays or of what is studied.
+6. The app's screen shows this as a short table made for Ryan: seconds since the start of the trial, gaps of more than 3 s in the
+   one-second beat marked as "suspended", buttons Start, Stop, New trial and Delete log. No Xcode is needed to read it.
+7. `python3 docs/workstreams/ws1-sessions-s1-check.py -v` passes, and `scripts/check-privacy.sh` exits 0. No compiler warnings.
+
+**Trials, part B** (Ryan's iPhone, daytime only; started from the Home Screen, never from Xcode; passcode on)
+
+| # | Trial | What is written down |
+| --- | --- | --- |
+| 1 | Force-quit the spike, open GoodNotes. Twice | Sound? Does GoodNotes stay in front? Delay, any prompt or banner and its text |
+| 2 | Spike in the background, open GoodNotes. Three times | The same |
+| 3 | Spotify playing, open GoodNotes | Does Spotify go on, at the same volume? Is the loop heard? |
+| 4 | Stay in GoodNotes for 10 minutes | Does the loop last? Any gap in the beat? |
+| 5 | Open GoodNotes, lock 10 s later, unlock after 60 s. Three times; once more, unlock after 5 s | Is the lock seen, and how late? |
+| 6 | Unplug the earbuds, wait 60 s, lock, unlock | When is the app suspended? Is the lock missed? |
+| 7 | A call, declined once and answered once, then lock | The same |
+| 8 | "GoodNotes is closed" runs Stop: go Home; lock; open Control Center | Which of the three fires it? |
+| 9 | Trial 1 with `S1StartFromPackageIntent` | Any difference |
+
+**What the result decides** (fixed before the trials)
+- **The day flow stands** if trials 1 and 2 give sound 5 times out of 5, within 5 s, with GoodNotes in front; Spotify plays on; and trial 4 has
+  no gap. Otherwise Ryan chooses another start, such as the widget or control, before task 2.
+- **The lock rule stands** if trial 5 sees all three 60 s locks, each within 60 s. Otherwise such an end counts as not observed, and the app asks.
+- Trials 6 and 7 are expected to miss the lock sometimes. They tell task 5 when an end is not observed.
+- Trial 9 decides whether the real intents can live in NightcueSessions. If not, ws0 must know before task 6.
+
+**After the trials, the same day.** Delete both automations and the spike from the iPhone, before ws2 uses it for the night: a forgotten automation could
+start a sound during S2. The log gets conclusions and delays in seconds only: no identifiers and no clock times.
+
+**Tests.** `ws1-sessions-s1-check.py`: 9 checks. They can't show anything about the iPhone.
+**May change.** `Spikes/S1-intent-audio/`, and the plan and report under this task.
+**Out of scope.** The store, session rules, real signature sounds, widgets, anything in `Packages/`.
+**Main risk.** A pass that comes from our setup and not from iOS: Xcode attached, or the app still in front or running from before.
+
+
 ## Decisions
 
-None yet.
+- **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
+- **D2. S1 is reviewed and audited before it goes on the iPhone.** It plays sound and keeps a list of events, so the audit gate applies. Rejected:
+  no audit because it is thrown away, as it still runs on Ryan's own phone.
+- **D3. S1 has one intent in the app and one in a package.** Rejected: only the package, since a failure would not show whether iOS or
+  the package is the cause.
+- **D4. The lock is read from the protected-data notifications.** Rejected: private lock-state signals, which Apple doesn't support.
+- **D5. The S1 check is a script in docs/workstreams.** Rejected: the acceptance-test folder, as Swift tests there can't build another project.
 
 ## Reviews
 
@@ -28,8 +96,8 @@ None yet.
 
 ## Needs Ryan
 
-- **Open, blocks running task 1 on the iPhone (2026-12-23):** this worktree has no `Config/Local.xcconfig` (the signing team).
-- **Open, blocks running task 1 on the iPhone (2026-12-23):** a time for the test on the phone, with GoodNotes and Spotify installed.
+- **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
+- **Coming:** Ryan's time for the trials of task 1, part B, once part A is accepted.
 
 ## Contract Change Requests
 
