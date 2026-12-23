@@ -9,6 +9,7 @@ The spike is on Ryan's iPhone: his trials are next (task 1, part B).
 | --- | --- | --- |
 | 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials next |
 | 1a | Spike S1: the loop ends by itself; two small faults from the audit | accepted at 9365e2c and audited |
+| 1b | Spike S1: its actions appear in Shortcuts | handed out 2026-12-23 |
 | 2 | Store, part 1: SwiftData container, folder left out of backups, SubjectStore and StudySessionStore | proposed |
 | 3 | Store, part 2: NightLogStore and SelfCheckStore; `deleteAll()` leaves no bytes behind; failed saves and opens | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -170,7 +171,7 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
 - *Known gap.* The 20 minutes count from `play()` in clock time. If the app is suspended before the end and runs again after it, "our time limit" is logged then, after the
   red gap row: the sound itself had stopped earlier, at the suspension.
 
-### Task 1b: the S1 actions don't appear in Shortcuts (open, not handed out)
+### Task 1b: the S1 actions don't appear in Shortcuts (handed out 2026-12-23)
 
 **Seen by Ryan (2026-12-23).** No S1 action in the automation's action search or app list, also after opening the app once and restarting the iPhone. The
 trials that need an automation are blocked. Ryan asked for a fix and a reinstall.
@@ -180,7 +181,22 @@ trials that need an automation are blocked. Ryan asked for a fix and a reinstall
 - The app's display name is "S1 Spike". The manager had told Ryan "S1IntentAudio".
 **So** missing metadata and `isDiscoverable` are ruled out for this build. The cause is not known. Suspects, none tested: no `AppShortcutsProvider`;
 the iPhone didn't index the app; the package's intent makes iOS refuse the whole metadata.
-**Next.** Read the researcher's report on this. Write the criteria, hand the fix to the implementer, then verify, review, audit, reinstall. Needs the build turn from ws0.
+**Researcher (2026-12-23).** No confirmed cause and no confirmed fix. Apple's pages don't say that plain actions need an `AppShortcutsProvider`, and say nothing about
+a package making iOS refuse the metadata. Both are experiments.
+
+**Goal.** Ryan can choose "S1 Start" in an automation. One review and audit covers both versions, so that a failed first try costs only a reinstall.
+**Acceptance criteria**
+1. The app target has an `AppShortcutsProvider` with S1 Start and S1 Stop, and the app calls `updateAppShortcutParameters()` at launch. No phrase or title names a subject.
+2. The build number is above 1.
+3. Two schemes with the same bundle ID and the same behaviour: `S1IntentAudio`, with the package's intent, and `S1IntentAudioNoPackage`, whose metadata
+   holds only the two app intents. Nothing else differs.
+4. The check script passes, now also on two builds for an iPhone. S1Kit's tests, lint and `check-privacy.sh` pass, without warnings.
+5. If it can be done on NC-ws1: say whether Shortcuts there lists the actions of the old and the new code. If it can't, write "not checked".
+
+**May change.** `Spikes/S1-intent-audio/`, and the plan and report under this task. **Out of scope.** Sound, log and table.
+**Main risk.** The metadata is right, as it already was, and the iPhone still doesn't list the actions: only the iPhone can show that.
+**On the iPhone.** Delete the old app, install the first version, open it once, look in Shortcuts. If the actions are missing, the same with the second. If the second works and the
+first doesn't, trial 9 is answered: real intents can't live in a package this way, and ws0 must know.
 
 ## Decisions
 

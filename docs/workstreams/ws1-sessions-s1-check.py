@@ -1,4 +1,4 @@
-"""Acceptance check for ws1 task 1, the spike S1. Run from anywhere:
+"""Acceptance check for ws1 tasks 1 and 1b, the spike S1. Run from anywhere:
 
     python3 docs/workstreams/ws1-sessions-s1-check.py -v
 
@@ -6,6 +6,7 @@ It builds the spike for the simulator in a temporary folder. What the spike show
 It never prints a team ID.
 """
 
+import json
 import pathlib
 import plistlib
 import re
@@ -100,6 +101,37 @@ class Build(unittest.TestCase):
         found = "".join(p.read_text() for p in self.app.rglob("extract.actionsdata"))
         for name in ("S1StartIntent", "S1StopIntent"):
             self.assertTrue(name in found, f"{name} is not in the app's intent metadata")
+
+
+
+class DeviceBuilds(unittest.TestCase):
+    """Task 1b: what Shortcuts gets to read, in builds for an iPhone. Unsigned, so this needs no team."""
+
+    def check(self, scheme, expected):
+        with tempfile.TemporaryDirectory() as temp:
+            result = run(
+                "xcodebuild", "build", "-project", PROJECT, "-scheme", scheme,
+                "-destination", "generic/platform=iOS",
+                "-derivedDataPath", temp, "CODE_SIGNING_ALLOWED=NO",
+            )
+            self.assertEqual(result.returncode, 0, f"{scheme} did not build")
+            apps = list(pathlib.Path(temp).glob("Build/Products/*-iphoneos/*.app"))
+            self.assertEqual(len(apps), 1)
+            info = plistlib.loads((apps[0] / "Info.plist").read_bytes())
+            data = json.loads((apps[0] / "Metadata.appintents/extract.actionsdata").read_text())
+        self.assertEqual(info["CFBundleIdentifier"], "com.rynjung.nightcue.s1")
+        self.assertGreater(int(info["CFBundleVersion"]), 1)
+        self.assertEqual(set(data["actions"]), expected)
+        self.assertTrue(all(a["isDiscoverable"] for a in data["actions"].values()))
+        shortcuts = json.dumps(data["autoShortcuts"])
+        for name in ("S1StartIntent", "S1StopIntent"):
+            self.assertIn(name, shortcuts)
+
+    def test_with_the_package_intent(self):
+        self.check(SCHEME, {"S1StartIntent", "S1StopIntent", "S1StartFromPackageIntent"})
+
+    def test_without_the_package_intent(self):
+        self.check(SCHEME + "NoPackage", {"S1StartIntent", "S1StopIntent"})
 
 
 if __name__ == "__main__":
