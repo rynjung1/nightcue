@@ -528,6 +528,18 @@ throwaway model: the right one passes, and 11 of 11 planted faults are caught.
 
 **Main risk.** The renderer is right in tests but waits or allocates on the audio thread, which can be heard as dropouts at night.
 
+#### Plan for task 6 (implementer)
+
+- *Files.* `Levels.swift` (levels, gains and the ceiling) and `SoundRenderer.swift`.
+- *Threads.* Other threads write only two atomics: the wanted gain, and a stop flag that is never cleared. `render` reads them once for each
+  buffer; everything else belongs to the audio thread. So a level that arrives after a stop changes nothing (the main risk of a race).
+- *Samples* are cleaned and copied into fixed memory when the sound is made. `render` only reads that memory.
+- *Fades* are straight lines of just under 10 ms, from wherever the gain is. A new level during a falling fade never makes the fall slower, so
+  a quick series of lower levels can't put off the first one.
+- *One pass* has a fade of its own at its end, on top of the level's.
+- *A bad sample rate* has no error in the contract. Such a sound is silent and finished from the start.
+- *Check of criterion 8:* besides reading, the compiled `render` is searched for calls that allocate or lock.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
