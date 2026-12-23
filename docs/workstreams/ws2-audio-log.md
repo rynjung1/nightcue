@@ -535,7 +535,8 @@ Each task that plays sound has these in its criteria, with a test:
 9. Features tests, privacy and import checks and lint pass, without compiler warnings.
 
 **Acceptance tests** (manager): `StudySoundTests`, 13 tests, on `FakeAudioHardware`. Tried on a throwaway model: the right one passes, and
-12 of 12 planted faults are caught, one of them by never ending.
+12 of 12 planted faults are caught, one of them by never ending. After the implementer's report `aStopDoesNotWaitForAHaltedEngine`
+measures until the engine is halted, not until the test goes on: a busy Mac made it fail now and then.
 
 **Out of scope.** AVFoundation (7b), the check's and the night's sound and microphone (8 to 10), the public entry for the app shell.
 

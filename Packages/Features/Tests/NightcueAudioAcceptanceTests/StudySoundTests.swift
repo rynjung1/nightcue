@@ -136,7 +136,7 @@ struct StudySoundTests {
         _ = hardware.render(seconds: 0.5)
         let start = ContinuousClock.now
         await player.stop()
-        #expect(ContinuousClock.now - start < .milliseconds(500))
+        #expect(try #require(hardware.haltedAt) - start < .milliseconds(500))
         #expect(hardware.soundCount == 0)
         #expect(!hardware.isActive)
     }

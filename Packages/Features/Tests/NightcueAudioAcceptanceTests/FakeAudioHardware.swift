@@ -21,6 +21,7 @@ final class FakeAudioHardware: AudioHardware {
         /// The sound and how many of its frames were rendered. Two if one was started over another.
         var sounds: [(render: Render, frames: Int)] = []
         var isActive = false
+        var haltedAt: ContinuousClock.Instant?
         var refusesActivation = false
         var refusesPlay = false
         var duringPlay: (@Sendable () -> Void)?
@@ -57,7 +58,10 @@ final class FakeAudioHardware: AudioHardware {
 
     func halt() {
         note(.halt)
-        state.withLock { $0.sounds = [] }
+        state.withLock {
+            $0.sounds = []
+            $0.haltedAt = .now
+        }
     }
 
     func deactivate() {
@@ -77,6 +81,8 @@ final class FakeAudioHardware: AudioHardware {
 
     var calls: [Call] { state.withLock { $0.calls } }
     var mainThreadCalls: Int { state.withLock { $0.mainThreadCalls } }
+    /// When `halt` was last called. A busy Mac delays a test, but not this.
+    var haltedAt: ContinuousClock.Instant? { state.withLock { $0.haltedAt } }
     var isActive: Bool { state.withLock { $0.isActive } }
     var soundCount: Int { state.withLock { $0.sounds.count } }
 
