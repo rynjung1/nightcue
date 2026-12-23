@@ -2147,6 +2147,16 @@ end before its own 10 s of patience, a false alarm: raise the outer limit. **No 
 As 5a759cf, a merge commit, under D53: audit of c5ad1ee 0 critical and 0 high, only log lines after it, CI passed on 05222fb. Main holds ws4's code as
 tested, plus pull request 9's documents. Main as merged is audited next.
 
+### D55: how "delete everything" works, and one `plan.night` per night (2026-12-23, from ws1's audit of its task 3)
+- **Deleting (task 15).** The app shell writes a mark of its own first and removes it last. In between it stops any study sound or night, lets go of
+  `NightcueStores` and every store it got from it, calls `NightcueStores.erase(folder:)`, and deletes what lies outside the store: the widget's
+  file, the setting for names, and the app shell's own small files. If the mark is there at a start, the deletion is finished before anything
+  else is read. It is only reported as done once the mark is gone. Tests: killed after each step; `stillOpen` changes nothing and is reported.
+  Rejected: four `deleteAll()` calls, since a kill between two of them leaves nights or scores without a trace; and `erase` alone, since its mark
+  covers only the store.
+- **`plan.night` (tasks 9 and 10).** Worked out once when the night starts, saved with the night, and never worked out again for it, also after a
+  restart of the app or a change of time zone. Otherwise the store holds two records of one night. Test: a time zone change during the night.
+
 ### For the app shell: a deletion that was cut short (2026-12-23, from ws1)
 When `NightcueStores.wasCleanUpDueAtOpening` is true, the app shell saves that before anything else, also when the opening is in the background, and
 keeps it until Ryan has been told that the deletion may not have happened. The next opening says false. Owner: ws0, tasks 9 and 15.
