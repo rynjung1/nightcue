@@ -17,7 +17,9 @@ iPhone is used only overnight (D1).
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
 | 7 | Audio owner and study sound: the rules, on pretend hardware | **accepted** 2026-12-23, at 0db929b; audited |
-| 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | handed out 2026-12-23 |
+| 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | code reviewed and audited at 3c5caeb; waits for clean runs with the corrected tests |
+| 7c | Measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | planned, after S2; needs an evening with Ryan |
+| 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | to do; needs 7c, and CCR-11 in main. **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -640,6 +642,36 @@ end it.
 5. **A study stop, or a claim that is refused, never touches the sound of a check or a night.** `cancellations` counts both today. Test: a check
    sounds, `StudyLoop.stop()` and a refused claim follow, the check goes on. (From the review of task 7, for tasks 8 to 10.)
 
+### Task 7c: measure on the iPhone what `isPlaying` and D13 depend on (planned; needs its own app, after S2)
+
+**Goal.** Know what iOS reports when AirPods move between iPhone and iPad, and when a start comes during a call. Results decide D13 and how far
+`isPlaying` (CCR-11, approved by Ryan) can be trusted.
+
+**The app.** A throwaway spike, never pushed. It uses the same session as `PhoneAudio`. It records only port types, reasons of route changes and
+interruptions, whether sound is rendered, and seconds since the start: no port names or UIDs. Starts from its button and from Shortcuts.
+
+| Case | Do | Write down |
+| --- | --- | --- |
+| A1 | AirPods last used by the iPad, iPad silent: start. iPhone unlocked, then locked | Output type before activation, after it, and 0.5, 1, 3 and 10 s later. Where is it heard? |
+| A2 | The same while the iPad plays a video | The same. Does the video stop? |
+| A3 | A1 with activation only, then with digital silence | Which of them makes the AirPods switch, and how fast? Sets D13's wait |
+| A4 | Sound plays from the iPhone in the AirPods; start a video on the iPad. iPhone unlocked, then locked | Which notice, how late? Is anything heard from the speaker? Is sound still rendered? |
+| B1 | During an answered call: start | Does activation fail? Is sound rendered? Is it heard, also by the other side? |
+| B2 | While the phone rings: start | The same |
+| B3 | Sound plays, a call is answered, then hung up | Interruption seen? Does it stay silent? |
+| C1 | Sound plays; start Spotify, then Apple Music, and change tracks | Does the engine report a configuration change with the same outputs? Then the study sound would end unseen |
+| C2 | Sound plays, iPhone locked, with and without music | The buffer length that iOS grants. With the fade, a stop must be over within 50 ms; settle it before tasks 8 to 10 |
+
+**`isPlaying` may count as "it is heard" only if** A4 and B1 to B3 never give true without sound in the AirPods. Otherwise the case is named in the
+log and in the contract text, through ws0, and ws1 goes on treating it as unproven.
+
+### Task 7d: headphones only, `isPlaying`, and what 7b left open (to be written after 7c)
+- D13, with the wait that 7c shows to be needed.
+- `isPlaying`: also checks that sound is still rendered, and reads the outputs again.
+- Each `play` gets a number, which its `engineHalted` carries; the owner ignores an older one (review 1, audit 3).
+- An engine whose connection fails is kept for a second too (review 2).
+- A test of the owner together with `PhoneAudio`, silent: a posted loss halts the engine, and a new start plays.
+
 ### Task 7b: the real hardware
 
 **Goal.** `AudioHardware` on AVAudioSession and AVAudioEngine, for the study sound. The rules stay in task 7's owner.
@@ -873,6 +905,26 @@ channels, and whether 10 ms buffers are granted. The owner together with the rea
 which then doesn't play. A halted engine is freed after one second; a notice that takes longer could still free it from inside.
 
 ## Reviews
+
+### Task 7b at 3c5caeb: code passed, not accepted yet (2026-12-23)
+**Evidence.** Reviewer: PASS, two low findings. Audit: 0 critical, 0 high, 1 medium, 5 low. Verifier: two runs with all 91 Features tests passed,
+**the third failed** in `aStopCancelsAStartNotYetHeard` and `aLossStopsStartsThatWait`. `aStopFadesBeforeItHalts` had failed once for the implementer.
+
+**The failed tests were wrong, not the code.** They held a start for at most 10 s; on a busy Mac the stop came later than that, when the start was
+rightly over. Shown on a copy: with a stop made late on purpose, both fail with the same sequence of calls. Now everything happens inside the held
+call, without a time limit. The two fade tests try again only if the 100 ms limit was reached, which the owner may use. That starvation caused
+the implementer's failure is likely, not proven. All 21 tests passed on the Mac, three more times under heavy load; missing fade, stop and loss were
+planted and caught. The three runs on the simulator are repeated with these tests.
+
+| From | Finding | What was done |
+| --- | --- | --- |
+| implementer, review, audit | A notice caught in the middle of a halt can silence the next sound, also after its start succeeded. Criterion 4 is not fully met | Accepted for now: tiny window, ends in silence. Fixed in task 7d (implementer) |
+| review, low | An engine whose connection fails is freed at once | Task 7d (implementer) |
+| audit, medium, suspected | A change of format with the same outputs ends the sound for good, and nobody is told | Task 7c, C1 (manager); `isPlaying` shows it to ws1 |
+| audit, low | The 50 ms limit isn't shown on the real engine; the last buffer may be cut off | Task 7c, C2 (manager), before tasks 8 to 10 |
+| audit, low | An assertion in `theEngineAsksForSoundUntilTheHalt` couldn't fail | Fixed: it now uses the real notification center |
+| audit, low | A stop test fails now and then | Fixed, see above |
+| audit, low | D13 had no task and no gate | Task 7d, with the gate |
 
 ### Task 7 at 0db929b: ACCEPTED (2026-12-23)
 **Evidence.** Verifier: all 80 Features tests passed, three times in a row, 72 of them for audio, no compiler warnings; privacy, imports and

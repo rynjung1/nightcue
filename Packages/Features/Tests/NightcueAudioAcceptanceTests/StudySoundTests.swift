@@ -143,38 +143,20 @@ struct StudySoundTests {
         #expect(hardware.heard().map(\.signature) == [second])
     }
 
-    /// Holds the first start in its activation, and does something meanwhile.
-    private func whileAStartHangs(
-        _ start: @escaping @Sendable () async -> Void, _ body: () async throws -> Void
-    ) async throws {
-        let gate = DispatchSemaphore(value: 0)
-        let (entered, enter) = AsyncStream<Void>.makeStream()
-        hardware.onceDuringActivation {
-            enter.finish()
-            _ = gate.wait(timeout: .now() + 10)
-        }
-        let task = Task { await start() }
-        for await _ in entered {}
-        do { try await body() } catch {
-            gate.signal()
-            throw error
-        }
-        gate.signal()
-        await task.value
-    }
+    // In the next two, everything happens inside the first start's activation, so a busy Mac can't bring it
+    // too late.
 
     @Test(arguments: Loss.beforeTheStart) func aLossStopsStartsThatWait(loss: Loss) async throws {
         if loss == .earbudsGone { hardware.change(to: FakeAudioHardware.earbuds) }
         let waiting = Mutex<Task<Bool, Never>?>(nil)
-        try await whileAStartHangs { [player, first] in
-            try? await player.start(signature: first, mode: .overMusic)
-        } _: {
-            let start = OwnThread.call { [player, second] in
+        hardware.onceDuringActivation { [player, second] in
+            let start = OwnThread.call {
                 (try? await player.start(signature: second, mode: .overMusic)) != nil
             }
             waiting.withLock { $0 = start }
             cause(loss)
         }
+        try? await player.start(signature: first, mode: .overMusic)
         let started = await waiting.withLock { $0 }?.value
         #expect(started == false)
         #expect(!hardware.calls.contains(.play))
@@ -184,10 +166,8 @@ struct StudySoundTests {
     /// Whoever stops the sound must not hear it begin.
     @Test(arguments: [false, true]) func aStopCancelsAStartNotYetHeard(claims: Bool) async throws {
         let stopping = Mutex<Task<Void, Never>?>(nil)
-        try await whileAStartHangs { [player, first] in
-            try? await player.start(signature: first, mode: .overMusic)
-        } _: {
-            let stop = OwnThread.call { [player, owner] in
+        hardware.onceDuringActivation { [player, owner] in
+            let stop = OwnThread.call {
                 if claims {
                     _ = try? await owner.claim(.night)
                 } else {
@@ -196,7 +176,9 @@ struct StudySoundTests {
             }
             stopping.withLock { $0 = stop }
         }
-        await stopping.withLock { $0 }?.value
+        try? await player.start(signature: first, mode: .overMusic)
+        let stop = try #require(stopping.withLock { $0 })
+        await stop.value
         #expect(!hardware.calls.contains(.play))
         #expect(!hardware.isActive)
     }
@@ -238,52 +220,64 @@ struct StudySoundTests {
         #expect(hardware.heard().map(\.signature) == [second])
     }
 
-    /// The engine already sounds, but its start hasn't returned.
-    @Test func aStartCutShortAlsoFades() async throws {
-        let isOver = Atomic(false)
-        let rest = Mutex<[Float]>([])
-        hardware.whilePlayRuns { [hardware] in
-            _ = hardware.render(seconds: 0.5)
-            hardware.change(to: FakeAudioHardware.earbuds)
-        }
-        hardware.onceDuringHalt { [hardware] in
-            let samples = hardware.render(seconds: 0.02)
-            rest.withLock { $0 = samples }
-        }
-        let audioThread = Thread { [hardware] in
-            while !isOver.load(ordering: .relaxed) {
-                Thread.sleep(forTimeInterval: 0.02)
-                _ = hardware.render(seconds: 0.02)
+    /// Halting before the fade is over would click. `stop` says when it silences the sound. After 100 ms the
+    /// owner may halt anyway: if the audio thread got no turn until then, that shows nothing, and it is
+    /// tried again.
+    private func expectAFadeBeforeTheHalt(
+        _ stop: (_ begins: @escaping @Sendable () -> Void) async throws -> Void
+    ) async throws {
+        for _ in 0..<20 {
+            let isOver = Atomic(false)
+            let begin = Mutex<ContinuousClock.Instant?>(nil)
+            let halt = Mutex<(at: ContinuousClock.Instant, rest: [Float])?>(nil)
+            hardware.onceDuringHalt { [hardware] in
+                let now = ContinuousClock.now
+                let rest = hardware.render(seconds: 0.02)
+                halt.withLock { $0 = (now, rest) }
+            }
+            let audioThread = Thread { [hardware] in
+                while !isOver.load(ordering: .relaxed) {
+                    _ = hardware.render(seconds: 0.005)
+                    Thread.sleep(forTimeInterval: 0.002)
+                }
+            }
+            audioThread.qualityOfService = .userInteractive
+            audioThread.start()
+            defer { isOver.store(true, ordering: .relaxed) }
+            try await stop { begin.withLock { $0 = .now } }
+            let (haltedAt, rest) = try #require(halt.withLock { $0 })
+            if rest.allSatisfy({ $0 == 0 }) { return }
+            let start = try #require(begin.withLock { $0 })
+            guard haltedAt - start >= .milliseconds(100) else {
+                Issue.record("halted before the fade was over")
+                return
             }
         }
-        audioThread.start()
-        await #expect(throws: (any Error).self) {
-            try await player.start(signature: first, mode: .overMusic)
-        }
-        isOver.store(true, ordering: .relaxed)
-        #expect(rest.withLock { !$0.isEmpty && $0.allSatisfy { $0 == 0 } })
+        Issue.record("the sound was never silent at the halt")
     }
 
-    /// Halting before the fade is over would click.
-    @Test func aStopFadesBeforeItHalts() async throws {
-        try await player.start(signature: first, mode: .overMusic)
-        _ = hardware.render(seconds: 0.5)
-        let isStopped = Atomic(false)
-        let rest = Mutex<[Float]>([])
-        hardware.onceDuringHalt { [hardware] in
-            let samples = hardware.render(seconds: 0.02)
-            rest.withLock { $0 = samples }
-        }
-        let audioThread = Thread { [hardware] in
-            while !isStopped.load(ordering: .relaxed) {
-                _ = hardware.render(seconds: 0.005)
-                Thread.sleep(forTimeInterval: 0.002)
+    /// The engine already sounds, but its start hasn't returned.
+    @Test func aStartCutShortAlsoFades() async throws {
+        try await expectAFadeBeforeTheHalt { begins in
+            hardware.change(to: FakeAudioHardware.speaker)
+            hardware.whilePlayRuns { [hardware] in
+                _ = hardware.render(seconds: 0.5)
+                begins()
+                hardware.change(to: FakeAudioHardware.earbuds)
+            }
+            await #expect(throws: (any Error).self) {
+                try await player.start(signature: first, mode: .overMusic)
             }
         }
-        audioThread.start()
-        await player.stop()
-        isStopped.store(true, ordering: .relaxed)
-        #expect(rest.withLock { !$0.isEmpty && $0.allSatisfy { $0 == 0 } })
+    }
+
+    @Test func aStopFadesBeforeItHalts() async throws {
+        try await expectAFadeBeforeTheHalt { begins in
+            try await player.start(signature: first, mode: .overMusic)
+            _ = hardware.render(seconds: 0.5)
+            begins()
+            await player.stop()
+        }
     }
 
     /// A check can end by itself and be ended by its caller too. The second must not free the next one.

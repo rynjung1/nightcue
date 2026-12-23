@@ -93,6 +93,8 @@ import Testing
     }
 
     @Test func theEngineAsksForSoundUntilTheHalt() async throws {
+        // On the real notification center, so that a notice from iOS itself would be seen.
+        let phone = PhoneAudio()
         let notices = Mutex<[AudioNotice]>([])
         phone.observe { notice in notices.withLock { $0.append(notice) } }
         weak var released: Silence?
