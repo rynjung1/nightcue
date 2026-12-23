@@ -14,7 +14,7 @@ iPhone is used only overnight (D1).
 | 2c | S2 app: short audio buffers, a silent microphone counts as lost, and a test that missed a planted fault | **accepted** 2026-12-23, at 32f91d9; audited |
 | 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | ready; waits for Ryan and the iPhone. Instructions: ws2-audio-evening.md |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
-| 5 | Signature sounds: 8 loops and a control sound, with the published IDs | handed out 2026-12-23 |
+| 5 | Signature sounds: 8 loops and a control sound, with the published IDs | changes requested 2026-12-23 |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | to do |
 | 7 | Audio session owner and StudySoundPlayer | to do |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
@@ -442,15 +442,17 @@ Written down after the code, not before it as the procedure asks. My mistake.
 2. *Samples.* `static func samples(for: SignatureID, sampleRate: Double) -> [Float]?`, internal: one channel, one pass of the loop, nil for an
    unknown sound or a bad rate. The same call always gives the same samples. Made in code: no sound files, no copied melody.
 3. *Each sound* lasts 2 to 4 s at any sample rate and loops without a click. No sample is louder than 1, because a level is a gain.
-4. *Equally loud.* With A-weighting all nine lie within 1 dB, so that a level found with one sound also fits the others.
+4. *Equally loud.* With A-weighting the loudest 200 ms of all nine lie within 1 dB, and none below -20 dB, so that a level found with one
+   sound also fits the others. (Changed after round 1: the mean over a pass hid moments up to 5 dB louder.)
 5. *Soft.* At least 99% of the energy lies between 150 and 2,500 Hz, and no sound starts suddenly.
 6. *Distinct.* No two are more than 0.5 alike at their best alignment. They also differ to the ear: by melody, rhythm or timbre, not only
-   by pitch. The control sound has no melody that could pass for one of the eight.
+   by pitch. The control sound has no melody that could pass for one of the eight, and
+   its strongest tone is at least 3 semitones from that of the bowl, sig-02. (Added after round 1.)
 7. The sound code uses only Foundation and NightcueCore, so that it also runs on the Mac without a simulator. The implementer renders the nine
    sounds to files outside the repo, and gives the folder in the report, so that Ryan can listen. The files are never committed.
 8. Features tests, privacy and import checks and lint pass, without compiler warnings.
 
-**Acceptance tests** (manager, in `NightcueAudioAcceptanceTests`; they don't build until the catalog exists): `SignatureTests`, 9 tests.
+**Acceptance tests** (manager, in `NightcueAudioAcceptanceTests`; they don't build until the catalog exists): `SignatureTests`, 10 tests.
 `SoundAnalysis` was checked on known signals. Limits may only be changed by the manager.
 
 **Out of scope.** Playing anything: sessions, engines, fades at a cue's start and end (tasks 7 to 9).
@@ -550,6 +552,28 @@ locked; seeing other apps' audio; permission never asked, denied and revoked. Th
 locked phone. No other way to see the volume was found. Developers report that it doesn't update in the background.
 
 ## Reviews
+
+### Task 5 at 719b2e1: CHANGES REQUESTED, round 1 (2026-12-23)
+**Evidence.** Verifier: all 21 Features tests passed, 15 of them for audio, no compiler warnings; privacy, imports and lint clean. Reviewer,
+fresh: PASS, with one point for the manager. All changed files are in owned paths.
+
+**The fault was in the manager's criterion.** "Equally loud" compared means over a whole pass. Measured on the rendered sounds, the loudest
+200 ms differ by 5.2 dB: the bowl lies that far above the flute at the same gain. A night's cue could then be louder than what was heard in
+the check. Criteria 4 and 6 and their tests are changed. The sounds at 719b2e1 fail both, as they should.
+
+1. Criterion 4, `soundsAreEquallyLoud`: scale each sound by its loudest 200 ms with A-weighting, not by its mean.
+2. Criterion 6, `controlHasAnotherPitchThanTheBowl`: move the control sound's pitch.
+
+**Audit at 719b2e1:** 0 critical, 0 high, 3 medium, 1 low.
+
+| # | Severity | Finding | What was done |
+| --- | --- | --- | --- |
+| 1 | medium | Equal means hide louder moments | Item 1 above |
+| 2 | medium | A phone speaker is probably weaker at low pitches, so a check with a low sound could allow too much for a high one | Logged, needs the iPhone. Task 11 (manager) compares a low and a high sound on speaker and earbuds. Until then no real night cues a sound other than the checked one |
+| 3 | medium | A check that rises through a sound with rests can overshoot, and a tap during a rest returns a level that isn't sounding | Task 8 (manager): its criteria must cover both, by the level of the last loud moment or a slower rise. Contract change request if `heard()` can't say so |
+| 4 | low | The control sound has the bowl's pitch | Item 2 above; Ryan is asked about this pair |
+
+Also for tasks 7 to 9, from the review: rendering is slow, so do it before the sound is needed, never on the audio thread or the main actor.
 
 ### Task 2c at 32f91d9: ACCEPTED, with task 2b (2026-12-23)
 **Evidence.** Verifier at 04b4567: 77 tests passed, 0 failed, 1 skipped (file protection), no compiler warnings; privacy, imports and lint
@@ -670,7 +694,8 @@ a tap, starts noise, and the recording has an engine of its own.
 
 ## Needs Ryan
 
-- **Coming, not blocking:** listen to the nine signature sounds once task 5 is ready, and say which ones to change.
+- **Coming, not blocking:** listen to the nine signature sounds in `nightcue-sounds` on the Desktop, and say which ones to change.
+  Especially: does the control sound remind of sig-02, the bowl?
 
 - **Open (2026-12-23), S2 is ready and waits for this:** an evening of about an hour with the iPhone, then the night. Before that Ryan confirms that the S1 app and its Shortcuts automations are deleted. A
   leftover automation could start a sound at night (from ws0). ws1 must be done with S1 first.

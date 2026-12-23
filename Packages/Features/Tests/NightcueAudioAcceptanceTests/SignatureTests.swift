@@ -55,14 +55,15 @@ struct SignatureTests {
     }
 
     /// The hearing check may use another sound than the cues, so the same gain must sound equally loud.
+    /// The loudest moment counts, not the mean: it is what is heard first, and what could wake.
     @Test(arguments: rates) func soundsAreEquallyLoud(rate: Double) throws {
         let levels = try all.map {
-            SoundAnalysis.weightedLevel(try sound($0, rate), sampleRate: rate)
+            SoundAnalysis.loudestMoment(try sound($0, rate), sampleRate: rate)
         }
         let lowest = try #require(levels.min())
         let highest = try #require(levels.max())
         #expect(highest - lowest <= 1, "\(zip(all.map(\.rawValue), levels).map { "\($0) \($1)" })")
-        #expect(lowest >= -24, "too weak to be heard at a normal volume")
+        #expect(lowest >= -20, "too weak to be heard at a normal volume")
     }
 
     @Test func soundsAreSoft() throws {
@@ -100,5 +101,15 @@ struct SignatureTests {
                     likeness <= 0.5, "\(all[first].rawValue), \(all[second].rawValue): \(likeness)")
             }
         }
+    }
+
+    /// On an adaptation night the control must not remind of a subject. The bowl is the most like it.
+    @Test func controlHasAnotherPitchThanTheBowl() throws {
+        let bowl = try sound(SignatureID(rawValue: "sig-02"))
+        let control = try sound(SignatureCatalog.control)
+        let ratio =
+            SoundAnalysis.strongestTone(control, sampleRate: 48_000)
+            / SoundAnalysis.strongestTone(bowl, sampleRate: 48_000)
+        #expect(abs(12 * log2(ratio)) >= 3, "\(12 * log2(ratio)) semitones")
     }
 }

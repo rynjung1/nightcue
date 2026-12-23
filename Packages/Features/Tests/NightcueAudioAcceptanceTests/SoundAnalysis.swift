@@ -59,16 +59,40 @@ enum SoundAnalysis {
         return all > 0 ? inside / all : 0
     }
 
-    /// The mean loudness with A-weighting, which follows how well an ear hears each frequency, in dB.
-    static func weightedLevel(_ samples: [Float], sampleRate: Double) -> Double {
-        let energies = spectrum(samples).energies()
-        let step = sampleRate / Double(size)
+    /// The loudest 200 ms with A-weighting, which follows how well an ear hears each frequency, in dB.
+    static func loudestMoment(_ samples: [Float], sampleRate: Double) -> Double {
+        let heard = weighted(samples, sampleRate: sampleRate)
+        let window = min(Int(sampleRate / 5), heard.count)
+        guard window > 0 else { return -.infinity }
         var sum = 0.0
-        for (bin, energy) in energies.enumerated() where bin > 0 {
-            sum += energy * pow(10, weighting(at: Double(bin) * step) / 10)
+        var loudest = 0.0
+        for index in heard.indices {
+            sum += heard[index] * heard[index]
+            if index >= window { sum -= heard[index - window] * heard[index - window] }
+            loudest = max(loudest, sum)
         }
-        // Parseval, and twice because of the negative frequencies.
-        return 10 * log10(2 * sum / Double(size) / Double(samples.count))
+        return 10 * log10(loudest / Double(window))
+    }
+
+    /// The samples as an ear hears them.
+    private static func weighted(_ samples: [Float], sampleRate: Double) -> [Double] {
+        var spectrum = spectrum(samples)
+        let step = sampleRate / Double(size)
+        for bin in 0..<size {
+            let frequency = Double(min(bin, size - bin)) * step
+            let gain = bin == 0 ? 0 : Float(pow(10, weighting(at: frequency) / 20))
+            spectrum.real[bin] *= gain
+            spectrum.imaginary[bin] *= gain
+        }
+        transform(&spectrum.real, &spectrum.imaginary, FFTDirection(FFT_INVERSE))
+        return spectrum.real.prefix(samples.count).map { Double($0) / Double(size) }
+    }
+
+    /// The strongest frequency, in Hz.
+    static func strongestTone(_ samples: [Float], sampleRate: Double) -> Double {
+        let energies = spectrum(samples).energies()
+        let strongest = energies.indices.max { energies[$0] < energies[$1] } ?? 0
+        return Double(strongest) * sampleRate / Double(size)
     }
 
     /// A-weighting in dB (IEC 61672), 0 at 1 kHz.
