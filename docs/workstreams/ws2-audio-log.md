@@ -1094,6 +1094,10 @@ a tap, starts noise, and the recording has an engine of its own.
 - **Decided by Ryan (2026-12-23): the study sound plays only through headphones** (D13).
 - **Answered (2026-12-23):** Ryan's AirPods switch automatically between iPhone and iPad. Ryan asked for a test of it; see part 0 of the evening's
   instructions. D13 is built only once it is known what the iPhone reports before they have switched.
+- **CCR-11, `StudySoundPlayer.isPlaying` (ws0's proposal, waits for Ryan; not built before).** The manager's answer to ws0: possible, if the getter also
+  checks that sound is still rendered and reads the outputs again, for an engine that stops without a notice. Open until the iPhone test: the iPad
+  takes the AirPods, and a start during a call. Until then true alone is no proof of studying. Asked for in the text: `start` may wait a short,
+  limited time for headphones, with nothing audible; and no promise to refuse a Bluetooth speaker, which can look like headphones by its port type.
 - **Agreed (2026-12-23):** first S1's trials, then S1 and its automations are deleted, then S2: tonight if there is time, otherwise the night after.
 - **Closed (2026-12-23):** earbuds put in while the speaker plays: can't happen with D13.
 
