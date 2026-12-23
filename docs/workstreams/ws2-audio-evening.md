@@ -30,9 +30,10 @@ follows right away.
 | 7 | Volume up, with the app open | Silent for the night. End |
 | 8 | New check, tones 2 minutes ahead, Start, lock | Tones every 10 s, no louder than in the check. End |
 | 9 | With earbuds: new check, Start, both earbuds into the case | Silent, nothing from the speaker |
-| 10 | New check, Start, lock, decline a call. Then let a timer ring and stop it | Silent from the call on, and after the timer too |
+| 10 | New check, Start, lock, decline a call | Silent from the call on |
 | 11 | New check, Start, lock, answer a call for 2 minutes, hang up | Silent from the call on, also after hanging up |
-| 12 | New check, Start, close the app from the app switcher, open it again | Silent, and nothing starts by itself |
+| 12 | New check, Start, lock, let a timer ring, stop it | Silent from the timer on |
+| 13 | New check, Start, close the app from the app switcher, open it again | Silent, and nothing starts by itself |
 
 ## 3. Short device test
 The noise stops at the first event of a night, so tests A and C each start with a new check. The file shows the rest.
@@ -40,17 +41,28 @@ The noise stops at the first event of a night, so tests A and C each start with 
 | | Do, with the phone locked | What we learn |
 | --- | --- | --- |
 | A | Volume up and down: buttons, then Control Center. Once on the speaker, once with earbuds | Does the app see it, by event or by asking, and how late? For CCR-10 |
-| B | From lines 10 and 11, no new test | Does the microphone come back, and how? Did S2 change how loud the timer or the call was? |
+| B | From lines 10 to 12, no new test | Does the microphone come back, and how? Did S2 change how loud the timer or the call was? |
 | C | One earbud out and back; both out and quickly back | What iOS reports. Is one ear louder? **If a tone is louder than in the check, or anything plays from the speaker: the night is on the speaker only, without earbuds** |
 | D | Play music in another app for 30 s | Is it seen? |
 | E | Low Power Mode on and off | Do levels go on? |
-| F | From line 12, no new test | The file holds all but the last 10 s |
+| F | From line 13, no new test | The file holds all but the last 10 s |
 | G | Take the microphone permission away during a night, then try to start | What iOS does; nothing starts without it |
 
 Never asked and denied permission: seen at the first start, before allowing it.
 
+### Before the night: read the files
+Ryan ends the last test. The manager copies the files (command in part 5) without deleting the app, and reads them:
+
+| Look for | No night if |
+| --- | --- |
+| `buffer ms=` while the phone was locked | above 40: a stop could then take longer than 50 ms, with the 10 ms fade |
+| Levels while locked | they stop, or are all -160: the night would record nothing |
+| `recording off cause=silence` | it appears: the restart every 5 s could end the noise or the recording. Also a question for task 10 |
+| `interruption began` in lines 10 to 12 | it is missing, even if the sound stopped |
+| `volume now=` in test A | never; the result goes into the report for CCR-10 |
+
 ## 4. The night
-**Only if every line of part 2 passed,** and `filesHaveTheDefaultProtection` too. If A shows that a locked phone doesn't report the volume, S2 can still run, within its limits: Ryan
+**Only if every line of part 2 passed,** `filesHaveTheDefaultProtection` too, and the files show no reason against it. If A shows that a locked phone doesn't report the volume, S2 can still run, within its limits: Ryan
 doesn't touch the volume after the check. Real nights with cues wait for CCR-10 in any case.
 1. Charger in, phone where it will lie. Close other apps that play sound.
 2. New hearing check, lying down. Don't touch the volume after it.
