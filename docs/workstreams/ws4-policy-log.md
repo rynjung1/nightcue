@@ -142,6 +142,10 @@ the generated rules on 40,000 heavily disturbed nights.
 **Out of scope.** A clock that jumps forward by up to 60 s, which still shortens a wait by that much.
 **Main risk.** Waiting 5 minutes also on a night without any disturbance.
 
+**Implementer's plan.** `CalmRun` tells how long it is, and the controller's one check for a wait also asks for 5 minutes of it once a wait has
+ever begun. Files: `CalmRun.swift`, `CueController.swift` and my unit tests. What could go wrong: the rule reaching a calm night, so I test
+that a signal lost without any disturbance still costs 4 minutes.
+
 ### For task 4, from pull request 6
 Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
 
