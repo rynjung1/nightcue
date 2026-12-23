@@ -278,6 +278,16 @@ caught. Also new: `aBreakDoesNotChangeWhoseTurnItIs`, which the reviewer of task
   neither, throws, as a guess at the order could change the night.
 - What could go wrong: a share without its count looks like proof, so the doc comments say what nil and few known stages mean.
 
+**Implementer's report (code at c91c1ba).**
+- Files, all new: `RecordedNight.swift`, `ReplaySimulator.swift`, `ReplaySimulatorTests.swift` (5 tests).
+- `swift test`, existing build folder: `--filter NightcuePolicy` 105 passed (75 acceptance, 30 mine), `--filter NightcueCore` 90 passed, 0 failed.
+  Between the two only a long line in my test file was split, for lint. No compiler warnings for what was rebuilt. Strict lint,
+  `check-imports.sh` and `check-privacy.sh`: no violations.
+- Not run: a clean build (disk limit), `xcodebuild`, Linux, a device.
+- Edge cases: none of its own, as in the task.
+- Known gaps: a replay can't show how the sleeper would have responded to other cues; the doc comment says so. JSON has no NaN, so
+  a night with one can't be saved by a plain `JSONEncoder`: it throws. Whoever records nights must handle that (nobody does yet).
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
