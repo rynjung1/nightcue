@@ -7,7 +7,7 @@ iPhone is used only overnight (D1).
 
 | # | Task | Status |
 | --- | --- | --- |
-| 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, the noise stops on an output change or interruption | handed out 2026-12-23 |
+| 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, the noise stops on an output change or interruption | review round 1: changes requested |
 | 2 | S2 app, part 2: hearing check, 1 a.m. test tone, volume watch, and the limits shown to Ryan in the evening, before the first night | to do |
 | 3 | Short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | to do |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
@@ -158,7 +158,27 @@ locked; seeing other apps' audio; permission never asked, denied and revoked. Th
 
 ## Reviews
 
-None yet.
+### Task 1, round 1 at b60eb15: changes requested (2026-12-23)
+**Evidence.** Verifier: 23 of 23 tests passed, no Swift compiler warnings; privacy, imports and lint clean. All changed files are in owned
+paths. The manager's own check was the main risk, a recording restart that brings the noise back: no path found. Only `begin`, after
+a tap, starts noise, and the recording has an engine of its own.
+
+**Changes requested**
+1. *Criterion 6, retry at least every 30 s.* `NightController.recordingLost()` asks for background time only while `isRecording` is true, so
+   once per loss. When that time has run out, no later attempt asks again. Example: a long call, iOS suspends the app, the end of the
+   call wakes it, the one attempt fails, and nothing keeps the app awake for the next. An interruption before the first levels never asks at
+   all. Ask at every interruption and every failed attempt. The fake must record `keepAwake`, with a test: the time runs out, the attempt at
+   the interruption's end fails, and the app asks again.
+2. *Criterion 5, the real stop path has no test.* The fake calls `silence()`, but the app calls `NoisePlayer.stop()`, and nothing tests how
+   `AudioSystem` turns notifications into changes or ignores replaced engines. Add tests with the real `AudioSystem` and posted
+   notifications (interruption began and ended, an unclear type, media reset, a changed engine in use and one that isn't), as far as they
+   need no microphone permission. The report says what they can't cover.
+
+**Logged, not sent back**
+- `NoisePlayer.stop()` stops the engine before the 10 ms fade is heard, so the noise may click. The criterion asks only for silence within
+  50 ms. NightAudioEngine must fade for 10 ms (tasks 9 and 10, manager).
+- For the iPhone (task 3, manager): whether iOS wakes the app at the end of a long call, the 12-hour limit while suspended, two engines side by
+  side, the output shown before the start, and what the file holds after the app is killed.
 
 ## Needs Ryan
 
