@@ -233,3 +233,32 @@ func anUnusableEstimateAtARepeatedTimeEndsTheRun(pDeep: Double, signalOK: Bool) 
     #expect(
         controller.handle(estimate(3_000, stirring: true)).contains(.lowerCeiling(byDecibels: 3)))
 }
+
+@Test func aStepFromALateEstimateCountsOnlyBeyondTheLatestTime() {
+    // The last cue is at 990. The step from 970 to 1,020 adds only the 25 s after 995.
+    for (end, lowers) in [(1_050.0, true), (1_055, false)] {
+        var controller = CueController(plan: plan())
+        _ = controller.sleep(from: 0, to: 1_000)
+        for time in [970.0, 1_020] { _ = controller.handle(estimate(time, pDeep: 0)) }
+        for time in stride(from: 1_025, to: end, by: 5) {
+            _ = controller.handle(estimate(time, pDeep: 0))
+        }
+        let answer = controller.handle(estimate(end, stirring: true))
+        #expect(answer.contains(.lowerCeiling(byDecibels: 3)) == lowers, "at \(end) s")
+    }
+}
+
+@Test(arguments: [Double.nan, .infinity, -.infinity])
+func aTimeThatIsNotFiniteDoesNotStopTheCount(time: TimeInterval) {
+    // The last cue is at 990. The steps to and from the unusable time are lost: 995 to 1,005.
+    for (end, lowers) in [(1_060.0, true), (1_065, false)] {
+        var controller = CueController(plan: plan())
+        _ = controller.sleep(from: 0, to: 1_000)
+        _ = controller.handle(estimate(time, pDeep: 0))
+        for time in stride(from: 1_005, to: end, by: 5) {
+            _ = controller.handle(estimate(time, pDeep: 0))
+        }
+        let answer = controller.handle(estimate(end, stirring: true))
+        #expect(answer.contains(.lowerCeiling(byDecibels: 3)) == lowers, "at \(end) s")
+    }
+}

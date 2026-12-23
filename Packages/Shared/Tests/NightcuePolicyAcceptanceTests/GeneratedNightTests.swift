@@ -3,7 +3,7 @@ import NightcueCore
 import NightcuePolicy
 import Testing
 
-// Tasks 2, 2b and 8: thousands of made-up nights, each answer compared with the rules worked out separately here.
+// Tasks 2, 2b, 8 and 9: thousands of made-up nights, each answer compared with the rules worked out separately here.
 
 /// The same numbers for the same seed, so a failure can be repeated.
 private struct Dice {
@@ -21,7 +21,7 @@ private struct Dice {
     mutating func pick<T>(_ values: [T]) -> T { values[Int(roll() * Double(values.count))] }
 }
 
-/// The rules of tasks 1, 2, 2b and 8, kept as plain facts about the night so far.
+/// The rules of tasks 1, 2, 2b, 8 and 9, kept as plain facts about the night so far.
 private struct Rulebook {
     let plan: NightPlan
     var recent: [(time: Double, pDeep: Double)] = []
@@ -29,8 +29,8 @@ private struct Rulebook {
     var cues: [Double] = []
     var reductions = 0
     var answeredCues = 0
-    var lastTime: Double?
-    var observedSinceCue = 0.0
+    /// Every estimate's time since the last cue, that of the cue first.
+    var timesSinceCue: [Double] = []
     var quietSince = -Double.infinity
     var waitsForEstimate = false
     var interrupted = false
@@ -67,8 +67,7 @@ private struct Rulebook {
         }
         if waitsForEstimate || estimate.stirring { quietSince = max(quietSince, time) }
         waitsForEstimate = false
-        if let lastTime, (0...60).contains(time - lastTime) { observedSinceCue += time - lastTime }
-        lastTime = time
+        if !timesSinceCue.isEmpty { timesSinceCue.append(time) }
 
         let sinceOnset = estimate.sleepOnset.map { estimate.time.timeIntervalSince($0) }
         let sinceCue = cues.last.map { time - $0 } ?? .infinity
@@ -86,7 +85,7 @@ private struct Rulebook {
             }
         }
         if estimate.stirring, cues.count > answeredCues,
-            observedSinceCue <= max(60, plan.cueInterval)
+            observedSinceCue(timesSinceCue) <= max(60, plan.cueInterval)
         {
             answeredCues = cues.count
             reductions += 1
@@ -101,9 +100,21 @@ private struct Rulebook {
         let average = recent.reduce(0) { $0 + $1.pDeep } / Double(recent.count)
         guard average >= 0.9 - 1e-9 else { return actions }
         cues.append(time)
-        observedSinceCue = 0
+        timesSinceCue = [time]
         return nil
     }
+}
+
+/// The length of all steps of up to 60 s forward, laid over each other so that no second counts twice, and without what lies
+/// before the latest time seen.
+private func observedSinceCue(_ times: [Double]) -> Double {
+    var total = 0.0
+    for index in times.indices.dropFirst() {
+        let latest = times[..<index].max() ?? times[0]
+        let step = times[index] - times[index - 1]
+        if (0...60).contains(step), times[index] > latest { total += times[index] - latest }
+    }
+    return total
 }
 
 private struct Tally {

@@ -13,8 +13,9 @@ Ryan gave the go on 2026-12-23.
 | 4 | NightPlanner: adaptation nights, shared signatures, history with a wrong date | accepted at 3744545 |
 | 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | accepted at 48e9cc3 |
 | 6 | `Tools/replay`: a thin command-line runner around task 5 | accepted at 2ce665c |
-| 7 | Milestone: edge-case table, final audit, pull request to main | in progress |
+| 7 | Milestone: edge-case table, final audit, pull request to main | merged as 5a759cf, pull request 7 |
 | 8 | CueController: repeated estimates count once; stirring at an unclear time still lowers the ceiling | accepted at bea3861 |
+| 9 | CueController: an estimate out of order doesn't count the same seconds twice | accepted at 93b0541 |
 | - | NightTuner | parked: optional, and Ryan has no sleep tracker |
 
 Baseline at c053222: `swift test --package-path Packages/Shared`, 92 tests passed.
@@ -371,13 +372,14 @@ the current code should pass.
 | Point | Owner | Where it stands on 2026-12-23 |
 | --- | --- | --- |
 | Drop a cue whose estimate is old; ignore actions after End Night | ws0 | In its brief on main |
-| Pass the planner at least 365 nights | ws0 | Not in the brief on main; ws0 says it is written for its next brief update |
-| Fixtures with estimates, which replay can read | ws3's brief, edited by ws0 | Not in the brief on main; ws0 says it is written for its next brief update |
-| Never offer the control sound for a subject; show who sat out because of a shared sound | ws5's brief, edited by ws0 | Not in the brief on main; ws0 says it is written for its next brief update |
+| Pass the planner at least 365 nights | ws0 | In the brief on main since pull request 9 |
+| Fixtures with estimates, which replay can read | ws3's brief, edited by ws0 | In the brief on main since pull request 9 |
+| Never offer the control sound for a subject; show who sat out because of a shared sound | ws5's brief, edited by ws0 | In the brief on main since pull request 9 |
 | Turn a gap of more than 10 s into a lost signal | ws3 | In its brief on main |
-| Execute every stop, but record one only when its reason differs from the stop of the previous estimate: a lost microphone repeats it all night | ws0 | Not in the brief on main; ws0 says it is written for its next brief update |
-| Name the time limit of D6 and D14 in this module's brief | ws0 | Not in the brief on main; ws0 says it is in its next brief update |
-| Lint and CI for `Tools` | ws0 | Accepted by its manager, after the merge |
+| Execute every stop, but record one only when its reason differs from the stop of the previous estimate: a lost microphone repeats it all night | ws0 | In the brief on main since pull request 9 |
+| Name the time limit of D6 and D14 in this module's brief | ws0 | Done, pull request 9 |
+| Lint and CI for `Tools` | ws0 | Its task 24 |
+| Test that the replay reads ws3's files in `Fixtures/nights/` | ws4 manager | When ws3 delivers the first file |
 | Recording real nights for replay | Ryan | Not to be built without their OK |
 
 **Known limits, accepted.** A clock that jumps forward by up to 60 s shortens a wait by as much, and the
@@ -430,6 +432,45 @@ times and long jumps, and its rules follow D13 and D14. All but the unclear time
 - Known gap, follows from D14: if estimates come more than 60 s apart, nothing is observed, so stirring hours after the last cue still lowers
   the ceiling, once for that cue.
 
+### Task 9: estimates out of order
+
+Found by ws0's audit of main at 5a759cf (low), reproduced by the manager. An estimate that arrives late moves the last time back, and the next step
+counts seconds again that were already counted. So stirring soon after a cue can stop the cues without lowering the ceiling.
+
+**Acceptance criteria**
+1. Of a step that counts as observed (D14), only the part beyond the latest time seen since the last cue is added (D15). That latest time starts
+   at the cue's own time, so one estimate far ahead doesn't stop the count for later cues.
+2. The rest of D14 stays: a step back, a step of more than 60 s, and a step to or from a time that isn't finite add nothing.
+3. Nothing else changes: when cues play, stops, waits, cap and levels stay as they are.
+4. Only `CueController.swift`, `CueControllerTests.swift` and this log change. All tests pass, with no source warnings; strict lint, import and privacy
+   checks pass.
+
+**Acceptance tests.** `CueUnclearTimeTests.swift`: `anEstimateOutOfOrderDoesNotCountTheSameSecondsTwice` with fixed numbers (fails on 5a759cf) and
+`aNewCueCountsFromItsOwnTimeAfterOneEstimateFarAhead` (guards criterion 1's second half, passes on 5a759cf). `generatedNightsFollowEveryRule` works out
+the observed time from the full list of times instead of the code's running sum, and fails on 5a759cf.
+**Out of scope.** Sorting estimates, or ignoring late ones for anything else.
+**Main risk.** The latest time isn't set back at a cue, so a later cue stays to blame too long.
+
+**Implementer's plan.**
+- `CueController`: keep the latest time seen since the last cue. A step that counts as observed adds only what lies beyond that time; then the
+  latest time moves on, also after a step that didn't count. A cue sets it to the cue's own time. A time that isn't finite never becomes the
+  latest: +infinity would stop the count until the next cue.
+- Files: `CueController.swift`, `CueControllerTests.swift`.
+- What could go wrong: the latest time isn't set back at a cue; it moves before the step is added, so nothing ever counts.
+
+**Implementer's report, code at 79702a7.**
+- Changed: `CueController.swift`, `CueControllerTests.swift` (2 new tests), this log.
+- `swift build --package-path Packages/Shared --build-tests`: complete, no warnings printed. Incremental, not a clean build.
+- `swift test --package-path Packages/Shared --skip-build --filter NightcuePolicy`: 120 tests passed, acceptance tests included.
+- The same with `--filter NightcueCore`: 91 tests passed.
+- `swift format lint --strict --recursive Packages App WidgetExtension Tools`: exit 0. `check-imports.sh`: 26 files, no violations.
+  `check-privacy.sh`: 34 files, no violations.
+- Not run: `xcodebuild`, Linux, a device, `Tools/replay` (its code didn't change).
+- Night edge cases: only line 9 (time changes) is touched; the tests cover late, far-ahead and non-finite times.
+- Reading to check: an infinite time never becomes the latest time. Otherwise it would stop the count until the next cue.
+- Known gap, follows from D15: after one estimate far ahead, nothing is counted until the times catch up with it or a new cue plays. Until then
+  stirring still lowers the ceiling, once for the last cue.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
@@ -468,6 +509,8 @@ times and long jumps, and its rules follow D13 and D14. All but the unclear time
 - **D14. Blame for stirring uses observed time.** After a jump or a gap nobody knows how long ago the cue was, so it stays to blame: a cue too
   quiet costs little, one too loud wakes the user. Rejected: comparing clock times, which let a jump clear the cue, and lowering at every
   unclear time, also long after the last cue.
+- **D15. No second counts twice towards blame.** Rejected: ignoring late estimates altogether, as they can carry a stirring or a lost signal, which must
+  stop cues in the same call.
 
 ## Reviews
 
@@ -630,6 +673,31 @@ The commit after f4048e9 only logs this, so it needs no new audit. After the mer
 | 4 | low | No CI for `Tools/replay` | Owner ws0, in the open table; before the tool is used on a real night |
 
 The commit after c5ad1ee only logs this.
+
+**Merged** as 5a759cf (2026-12-23), after CI passed at 05222fb. Not started and not needed for the merge: NightTuner.
+
+**ws0's audit of main at 5a759cf:** 0 critical, 0 high, 0 medium, 6 low, of which 3 are this workstream's.
+
+| Severity | Finding | Outcome |
+| --- | --- | --- |
+| low | An estimate out of order counts the same seconds twice | Reproduced. Task 9 |
+| low | Nobody owns the test that the replay reads ws3's files | In the open table, owner ws4 manager |
+| low | The open table calls five brief items missing | Checked in the briefs on main: all there. Table updated |
+
+### Task 9: ACCEPTED at 93b0541 (2026-12-23), round 1
+- **Verifier**, in the existing build folder: 211 of 211 tests, strict lint with `Tools`, import and privacy checks all exit 0. The sources of the
+  controller type-check with warnings as errors.
+- **Reviewer:** PASS. With the next change to this module, owner ws4 manager: a test with one estimate far ahead and no new cue after it, and
+  "already counted or skipped" in the last comment of `observe`.
+- **Paths:** only the three files of criterion 4.
+- **Own check:** 40,000 new generated nights against separately written rules: 1,259,357 cues, 6,659 lowerings, no difference.
+- **The implementer's reading** (an infinite time never becomes the latest time) is right.
+- **Known limit, accepted:** after an estimate far ahead, or when the clock goes back, nothing is counted until the times catch up or a new cue
+  plays. Until then stirring still lowers the ceiling, once: the quiet side.
+- **Audit of 5a759cf..93b0541:** 0 critical, 0 high, 0 medium, 1 low: the log didn't show this acceptance yet. Fixed by this entry. No privacy
+  findings.
+
+The commit after 93b0541 only logs this.
 
 ## Needs Ryan
 
