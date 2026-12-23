@@ -19,7 +19,7 @@ iPhone is used only overnight (D1).
 | 7 | Audio owner and study sound: the rules, on pretend hardware | **accepted** 2026-12-23, at 0db929b; audited |
 | 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | **accepted** 2026-12-23: code at 3c5caeb, tests at 74c6e12; audited |
 | 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app **accepted** 2026-12-23, at ed3b599; audited |
-| 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | handed out 2026-12-23. Then the measuring, on an evening that Ryan chooses, not the one of S1 or S2 |
+| 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | changes requested 2026-12-23, round 1, at afe0557. After 7c3 comes the measuring, on an evening that Ryan chooses, not the one of S1 or S2 |
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14) | planned, after 7c2 and before the measuring |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | to do; needs 7c, and CCR-11 in main. **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
@@ -1038,6 +1038,20 @@ channels, and whether 10 ms buffers are granted. The owner together with the rea
 which then doesn't play. A halted engine is freed after one second; a notice that takes longer could still free it from inside.
 
 ## Reviews
+
+### Task 7c2 at afe0557, round 1: CHANGES REQUESTED (2026-12-23)
+**Evidence.** Verifier: 28 of 28 tests passed, three times in a row, no compiler warnings; privacy, imports and lint clean. **Not run:** the Release
+build, as ws1 got the build turn. Reviewer: PASS, 3 low. Audit: 0 critical, 0 high, 1 medium, 1 low. All files in owned paths.
+
+1. *Criterion 1, and the goal* (audit, medium; confirmed by the manager in the code). If the route notice, or a tick, comes before the halt, the voice
+   is already open and the run ends. Open it only once the same headphones have been there for 0.5 s, within the 15 s; a halt in that time brings a
+   new engine. Test: headphones, then the halt 0.1 s later with a new rate, then the sound at the new rate; also with headphones first seen by a tick.
+2. *Criterion 1* (audit, low). A new engine comes 0.3 s after the halt. If its activation or engine fails, that counts as one of the 5 and is
+   tried again; the row says so. A call, a reset or a stop still ends the run. Test: two failures, then the sound; and only failures.
+3. *Criterion 1* (review, low). A sound that can't be made for an old engine doesn't end the run.
+4. *Criterion 1* (review, low). A halt of an earlier run's engine isn't counted against a new run whose own engine hasn't started. Test: a halt
+   between a new start and its first engine.
+5. *Criterion 2* (review, low). `aLossIsSilentAtOnceAndForGood` checks again that a call and a reset switch the hardware off without the clock moving.
 
 ### Task 7c at ed3b599: ACCEPTED (2026-12-23)
 **Evidence.** Verifier: 16 of 16 tests passed, three times in a row, no compiler warnings; privacy, imports and lint clean; four actions in the built
