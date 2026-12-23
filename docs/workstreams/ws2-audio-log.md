@@ -15,7 +15,7 @@ iPhone is used only overnight (D1).
 | 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | ready; waits for Ryan and the iPhone. Instructions: ws2-audio-evening.md |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
-| 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | handed out 2026-12-23 |
+| 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
 | 7 | Audio session owner and StudySoundPlayer | to do |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
@@ -496,6 +496,16 @@ chosen for each; it wasn't compared with existing music. How they sound on the i
 - The nine files in `~/Desktop/nightcue-sounds` are rendered again. They replace the first ones.
 - Not run: the Features tests on the simulator (the manager's verifier does that).
 
+### Rules for tasks 7 to 10, from the audit of task 6
+Each task that plays sound has these in its criteria, with a test:
+1. **A sound whose engine has halted is never rendered again.** The fade counts rendered frames. So after a call or a lost output, a stopped
+   sound would give up to 10 ms of its old level once the engine runs again. Test: sound, halt, stop, restart, exact zeros.
+2. **A new sound of a kind starts only when the old one is silent,** measured on the sum of both. Otherwise two cues can pass the ceiling.
+3. **A level means the sum of all output channels** (D6), also if iOS folds them into one. Whether D9's 6 dB margin is needed for real cues is
+   decided with S2's result, before task 9.
+4. `render` stays on one thread, and the last reference to a renderer is never dropped there. A stop or a level takes effect with the
+   next buffer, so the 50 ms limit includes the buffer's length. Nights on the phone use an optimized build.
+
 ### Task 6: levels
 
 **Goal.** The one place where a level becomes sound, with a ceiling that only falls. Tasks 7 to 9 build on it.
@@ -520,7 +530,7 @@ chosen for each; it wasn't compared with existing music. How they sound on the i
 9. The code uses only Foundation, Synchronization and NightcueCore. Features tests, privacy and import checks and lint pass, without
    compiler warnings.
 
-**Acceptance tests** (manager): `LevelTests`, 5 tests; `SoundRendererTests`, 10 tests. All types are internal. The tests were tried on a
+**Acceptance tests** (manager): `LevelTests`, 5 tests; `SoundRendererTests`, 12 tests (two added after the review). All types are internal. The tests were tried on a
 throwaway model: the right one passes, and 11 of 11 planted faults are caught.
 
 **Out of scope.** AVAudioEngine and sessions, noise, the hearing check's rise, the ceiling's link to a cue already sounding (task 9), and
@@ -630,6 +640,17 @@ locked; seeing other apps' audio; permission never asked, denied and revoked. Th
 locked phone. No other way to see the volume was found. Developers report that it doesn't update in the background.
 
 ## Reviews
+
+### Task 6 at 6719a42: ACCEPTED (2026-12-23)
+**Evidence.** Verifier: all 43 Features tests passed, 37 of them for audio, no compiler warnings; privacy, imports and lint clean. Reviewer,
+fresh: PASS; `render` neither allocates nor waits. All changed files are in owned paths. The manager's own check was the main risk, the audio
+thread: read, nothing found.
+
+**From the review:** no test stopped or lowered a sound that plays once, as cues do. Two tests added by the manager, `aCueCanBeStopped` and
+`aCueCanBeLowered`. On the Mac both pass on the accepted code and catch a planted fault each. The next verifier run includes them.
+
+**Audit at 6719a42:** 0 critical, 0 high, 0 medium, 3 low. All three concern code that isn't written yet. They are now rules 1 to 3 for
+tasks 7 to 10 (manager).
 
 ### Task 5 at 2fc77e8: ACCEPTED (2026-12-23)
 **Evidence.** Verifier: all 22 Features tests passed, 16 of them for audio, no compiler warnings; privacy, imports and lint clean. Reviewer,

@@ -130,6 +130,35 @@ struct SoundRendererTests {
         #expect(sound.isFinished)
     }
 
+    /// Cues play once. A stop holds for them too: at the start, on the way, and in the soft end.
+    @Test(arguments: [0.004, 0.5, 0.995]) func aCueCanBeStopped(after seconds: Double) throws {
+        let rate = 48_000.0
+        let sound = try SoundRenderer(
+            samples: ones(1, rate), sampleRate: rate, level: DBFS(value: -20), loops: false)
+        let before = render(sound, seconds, rate)
+        sound.stop()
+        let after = render(sound, 1, rate)
+        #expect(largestStep(before + after) <= 2 * softStep(0.1, rate))
+        #expect(zip(after, after.dropFirst()).allSatisfy { $1 <= $0 })
+        #expect(after.dropFirst(Int(Self.fade * rate) + 1).allSatisfy { $0 == 0 })
+        #expect(sound.isFinished)
+    }
+
+    /// The ceiling can fall while a cue sounds.
+    @Test(arguments: [0.004, 0.5, 0.995]) func aCueCanBeLowered(after seconds: Double) throws {
+        let rate = 48_000.0
+        let sound = try SoundRenderer(
+            samples: ones(1, rate), sampleRate: rate, level: DBFS(value: -20), loops: false)
+        let before = render(sound, seconds, rate)
+        try sound.setLevel(DBFS(value: -40))
+        let after = render(sound, 1, rate)
+        // Two fades at once in the soft end.
+        #expect(largestStep(before + after) <= 2 * softStep(0.1, rate))
+        #expect(after.dropFirst(Int(Self.fade * rate) + 1).allSatisfy { $0 <= 0.010001 })
+        #expect(after.dropFirst(Int((1 - seconds) * rate) + 1).allSatisfy { $0 == 0 })
+        #expect(sound.isFinished)
+    }
+
     @Test func aLoopGoesOnWithoutAGap() throws {
         let rate = 48_000.0
         let id = try #require(SignatureCatalog.subjects.first)
