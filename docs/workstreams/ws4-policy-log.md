@@ -15,6 +15,7 @@ Ryan gave the go on 2026-12-23.
 | 6 | `Tools/replay`: a thin command-line runner around task 5 | accepted at 2ce665c |
 | 7 | Milestone: edge-case table, final audit, pull request to main | merged as 5a759cf, pull request 7 |
 | 8 | CueController: repeated estimates count once; stirring at an unclear time still lowers the ceiling | accepted at bea3861 |
+| 9 | CueController: an estimate out of order doesn't count the same seconds twice | handed out |
 | - | NightTuner | parked: optional, and Ryan has no sleep tracker |
 
 Baseline at c053222: `swift test --package-path Packages/Shared`, 92 tests passed.
@@ -371,13 +372,14 @@ the current code should pass.
 | Point | Owner | Where it stands on 2026-12-23 |
 | --- | --- | --- |
 | Drop a cue whose estimate is old; ignore actions after End Night | ws0 | In its brief on main |
-| Pass the planner at least 365 nights | ws0 | Not in the brief on main; ws0 says it is written for its next brief update |
-| Fixtures with estimates, which replay can read | ws3's brief, edited by ws0 | Not in the brief on main; ws0 says it is written for its next brief update |
-| Never offer the control sound for a subject; show who sat out because of a shared sound | ws5's brief, edited by ws0 | Not in the brief on main; ws0 says it is written for its next brief update |
+| Pass the planner at least 365 nights | ws0 | In the brief on main since pull request 9 |
+| Fixtures with estimates, which replay can read | ws3's brief, edited by ws0 | In the brief on main since pull request 9 |
+| Never offer the control sound for a subject; show who sat out because of a shared sound | ws5's brief, edited by ws0 | In the brief on main since pull request 9 |
 | Turn a gap of more than 10 s into a lost signal | ws3 | In its brief on main |
-| Execute every stop, but record one only when its reason differs from the stop of the previous estimate: a lost microphone repeats it all night | ws0 | Not in the brief on main; ws0 says it is written for its next brief update |
-| Name the time limit of D6 and D14 in this module's brief | ws0 | Not in the brief on main; ws0 says it is in its next brief update |
-| Lint and CI for `Tools` | ws0 | Accepted by its manager, after the merge |
+| Execute every stop, but record one only when its reason differs from the stop of the previous estimate: a lost microphone repeats it all night | ws0 | In the brief on main since pull request 9 |
+| Name the time limit of D6 and D14 in this module's brief | ws0 | Done, pull request 9 |
+| Lint and CI for `Tools` | ws0 | Its task 24 |
+| Test that the replay reads ws3's files in `Fixtures/nights/` | ws4 manager | When ws3 delivers the first file |
 | Recording real nights for replay | Ryan | Not to be built without their OK |
 
 **Known limits, accepted.** A clock that jumps forward by up to 60 s shortens a wait by as much, and the
@@ -430,6 +432,25 @@ times and long jumps, and its rules follow D13 and D14. All but the unclear time
 - Known gap, follows from D14: if estimates come more than 60 s apart, nothing is observed, so stirring hours after the last cue still lowers
   the ceiling, once for that cue.
 
+### Task 9: estimates out of order
+
+Found by ws0's audit of main at 5a759cf (low), reproduced by the manager. An estimate that arrives late moves the last time back, and the next step
+counts seconds again that were already counted. So stirring soon after a cue can stop the cues without lowering the ceiling.
+
+**Acceptance criteria**
+1. Of a step that counts as observed (D14), only the part beyond the latest time seen since the last cue is added (D15). That latest time starts
+   at the cue's own time, so one estimate far ahead doesn't stop the count for later cues.
+2. The rest of D14 stays: a step back, a step of more than 60 s, and a step to or from a time that isn't finite add nothing.
+3. Nothing else changes: when cues play, stops, waits, cap and levels stay as they are.
+4. Only `CueController.swift`, `CueControllerTests.swift` and this log change. All tests pass, with no source warnings; strict lint, import and privacy
+   checks pass.
+
+**Acceptance tests.** `CueUnclearTimeTests.swift`: `anEstimateOutOfOrderDoesNotCountTheSameSecondsTwice` with fixed numbers (fails on 5a759cf) and
+`aNewCueCountsFromItsOwnTimeAfterOneEstimateFarAhead` (guards criterion 1's second half, passes on 5a759cf). `generatedNightsFollowEveryRule` works out
+the observed time from the full list of times instead of the code's running sum, and fails on 5a759cf.
+**Out of scope.** Sorting estimates, or ignoring late ones for anything else.
+**Main risk.** The latest time isn't set back at a cue, so a later cue stays to blame too long.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
@@ -468,6 +489,8 @@ times and long jumps, and its rules follow D13 and D14. All but the unclear time
 - **D14. Blame for stirring uses observed time.** After a jump or a gap nobody knows how long ago the cue was, so it stays to blame: a cue too
   quiet costs little, one too loud wakes the user. Rejected: comparing clock times, which let a jump clear the cue, and lowering at every
   unclear time, also long after the last cue.
+- **D15. No second counts twice towards blame.** Rejected: ignoring late estimates altogether, as they can carry a stirring or a lost signal, which must
+  stop cues in the same call.
 
 ## Reviews
 
@@ -631,8 +654,15 @@ The commit after f4048e9 only logs this, so it needs no new audit. After the mer
 
 The commit after c5ad1ee only logs this.
 
-**Merged** as 5a759cf (2026-12-23), after CI passed at 05222fb. ws0 runs the audit of main and sends what concerns this module. Not started and
-not needed for the merge: NightTuner.
+**Merged** as 5a759cf (2026-12-23), after CI passed at 05222fb. Not started and not needed for the merge: NightTuner.
+
+**ws0's audit of main at 5a759cf:** 0 critical, 0 high, 0 medium, 6 low, of which 3 are this workstream's.
+
+| Severity | Finding | Outcome |
+| --- | --- | --- |
+| low | An estimate out of order counts the same seconds twice | Reproduced. Task 9 |
+| low | Nobody owns the test that the replay reads ws3's files | In the open table, owner ws4 manager |
+| low | The open table calls five brief items missing | Checked in the briefs on main: all there. Table updated |
 
 ## Needs Ryan
 

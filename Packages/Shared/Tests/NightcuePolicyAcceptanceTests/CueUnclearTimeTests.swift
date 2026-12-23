@@ -3,7 +3,7 @@ import NightcueCore
 import NightcuePolicy
 import Testing
 
-// Task 8: estimates that repeat a time, and stirring at a time that says nothing about the last cue.
+// Tasks 8 and 9: estimates that repeat a time, and stirring at a time that says nothing about the last cue.
 
 @Test func aRepeatedEstimateCountsOnce() {
     var night = NightRig(makePlan())
@@ -55,6 +55,30 @@ func stirringAtAnUnclearTimeAfterACueLowersTheCeiling(time: TimeInterval) {
         night.sleep(from: 0, to: 1_000)
         night.estimate(at: .nan)
         night.sleep(from: 1_005, to: time)
+        let answer = night.estimate(at: time, stirring: true)
+        #expect(answer.contains(.lowerCeiling(byDecibels: 3)) == lowers, "at \(time) s")
+    }
+}
+
+@Test(arguments: [(1_005.0, true), (1_050, true), (1_055, false)])
+func anEstimateOutOfOrderDoesNotCountTheSameSecondsTwice(time: TimeInterval, lowers: Bool) {
+    var night = NightRig(makePlan())
+    // The last cue is at 990. Light sleep, so that no new one starts the minute again.
+    night.sleep(from: 0, to: 1_000)
+    for late in [1_000.0, 945, 1_000, 960, 1_000] { night.estimate(at: late, pDeep: 0) }
+    night.sleep(from: 1_005, to: time, pDeep: 0)
+    let answer = night.estimate(at: time, stirring: true)
+    #expect(answer.contains(.lowerCeiling(byDecibels: 3)) == lowers)
+}
+
+@Test func aNewCueCountsFromItsOwnTimeAfterOneEstimateFarAhead() {
+    for (time, lowers) in [(1_305.0, true), (1_310, false)] {
+        var night = NightRig(makePlan())
+        night.sleep(from: 0, to: 1_000)
+        night.estimate(at: 5_000)
+        night.sleep(from: 1_005, to: 1_250)
+        #expect(night.cues.last?.time == 1_245)
+        night.sleep(from: 1_250, to: time, pDeep: 0)
         let answer = night.estimate(at: time, stirring: true)
         #expect(answer.contains(.lowerCeiling(byDecibels: 3)) == lowers, "at \(time) s")
     }
