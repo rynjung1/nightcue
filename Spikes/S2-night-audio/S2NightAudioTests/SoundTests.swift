@@ -19,29 +19,54 @@ struct SoundTests {
         }
     }
 
-    /// Checks every output channel for 11 s, so past the seam of the loop.
+    /// iOS may add up the channels, for one earbud or the Mono Audio setting. With every channel by
+    /// itself below the limit, averaging them stays below it too.
+    @Test(arguments: [44_100.0, 48_000], [1, 2])
+    func foldedNoiseStaysUnderTheLimit(rate: Double, channels: Int) throws {
+        let (sum, _) = try loudest(rate: rate, channels: channels)
+        #expect(sum.level <= -30)
+        #expect(sum.level > -30.1)  // nothing on the way changes the level
+        #expect(sum.peak <= -12)
+    }
+
     private func expectNoiseUnderTheLimit(rate: Double, channels: Int) throws {
+        let (_, each) = try loudest(rate: rate, channels: channels)
+        #expect(each.count == channels)
+        for channel in each {
+            #expect(channel.level <= -30)
+            #expect(channel.level > -37)  // it does play
+            #expect(channel.peak <= -12)
+        }
+    }
+
+    /// The loudest second and the peak, in dBFS, of all channels added up and of each. For 11 s at the
+    /// highest setting, so past the seam of the loop.
+    private func loudest(rate: Double, channels: Int) throws
+        -> (sum: (level: Double, peak: Double), each: [(level: Double, peak: Double)])
+    {
         let player = try offlinePlayer(
             try #require(NoiseLevel(0)), sampleRate: rate, channels: AVAudioChannelCount(channels))
         let rendered = try renderChannels(player, frames: Int(rate) * 11)
-        #expect(rendered.count == channels)
-        for samples in rendered {
-            #expect(samples.count == Int(rate) * 11)
-            var sums = [0.0]
-            for sample in samples {
-                sums.append(sums[sums.count - 1] + Double(sample) * Double(sample))
-            }
-            let second = Int(rate)
-            var loudest = 0.0
-            for start in 0...(samples.count - second) {
-                loudest = max(loudest, sums[start + second] - sums[start])
-            }
-            let level = 10 * log10(loudest / rate)
-            #expect(level <= -30)
-            #expect(level > -30.1)  // nothing on the way changes the level
-            let peak = samples.map(abs).max() ?? 0
-            #expect(20 * log10(Double(peak)) <= -12)
+        #expect(rendered.allSatisfy { $0.count == Int(rate) * 11 })
+        var sum = [Float](repeating: 0, count: Int(rate) * 11)
+        for channel in rendered {
+            for frame in channel.indices { sum[frame] += channel[frame] }
         }
+        return (measure(sum, rate: rate), rendered.map { measure($0, rate: rate) })
+    }
+
+    private func measure(_ samples: [Float], rate: Double) -> (level: Double, peak: Double) {
+        var sums = [0.0]
+        for sample in samples {
+            sums.append(sums[sums.count - 1] + Double(sample) * Double(sample))
+        }
+        let second = Int(rate)
+        var loudest = 0.0
+        for start in 0...(samples.count - second) {
+            loudest = max(loudest, sums[start + second] - sums[start])
+        }
+        let peak = samples.map(abs).max() ?? 0
+        return (10 * log10(loudest / rate), 20 * log10(Double(peak)))
     }
 
     @Test(arguments: [44_100.0, 48_000]) func noiseIsSilentWithin50ms(rate: Double) async throws {

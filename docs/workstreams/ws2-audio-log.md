@@ -253,6 +253,21 @@ volume, used twice), `noCheckDuringANight`, `foldedNoiseStaysUnderTheLimit`, and
 
 **Main risk.** The level that is returned isn't the level that sounded, so that the night's limit is wrong.
 
+#### Plan for task 2 (implementer)
+
+- *Rise and answer on the audio thread's clock.* The tone's level is a formula over the number of rendered frames, so nothing on the main
+  thread can make it jump, go on or stay. The answer comes from the same formula (the main risk): the frame at the start of the latest
+  buffer, minus the way to the ear (`outputLatency`), so it is never above what sounded. One atomic step decides between a tap, a
+  cancellation and the end, so only one of them wins.
+- *One player for noise and tone,* one at a time, with the same way to the output.
+- *Terms.* `SoundTerms` (outputs, volume, check or night) are read once, and the switch watches them from that moment, before there is a sound.
+  A change in between silences the sound before it is first rendered (criterion 10). Switch and controller still share one rule.
+- *Folding:* each channel gets its share of the noise, so their sum is at the limit.
+- *Leaving the foreground* means `willResignActive`, so opening Control Center cancels a check too.
+- *What could go wrong.* `outputLatency` may be wrong for some earbuds; the answer is then up to 3 dB per second of error off. The outputs may
+  read differently before and after the session is activated, so a night compares them after activation, with the session switched
+  off again if they differ.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on

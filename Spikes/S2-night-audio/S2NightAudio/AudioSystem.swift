@@ -8,9 +8,11 @@ final class AudioSystem: NightHardware {
     var onChange: (@MainActor (AudioChange) -> Void)?
 
     private let session = AVAudioSession.sharedInstance()
-    private(set) var noise: NoisePlayer?
+    /// The noise or the tone. One at a time, so they can't add up.
+    private(set) var sound: SoundPlayer?
     private var recorder: AVAudioEngine?
-    private let noiseSwitch = NoiseSwitch()
+    let soundSwitch = SoundSwitch()
+    private var volumeWatch: NSKeyValueObservation?
     private let readOutputs: @Sendable () -> Set<Output>
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 
@@ -42,6 +44,10 @@ final class AudioSystem: NightHardware {
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
         return Set(outputs.map { Output(type: $0.portType.rawValue, uid: $0.uid) })
     }
+
+    var outputVolume: Float { session.outputVolume }
+
+    var isOtherAudioPlaying: Bool { session.isOtherAudioPlaying }
 
     var inputTypes: [String] { session.currentRoute.inputs.map(\.portType.rawValue) }
 
@@ -87,13 +93,13 @@ final class AudioSystem: NightHardware {
         Self.tap(engine.inputNode, meter: meter, onLevels: onLevels)
         // In use from here, so that no change during its start is missed. If it fails, the caller stops it.
         recorder = engine
-        noiseSwitch.useRecorder(ObjectIdentifier(engine))
+        soundSwitch.useRecorder(ObjectIdentifier(engine))
         engine.prepare()
         try engine.start()
     }
 
     func stopRecording() {
-        noiseSwitch.useRecorder(nil)
+        soundSwitch.useRecorder(nil)
         recorder?.inputNode.removeTap(onBus: 0)
         recorder?.stop()
         recorder = nil
@@ -123,21 +129,45 @@ final class AudioSystem: NightHardware {
         }
     }
 
-    // MARK: Noise
+    // MARK: Sound
 
-    func startNoise(_ level: NoiseLevel, on outputs: Set<Output>) throws {
-        stopNoise()
-        let player = try NoisePlayer(level: level)
+    func watchTerms(forCheck: Bool) -> SoundTerms {
+        let terms = SoundTerms(outputs: outputs, volume: outputVolume, isCheck: forCheck)
+        soundSwitch.watch(terms)
+        // A change after the reading above but before the watch may have no other witness.
+        let outputsNow = outputs
+        let volumeNow = outputVolume
+        if outputsNow != terms.outputs { report(.route(outputsNow)) }
+        if volumeNow != terms.volume { report(.volume(volumeNow)) }
+        return terms
+    }
+
+    func startNoise(_ level: NoiseLevel) throws { try play(SoundPlayer.noise(level)) }
+
+    func startTone() throws { try play(SoundPlayer.tone()) }
+
+    private func play(_ player: SoundPlayer) throws {
+        sound?.stop()
         // On the switch before its first sound. If it fails, the caller stops it.
-        noise = player
-        noiseSwitch.use(player.renderer, engine: ObjectIdentifier(player.engine), on: outputs)
+        sound = player
+        soundSwitch.use(player.renderer, engine: ObjectIdentifier(player.engine))
         try player.start()
     }
 
-    func stopNoise() {
-        noiseSwitch.clear()
-        noise?.stop()
-        noise = nil
+    var isToneSounding: Bool {
+        guard let tone = sound?.renderer as? ToneRenderer else { return false }
+        return !tone.isSilenced
+    }
+
+    func toneHeard() -> Double? {
+        // What is rendered now is heard only after the latency, over Bluetooth much later.
+        (sound?.renderer as? ToneRenderer)?.heard(delay: session.outputLatency)
+    }
+
+    func stopSound() {
+        soundSwitch.clear()
+        sound?.stop()
+        sound = nil
     }
 
     // MARK: Staying awake
@@ -166,63 +196,89 @@ final class AudioSystem: NightHardware {
             return type == AVAudioSession.InterruptionType.ended.rawValue
                 ? .interruptionEnded : .interruptionBegan
         }
-        listen(to: .AVAudioEngineConfigurationChange) { [noiseSwitch] note in
+        listen(to: .AVAudioEngineConfigurationChange) { [soundSwitch] note in
             // Engines that were already replaced don't count.
             guard let engine = note.object as? AVAudioEngine,
-                noiseSwitch.isInUse(ObjectIdentifier(engine))
+                soundSwitch.isInUse(ObjectIdentifier(engine))
             else { return nil }
             return .engineConfiguration
         }
+        listen(to: UIApplication.willResignActiveNotification) { _ in .leftForeground }
+        volumeWatch = session.observe(\.outputVolume, options: .new) { [weak self] _, change in
+            if let volume = change.newValue { self?.report(.volume(volume)) }
+        }
     }
 
-    /// Silences the noise on the thread that brings the notification, and then tells the controller.
-    /// Never waits for the main thread: that could lock up with an engine it is stopping.
+    /// Silences the sound on the thread that brings the news, and then tells the controller. Never waits
+    /// for the main thread: that could lock up with an engine it is stopping.
+    nonisolated func report(_ change: AudioChange) {
+        soundSwitch.silence(for: change)
+        DispatchQueue.main.async { self.onChange?(change) }
+    }
+
     private func listen(
         to name: Notification.Name, as change: @escaping @Sendable (Notification) -> AudioChange?
     ) {
         NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) {
-            [weak self, noiseSwitch] note in
-            guard let change = change(note) else { return }
-            noiseSwitch.silence(for: change)
-            DispatchQueue.main.async { self?.onChange?(change) }
+            [weak self] note in
+            if let change = change(note) { self?.report(change) }
         }
     }
 }
 
-/// Lets a notification silence the noise from any thread. It can't start anything.
-final class NoiseSwitch: Sendable {
-    private struct Playing {
-        var renderer: NoiseRenderer
-        var engine: ObjectIdentifier
-        var outputs: Set<Output>
-    }
-
+/// Lets a notification silence the sound from any thread. It can't start anything.
+///
+/// The watch begins when the terms are read, before there is a sound. A change that breaks them then
+/// silences the sound before it is ever rendered.
+final class SoundSwitch: Sendable {
     private struct State {
-        var playing: Playing?
+        var terms: SoundTerms?
+        var isBroken = false
+        var renderer: (any SoundRenderer)?
+        var engine: ObjectIdentifier?
         var recorder: ObjectIdentifier?
     }
 
     private let state = Mutex(State())
 
-    func use(_ renderer: NoiseRenderer, engine: ObjectIdentifier, on outputs: Set<Output>) {
+    /// Watches the terms for the next sound.
+    func watch(_ terms: SoundTerms) {
         state.withLock {
-            $0.playing = Playing(renderer: renderer, engine: engine, outputs: outputs)
+            $0.terms = terms
+            $0.isBroken = false
+            $0.renderer = nil
+            $0.engine = nil
         }
     }
 
-    func clear() { state.withLock { $0.playing = nil } }
+    /// Hands over the sound, before it starts. Without intact terms it is silenced right away.
+    func use(_ renderer: any SoundRenderer, engine: ObjectIdentifier) {
+        state.withLock {
+            $0.renderer = renderer
+            $0.engine = engine
+            if $0.terms == nil || $0.isBroken { renderer.silence() }
+        }
+    }
+
+    func clear() {
+        state.withLock {
+            $0.terms = nil
+            $0.renderer = nil
+            $0.engine = nil
+        }
+    }
 
     func useRecorder(_ engine: ObjectIdentifier?) { state.withLock { $0.recorder = engine } }
 
     func isInUse(_ engine: ObjectIdentifier) -> Bool {
-        state.withLock { $0.playing?.engine == engine || $0.recorder == engine }
+        state.withLock { $0.engine == engine || $0.recorder == engine }
     }
 
     func silence(for change: AudioChange) {
         state.withLock {
-            guard let playing = $0.playing, change.stopCause(startedOn: playing.outputs) != nil
-            else { return }
-            playing.renderer.silence()
+            guard let terms = $0.terms, change.stopCause(under: terms) != nil else { return }
+            $0.isBroken = true
+            $0.renderer?.silence()
         }
     }
 }

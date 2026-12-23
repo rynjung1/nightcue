@@ -28,18 +28,43 @@ enum AudioChange: Equatable, Sendable {
     /// An audio engine that is in use stopped because its hardware changed.
     case engineConfiguration
     case mediaServicesReset
+    /// The volume of the phone, which may still be the same.
+    case volume(Float)
+    /// The app is no longer in front.
+    case leftForeground
 
-    /// Why this change silences a night that started on these outputs, or nil if it doesn't. The one
-    /// rule for both the controller and `NoiseSwitch`, so that they can't disagree.
-    func stopCause(startedOn outputs: Set<Output>) -> String? {
+    /// Why this change silences a sound that started under these terms, or nil if it doesn't. The one
+    /// rule for both the controller and `SoundSwitch`, so that they can't disagree.
+    func stopCause(under terms: SoundTerms) -> String? {
         switch self {
-        case .route(let now): now == outputs ? nil : "output-change"
+        case .route(let now): now == terms.outputs ? nil : "output-change"
+        case .volume(let now): terms.isCheck && now != terms.volume ? "volume-change" : nil
+        case .leftForeground: terms.isCheck ? "app-left" : nil
         case .interruptionBegan: "interruption"
         case .interruptionEnded: nil
         case .engineConfiguration: "engine-configuration"
         case .mediaServicesReset: "media-reset"
         }
     }
+}
+
+/// The circumstances under which a sound started. A change of them can silence it.
+struct SoundTerms: Equatable, Sendable {
+    var outputs: Set<Output>
+    /// 0...1.
+    var volume: Float
+    /// A hearing check also stops when the volume changes or the app leaves the front.
+    var isCheck: Bool
+}
+
+/// The answer to a hearing check. Only kept in memory.
+struct CheckResult: Equatable, Sendable {
+    /// The level at which the tone was heard, in dBFS.
+    var level: Double
+    var outputs: Set<Output>
+    var volume: Float
+    /// On the clock that never jumps.
+    var time: TimeInterval
 }
 
 /// The phone, as the night needs it. Tests use a fake.
@@ -49,6 +74,9 @@ protocol NightHardware: AnyObject {
     func askForMicrophone() async
     var isInForeground: Bool { get }
     var outputs: Set<Output> { get }
+    /// 0...1.
+    var outputVolume: Float { get }
+    var isOtherAudioPlaying: Bool { get }
     var inputTypes: [String] { get }
     var power: Power { get }
     /// Sets up the audio session and activates it.
@@ -58,17 +86,25 @@ protocol NightHardware: AnyObject {
     func startRecording(onLevels: @escaping @Sendable ([Level]) -> Void) throws
     func stopRecording()
     var isRecordingEngineRunning: Bool { get }
-    /// Starts the noise. A change that stops a night on these outputs silences it by itself, without
-    /// waiting for the main thread, and is always reported through `onChange` too.
-    func startNoise(_ level: NoiseLevel, on outputs: Set<Output>) throws
-    /// Silences the noise at once and throws its player away.
-    func stopNoise()
+    /// Reads the terms for the next sound and watches them from then on. A change that breaks them
+    /// silences the sound without waiting for the main thread. If it comes before the sound starts,
+    /// the sound never becomes audible. It is always reported through `onChange` too.
+    func watchTerms(forCheck: Bool) -> SoundTerms
+    /// Each comes after `watchTerms`, and replaces any other sound.
+    func startNoise(_ level: NoiseLevel) throws
+    func startTone() throws
+    /// False once the tone of a check has ended or been silenced.
+    var isToneSounding: Bool { get }
+    /// Silences the tone and returns the level that was sounding, or nil if none was.
+    func toneHeard() -> Double?
+    /// Silences the noise or the tone at once and throws its player away.
+    func stopSound()
     /// Asks iOS for a little time while no audio keeps the app awake.
     func keepAwake(_ on: Bool)
     var onChange: (@MainActor (AudioChange) -> Void)? { get set }
 }
 
-/// Runs one night at a time. Only `start`, called by a tap, ever starts the noise.
+/// Runs one hearing check or one night at a time. Only taps start them: `startCheck` and `start`.
 @MainActor
 @Observable
 final class NightController {
@@ -77,10 +113,15 @@ final class NightController {
     static let silenceLimit = 3.0
     static let retryInterval = 5.0
     static let powerInterval = 300.0
+    static let longestCheckAge = 3600.0
 
     enum NoiseState: Equatable { case off, playing, silenced(cause: String) }
 
+    /// Whether a night runs.
     private(set) var isRunning = false
+    private(set) var isChecking = false
+    /// The answer that the next night may use. Never stored.
+    private(set) var checkResult: CheckResult?
     private(set) var noise = NoiseState.off
     private(set) var isRecording = false
     /// Whether tonight's file can't be written.
@@ -88,7 +129,7 @@ final class NightController {
     /// How many ended nights still have lines that are not in their file.
     private(set) var unsavedNights = 0
     private(set) var outputTypes: [String] = []
-    /// Why the last start did nothing, or how the night ended.
+    /// Why the last start did nothing, or how the check or the night ended.
     private(set) var message: String?
 
     @ObservationIgnored private(set) var file: NightFile?
@@ -101,7 +142,7 @@ final class NightController {
     @ObservationIgnored private var nightNumber = 0
     @ObservationIgnored private var waitsForRecording = false
     @ObservationIgnored private var startedAt = 0.0
-    @ObservationIgnored private var startOutputs: Set<Output> = []
+    @ObservationIgnored private var terms = SoundTerms(outputs: [], volume: 0, isCheck: false)
     @ObservationIgnored private var lastOutputs: Set<Output> = []
     @ObservationIgnored private var lastPower: Power?
     @ObservationIgnored private var lastPowerAt = 0.0
@@ -129,33 +170,131 @@ final class NightController {
 
     /// Starts a night, or starts nothing at all and says why.
     func start(noiseLevel: Double) async {
-        guard !isRunning else { return }
-        switch hardware.microphonePermission {
-        case .granted: break
-        case .denied:
-            message = "No microphone permission. Allow it in Settings, then tap Start."
-            return
-        case .notAsked:
-            await hardware.askForMicrophone()
-            message =
-                hardware.microphonePermission == .granted
-                ? "Microphone allowed. Tap Start again." : "Nothing starts without the microphone."
+        guard !isRunning, !isChecking, await mayUseMicrophone(), hardware.isInForeground else {
             return
         }
-        guard hardware.isInForeground else { return }
         guard let level = NoiseLevel(noiseLevel) else {
             message = "That noise level is not allowed."
             return
         }
-        begin(level)
+        guard let check = checkResult, uptime() - check.time <= Self.longestCheckAge else {
+            checkResult = nil
+            message = "Do a new hearing check first."
+            return
+        }
+        begin(level, check: check)
     }
 
     /// Ends the night.
     func end() { end(cause: "tap") }
 
+    /// Starts a hearing check, in place of any that is running, and throws the last result away.
+    func startCheck() async {
+        guard !isRunning else { return }
+        if isChecking { endCheck(message: nil) }
+        checkResult = nil
+        guard await mayUseMicrophone(), !isRunning, !isChecking, hardware.isInForeground else {
+            return
+        }
+        guard !hardware.isOtherAudioPlaying else {
+            message = "Another app is playing. Stop it, then start the check."
+            return
+        }
+        do {
+            // The same set-up as the night, in the same order. The levels are thrown away.
+            try hardware.activateSession()
+            terms = hardware.watchTerms(forCheck: true)
+            try hardware.startRecording { _ in }
+            try hardware.startTone()
+        } catch {
+            stopAudio()
+            message = "The audio could not start."
+            return
+        }
+        isChecking = true
+        message = nil
+        // The outputs may have changed while the audio started.
+        handle(.route(hardware.outputs))
+    }
+
+    /// "I hear it": ends the check with the level that was sounding.
+    func heard() {
+        guard isChecking else { return }
+        let level = hardware.toneHeard()
+        // A change that is not reported yet counts too.
+        let cause = checkProblem()
+        guard let level, cause == nil else {
+            endCheck(message: cause ?? "The check had already ended. Start a new one.")
+            return
+        }
+        checkResult = CheckResult(
+            level: level, outputs: terms.outputs, volume: terms.volume, time: uptime())
+        endCheck(message: "Check done. It is good for one night, started within 60 minutes.")
+    }
+
+    func cancelCheck() {
+        guard isChecking else { return }
+        endCheck(message: "Check cancelled.")
+    }
+
+    /// False if nothing may start yet. The question for permission never leads to a start by itself.
+    private func mayUseMicrophone() async -> Bool {
+        switch hardware.microphonePermission {
+        case .granted: return true
+        case .denied: message = "No microphone permission. Allow it in Settings, then tap again."
+        case .notAsked:
+            await hardware.askForMicrophone()
+            message =
+                hardware.microphonePermission == .granted
+                ? "Microphone allowed. Tap again." : "Nothing starts without the microphone."
+        }
+        return false
+    }
+
+    // MARK: The hearing check
+
+    /// What must end the check without waiting for a report, or nil.
+    private func checkProblem() -> String? {
+        if hardware.isOtherAudioPlaying { return Self.cancelled("other-audio") }
+        let changes: [AudioChange] = [.route(hardware.outputs), .volume(hardware.outputVolume)]
+        return changes.lazy.compactMap { [terms] in $0.stopCause(under: terms) }.first
+            .map(Self.cancelled)
+    }
+
+    private static func cancelled(_ cause: String) -> String {
+        "The check was cancelled (\(cause)). Start a new one."
+    }
+
+    private func endCheck(message: String?) {
+        stopAudio()
+        isChecking = false
+        self.message = message
+        showOutputs()
+    }
+
+    private func stopAudio() {
+        hardware.stopSound()
+        hardware.stopRecording()
+        hardware.deactivateSession()
+    }
+
     // MARK: The night
 
-    private func begin(_ level: NoiseLevel) {
+    private func begin(_ level: NoiseLevel, check: CheckResult) {
+        do {
+            try hardware.activateSession()
+        } catch {
+            stopAudio()
+            message = "The audio could not start."
+            return
+        }
+        // Compared once the session is active, because only then the outputs are the real ones.
+        terms = hardware.watchTerms(forCheck: false)
+        guard terms.outputs == check.outputs, terms.volume <= check.volume else {
+            stopAudio()
+            message = "The output or the volume has changed. Do a new hearing check first."
+            return
+        }
         let time = now()
         nightNumber += 1
         let file = NightFile(folder: folder, start: time, flushInterval: flushInterval) {
@@ -165,26 +304,26 @@ final class NightController {
         self.file = file
         startedAt = uptime()
         do {
-            try hardware.activateSession()
-            startOutputs = hardware.outputs
-            lastOutputs = startOutputs
+            lastOutputs = terms.outputs
             // The recording comes first, so that its start can't disturb the noise.
             try startRecording()
-            try hardware.startNoise(level, on: startOutputs)
+            try hardware.startNoise(level)
         } catch {
-            hardware.stopNoise()
-            hardware.stopRecording()
-            hardware.deactivateSession()
+            stopAudio()
             self.file = nil
             message = "The audio could not start."
             return
         }
         isRunning = true
+        checkResult = nil
         isRecording = false
         noise = .playing
         message = nil
         writingFails = false
-        log("start noise=\(level.dBFS) output=\(types(startOutputs))")
+        let sound = String(
+            format: "noise=%.1f check=%.1f volume=%.2f", locale: Locale(identifier: "en_US_POSIX"),
+            level.dBFS, check.level, terms.volume)
+        log("start \(sound) output=\(types(terms.outputs))")
         lastPower = nil
         logPowerIfDue()
         // The outputs may have changed while the audio started.
@@ -198,9 +337,7 @@ final class NightController {
         waitsForRecording = false
         unsavedNights += 1
         updateAwake()
-        hardware.stopNoise()
-        hardware.stopRecording()
-        hardware.deactivateSession()
+        stopAudio()
         noise = .off
         isRecording = false
         writingFails = false
@@ -213,8 +350,16 @@ final class NightController {
         file = nil
     }
 
-    /// Called every second while the app runs. Does nothing outside a night.
+    /// Called every second while the app runs. Does nothing outside a check or a night.
     func tick() {
+        if isChecking {
+            if let problem = checkProblem() {
+                endCheck(message: problem)
+            } else if !hardware.isToneSounding {
+                endCheck(message: "Nobody tapped, so the check has ended. Start a new one.")
+            }
+            return
+        }
         guard isRunning else { return }
         guard uptime() - startedAt < Self.longestNight else {
             end(cause: "12-hours")
@@ -237,11 +382,17 @@ final class NightController {
 
     /// Handles what the phone reports. Silencing always comes before anything else.
     func handle(_ change: AudioChange) {
+        if isChecking {
+            if let cause = change.stopCause(under: terms) {
+                endCheck(message: Self.cancelled(cause))
+            }
+            return
+        }
         guard isRunning else {
             showOutputs()
             return
         }
-        if let cause = change.stopCause(startedOn: startOutputs) { silence(cause: cause) }
+        if let cause = change.stopCause(under: terms) { silence(cause: cause) }
         switch change {
         case .route(let outputs):
             guard outputs != lastOutputs else { return }
@@ -266,13 +417,15 @@ final class NightController {
         case .mediaServicesReset:
             log("media-reset")
             restartRecording()
+        case .volume, .leftForeground:
+            break
         }
     }
 
     /// Silences the noise until a person taps Start for a new night.
     private func silence(cause: String) {
         guard noise == .playing else { return }
-        hardware.stopNoise()
+        hardware.stopSound()
         noise = .silenced(cause: cause)
         log("noise off cause=\(cause)")
     }
@@ -292,6 +445,8 @@ final class NightController {
 
     private func restartRecording() {
         recordingLost()
+        // Also if the recording had not come back yet: what arrived before this attempt is no sign.
+        arrivals = Arrivals()
         // At every attempt: the time iOS gave after the loss may have run out by now.
         waitForRecording()
         do {

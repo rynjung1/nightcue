@@ -22,22 +22,29 @@ final class FakeHardware: NightHardware {
     var permissionAfterAsking = MicrophonePermission.denied
     var isInForeground = true
     var outputs: Set<Output> = [FakeHardware.earbuds]
+    var outputVolume: Float = 0.5
+    var isOtherAudioPlaying = false
     var inputTypes = ["MicrophoneBuiltIn"]
     var power = Power(battery: 0.8, isCharging: true, isLowPowerMode: false)
     var onChange: (@MainActor (AudioChange) -> Void)?
 
+    var activationFails = false
     var recordingFails = false
     var isRecordingEngineRunning = false
     var isNoisePlaying = false
     var noiseStarts: [NoiseLevel] = []
+    var toneStarts = 0
+    /// The level that the fake tone has, while no `player` is set.
+    var toneLevel = -50.0
+    private var toneSounds = false
     var recordingAttempts: [Double] = []
     var sessionActivations = 0
     /// Tests set it to false when the time iOS gives runs out.
     var isKeptAwake = false
     var isSessionActive = false
     private var onLevels: (@Sendable ([Level]) -> Void)?
-    /// Set to render what a night would play.
-    var player: NoisePlayer?
+    /// Set to render what a check or a night would play.
+    var player: SoundPlayer?
     let clock: TestClock
 
     init(clock: TestClock) { self.clock = clock }
@@ -45,6 +52,7 @@ final class FakeHardware: NightHardware {
     func askForMicrophone() async { microphonePermission = permissionAfterAsking }
     func activateSession() throws {
         sessionActivations += 1
+        if activationFails { throw AudioFailure.noOutput }
         isSessionActive = true
     }
     func deactivateSession() { isSessionActive = false }
@@ -58,13 +66,32 @@ final class FakeHardware: NightHardware {
         isRecordingEngineRunning = false
         onLevels = nil
     }
-    func startNoise(_ level: NoiseLevel, on outputs: Set<Output>) throws {
+    func watchTerms(forCheck: Bool) -> SoundTerms {
+        SoundTerms(outputs: outputs, volume: outputVolume, isCheck: forCheck)
+    }
+    func startTone() throws {
+        toneStarts += 1
+        toneSounds = true
+    }
+    var isToneSounding: Bool {
+        guard let player else { return toneSounds }
+        return !player.renderer.isSilenced
+    }
+    func toneHeard() -> Double? {
+        if let player { return (player.renderer as? ToneRenderer)?.heard(delay: 0) }
+        defer { toneSounds = false }
+        return toneSounds ? toneLevel : nil
+    }
+    /// The tone ends by itself.
+    func endTone() { toneSounds = false }
+    func startNoise(_ level: NoiseLevel) throws {
         noiseStarts.append(level)
         isNoisePlaying = true
     }
-    func stopNoise() {
+    func stopSound() {
         isNoisePlaying = false
-        player?.silence()
+        toneSounds = false
+        player?.renderer.silence()
     }
     func keepAwake(_ on: Bool) { isKeptAwake = on }
 
@@ -92,9 +119,25 @@ final class Night {
         try? FileManager.default.removeItem(at: folder.deletingLastPathComponent())
     }
 
+    /// A hearing check, a tap on Start, and two seconds.
     func start(_ level: Double = -40) async {
-        await controller.start(noiseLevel: level)
+        await begin(level)
         run(seconds: 2)
+    }
+
+    func begin(_ level: Double = -40) async {
+        await check()
+        await controller.start(noiseLevel: level)
+    }
+
+    /// A hearing check that is answered. Its traces in the fake are wiped, so that tests see only what
+    /// the night does.
+    func check() async {
+        guard !controller.isRunning else { return }
+        await controller.startCheck()
+        controller.heard()
+        hardware.sessionActivations = 0
+        hardware.recordingAttempts = []
     }
 
     /// Lets time pass as on the phone: a tick each second, and levels while the recording runs.
@@ -127,7 +170,7 @@ func settle() async {
 
 /// Renders a player without a phone: `frames` frames of each output channel.
 @MainActor
-func renderChannels(_ player: NoisePlayer, frames: Int) throws -> [[Float]] {
+func renderChannels(_ player: SoundPlayer, frames: Int) throws -> [[Float]] {
     let engine = player.engine
     let format = engine.manualRenderingFormat
     var channels = [[Float]](repeating: [], count: Int(format.channelCount))
@@ -149,7 +192,7 @@ func renderChannels(_ player: NoisePlayer, frames: Int) throws -> [[Float]] {
 
 /// The same, with each frame from its louder channel.
 @MainActor
-func render(_ player: NoisePlayer, frames: Int) throws -> [Float] {
+func render(_ player: SoundPlayer, frames: Int) throws -> [Float] {
     let channels = try renderChannels(player, frames: frames)
     guard var loudest = channels.first else { return [] }
     for channel in channels.dropFirst() {
@@ -163,7 +206,25 @@ func render(_ player: NoisePlayer, frames: Int) throws -> [Float] {
 @MainActor
 func offlinePlayer(
     _ level: NoiseLevel, sampleRate: Double, channels: AVAudioChannelCount = 2
-) throws -> NoisePlayer {
+) throws -> SoundPlayer {
+    let player = try SoundPlayer.noise(
+        level, engine: try offlineEngine(sampleRate: sampleRate, channels: channels))
+    try player.start()
+    return player
+}
+
+@MainActor
+func offlineTone(sampleRate: Double = 48_000) throws -> SoundPlayer {
+    let player = try SoundPlayer.tone(
+        engine: try offlineEngine(sampleRate: sampleRate, channels: 2))
+    try player.start()
+    return player
+}
+
+@MainActor
+private func offlineEngine(sampleRate: Double, channels: AVAudioChannelCount) throws
+    -> AVAudioEngine
+{
     let engine = AVAudioEngine()
     let layout = try #require(
         AVAudioChannelLayout(
@@ -174,7 +235,5 @@ func offlinePlayer(
         ))
     let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channelLayout: layout)
     try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 256)
-    let player = try NoisePlayer(level: level, engine: engine)
-    try player.start()
-    return player
+    return engine
 }

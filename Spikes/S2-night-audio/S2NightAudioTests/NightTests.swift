@@ -16,18 +16,26 @@ struct NightTests {
             (MicrophonePermission.denied, MicrophonePermission.denied),
             (.notAsked, .denied), (.notAsked, .granted),
         ] {
-            phone.microphonePermission = before
-            phone.permissionAfterAsking = after
-            await night.start()
-            #expect(!controller.isRunning)
-            #expect(controller.message != nil)
-            #expect(phone.sessionActivations == 0)
-            #expect(phone.recordingAttempts.isEmpty)
-            #expect(phone.noiseStarts.isEmpty)
-            #expect(controller.file == nil)
-            #expect(!night.filesExist)
+            for tapsCheck in [true, false] {
+                phone.microphonePermission = before
+                phone.permissionAfterAsking = after
+                if tapsCheck {
+                    await controller.startCheck()
+                } else {
+                    await controller.start(noiseLevel: -40)
+                }
+                #expect(!controller.isRunning)
+                #expect(!controller.isChecking)
+                #expect(controller.message != nil)
+                #expect(phone.sessionActivations == 0)
+                #expect(phone.recordingAttempts.isEmpty)
+                #expect(phone.toneStarts == 0)
+                #expect(phone.noiseStarts.isEmpty)
+                #expect(controller.file == nil)
+                #expect(!night.filesExist)
+            }
         }
-        // The same tap does start a night once the permission is there.
+        // The same taps do start a night once the permission is there.
         await night.start()
         #expect(controller.isRunning)
     }
@@ -35,14 +43,16 @@ struct NightTests {
     @Test func launchStartsNothing() async {
         let changes: [AudioChange] = [
             .route([FakeHardware.speaker]), .interruptionBegan, .interruptionEnded,
-            .engineConfiguration,
-            .mediaServicesReset,
+            .engineConfiguration, .mediaServicesReset, .volume(1), .leftForeground,
         ]
         for change in changes { phone.onChange?(change) }
         night.run(seconds: 60)
         #expect(!controller.isRunning)
+        #expect(!controller.isChecking)
+        #expect(controller.checkResult == nil)
         #expect(phone.sessionActivations == 0)
         #expect(phone.recordingAttempts.isEmpty)
+        #expect(phone.toneStarts == 0)
         #expect(phone.noiseStarts.isEmpty)
         #expect(!night.filesExist)
         // The app that hosts these tests was opened too.
@@ -51,15 +61,17 @@ struct NightTests {
     }
 
     @Test func startInTheBackgroundStartsNothing() async {
+        await night.check()
         phone.isInForeground = false
-        await night.start()
+        await controller.start(noiseLevel: -40)
         #expect(!controller.isRunning)
         #expect(phone.sessionActivations == 0)
     }
 
     @Test func aFailedStartLeavesNothingRunning() async {
+        await night.check()
         phone.recordingFails = true
-        await night.start()
+        await controller.start(noiseLevel: -40)
         #expect(!controller.isRunning)
         #expect(controller.message != nil)
         #expect(phone.noiseStarts.isEmpty)
@@ -219,7 +231,7 @@ struct NightTests {
     /// iOS gives only a little time, so each loss and each failed attempt must ask again.
     @Test func everyAttemptAsksToStayAwake() async {
         // Before the first levels.
-        await controller.start(noiseLevel: -40)
+        await night.begin()
         #expect(!phone.isKeptAwake)
         phone.recordingFails = true
         phone.onChange?(.interruptionBegan)
@@ -244,9 +256,31 @@ struct NightTests {
         #expect(!phone.isKeptAwake)
     }
 
+    /// Levels that arrived before a restart are no sign of it, also when the restart itself fails.
+    @Test func oldLevelsDoNotCountAsARestart() async {
+        await night.begin()
+        phone.deliverLevel()  // arrived, but not noticed by a tick yet
+        phone.activationFails = true
+        phone.onChange?(.mediaServicesReset)
+        controller.tick()
+        #expect(!controller.isRecording)
+        #expect(phone.isKeptAwake)
+        // It goes on asking, attempt after attempt.
+        for _ in 0..<3 {
+            phone.isKeptAwake = false
+            night.run(seconds: 5)
+            #expect(!controller.isRecording)
+            #expect(phone.isKeptAwake)
+        }
+        phone.activationFails = false
+        night.run(seconds: 6)
+        #expect(controller.isRecording)
+        #expect(!phone.isKeptAwake)
+    }
+
     /// A microphone that needs a few seconds is noticed without another start.
     @Test func aSlowMicrophoneIsNoticed() async {
-        await controller.start(noiseLevel: -40)
+        await night.begin()
         for _ in 0..<4 {
             night.clock.advance(1)
             controller.tick()
@@ -291,7 +325,8 @@ struct NightTests {
             #expect(!name.contains(output.uid))
         }
         for event in [
-            "start noise=-40.0 output=BluetoothA2DPOutput", "recording on input=MicrophoneBuiltIn",
+            "start noise=-40.0 check=-50.0 volume=0.50 output=BluetoothA2DPOutput",
+            "recording on input=MicrophoneBuiltIn",
             "noise off cause=output-change", "output now=Speaker", "interruption began",
             "interruption ended", "engine-configuration", "media-reset", "recording off",
             "power battery=80% charging=true low=true", "end cause=tap",
@@ -344,12 +379,12 @@ struct NightTests {
 
     /// The clock of these tests stands still, so both nights start in the same second.
     @Test func nightsInTheSameSecondKeepTheirFiles() async throws {
-        await controller.start(noiseLevel: -40)
+        await night.begin()
         let first = try #require(controller.file)
         controller.end()
         let before = night.text(first)
         #expect(before.contains("end cause=tap"))
-        await controller.start(noiseLevel: -50)
+        await night.begin(-50)
         let second = try #require(controller.file)
         #expect(night.text(second).contains("start noise=-50.0"))
         #expect(second.url != first.url)
@@ -457,7 +492,7 @@ struct NightTests {
 
         // A disk that fails. The time iOS gave runs out, and the next failure asks again.
         try breakDisk(true)
-        await controller.start(noiseLevel: -40)
+        await night.begin()
         let second = try #require(controller.file)
         controller.end()
         #expect(phone.isKeptAwake)
@@ -475,7 +510,7 @@ struct NightTests {
     @Test func anOldFileDoesNotChangeTheWarning() async throws {
         // An old night that could not be written, held back until the new one is in its file.
         try breakDisk(true)
-        await controller.start(noiseLevel: -40)
+        await night.begin()
         let old = try #require(controller.file)
         old.queue.sync {}
         await settle()
@@ -485,7 +520,7 @@ struct NightTests {
         controller.end()
         #expect(!controller.writingFails)
         try breakDisk(false)
-        await controller.start(noiseLevel: -40)
+        await night.begin()
         #expect(night.text(controller.file).contains("start noise"))
         await settle()
         #expect(!controller.writingFails)
@@ -500,7 +535,7 @@ struct NightTests {
 
         // Tonight's file fails and the old one works again: the warning stays.
         controller.end()
-        await controller.start(noiseLevel: -40)
+        await night.begin()
         controller.file?.queue.sync {}
         await settle()
         #expect(controller.writingFails)

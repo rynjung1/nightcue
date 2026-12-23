@@ -1,7 +1,8 @@
-import AVFoundation
+import Foundation
 import Synchronization
 
-/// How loud the noise is, as the RMS of its loudest second. Never above `highest`.
+/// How loud the noise is, as the RMS of its loudest second with all output channels added up, because
+/// iOS may fold them into one. Never above `highest`.
 struct NoiseLevel: Equatable, Sendable {
     static let highest = -30.0
 
@@ -16,13 +17,14 @@ struct NoiseLevel: Equatable, Sendable {
     var gain: Double { pow(10, dBFS / 20) }
 }
 
-/// Makes a loop of pink noise whose loudest one-second window, wherever it starts, is at `level`.
+/// Makes a loop of pink noise for each of `channels` equal channels. Added up, their loudest one-second
+/// window, wherever it starts, is at `level`.
 enum PinkNoise {
     static let loopSeconds = 10
     /// No sample is louder than this many times the level: 18 dB, so -12 dBFS at the highest level.
     static let highestCrest = 7.9
 
-    static func loop(level: NoiseLevel, sampleRate: Double) -> [Float] {
+    static func loop(level: NoiseLevel, sampleRate: Double, channels: Int) -> [Float] {
         let second = max(1, Int(sampleRate))
         let count = second * loopSeconds
         let fade = second / 10
@@ -38,8 +40,9 @@ enum PinkNoise {
         let loudest = loudestWindow(of: loop, length: second)
         guard loudest > 0 else { return [Float](repeating: 0, count: count) }
         // 0.01 dB lower, so that rounding can't lift the result above the level.
-        let scale = level.gain * 0.9988 / loudest
-        let limit = level.gain * highestCrest
+        let gain = level.gain / Double(channels)
+        let scale = gain * 0.9988 / loudest
+        let limit = gain * highestCrest
         return loop.map { Float(max(-limit, min($0 * scale, limit))) }
     }
 
@@ -90,7 +93,7 @@ enum PinkNoise {
 ///
 /// `@unchecked Sendable`: `position` and `gain` are touched only by the thread that renders, `samples`
 /// never changes, and `silenced` is atomic.
-final class NoiseRenderer: @unchecked Sendable {
+final class NoiseRenderer: SoundRenderer, @unchecked Sendable {
     private let samples: UnsafeMutableBufferPointer<Float>
     private let step: Float
     private var position = 0
@@ -118,65 +121,6 @@ final class NoiseRenderer: @unchecked Sendable {
             output[frame] = samples[position] * gain
             position += 1
             if position == samples.count { position = 0 }
-        }
-    }
-}
-
-/// Plays the noise on an engine of its own, so that restarting the recording can't bring it back.
-@MainActor
-final class NoisePlayer {
-    let engine: AVAudioEngine
-    /// For whoever must silence the noise without waiting for the main thread.
-    let renderer: NoiseRenderer
-
-    /// Refuses outputs with more than two channels: the limit is only shown for one and two. Tests pass an engine in manual rendering mode.
-    init(level: NoiseLevel, engine: AVAudioEngine = AVAudioEngine()) throws {
-        self.engine = engine
-        let output = engine.outputNode.outputFormat(forBus: 0)
-        let sampleRate = output.sampleRate
-        // As many equal channels as the output has, all the way. Spreading or folding channels in the
-        // mixer would change the level.
-        guard sampleRate > 0, (1...2).contains(output.channelCount),
-            let format = AVAudioFormat(
-                standardFormatWithSampleRate: sampleRate, channels: output.channelCount)
-        else { throw AudioFailure.noOutput }
-        renderer = NoiseRenderer(
-            samples: PinkNoise.loop(level: level, sampleRate: sampleRate), sampleRate: sampleRate)
-        let node = Self.sourceNode(renderer, format: format)
-        engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: format)
-        engine.connect(engine.mainMixerNode, to: engine.outputNode, format: format)
-    }
-
-    func start() throws {
-        engine.prepare()
-        try engine.start()
-    }
-
-    /// Silences the noise for good. `stop` also switches its engine off.
-    func silence() { renderer.silence() }
-
-    func stop() {
-        silence()
-        engine.stop()
-    }
-
-    /// Not on the main actor: the audio thread calls the block.
-    private nonisolated static func sourceNode(
-        _ renderer: NoiseRenderer, format: AVAudioFormat
-    ) -> AVAudioSourceNode {
-        AVAudioSourceNode(format: format) { _, _, frames, buffers in
-            var first: UnsafeMutablePointer<Float>?
-            for buffer in UnsafeMutableAudioBufferListPointer(buffers) {
-                guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
-                if let first {
-                    data.update(from: first, count: Int(frames))
-                } else {
-                    renderer.render(into: data, frames: Int(frames))
-                    first = data
-                }
-            }
-            return noErr
         }
     }
 }
