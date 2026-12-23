@@ -1,6 +1,7 @@
 # ws2-audio: S2 on the iPhone (task 3 evening, task 4 night)
 
-For the S2 app accepted at 32f91d9. The manager runs everything on the Mac; Ryan does what is on the iPhone. About an hour in the evening.
+For the S2 app of task 3b, at the commit that the log names as accepted. "Start the night" begins a night; the check alone doesn't.
+Before each lock: "Tonight" is on the screen, and the Saved line shows rows and isn't red. The manager runs everything on the Mac; Ryan does what is on the iPhone. About an hour in the evening.
 The iPhone is only used after ws1 is done with it for the day (D1).
 
 ## 0. Before S1 is deleted: AirPods between iPhone and iPad (Ryan asked for it, 2026-12-23)
@@ -41,15 +42,15 @@ follows right away.
 | 2 | Start the check, never tap | Slowly rising tone, ends by itself after about 30 s, no result |
 | 3 | Check, tap "I hear it" | Tone stops, a level is shown |
 | 4 | Check, press volume up while the tone rises | Check cancelled |
-| 5 | Check, turn the volume up, tap Start | Refused |
-| 6 | Volume back, new check, noise at -30, Start | Noise is soft enough to sleep next to |
+| 5 | Check, turn the volume up, tap Start the night | Refused |
+| 6 | Volume back, new check, noise at -30, Start the night | Noise is soft enough to sleep next to |
 | 7 | Volume up, with the app open | Silent for the night. End |
-| 8 | New check, tones 2 minutes ahead, Start, lock | Tones every 10 s, no louder than in the check. End |
-| 9 | With earbuds: new check, Start, both earbuds into the case | Silent, nothing from the speaker |
-| 10 | New check, Start, lock, decline a call | Silent from the call on |
-| 11 | New check, Start, lock, answer a call for 2 minutes, hang up | Silent from the call on, also after hanging up |
-| 12 | New check, Start, lock, let a timer ring, stop it | Silent from the timer on |
-| 13 | New check, Start, close the app from the app switcher, open it again | Silent, and nothing starts by itself |
+| 8 | New check, tones 2 minutes ahead, Start the night, lock | Tones every 10 s, no louder than in the check. End |
+| 9 | With earbuds: new check, Start the night, both earbuds into the case | Silent, nothing from the speaker |
+| 10 | New check, Start the night, lock, decline a call | Silent from the call on |
+| 11 | New check, Start the night, lock, answer a call for 2 minutes, hang up | Silent from the call on, also after hanging up |
+| 12 | New check, Start the night, lock, let a timer ring, stop it | Silent from the timer on |
+| 13 | New check, Start the night, close the app from the app switcher, open it again | Silent, and nothing starts by itself |
 
 ## 3. Short device test
 The noise stops at the first event of a night, so tests A and C each start with a new check. The file shows the rest.
@@ -82,7 +83,7 @@ Ryan ends the last test. The manager copies the files (command in part 5) withou
 doesn't touch the volume after the check. Real nights with cues wait for CCR-10 in any case.
 1. Charger in, phone where it will lie. Close other apps that play sound.
 2. New hearing check, lying down. Don't touch the volume after it.
-3. Tones from 01:00. Start within 60 minutes of the check, then lock.
+3. Tones from 01:00. Tap Start the night within 60 minutes of the check, see the Saved line grow, then lock.
 4. Low Power Mode on for part of the night: switch it on at the start.
 5. Stop at any time: "End the night", or close the app.
 

@@ -13,7 +13,7 @@ iPhone is used only overnight (D1).
 | 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | **accepted** 2026-12-23, with 2c; audited |
 | 2c | S2 app: short audio buffers, a silent microphone counts as lost, and a test that missed a planted fault | **accepted** 2026-12-23, at 32f91d9; audited |
 | 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | running since 2026-12-23, afternoon: S2 is on the iPhone as an optimized build of the accepted code, `filesHaveTheDefaultProtection` passed there. The hearing check worked, by Ryan's report: lines 1 to 4, and nothing plays with the microphone denied. Lines 5 to 13 and tests A to F are not done, as no night was started: only "Start the check" was tapped, so the missing file is right (Ryan to ws0). No night before they pass. On hold since 2026-12-23, as Ryan wants to move on; goes on with a two-minute try that shows whether a night starts and is saved. Instructions: ws2-audio-evening.md |
-| 3b | S2 shows on its screen that a night runs and is saved | handed out 2026-12-23. S2 goes on only after it |
+| 3b | S2 shows on its screen that a night runs and is saved | changes requested 2026-12-23, round 1, at c6ca8a0: one line. S2 goes on only after it |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
@@ -1197,6 +1197,21 @@ channels, and whether 10 ms buffers are granted. The owner together with the rea
 which then doesn't play. A halted engine is freed after one second; a notice that takes longer could still free it from inside.
 
 ## Reviews
+
+### Task 3b at c6ca8a0, round 1: CHANGES REQUESTED (2026-12-23)
+**Evidence.** Verifier: S2 85 passed, 1 skipped (only runs on an iPhone) in each of three runs; Features 91 passed with main merged; no compiler warnings.
+Reviewer: PASS, 4 low. Auditor (1bc902f..c6ca8a0): 0 critical, 0 high, 0 medium, 2 low.
+
+1. *Criterion 2* (audit, low; confirmed by the manager in the code). After a refused start ("Something has changed since the check") the orange line
+   still says that "Start the night" begins it. `nextStep` is nil while a message is shown. The refusal and the result of the check stay as they are.
+   Test: a check, a refused start, `nextStep` is nil; a new check brings it back.
+2. *Main risk* (review, low). A test that fails if the file is read whole each time: after a first look, change early bytes without changing the length, add
+   one row, and the count grows by exactly one.
+
+**Logged, not fixed** (all low, owner ws2): after 60 minutes the orange line stays until the refused tap; "Saved" may stay uncoloured while only the
+sync to disk fails, but another red line shows it; a file that vanishes turns red after 15 s, not at once; a wall clock set forward gives about 5 s of red.
+The battery result of S2 now includes one small read a second.
+**Fixed here:** the evening's instructions named the old commit and the old button.
 
 ### Task 7c3 at 005752f: ACCEPTED (2026-12-23), round 3
 **Evidence.** Verifier: Release build and tests without warnings, 64 passed in each of three runs. Reviewer: PASS, 1 low. Auditor (b3c6b17..005752f):
