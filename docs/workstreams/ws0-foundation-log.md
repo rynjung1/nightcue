@@ -1886,6 +1886,16 @@ team ID in a commit or tag message; a missing commit; a missing check script. Ea
 
 **Not verified.** CI on this commit when this was written. Thread sanitizer not run: no Swift code changed.
 
+**Round 2 (implementer).** `ws.sh` now sets the full path of the main folder's `scripts/hooks`, also when started from a worktree. If
+that `pre-push` is missing or not executable, it names the file and stops before it changes a setting or starts Claude. The comment is
+corrected. This replaces the first two known gaps above: branches without the hook are checked too, once `ws.sh` has run with the
+hook on main. What remains: until then `ws.sh` in this repo refuses to start a session, because the main folder has no hook yet;
+and the hook and check script used are those of whatever the main folder has checked out.
+
+Results on this Mac: `test_task7_ci.py` 11/11, `test_task17_privacy.py` 25/25, scripts for tasks 1, 2 and 6 15/15, 4/4, 9/9. Shared 92/92,
+app exit 0 with the file protection test skipped, Features exit 0, no new warnings, lint and both checks exit 0. The earlier
+one-off pushes were all refused again. CI on this commit had not run when this was written.
+
 ### Task 18: CHANGES REQUESTED at d4f19f0, round 1 (2026-12-23)
 - Verifier: all green, Shared compiled from nothing: 92; Features 8; app 2 and 1 skipped by design; scripts 15, 4, 9, 9, 24; lint and checks.
 - Reviewer: CHANGES NEEDED, one item. Paths: nothing outside the task's list.

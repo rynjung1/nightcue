@@ -23,11 +23,19 @@ if [ ! -f "$root/docs/workstreams/$ws.md" ]; then
   exit 1
 fi
 
+# Every push from any worktree of this repo is checked first, by the hook in the main folder. The full path
+# matters: git looks for a relative one in the worktree that pushes, and pushes unchecked if it isn't there.
+# Git lists the main folder first.
+main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+hook="$main/scripts/hooks/pre-push"
+if [ ! -f "$hook" ] || [ ! -x "$hook" ]; then
+  echo "The check before each push is missing or not executable: $hook" >&2
+  exit 1
+fi
+git config core.hooksPath "$main/scripts/hooks"
+
 prompt="$(sed "s/{{WS_ID}}/$ws/g" "$prompt_file")"
 
 cd "$root"
-# From now on every push from any worktree of this repo is checked first. Git takes the path from the top of
-# the worktree that pushes, so a branch without this folder has no check.
-git config core.hooksPath scripts/hooks
 # The first session creates the worktree; the second opens the same one.
 exec claude --worktree "$ws" --name "$ws-$role" "$prompt"
