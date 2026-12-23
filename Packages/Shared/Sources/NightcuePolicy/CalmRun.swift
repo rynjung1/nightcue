@@ -16,10 +16,11 @@ struct CalmRun: Sendable {
     private static let rounding = 1e-9
 
     private var start: Date?
-    /// The estimates of the last 4 minutes, oldest first.
+    /// The estimates of the last 4 minutes, oldest first, one for each time.
     private var recent: [(time: Date, pDeep: Double)] = []
 
-    /// Adds an estimate, after starting again if it doesn't follow on from the last one.
+    /// Adds an estimate, after starting again if it doesn't follow on from the last one. One with the
+    /// same time as the last replaces it, so that each moment counts once.
     mutating func add(_ estimate: SleepEstimate) {
         guard estimate.signalOK, (0...1).contains(estimate.pDeep) else {
             self = CalmRun()
@@ -32,6 +33,7 @@ struct CalmRun: Sendable {
             self = CalmRun()
         }
         if start == nil { start = estimate.time }
+        if recent.last?.time == estimate.time { recent.removeLast() }
         recent.append((estimate.time, estimate.pDeep))
         recent.removeAll { estimate.time.timeIntervalSince($0.time) >= Self.span }
     }

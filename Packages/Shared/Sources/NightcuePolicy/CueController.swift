@@ -26,8 +26,10 @@ public struct CueController: CueControlling {
     private static let wait: TimeInterval = 300
     /// What stirring costs if a cue may have caused it, in decibels.
     private static let reduction = 3.0
-    /// Stirring this long after a cue, in seconds, still counts as caused by it.
+    /// Stirring this long after a cue, in observed seconds, still counts as caused by it.
     private static let blameTime: TimeInterval = 60
+    /// The longest step between two estimates that counts as observed, in seconds.
+    private static let longestStep: TimeInterval = 60
 
     private let plan: NightPlan
     /// Tonight's current ceiling, at which every cue plays. It only goes down.
@@ -37,6 +39,10 @@ public struct CueController: CueControlling {
     private var calmRun = CalmRun()
     private var cueCount = 0
     private var lastCue: Date?
+    private var lastEstimate: Date?
+    /// The seconds between estimates since the last cue, without jumps and gaps. After one of those
+    /// nobody knows how long ago the cue was, so it stays to blame.
+    private var observedSinceCue: TimeInterval = 0
     /// Whether a cue has played since the ceiling was last lowered.
     private var hasUnansweredCue = false
     /// When the latest wait began. It only moves later, so a clock that goes back can't shorten it.
@@ -60,6 +66,7 @@ public struct CueController: CueControlling {
     /// follow, or one cue, or nothing.
     public mutating func handle(_ estimate: SleepEstimate) -> [CueAction] {
         calmRun.add(estimate)
+        observe(estimate.time)
         updateWait(at: estimate)
 
         var stops: [CueAction] = []
@@ -69,7 +76,7 @@ public struct CueController: CueControlling {
             isFinished = true
             stops.append(.stopCues(reason))
         }
-        if estimate.stirring, mayBlameCue(at: estimate) {
+        if estimate.stirring, mayBlameCue {
             hasUnansweredCue = false
             level = DBFS(value: max(level.value - Self.reduction, -160))
             return stops + [.lowerCeiling(byDecibels: Self.reduction)]
@@ -80,6 +87,7 @@ public struct CueController: CueControlling {
         sounds[next].count += 1
         cueCount += 1
         lastCue = estimate.time
+        observedSinceCue = 0
         hasUnansweredCue = true
         return [.play(sounds[next].signature, level: level)]
     }
@@ -118,9 +126,18 @@ public struct CueController: CueControlling {
     }
 
     /// Whether stirring now may come from a cue that hasn't lowered the ceiling yet.
-    private func mayBlameCue(at estimate: SleepEstimate) -> Bool {
-        guard hasUnansweredCue, let lastCue else { return false }
-        return estimate.time.timeIntervalSince(lastCue) <= max(Self.blameTime, plan.cueInterval)
+    private var mayBlameCue: Bool {
+        hasUnansweredCue && observedSinceCue <= max(Self.blameTime, plan.cueInterval)
+    }
+
+    private mutating func observe(_ time: Date) {
+        // Written so that a step to or from a time that is not finite adds nothing.
+        if let step = lastEstimate.map({ time.timeIntervalSince($0) }),
+            (0...Self.longestStep).contains(step)
+        {
+            observedSinceCue += step
+        }
+        lastEstimate = time
     }
 
     // MARK: When

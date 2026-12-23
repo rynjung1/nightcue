@@ -185,3 +185,51 @@ func stirringWithoutAUsableTimeWaitsFromTheNextEstimate(time: TimeInterval) {
         #expect(controller.sleep(from: 1_505, to: 1_900).first?.time == next)
     }
 }
+
+@Test func aRepeatedTimeDoesNotRestartTheFourMinutes() {
+    var controller = CueController(plan: plan(window: 0...10_800))
+    _ = controller.sleep(from: 0, to: 105)
+    _ = controller.handle(estimate(100))
+    #expect(controller.sleep(from: 105, to: 300).first?.time == 240)
+}
+
+@Test(arguments: [(1.0, false), (.nan, true)])
+func anUnusableEstimateAtARepeatedTimeEndsTheRun(pDeep: Double, signalOK: Bool) {
+    var controller = CueController(plan: plan())
+    _ = controller.sleep(from: 0, to: 1_000)
+    _ = controller.handle(estimate(995, pDeep: pDeep, signalOK: signalOK))
+    #expect(controller.sleep(from: 1_000, to: 1_300).first?.time == 1_240)
+}
+
+@Test func aStepOfUpToAMinuteIsObservedAndALongerOneIsNot() {
+    // The last cue is at 990 and the last estimate at 995, so 5 s are observed before the step.
+    for (step, lowers) in [(55.0, true), (56, false), (60, false), (61, true)] {
+        var controller = CueController(plan: plan())
+        _ = controller.sleep(from: 0, to: 1_000)
+        let answer = controller.handle(estimate(995 + step, stirring: true))
+        #expect(answer.contains(.lowerCeiling(byDecibels: 3)) == lowers, "a step of \(step) s")
+    }
+}
+
+@Test func timeWithoutASignalIsObservedToo() {
+    for (end, lowers) in [(1_050.0, true), (1_055, false)] {
+        var controller = CueController(plan: plan())
+        _ = controller.sleep(from: 0, to: 1_000)
+        for time in stride(from: 1_000, to: end, by: 5) {
+            _ = controller.handle(estimate(time, signalOK: false))
+        }
+        let answer = controller.handle(estimate(end, stirring: true))
+        #expect(answer.contains(.lowerCeiling(byDecibels: 3)) == lowers, "at \(end) s")
+    }
+}
+
+@Test func everyCueStartsTheObservedMinuteAgain() {
+    // Far more than a minute of cues, then stirring: only the last cue counts.
+    var controller = CueController(plan: plan())
+    _ = controller.sleep(from: 0, to: 2_000)
+    #expect(
+        controller.handle(estimate(2_000, stirring: true)).contains(.lowerCeiling(byDecibels: 3)))
+    _ = controller.sleep(from: 2_005, to: 3_000)
+    #expect(
+        controller.handle(estimate(3_000, stirring: true)).contains(.lowerCeiling(byDecibels: 3)))
+}
