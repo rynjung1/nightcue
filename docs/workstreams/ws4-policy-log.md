@@ -69,6 +69,20 @@ faults were caught. The other, dropping the check that an estimate is newer, cha
 - What could go wrong: rounding (average, ties between shares, cap), times that are NaN or go back, and state kept over a gap.
   Checks are written so that NaN fails them, and rounding may only delay or drop a cue, except for the tolerance on 0.9.
 
+**Implementer's report (code at 3e16a79).**
+- Files: `CueController.swift` and `CalmRun.swift` added, `Placeholder.swift` removed; `CueControllerTests.swift` (10 tests) replaces my
+  placeholder test.
+- `swift test`, run as two halves, each a clean build: `--filter NightcueCore` 90 passed, `--filter NightcuePolicy` 34 passed (24 acceptance,
+  10 mine). 0 failures, 0 compiler warnings. Strict lint, `check-imports.sh` and `check-privacy.sh`: no violations.
+- Not run: the two `xcodebuild` commands (nothing in Features or the app changed), Linux, a device.
+- Edge cases: 1, 2, 3, 8, 11 and 12 have tests here. 9 has only the test for a time that goes back. 4 to 7 and 10 are not this
+  module's, as the table says.
+- Known gaps: (a) until task 2, a cue can come with the first calm estimate after stirring or an interruption, and the ceiling is
+  not lowered. (b) The average is a plain mean, so estimates that come unevenly weigh their busy moments more. (c) If the clock
+  jumps back after a cue, there are no cues until it has passed that cue again; one estimate dated past the window ends the night.
+  Both are silent, so safe. (d) If the control has the same signature as a cued subject, it plays: the plan names only the
+  control's subject, so task 4 must prevent it.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
