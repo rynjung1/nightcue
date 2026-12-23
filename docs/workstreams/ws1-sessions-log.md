@@ -444,6 +444,24 @@ files: the brief asks that only of deleting everything.
 **Out of scope.** Telling "locked since the restart" or "storage full" from "damaged" (task 9); any screen or button (ws5); nights and scores (3).
 **Main risk.** A way to erase that can hit a healthy store.
 
+**Plan (implementer, 2026-12-23)**
+- **Files:** new `Folder.swift` (marks, syncing, which openings are alive, erasing); changes in `StoreFile.swift` and `NightcueStores.swift`; `StoreTests.swift` and a new `EraseTests.swift`.
+- **Which openings are alive:** a list for the process holds a weak reference to every open `ModelContainer`, so it counts what is really open and not what we remember to sign off. The
+  folder is known by its number in the file system, not by its path: another spelling or a link must not get around the check.
+- **Erasing and the first part of opening take turns** (one lock): otherwise an opening could begin between the check and the removal.
+- **`erase`** waits up to half a second for openings that are just being let go, then throws `stillOpen` and has changed nothing. Then: write and sync the mark `erase-due`; remove the files; sync the
+  folder; remove the mark.
+- **It removes only files whose names the store makes** (`nightcue.store…`, `.nightcue_SUPPORT`, the marks), not everything in the folder. A wrong folder then loses nothing else. Rejected:
+  emptying the folder.
+- **Opening** finishes an erasing that is due before it opens anything, and throws if it can't, also if only the mark can't be removed: a store that is used while the mark is there would be
+  erased at the next launch.
+- **`wasCleanUpDueAtOpening`** is read first of all. An erasing that was due doesn't count for it: the criterion speaks of the clean-up.
+- **Models:** `StoreFile.models`, used by the container and the test. The test also runs on a small model with an enum with a text value, which it must refuse. The throwaway change is done as well.
+- **Own tests:** the two of criterion 6; an erasing that can't be finished makes the opening throw and is finished later; an erasing whose mark can't be written changes nothing; the same folder under
+  another path; other files in the folder stay; openings and erasings at the same time.
+- **What could go wrong:** a container that something still holds after a failed or a finished opening, so that erasing is refused for no reason. The acceptance tests would show it.
+- No contract change and no file outside my paths needed.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
