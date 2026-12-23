@@ -827,6 +827,9 @@ settling call ends it, and so does a silent one in an app. "Started" doesn't cou
 
 ## Open with ws0
 
+- **Rule for tasks 4 and 5, from ws0's audit of pull request 11 (2026-12-23):** to end a study sound, always call `stop()`, also when `isPlaying` is false. After a switch of headphones the loop
+  can be silent and come back within 2 s, and only `stop()` ends that wait. Never "if it is playing, stop it": not at the 2-hour limit, a lock, the end of a session, Start Night or the hearing check.
+  Acceptance tests of task 5, one for each of those ends that ws1 makes itself, with ws0's fake: `switchHeadphones()`, then the end, then `resumeInOtherHeadphones()`. Nothing may play.
 - **Session rules for task 4, from ws0's manager (2026-12-23).** They replace what the brief in pull request 6 says; the text follows in ws0's next
   pull request. Check the brief in main against this before writing task 4.
   1. Two calls. One settles the running session, and ws0 calls it only at Start Night. The other only reads and changes nothing: it takes `from`
