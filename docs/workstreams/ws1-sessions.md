@@ -16,6 +16,8 @@ Simulator: `NC-ws1`
    with `.playback` + `.mixWithOthers` while GoodNotes stays in front and Spotify keeps playing.
    Record: does it start with the phone unlocked, how fast, any prompts, and does Spotify keep
    playing. Result decides the day flow; report it before task 2.
+   Signing: the spike's project includes the ignored `Config/Local.xcconfig`, as `Config/Base.xcconfig` does. A new worktree doesn't
+   have that file: ask Ryan to copy it. Push the project only once the privacy check is in main (CLAUDE.md rule 10).
 2. **SwiftData store in the App Group container** implementing SubjectStore, StudySessionStore,
    NightLogStore, SelfCheckStore. `deleteAll()` on each store removes everything that store
    holds. Saving a self-check score for the same subject and date (start of the local day)
@@ -59,7 +61,7 @@ Simulator: `NC-ws1`
 - On Ryan's iPhone: the store's folder is still marked as left out of backups after a relaunch and after files were made again.
 - On Ryan's iPhone, every file of the real store in the App Group folder, side files too, has the class
   `completeUntilFirstUserAuthentication`, and a save works while the phone is locked. The simulator can't show this: see the
-  probe in `Tests/AppAcceptanceTests/`. Opening the store before the first unlock fails without a crash or lost data.
+  probe in `Tests/AppAcceptanceTests/` (in main with pull request 4). Opening the store before the first unlock fails without a crash or lost data.
 - A test of your own: a widget entry made for an unusual subject name doesn't contain that name while the setting is off.
 - Conformance suites for the four stores pass against the SwiftData implementation.
 - Every session rule above has a test with FakeClock, including the edge at exactly 2 and 5 minutes.

@@ -32,6 +32,8 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
      the first cue, after the last one, or when it repeats. Never return a `.play` beside any stop.
    - Stops for good at the cue cap or window end. Cue time is counted as cues × `cueInterval`, so
      the default cap is 180 cues. Control cues on an adaptation night count too.
+   - Between `.interruptionBegan` and `.interruptionEnded` there is no `.play`. After it, wait as after stirring: 5 minutes without
+     stirring.
    - A night without subjects plays nothing, also not the control sound, unless it is an adaptation night.
    - Two subjects may share a signature if there are more than 8. Never cue a signature that tonight's uncued control also has.
    - "Today" is what the planner is given: ws0's coordinator passes the sessions of the study day, which runs from 04:00 to 04:00.

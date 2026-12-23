@@ -17,7 +17,9 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    and run all night: pink noise playing, mic tap producing 100 ms RMS levels to a file, a barely
    audible test tone (set with a hearing check that evening) every 10 s for 10 minutes at 1 a.m. Record: did it survive until morning, battery used
    while charging, any interruption, does the mic level show the tone (so `cuePlaying` gating is
-   needed). Report before task 2.
+   needed). Report before task 2. Part of the night runs in Low Power Mode.
+   Signing: the spike's project includes the ignored `Config/Local.xcconfig`, as `Config/Base.xcconfig` does. A new worktree doesn't
+   have that file: ask Ryan to copy it. Push the project only once the privacy check is in main (CLAUDE.md rule 10).
 2. **Signature sounds:** 8 original, distinct, soft loops (2–4 s) plus one control sound, generated
    in code or bundled; no copyrighted audio. Each gets a SignatureID. Publish the list of
    subject IDs and the control ID: the app shell passes them to ws4's planner and ws5's screens.
@@ -42,15 +44,18 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    ceiling.
 
 ## Safety rules from the first audit (2026-12-23)
-- **Recorded nights:** the spike writes its levels only to `Spikes/S2-night-audio/recordings/`, which git ignores.
+- **Recorded nights:** on the phone, the file of levels lies in a folder with `isExcludedFromBackup` set. In the morning, copy it by
+  cable to `Spikes/S2-night-audio/recordings/` on the Mac, which git ignores, and delete it from the phone. Never by AirDrop or iCloud.
 - **Microphone:** `beginNight` throws, and starts nothing, unless `recordPermission` is granted. Without permission iOS delivers
   silence, not an error.
+- **Unplugged while studying:** when earbuds are unplugged or drop, the study loop stops. It never goes on from the phone's speaker.
 - **Study sound:** `StudySoundPlayer.start` throws and plays nothing while a hearing check or a night is running, and starting a check
   or a night stops the study loop.
 - **One cue ends by itself:** each `play` sounds the signature once, for at most 5 s. It never loops; only the study sound does.
+  The engine suite now asks for sounds of 60 s or loops: ws0 changes that (task 19) before your engine task.
 - **After an interruption:** the microphone starts again and levels arrive. The noise stays off (invariant 8). If the restart fails, try
   again; no levels arrive meanwhile, so Sensing reports a lost signal. iOS may never report the end: also try when other signs show
-  that the audio is free. Handle `AVAudioEngineConfigurationChange` too.
+  that the audio is free. Report `.interruptionEnded` only once the audio session is active and the microphone runs again. Handle `AVAudioEngineConfigurationChange` too.
 - **Pink noise** is never louder than -30 dBFS, whatever `beginNight` is given.
 - **The volume buttons** change every sound after the ceiling. Spike S2 also measures this, before the engine is built: does
   `outputVolume` report a change on a locked phone, on the speaker and on earbuds, by event and by asking each second? Reports say it
