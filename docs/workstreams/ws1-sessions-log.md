@@ -13,7 +13,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | accepted at 37c05fc |
 | 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee and audited |
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
-| 3b | Store: old change history goes at opening; what is logged when two saves collide | handed out 2026-12-23 |
+| 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318; audit running |
 | 2b | Store, part 2: StudySessionStore | spec written, not handed out; waits for CCR-12 in main |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -617,7 +617,7 @@ Split off from task 2b, because it doesn't need CCR-12. From the audit of task 3
 3. `StoreError.notFound` and `.endBeforeStart` reach the caller as they are, not as a `NightcueStoresError`. An end that isn't a number is refused as `endBeforeStart`, and changes nothing.
 4. The new model is in the one list, without text fields: app and mode only inside the block of data. `deleteAll()` leaves nothing of the sessions in any file, their subject ids included, and keeps the
    other three kinds. `erase` removes them too. A store made with today's three models opens and takes sessions. A record in today's format is read from fixed bytes (D11).
-5. The new model follows the result of task 3b for dates and ids in fields of their own.
+5. The new model follows D10 for dates and ids in fields of their own. The two points for task 2b in the acceptance of task 3b are done.
 
 **Tests.** `SessionStoreAcceptanceTests`, written when CCR-12 is in main: before that they don't compile and would stop every other acceptance test.
 **May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
@@ -706,7 +706,9 @@ Split off from task 2b, because it doesn't need CCR-12. From the audit of task 3
   - Rejected: trusting the documentation of `erase()`, which has no text on this.
 
 - **D10. No stored field is text; every record is an id plus one block of data** (found by the implementer in task 2). Core Data writes the text of a row to the system log when it takes a failed
-  save for a collision. Dates or numbers that a query needs may be fields of their own; whether they are logged too is checked in 2b. Rejected: text fields, and trusting that such failures don't happen.
+  save for a collision. Dates or numbers that a query needs may be fields of their own; task 3b found that a collision logs none of them. If SQLite refuses to insert a row,
+  the date and the subject id are logged in plain text on the phone. **Accepted by the manager (2026-12-23):** a random id means nothing without the store, the date says only that there was a night or a self-check, and no name,
+  score or sleep data is logged. Rejected: both only inside the block of data, as every query would then read every row; to be looked at again if the check with full storage in task 9 shows these lines. Rejected: text fields, and trusting that such failures don't happen.
 - **D11. A record that can't be decoded makes the read throw.** Rejected: leaving it out in silence, since the plan would then miss a subject without anyone knowing. To keep it
   from happening after an update, task 3 adds a test that reads records in today's format from fixed bytes.
 
@@ -849,6 +851,14 @@ Night edge cases: 6 and 10 are handled for subjects as far as a simulator can sh
   (b) "Turn on Is Opened" becomes "Make sure Is Opened has a checkmark", as it has one from the start. (c) A test compares each intent's title with its constant here. (d) The sentence that the
   AirPods steps are only for AirPods that switch by themselves becomes part of the data. (e) Say what to do with an unfinished automation in the list.
 - Most likely way it is still wrong: choosing the app inside the action, which nobody has seen yet. Tasks 6 and 9 check it.
+
+### Task 3b: ACCEPTED at ae94318, round 1 (2026-12-23)
+- Verifier: 75 of 75 tests, the Sessions tests 3 more times without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings, no made-up name in the output. Reviewer: PASS, no findings.
+- **For task 9, before the pull request to main:** with really full storage, the first save of a night and of a score, on the iPhone. One kind of refused insert ends the app, another is thrown as it should
+  be; which one a full phone gives isn't known. If the app ends, that stops the night's sound: ws1 then needs another way to save, and tells ws0.
+- **For task 2b:** (a) a night saved many times is the same after an opening that trims (missing test, from the reviewer). (b) In the tests' output SQLite warns that store files are removed while in use, in four test
+  folders. It fits tests that remove their folder at the end. Not ruled out: an `erase` right after the last opening was let go, while SQLite is still closing. Find out which, and make `erase` wait if it is that.
+- Most likely way it is still wrong: the time an opening takes on an iPhone with a long history. Task 9 measures it.
 
 ## Needs Ryan
 
