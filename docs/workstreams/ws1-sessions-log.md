@@ -79,6 +79,20 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
 **Out of scope.** The store, session rules, real signature sounds, widgets, anything in `Packages/`.
 **Main risk.** A pass that comes from our setup and not from iOS: Xcode attached, or the app still in front or running from before.
 
+**Plan (implementer, 2026-12-23).**
+- *Layout.* `S1IntentAudio.xcodeproj`, `App/` (the two app intents, the screen, the app delegate) and a local package `S1Kit/` with everything
+  shared: event log, loop player, observers, table rows and `S1StartFromPackageIntent`. Both start intents call the same function.
+- *Sound.* `AVAudioPlayer` on a WAV made in memory: a 660 Hz pulse, peak about -30.5 dBFS. Not `AVAudioEngine`, which stops itself when the
+  hardware format changes: that would look like a failure of iOS. "Sound started" is written only once the player's position moves, and the
+  beat calls the loop running only if the position moved since the beat before.
+- *Observers.* Installed in `didFinishLaunching`, and again (without effect) by each intent, in case an intent comes first.
+- *Log.* One line of JSON per event, appended, in a folder of its own that is left out of backups. If a write fails, the lines wait and are tried again.
+- *Table.* A pure function from events to rows. Beats are shown only when something changed; a gap that ends in a new launch says so.
+- *Failures.* The intents don't throw: a Shortcuts error banner would be mixed up with the prompts of trial 1. The code goes in the list.
+- *What could go wrong.* The app state at launch may read "background" in front too, so I check that on the simulator. The package's intent may be missing
+  from the metadata. A quiet loop may not be heard over Spotify at this peak; trial 3 asks that.
+- *Tests.* In `S1Kit/Tests`, on NC-ws1: rows, gaps, log file, WAV peak, start twice, stop. No contract change and no file outside the task's paths.
+
 
 ## Decisions
 
