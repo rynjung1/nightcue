@@ -804,6 +804,19 @@ log and in the contract text, through ws0, and ws1 goes on treating it as unprov
 
 *For the measuring:* the first 17 s after a start are still covered by background time. A pass that began late shows as more than 60 s after the last began.
 
+#### Report for task 7c3, round 2 fixes (implementer, 2026-12-23)
+1. `restartBetweenPasses` renews `returnsBy` and `changedAt` together: before its switch, just before the engine starts, and after. The normal change
+   of way B now also renews both just before its engine starts. Tests: headphones that go at every deactivation, with one halt; a halt so late that
+   the new engine comes after the first 2 s; activations that take over 2 s, with two halts.
+2. It looks whether the run goes on just before it activates. Test, in both ways: a call and a stop there; no activation and no engine follow.
+
+- On the Mac with `swiftc`: 62 of 62 tests passed, three times in a row, without the two with the real session. The whole app was type-checked
+  against the simulator SDK, without warnings.
+- Planted faults: 5 for these changes, all caught, among them `returnsBy` as it was at b3c6b17. One got through at first; the test with the late
+  halt shows it now. A sixth got through because it changes nothing: `returnsBy` is renewed again right after the engine start.
+- Lint, privacy and import checks: clean.
+- **Not run on this commit: anything with xcodebuild or on the simulator** (ws1 has the build turn), nor anything on the iPhone.
+
 #### Report for task 7c2 (implementer, 2026-12-23)
 1. *A halt in the silent wait* brings a new activation and a new engine, up to 5 times within the 15 s, also in the mode "with silence". The sound
    for the old rate is dropped at the halt, so nothing can be let through until the new one is ready. A call in the middle of it ends the run.

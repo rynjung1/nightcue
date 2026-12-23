@@ -508,6 +508,7 @@ final class Probe: Sendable {
                 state.withLock { if $0.run?.id == run.id { $0.run?.hasEngine = false } }
                 hardware.halt()
                 try switchSession(run, ducks: ducks)
+                noteOwnChange(run)
                 do { try timed("engine") { try startEngine(run.id, run.voice) } } catch {
                     // If it has halted meanwhile, a new one is due already.
                     let isPresent = state.withLock { $0.run?.engine == run.engine }
@@ -524,7 +525,7 @@ final class Probe: Sendable {
         return isGoingOn(run.id)
     }
 
-    /// Called before and after, because a change may take a while.
+    /// Called before and after a change and before each engine start, because all of them may take a while.
     private func noteOwnChange(_ run: Run) {
         let time = now()
         state.withLock {
@@ -561,19 +562,20 @@ final class Probe: Sendable {
             $0.run?.hasEngine = false
         }
         hardware.halt()
-        let time = now()
-        state.withLock { if $0.run?.id == run.id { $0.run?.changedAt = time } }
+        noteOwnChange(run)
         do {
+            // A call or a stop may have come meanwhile.
+            guard isGoingOn(run.id) else { throw Ended() }
             let rate = try activateAgain()
             guard isGoingOn(run.id) else { throw Ended() }
             state.withLock { if $0.run?.id == run.id { $0.run?.rate = rate } }
             if case .lowered = run.phase { try switchSession(run, ducks: true) }
+            noteOwnChange(run)
             do { try timed("engine") { try startEngine(run.id, run.voice) } } catch {
                 handleHalt(run.id, "engine \(run.engine) failed", engine: run.engine)
                 return
             }
-            let time = now()
-            state.withLock { if $0.run?.id == run.id { $0.run?.changedAt = time } }
+            noteOwnChange(run)
             DispatchQueue.global(qos: .userInitiated).async { [self] in
                 try? prepare(run.id, engine: run.engine, rate: rate, level: run.level)
             }

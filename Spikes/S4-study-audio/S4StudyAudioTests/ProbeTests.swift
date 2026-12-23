@@ -26,6 +26,7 @@ private final class BenchHardware: AudioHardware, MusicSession {
         var rate = 48_000.0
         var duringActivation: (@Sendable () -> Void)?
         var afterPlay: (@Sendable () -> Void)?
+        var duringHalt: (@Sendable () -> Void)?
         var refuses = false
         /// So many activations, and then so many engines, fail.
         var failedActivations = 0
@@ -73,6 +74,7 @@ private final class BenchHardware: AudioHardware, MusicSession {
         if fails { throw NSError(domain: "bench", code: 43) }
     }
     func halt() {
+        state.withLock { $0.duringHalt }?()
         state.withLock {
             if $0.render != nil { $0.log.append("halt") }
             $0.render = nil
@@ -1145,6 +1147,116 @@ struct ProbeTests {
         probe.tick()
         #expect(hardware.isMusicLow && rates.heard(hardware.render) == 24_000)
         #expect(!rows.all.contains { $0.contains("END") })
+    }
+
+    /// Every switch takes them away for a moment, also the one for the new engine.
+    @Test func headphonesThatGoAgainForTheNewEngine() async throws {
+        hardware.move(to: [BenchHardware.earbuds])
+        try await start(.lowerB)
+        await waitForSteadyHeadphones()
+        hardware.state.withLock {
+            $0.duringChange = { [hardware] what in
+                if what == "deactivate" { hardware.move(to: [BenchHardware.speaker]) }
+            }
+        }
+        probe.tick()
+        clock.advance(by: 1)
+        probe.tick()
+        hardware.move(to: [BenchHardware.earbuds])
+        hardware.state.withLock { $0.rate = 24_000 }
+        hardware.send(.engineHalted)
+        await waitForNewEngine()
+        #expect(hardware.outputs() == [BenchHardware.speaker], "gone once more")
+        // Over 2 s after the first change, but not after the second.
+        clock.advance(by: 1)
+        probe.tick()
+        #expect(peak(hardware.render) == 0)
+        hardware.move(to: [BenchHardware.earbuds])
+        try await waitUntil { probe.isSoundReady }
+        clock.advance(by: 0.51)
+        probe.tick()
+        #expect(hardware.isMusicLow && rates.heard(hardware.render) == 24_000)
+        #expect(!rows.all.contains { $0.contains("END") })
+    }
+
+    /// The halt comes within the 2 s, the new engine after them, and its activation takes the headphones away.
+    @Test func headphonesThatGoForALateNewEngine() async throws {
+        try await startPass(.lowerB)
+        try await endPass()
+        clock.advance(by: 1.9)
+        hardware.send(.engineHalted)
+        hardware.state.withLock {
+            $0.duringActivation = { [hardware] in hardware.move(to: [BenchHardware.speaker]) }
+        }
+        await waitForNewEngine()
+        clock.advance(by: 1)
+        probe.tick()
+        #expect(peak(hardware.render) == 0)
+        hardware.move(to: [BenchHardware.earbuds])
+        try await waitUntil { probe.isSoundReady }
+        clock.advance(by: 60)
+        await beginPass()
+        #expect(hardware.isMusicLow && peak(hardware.render) > 0)
+        #expect(!rows.all.contains { $0.contains("END") })
+    }
+
+    /// Each activation takes over 2 s, and the first two engines halt while they start.
+    @Test func aSlowChangeCountsToo() async throws {
+        hardware.move(to: [BenchHardware.earbuds])
+        try await start(.lowerB)
+        await waitForSteadyHeadphones()
+        let halts = Mutex(2)
+        hardware.state.withLock {
+            $0.duringChange = { [clock] what in
+                if what == "activate" { clock.advance(by: 2.1) }
+            }
+            $0.afterPlay = { [hardware] in
+                let isDue = halts.withLock { left in
+                    defer { left -= 1 }
+                    return left > 0
+                }
+                if isDue { hardware.send(.engineHalted) }
+            }
+        }
+        probe.tick()
+        await waitForNewEngine()
+        await waitForNewEngine()
+        try await waitUntil { probe.isSoundReady }
+        clock.advance(by: 0.51)
+        probe.tick()
+        #expect(hardware.isMusicLow && peak(hardware.render) > 0)
+        #expect(!rows.all.contains { $0.contains("END") })
+    }
+
+    /// Just before the session is activated for a new engine.
+    @Test(arguments: ways, [false, true])
+    func anEndJustBeforeTheNewEngine(way: Mode, isCall: Bool) async throws {
+        hardware.move(to: [BenchHardware.earbuds])
+        try await start(way)
+        await waitForSteadyHeadphones()
+        probe.tick()
+        hardware.send(.engineHalted)
+        let calls = hardware.state.withLock { $0.calls }
+        _ = hardware.newLog()
+        let stopping = Mutex<Task<Void, Never>?>(nil)
+        hardware.state.withLock {
+            $0.duringHalt = { [hardware, probe, rows] in
+                hardware.state.withLock { $0.duringHalt = nil }
+                if isCall { return hardware.send(.interruptionBegan) }
+                stopping.withLock { $0 = Task { await probe.stop() } }
+                for _ in 0..<3_000 where !rows.all.contains(where: { $0.contains("END") }) {
+                    Thread.sleep(forTimeInterval: 0.01)
+                }
+            }
+        }
+        clock.advance(by: 0.31)
+        await probe.tickOnQueue()
+        await stopping.withLock { $0 }?.value
+        await settle()
+        #expect(hardware.state.withLock { $0.calls } == calls, "no activation and no engine")
+        #expect(!hardware.newLog().contains("activate"))
+        #expect(rows.all.filter { $0.contains("END") }.count == 1)
+        #expect(hardware.isOff && !hardware.isMusicLow)
     }
 
     /// Each new engine halts too.
