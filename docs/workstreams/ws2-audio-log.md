@@ -7,7 +7,8 @@ iPhone is used only overnight (D1).
 
 | # | Task | Status |
 | --- | --- | --- |
-| 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, the noise stops on an output change or interruption | review round 1: changes requested |
+| 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, the noise stops on an output change or interruption | review passed; accepted together with 1b |
+| 1b | S2 app: fixes from the audit of task 1 | handed out 2026-12-23 |
 | 2 | S2 app, part 2: hearing check, 1 a.m. test tone, volume watch, and the limits shown to Ryan in the evening, before the first night | to do |
 | 3 | Short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | to do |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
@@ -142,6 +143,33 @@ with only the suite it targets: caught each time. Privacy, imports and lint: cle
 - How long `engine.stop()` takes: not measured. The 50 ms is measured on rendered audio only.
 - `beginBackgroundTask` itself: the test shows that the app asks, not that iOS grants the time.
 
+### Task 1b: S2 app, fixes from the audit
+
+**Goal.** The six findings below are fixed before the app ever plays on the iPhone. Simulator only.
+
+**Acceptance criteria**
+1. *Limit on every output.* Criterion 4 of task 1 holds for outputs with 1 and with 2 channels, at 44.1 and 48 kHz, at the highest setting:
+   every 1 s window at most -30 dBFS RMS, no sample above -12 dBFS, in every output channel. With more channels the night doesn't
+   start, unless the same is shown for them.
+2. *A stop doesn't wait for the main thread.* An interruption beginning, a media reset, a configuration change of an engine in use, and a
+   route change to other outputs silence the noise from the notification itself, even while the main thread is blocked. The
+   controller then shows and logs the same stop. A route notification with the same outputs still changes nothing.
+3. *The end keeps the data.* When a night ends, the app asks for background time and gives it back once the file is closed. While the last
+   lines are unwritten the screen says so. A report about an old file never changes what the screen says about a new night.
+4. *File names.* Night files end in `.csv`, which `check-privacy.sh` refuses to commit. A night never writes into a file that existed
+   before it started, also with two starts in the same second.
+5. *File protection.* A test shows that night files have `completeUntilFirstUserAuthentication`. If the simulator doesn't report the
+   attribute, say so; it then goes to task 3.
+6. Everything in task 1 still holds; privacy check and lint clean.
+
+**Acceptance tests** (D2; each must fail if its rule is broken): `noiseLimitHoldsOnOneChannel`, `stopDoesNotWaitForTheMainThread`,
+`sameOutputNotificationChangesNothing` (kept), `endStaysAwakeUntilTheFileIsClosed`, `anOldFileDoesNotChangeTheWarning`,
+`nightsInTheSameSecondKeepTheirFiles`, `nightFilesAreRefusedByThePrivacyCheck` (the name's ending), `filesHaveTheDefaultProtection`.
+
+**Out of scope.** Hearing check, test tone, volume watch. Any iPhone run.
+
+**Main risk.** The noise is silenced from the notification, but the controller still believes it plays, or the other way round.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
@@ -179,6 +207,29 @@ answered call and Siri, and whether the microphone comes back; whether noise lea
 locked; seeing other apps' audio; permission never asked, denied and revoked. The simulator can't show any of these.
 
 ## Reviews
+
+### Task 1, round 2 at 1f0b143: review passed, open until 1b (2026-12-23)
+**Evidence so far.** Reviewer, fresh: PASS, both items of round 1 met, no material findings. The manager read the diff of the fixes: the app
+now asks for background time at every interruption and every attempt, and the real stop path is tested with posted notifications. All changed
+files are in owned paths. **Missing:** the verifier's run. The audit's fixes change the code, so one run after task 1b covers both tasks.
+
+**Logged for the iPhone (task 3, manager):** the real end of the background time, a refused activation of the session during or after a call,
+and a configuration change of the real recording engine. The simulator tests cover none of these.
+
+**Audit at 1f0b143:** 0 critical, 1 high, 3 medium, 3 low. No path found by which data leaves the phone or stopped noise comes back.
+
+| # | Severity | Finding | What was done |
+| --- | --- | --- | --- |
+| 1 | high | The -30 dBFS limit was only shown for two output channels; folding two equal channels into one could add up to 6 dB | Task 1b. Checked: the tests render only two channels |
+| 2 | medium | Night files end in `.txt`, which the privacy check lets through | Task 1b. Checked: `.csv` is refused |
+| 3 | medium | A failed last write is lost if iOS suspends the app after the end | Task 1b. Checked in `end(cause:)` |
+| 4 | medium | A blocked main thread delays every stop | Task 1b; the same rule for tasks 9 and 10 (manager) |
+| 5 | low | Two nights started in the same second share a file, and the second erases the first | Task 1b. Checked in `open()` |
+| 6 | low | No test for the file protection | Task 1b |
+| 7 | low | `mach_absolute_time()` may need a declared reason in the app's privacy manifest | Researcher, before task 9 (manager). S2 is never published |
+
+**Also for the iPhone (task 3, manager):** does the retry every 5 s disturb a call or the alarm's volume or output, and what happens
+when a night is started during a call.
 
 ### Task 1, round 1 at b60eb15: changes requested (2026-12-23)
 **Evidence.** Verifier: 23 of 23 tests passed, no Swift compiler warnings; privacy, imports and lint clean. All changed files are in owned
