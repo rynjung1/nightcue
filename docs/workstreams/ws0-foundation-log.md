@@ -2191,6 +2191,8 @@ fakes. At most two pairs at once for now: this Mac has about 25 GB free, and wor
 - **Open, not urgent (2026-12-23):** public commits carry Ryan's email address. GitHub's no-reply address can replace it from now on.
 - **Told (2026-12-23):** if Ryan turns on subject names, iOS can also show them on their Mac or Apple Watch. Off by default.
 - **Approved (2026-12-23): CCR-11 and CCR-12**, below. ws0 builds them as task 22, right after pull request 8.
+- **Asked by ws2 (2026-12-23): CCR-13**, the study loop may go on when the output moves to other headphones (text in ws2's log). ws0 asked for two
+  additions: what ends its 2 seconds of waiting (`stop()`, a new `start`, a hearing check, a night), and never louder than before, with a fade.
 - **For a public version, later (Ryan):** perhaps a way to mark a Bluetooth device as a speaker, as iOS can't always tell one from headphones.
 - **Coming:** CCR-10, the volume buttons, after spike S2.
 
