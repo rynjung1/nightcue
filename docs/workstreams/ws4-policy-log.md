@@ -13,7 +13,7 @@ Ryan gave the go on 2026-12-23.
 | 4 | NightPlanner: adaptation nights, shared signatures, history with a wrong date | accepted at 3744545 |
 | 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | accepted at 48e9cc3 |
 | 6 | `Tools/replay`: a thin command-line runner around task 5 | accepted at 2ce665c |
-| 7 | Milestone: edge-case table, final audit, pull request to main | in progress |
+| 7 | Milestone: edge-case table, final audit, pull request to main | merged as 5a759cf, pull request 7 |
 | 8 | CueController: repeated estimates count once; stirring at an unclear time still lowers the ceiling | accepted at bea3861 |
 | - | NightTuner | parked: optional, and Ryan has no sleep tracker |
 
@@ -630,6 +630,9 @@ The commit after f4048e9 only logs this, so it needs no new audit. After the mer
 | 4 | low | No CI for `Tools/replay` | Owner ws0, in the open table; before the tool is used on a real night |
 
 The commit after c5ad1ee only logs this.
+
+**Merged** as 5a759cf (2026-12-23), after CI passed at 05222fb. ws0 runs the audit of main and sends what concerns this module. Not started and
+not needed for the merge: NightTuner.
 
 ## Needs Ryan
 
