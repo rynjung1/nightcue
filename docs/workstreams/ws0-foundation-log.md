@@ -2021,6 +2021,31 @@ In set time each rig has its own clock, or the cases would move each other's tim
 What could go wrong: a fault that is missed because the count runs behind the clock (set time shows it), a disagreement that is only the moment
 between two calls (a second look, 0.1 s later), and four rigs at once sharing one real audio session (I'll say so in the suite's comment).
 
+**Report (implementer), code at f4fa574**
+
+Files: CONTRACTS.md, `Protocols.swift` (only the comment on `StudySoundPlayer`); `FakeAudio.swift`, `AudioConformance.swift`,
+`PlanConformance.swift`; `ConformanceSuiteTests.swift`, `InitializerTests.swift`; this log.
+
+| Check | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors` | exit 0, 216/216, twice |
+| Player suite tests with two real 10 s stalls of the test process, four runs | 6/6 each time, all 8 stalls confirmed |
+| The suite's run for a correct player, two at once in the full run | 6.5 s |
+| lint, `check-imports.sh`, `check-privacy.sh` | exit 0 each |
+| `test_task2_contracts.py` | 4/4 |
+
+In set time: a loop that is back after 0.1 or 2 s, between the two calls, or two rounds after a stall passes; one that is back after 3 or 4 s, or
+twice, is caught. As a trial I counted by the clock instead of by rounds: the stall case then failed, so that test does its work.
+
+Not run: Features and the app (no build turn, left to CI), thread sanitizer, anything on an iPhone or with real audio.
+
+Known gaps
+- The four cases run at the same time, so four rigs exist at once. If ws2's rigs share one real audio session, one can disturb another. The
+  comment on `run` says they must not. If ws2 can't do that, the cases have to run one after the other, which takes over 10 s.
+- A disagreement between `isPlaying` and the loops that lasts under 0.1 s is not reported, and nothing is watched after 4.5 s.
+- On a slow machine the count runs behind the clock, so a loop that comes back a little late can be missed there. Set time has no such gap.
+- A call or a services reset during the wait: the suite can't cause one. ws2's own tests, with the ones the task names.
+
 ### Audit of the brief corrections at c72397a (2026-12-23)
 0 critical, 0 high, 1 medium, 8 low, all repaired in the texts: what the record of two sleeps in one study day holds (medium); button titles of
 notifications; rule 11 and a test for CarPlay; `.userEnded` with a silent microphone; two stop reasons in one estimate; no false reason for
