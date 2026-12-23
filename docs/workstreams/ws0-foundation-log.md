@@ -1161,6 +1161,42 @@ no change to the project file. What could go wrong: a string or regex literal th
 code after it; a team ID printed through a file name or an error message; the git mode, which the acceptance tests use only
 on this repo, so I run every fault in a scratch git repo too.
 
+**Report (implementer), code at 647a4f8**
+
+Files: `scripts/check-privacy.sh`, `App/PrivacyInfo.xcprivacy`, `WidgetExtension/PrivacyInfo.xcprivacy`,
+`.github/workflows/ci.yml` (two steps in the Shared job). The project file needed no change.
+
+| Command | Result on this Mac |
+| --- | --- |
+| `scripts/check-privacy.sh` | exit 0, 26 Swift files outside tests, 0.5 s |
+| `test_task17_privacy.py` | 12/12 |
+| `test_task6_project.py` | 9/9, both manifests in the Debug and Release bundles |
+| `test_task7_ci.py`, `test_task1_packages.py`, `test_task2_contracts.py` | 9/9, 15/15, 4/4 |
+| Shared tests, warnings as errors | 92/92 |
+| App tests on NC-ws0 | exit 0, 3 tests, of which the file protection test was skipped (D43) |
+| Features tests on NC-ws0 | exit 0, 8 test runs of 1 test; only the known App Intents warnings |
+| Strict lint, `check-imports.sh` | exit 0, exit 0 |
+
+One-off trial, not in the repo: the acceptance checks again inside a scratch git checkout, and 25 more leaks hidden behind
+strings, nested comments and regex literals, each reported on the right line. All passed.
+
+**Beyond the listed cases.** Also refused: `SafariServices`, `LinkPresentation`, `FoundationNetworking`, sockets, `ws(s)://`, the
+bare string "https", `AVCapture...`, `AVAssetExportSession`, `NSPersistentCloudKitContainer`, and iCloud keys in plists and the
+project file. A team ID of letters only counts at the start of a Swift string, after a team setting, or before `.com.`.
+
+**Known gaps**
+- Not seen: an address put together from pieces, protection passed as a bare `.complete`, code that isn't Swift, packages added
+  in the project file, a letters-only team ID elsewhere, and git history.
+- `ModelConfiguration` without `cloudKitDatabase:` is not reported. As far as I know its default is automatic, which I did not
+  check. The iCloud entitlements are refused either way.
+- False alarms are possible, on purpose: a forbidden name in a string, or a Swift string that is one word of ten capitals.
+- Tests inside `Spikes/` or `Tools/` count as code. Only `Tests/` and `Packages/*/Tests/` are exempt.
+- One comment or string of more than about 65,000 pieces gives exit 2, not a pass.
+- The pattern that skips comments is now in two scripts; `check-imports.sh` was outside this task.
+
+**Not verified.** CI: no run exists for this commit, since CI runs only on pull requests and main, and none is open. File
+protection on an iPhone. Thread sanitizer not run: no Swift code changed.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
