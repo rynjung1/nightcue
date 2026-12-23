@@ -44,6 +44,11 @@ Tools/replay/                 replay CLI for logged nights          (owner: ws4)
 8. Never commit secrets, audio recordings, or health data. Test fixtures are synthetic.
 9. Claims about Apple API behaviour need a source or a device test (use the researcher
    subagent). Don't settle them from memory.
+10. Nothing leaves the phone. In Swift outside tests: no networking or http(s) URLs, no iCloud or CloudKit,
+    no recording audio to files, no Team ID. CI runs `scripts/check-privacy.sh`. Stores keep the default file
+    protection, so they can be written while the phone is locked.
+11. Widgets, Live Activities, controls and notification text show no subject names by default: they can be
+    seen on the lock screen.
 
 ## Verify (WS0 makes these exact; run in this order)
 ```
@@ -57,6 +62,16 @@ open the app ("Busy", "Application failed preflight checks").
 
 Each workstream uses its own simulator (named in its brief) so parallel test runs
 don't collide.
+
+## Audit gate
+The manager runs the `auditor` subagent, fresh each time, giving it only the commit or range and the brief paths:
+- after each accepted task that touches data, audio, permissions, storage or the night flow;
+- before every PR to main is merged, on its final commit;
+- after every workstream merge, on main as merged.
+
+Not for small tooling fixes. Every finding is fixed or logged, with a reason and an owner, before the next task
+or the merge. Critical and high findings are fixed, not only logged. The night edge cases it covers are listed in
+`.claude/agents/auditor.md`: use that list when writing criteria and tests.
 
 ## Commits and branches
 - Commit message: `<ws-id>: <what changed>`.

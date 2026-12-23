@@ -39,6 +39,8 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
    landed in Health-deep sleep.
 
 ## Acceptance criteria (property tests over thousands of generated estimate streams)
+- Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying
+  who handles it.
 - No `.play` level above the current ceiling, ever.
 - No `.play` before onset, outside the window, or closer than the interval to the previous cue.
 - Cues × `cueInterval` ≤ `maxCueTime`. Same input → same output.

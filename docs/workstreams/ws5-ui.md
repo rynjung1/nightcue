@@ -40,7 +40,12 @@ script enforces it.
 - The list of signature IDs, and ws1's Shortcuts setup content.
 - The pink noise level is chosen here, with a preview: it starts at -50 dBFS and goes up to -30 at most. Ryan can change both.
 
+## Privacy on the lock screen
+Widgets, Live Activities, Control Center controls and notification text show no subject names by default, only
+neutral words such as "Study session running". Showing names is a setting, off until Ryan turns it on.
+
 ## Acceptance criteria
+- A test with an unusual subject name proves that no notification text contains it while the setting is off.
 - Previews for every screen in light and dark mode with fake data.
 - UI test: complete the Start Night flow with fakes; the hearing-check level reaches the injected
   start-night action as the ceiling. The UI never calls `beginNight` itself: ws0's coordinator does.

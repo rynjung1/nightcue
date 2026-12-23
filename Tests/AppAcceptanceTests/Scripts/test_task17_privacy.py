@@ -1,0 +1,256 @@
+"""Acceptance tests for scripts/check-privacy.sh (ws0 task 17). Run from anywhere:
+
+    python3 Tests/AppAcceptanceTests/Scripts/test_task17_privacy.py -v
+
+Each fault is planted alone in a small copy of the folder layout. The privacy manifests are tested on the
+built app, in test_task6_project.py: here only their contents.
+"""
+
+import pathlib
+import plistlib
+import re
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+SCRIPT = ROOT / "scripts/check-privacy.sh"
+AUDIO = "Packages/Features/Sources/NightcueAudio/Engine.swift"
+# In two halves, so that this file doesn't contain anything that looks like a team ID.
+TEAM = "A1B2C" + "3D4E5"
+LETTERS = "QWERT" + "ZUIOP"
+
+CLEAN = {
+    AUDIO: "import AVFAudio\nlet file = try AVAudioFile(forReading: url)\n",
+    "App/App.swift": "// See https://developer.apple.com/documentation\nimport SwiftUI\n",
+    "WidgetExtension/Widgets.swift": "/* https://apple.com /* nested */ URLSession */\nimport WidgetKit\n",
+    "Packages/Shared/Sources/NightcueCore/Core.swift": "import Foundation\nlet limit = 1_000_000\n",
+}
+
+# Every line is a leak of its own.
+FAULTS = {
+    "network": [
+        "import Network",
+        "@preconcurrency import Network",
+        "import class Network.NWConnection",
+        "import `Network`",
+        "import Foundation; import Network",
+        "/* why */ import Network",
+        "import NetworkExtension",
+        "import CFNetwork",
+        "import MultipeerConnectivity",
+        "import WebKit",
+        "let task = URLSession.shared",
+        "let session = Foundation.URLSession(configuration: .ephemeral)",
+        "let request = URLRequest(url: address)",
+        'let text = "\\(URLSession.shared)"',
+        "let picture = AsyncImage(url: address)",
+    ],
+    "web address": [
+        'let address = "https://example.com"',
+        'let address = "http://example.com"',
+        'let address = "HTTPS://example.com"',
+        'let address = #"https://example.com"#',
+        'let address = """\n    https://example.com\n    """',
+        'let trick = "/*"; let address = "https://example.com" // */',
+    ],
+    "recording": [
+        "let recorder = try AVAudioRecorder(url: url, settings: [:])",
+        "let file = try AVAudioFile(forWriting: url, settings: [:])",
+        "let file = try AVAudioFile(\n    forWriting: url, settings: [:])",
+        "let file: AVAudioFile = try .init(forWriting: url, settings: [:])",
+        "ExtAudioFileWrite(file, count, buffers)",
+        "ExtAudioFileCreateWithURL(url, type, format, nil, 0, &file)",
+        "AudioFileCreateWithURL(url, type, format, flags, &file)",
+        "let writer = try AVAssetWriter(url: url, fileType: .m4a)",
+        "import Speech",
+    ],
+    "cloud": [
+        "import CloudKit",
+        "let box = CKContainer.default()",
+        "let config = ModelConfiguration(cloudKitDatabase: .automatic)",
+        'let config = ModelConfiguration(cloudKitDatabase: .private("x"))',
+        "let store = NSUbiquitousKeyValueStore.default",
+    ],
+    "file protection": [
+        "try data.write(to: url, options: .completeFileProtection)",
+        "try data.write(to: url, options: .completeFileProtectionUnlessOpen)",
+        "try data.write(to: url, options: .noFileProtection)",
+        "let kind = FileProtectionType.complete",
+        "let kind = FileProtectionType.completeUnlessOpen",
+        "let kind = FileProtectionType.none",
+        "let options = [NSPersistentStoreFileProtectionKey: NSFileProtectionComplete]",
+    ],
+    "team ID": [
+        f'let team = "{TEAM}"',
+        f"// signed by {TEAM}",
+        f'let group = "{TEAM}.com.rynjung.nightcue"',
+        f'let team = "{LETTERS}"',
+    ],
+}
+
+ALLOWED = [
+    "import NaturalLanguage",
+    "let isNetworkNeeded = false",
+    "let config = ModelConfiguration(cloudKitDatabase: .none)",
+    "try data.write(to: url, options: .completeFileProtectionUntilFirstUserAuthentication)",
+    "let kind = FileProtectionType.completeUntilFirstUserAuthentication",
+    "let file: AVAudioFile",
+    'let link = URL(string: "shortcuts://")',
+    "let count = 1234567890",
+]
+
+
+class Privacy(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name).resolve()
+        for path, text in CLEAN.items():
+            self.write(path, text)
+
+    def write(self, path, text):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+        return target
+
+    def check(self, *args):
+        return subprocess.run(
+            [SCRIPT, *(args or [self.root])], cwd=self.root, capture_output=True, text=True, timeout=60
+        )
+
+    def assertCaught(self, path, line):
+        result = self.check()
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertIn(f"{path}:{line}", output)
+        return output
+
+    def test_this_repo_is_clean(self):
+        result = self.check(ROOT)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_clean_code_passes(self):
+        for code in ALLOWED:
+            with self.subTest(code):
+                self.write(AUDIO, code + "\n")
+                result = self.check()
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_every_fault_is_caught(self):
+        for kind, lines in FAULTS.items():
+            for code in lines:
+                with self.subTest(kind, code=code.replace(TEAM, "<id>")):
+                    self.write(AUDIO, "import Foundation\n" + code + "\n")
+                    result = self.check()
+                    output = result.stdout + result.stderr
+                    self.assertEqual(result.returncode, 1, output)
+                    self.assertIn(f"{AUDIO}:", output)
+
+    def test_every_folder_is_checked(self):
+        folders = [
+            "App", "App/Night", "WidgetExtension", "Packages/Shared/Sources/NightcuePolicy",
+            "Packages/Features/Sources/NightcueUI", "Spikes/S2-night-audio/Sources", "Tools/replay",
+            "Somewhere/New",
+        ]  # fmt: skip
+        for folder in folders:
+            with self.subTest(folder):
+                path = f"{folder}/Leak.swift"
+                target = self.write(path, "import Foundation\n\nimport Network\n")
+                self.assertCaught(path, 3)
+                target.unlink()
+
+    def test_tests_may_name_forbidden_things(self):
+        for folder in ["Packages/Features/Tests/NightcueAudioTests", "Tests/AppAcceptanceTests"]:
+            self.write(f"{folder}/Some.swift", 'import Network\nlet address = "https://example.com"\n')
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_team_id_is_caught_in_any_file(self):
+        for path in [
+            "Nightcue.xcodeproj/project.pbxproj", "docs/log.md", "Config/Base.xcconfig", "ci.yml",
+            "Packages/Features/Tests/NightcueUITests/Some.swift",
+        ]:  # fmt: skip
+            with self.subTest(path):
+                target = self.write(path, f"\nDEVELOPMENT_TEAM = {TEAM};\n")
+                self.assertCaught(path, 2)
+                target.unlink()
+
+    def test_ordinary_words_pass_outside_swift(self):
+        self.write("Nightcue.xcodeproj/project.pbxproj", "ATTRIBUTES = AC0000000000000000000022;\n")
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_the_team_id_is_never_printed(self):
+        # The logs on GitHub are public.
+        self.write(AUDIO, f'let team = "{TEAM}"\n')
+        self.assertNotIn(TEAM, self.assertCaught(AUDIO, 1))
+
+    def test_the_ignored_config_file_is_left_alone(self):
+        self.write("Config/Local.xcconfig", f"DEVELOPMENT_TEAM = {TEAM}\n")
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_entitlements_allow_no_cloud_and_no_stricter_protection(self):
+        for key in [
+            "com.apple.developer.icloud-services", "com.apple.developer.icloud-container-identifiers",
+            "com.apple.developer.ubiquity-kvstore-identifier", "com.apple.developer.default-data-protection",
+        ]:  # fmt: skip
+            with self.subTest(key):
+                path = "App/Nightcue.entitlements"
+                self.write(path, f"<plist><dict>\n<key>{key}</key>\n<string>x</string></dict></plist>\n")
+                self.assertCaught(path, 2)
+
+    def test_reports_when_it_could_not_check(self):
+        with tempfile.TemporaryDirectory() as empty:
+            self.assertEqual(self.check(empty).returncode, 2)
+            self.assertEqual(self.check(pathlib.Path(empty) / "missing").returncode, 2)
+
+
+# Apple's "required reason" APIs: whoever uses one declares it, with a reason that is true.
+# Source: developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
+PREFIX = "NSPrivacyAccessedAPICategory"
+REASONED = {
+    PREFIX + "UserDefaults": r"\bUserDefaults\b|@AppStorage|@SceneStorage",
+    PREFIX + "SystemBootTime": r"\bsystemUptime\b|\bmach_absolute_time\b",
+    PREFIX + "FileTimestamp": r"\b(contentModification|creation)DateKey\b|\.modificationDate\b"
+    r"|\bcontentModificationDate\b|\bf?stat\(",
+    PREFIX + "DiskSpace": r"\bvolume(Available|Total)Capacity|\bsystem(Free)?Size\b|\bstatv?fs\(",
+}
+
+
+class Manifests(unittest.TestCase):
+    def test_they_say_what_the_code_does(self):
+        code = "\n".join(
+            path.read_text()
+            for folder in ["App", "WidgetExtension", "Packages/Shared/Sources", "Packages/Features/Sources"]
+            for path in sorted((ROOT / folder).rglob("*.swift"))
+        )
+        used = {name for name, pattern in REASONED.items() if re.search(pattern, code)}
+        for folder in ["App", "WidgetExtension"]:
+            with self.subTest(folder):
+                with open(ROOT / folder / "PrivacyInfo.xcprivacy", "rb") as file:
+                    manifest = plistlib.load(file)
+                declared = {
+                    entry["NSPrivacyAccessedAPIType"]: entry["NSPrivacyAccessedAPITypeReasons"]
+                    for entry in manifest.pop("NSPrivacyAccessedAPITypes")
+                }
+                self.assertEqual(
+                    manifest,
+                    {
+                        "NSPrivacyTracking": False,
+                        "NSPrivacyTrackingDomains": [],
+                        "NSPrivacyCollectedDataTypes": [],
+                    },
+                )
+                # The app links every module. The extension links some, so it may declare fewer.
+                self.assertLessEqual(set(declared), used)
+                if folder == "App":
+                    self.assertEqual(set(declared), used)
+                for reasons in declared.values():
+                    self.assertTrue(reasons)
+                # The app's own settings, and those in our App Group. The others are for SDKs and managed phones.
+                self.assertLessEqual(set(declared.get(PREFIX + "UserDefaults", [])), {"CA92.1", "1C8F.1"})
+
+
+if __name__ == "__main__":
+    unittest.main()

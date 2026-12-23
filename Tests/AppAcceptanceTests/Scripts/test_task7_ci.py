@@ -65,6 +65,7 @@ class Workflow(unittest.TestCase):
                 self.assertIn(re.sub(r"['\"]", "", command), re.sub(r"['\"]", "", self.flat))
         self.assertIn("scripts/make-simulators.sh", self.flat)
         self.assertIn("scripts/check-imports.sh", self.flat)
+        self.assertIn("scripts/check-privacy.sh", self.flat)
         folder = ROOT / "Tests/AppAcceptanceTests/Scripts"
         for script in sorted(folder.glob("test_*.py")):
             self.assertIn(script.name, self.flat)

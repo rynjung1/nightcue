@@ -39,7 +39,17 @@ Simulator: `NC-ws1`
 6. **Shortcuts setup content:** the exact automations to create for GoodNotes, Google Docs, Quizlet
    (opened → Start, closed → Stop, Run Immediately), as data the onboarding screen can show.
 
+## Privacy
+- Widgets, Live Activities, controls and notification text show no subject names by default, also not in accessibility labels
+  or button titles that can be read while the phone is locked. ws5 has the setting that turns names on, off by default.
+- The store keeps the default file protection: writable while the phone is locked, after the first unlock. No iCloud: pass
+  `cloudKitDatabase: .none`.
+
 ## Acceptance criteria
+- On Ryan's iPhone, every file of the real store in the App Group folder, side files too, has the class
+  `completeUntilFirstUserAuthentication`, and a save works while the phone is locked. The simulator can't show this: see the
+  probe in `Tests/AppAcceptanceTests/`. Opening the store before the first unlock fails without a crash or lost data.
+- A test of your own: a widget entry made for an unusual subject name doesn't contain that name while the setting is off.
 - Conformance suites for the four stores pass against the SwiftData implementation.
 - Every session rule above has a test with FakeClock, including the edge at exactly 2 and 5 minutes.
 - Intents can be invoked in tests with injected fakes and produce the expected store changes and

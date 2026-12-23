@@ -37,6 +37,8 @@ Simulator: `NC-ws3`
 6. **Optional, personal build only:** a watch heart-rate/motion source. Not for the first milestone.
 
 ## Acceptance criteria
+- Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying
+  who handles it.
 - Pure detectors have table-driven tests with synthetic level streams, including a cue overlap,
   a 15 s stall, and a phone unlock mid-night.
 - `signalOK` goes false within one estimate of a 10 s stall.

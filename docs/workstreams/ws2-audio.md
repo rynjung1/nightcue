@@ -42,6 +42,8 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    ceiling.
 
 ## Acceptance criteria
+- Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying
+  who handles it.
 - Pass the NightAudioEngine, StudySoundPlayer, HearingCheck conformance suites.
 - A test of your own for CCR-7's 50 ms limit on fades and ramps, on rendered audio: the suites can't measure it.
 - A test of your own: a hearing check that nobody answers and that ends by itself doesn't count as completed, so

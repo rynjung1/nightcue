@@ -20,11 +20,12 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | accepted at 057ddfa (round 1) |
 | 8a | Hearing check gets a top level and ends by itself (CCR-9) | accepted at 543419e (round 1) |
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | done: merged as 7586da9, tagged `v0-contracts` |
-| 9 | NightCoordinator: start and end a night, with a new hearing check every time | next |
+| 17 | Privacy check in CI, and a privacy manifest in the app and the widget extension | handed out 2026-12-23 |
+| 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
-| 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | proposed |
+| 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer; the extension hosts ws1's widget and control | waits for ws1 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
@@ -1246,6 +1247,26 @@ replaces the run.
   replay. Rejected: leaving it to ws4's replay tool, as a later change needs Ryan.
 - **D40. Open points in the briefs are settled there, not in the contract:** who starts a night, who passes on signature IDs, the
   noise level, the cue time setting and short sessions. Rejected: new protocols in Core.
+- **D41. Audit gate** (Ryan's rule, 2026-12-23): `.claude/agents/auditor.md`, CLAUDE.md and both prompts. My details: before a PR is
+  merged and again on main after a workstream merge; the auditor gets only the commit or range and the brief paths; critical and
+  high findings are fixed, not only logged; the edge-case list lives only in auditor.md, and briefs point to it. Rejected: a
+  copy of the list in every brief, since copies drift apart.
+- **D42. The privacy check goes a little further than Ryan's list:** also web views, speech recognition, other ways to write
+  audio, iCloud entitlements, file protection other than the default, and a team ID in any file, tests and documents too. It
+  never prints the ID, as CI logs are public. Links in comments are allowed: they are sources, not traffic. Reading a
+  bundled sound with `AVAudioFile(forReading:)` is allowed. It can't see raw samples written as plain data: the auditor looks for
+  that. Rejected: only a list of forbidden imports, which misses URLSession.
+- **D43. File protection is proven on the iPhone, not the simulator.** Developers report that the simulator neither enforces nor
+  reports it (researcher; forum reports, no Apple statement). So: the script refuses any other class, a probe in
+  AppAcceptanceTests runs only on an iPhone, and ws1 checks its real store there. Rejected: a simulator test that accepts "no
+  class", which proves nothing. Writable while locked holds only after the first unlock: after a restart at night nothing can
+  be read or written until Ryan unlocks (Apple, "Encrypting Your App's Files").
+- **D44. The manifests declare no tracking and no collected data.** Apple: data processed only on the device is not "collected"
+  (App privacy details). APIs that need a reason are declared when code first uses them, and a test compares the two. The
+  extension gets its own. Rejected: declaring UserDefaults in advance, which would be untrue today.
+- **D45. No subject names by default on lock screen surfaces** (Ryan's rule): also in Control Center controls and notification text. The
+  names are left out, not marked `.privacySensitive()`: iOS still shows marked content unless the user turns on hiding (Apple, WidgetKit).
+  In the briefs of ws5 and ws1, which makes the widgets. Rejected: only ws5's brief.
 
 ## Reviews
 
@@ -1672,6 +1693,35 @@ after `cancel()`." "Keeps rising" holds until then. `heard()` throws `.notRunnin
 **Order.** 9 to 11 need only fakes, so they start now. 13 comes before the first device spike (S1 or S2). 12 grows as each
 module lands. 14 to 16 wait for the workstreams named in the table.
 
+**Order changed (2026-12-23).** 17, then 13, then 9 (Ryan agreed to 13 before 9). Other workstreams start only once 17 is in main,
+as they need the new rules.
+
+### Task 13: first signed build (2026-12-23)
+At 9d0eab7, Debug, for Ryan's iPhone 14: passed. App and extension are validly signed with a development certificate and carry
+exactly their entitlements (App Group in both, HealthKit only in the app), and both profiles include the iPhone. They run
+out on 2027-12-23. The team ID is in no tracked file. Nothing has been installed or run on the iPhone yet. When the iPhone first
+connected, Xcode copied its debugging files and free space fell to 13 GB for a moment, then came back to 19 GB.
+
+### Task 17: privacy check and privacy manifests
+
+**Goal.** A leak fails CI, and the app says truthfully what it does with data.
+
+**Acceptance criteria**
+1. `scripts/check-privacy.sh [root]` (default: this repo): exit 0 clean, 1 with each violation as `file:line`, 2 if it could not
+   check. Its rules are those in `test_task17_privacy.py` and D42. It never prints a team ID.
+2. CI runs the script and the new test file.
+3. `App/PrivacyInfo.xcprivacy` and `WidgetExtension/PrivacyInfo.xcprivacy`, both in the built bundles, Debug and Release (D44).
+4. All Verify commands and acceptance scripts pass, without new warnings. The file protection test is skipped on the
+   simulator: expected (D43).
+
+**Tests.** `test_task17_privacy.py` (12), `test_privacy_manifests` in `test_task6_project.py`, one more line in
+`test_task7_ci.py`, and `aSharedStoreCanBeWrittenWhileThePhoneIsLocked`. With a trial fix on a scratch copy, all 12 passed and both
+bundles held their manifest; the changes to task 6's and task 7's scripts were not run there.
+**May change.** `scripts/check-privacy.sh`, `.github/workflows/ci.yml`, the two manifests, and the project file if needed.
+**Out of scope.** Store, widgets, notifications: ws1 and ws5.
+**Main risk.** A comment or string that hides real code from the check, such as `"/*"` inside a string.
+**After acceptance.** The first audit, over the whole repo, since the work so far has never had one.
+
 **What each task must prove**
 - **9.** A ceiling comes only from a hearing check completed for this night: never stored, defaulted or reused (D20). The
   coordinator alone calls `beginNight`, and only lowers `plan.maxCueTime`. If the start fails, nothing keeps sounding.
@@ -1695,10 +1745,8 @@ fakes. At most two pairs at once for now: this Mac has about 25 GB free, and wor
 
 - **Closed (2026-12-22):** the Apple Team ID is in the ignored `Config/Local.xcconfig` of the ws0 worktree, and Xcode is signed in
   to that account. Other worktrees need their own copy (task 13).
-- **Open (2026-12-23), blocks task 13:** Ryan accepts the latest Apple Developer Program License Agreement. The first signed
-  build for the iPhone, at c2695c3, failed on it: "PLA Update available". No signing certificate on this Mac yet. Ryan approved
-  that build, including creating the certificate and registering the app IDs, the storage group and the iPhone, and approved doing
-  task 13 before task 9.
+- **Closed (2026-12-23):** Ryan accepted Apple's new license agreement, and the signed build for the iPhone passed. See "Task 13:
+  first signed build".
 
 ## Contract Change Requests
 

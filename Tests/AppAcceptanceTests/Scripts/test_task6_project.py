@@ -105,6 +105,13 @@ class Project(unittest.TestCase):
         # The extension shares the data but never reads health data.
         self.assertEqual(list(found.values()), [{GROUPS_KEY: [GROUP]}])
 
+    def test_privacy_manifests(self):
+        for name, app in self.apps.items():
+            for bundle in [app, self.extension(name)]:
+                with self.subTest(name, bundle=bundle.name):
+                    built = plist(bundle / "PrivacyInfo.xcprivacy")
+                    self.assertIs(built["NSPrivacyTracking"], False)
+
     def test_swift_settings(self):
         for target in self.targets():
             with self.subTest(target):
