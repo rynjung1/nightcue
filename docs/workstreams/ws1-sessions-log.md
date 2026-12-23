@@ -137,6 +137,20 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
   `AVAudioSession` doesn't tell whether it is active. The start and stop test compares the whole list.
 - *What could go wrong.* A real deactivation right after a stop may fail as busy. Then the test fails, and I report it.
 
+**Report (implementer, 2026-12-23), code at 5ec59ad.**
+- *Files.* In `S1Kit`: `LoopPlayer.swift`, `Event.swift`, `Table.swift`, `PlayerTests.swift`; and this log.
+- *Runs, on this code, one at a time.* `S1Kit` on NC-ws1: 24 of 24 passed. Check script: 9 of 9. Unsigned iOS build: succeeded. No warnings in the test and
+  iOS builds. Lint clean, `check-privacy.sh` exit 0. The other Verify commands: not run, nothing in `Packages/` or the app changed.
+- *Criterion 1.* As planned: 800 plays of 1.5 s, and a deadline. The table says "Sound stopped: our time limit". Tested with a limit of 2 s and no beat, with a
+  start halfway that doesn't extend it, and a new start that gets the whole time.
+- *Criterion 2.* Tested for a sound that can't be made, a refused `play()` and a player that never moves. If the activation itself fails there is nothing to undo, so no
+  deactivation is tried.
+- *Criterion 3.* The whole list is compared. The real deactivation right after a stop did not fail in this run on the simulator. The iPhone may differ; it would show as
+  "FAILED at deactivate" right after "Sound stopped".
+- *Not verified.* A real 20 minutes, the end by the player's own count (only the count is tested), and the deadline after a real suspension.
+- *Known gap.* The 20 minutes count from `play()` in clock time. If the app is suspended before the end and runs again after it, "our time limit" is logged then, after the
+  red gap row: the sound itself had stopped earlier, at the suspension.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
