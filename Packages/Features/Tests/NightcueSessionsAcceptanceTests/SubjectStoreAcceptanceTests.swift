@@ -149,6 +149,32 @@ private func subject(_ name: String, id: SubjectID = UUID()) -> Subject {
         #expect(holding.isEmpty, "Still in \(holding)")
     }
 
+    @Test(.timeLimit(.minutes(1))) func deletingAllAgainAfterABlockedCleanUpFinishesIt()
+        async throws
+    {
+        let folder = newFolder()
+        defer { remove(folder) }
+        let (name, later) = (unusualName(), unusualName())
+        let store = try await NightcueStores(folder: folder).subjects
+        try await store.save(subject(name))
+        let reader = try OpenReader(try database(under: folder))
+        await #expect(throws: (any Error).self) { try await store.deleteAll() }
+        reader.close()
+
+        // The same open store, without a relaunch, and with something saved since.
+        try await store.save(subject(later))
+        try await store.deleteAll()
+        #expect(try await store.all().isEmpty)
+        for old in [name, later] {
+            let holding = try files(holding: old, under: folder)
+            #expect(holding.isEmpty, "Still in \(holding)")
+        }
+        // Nothing is left due: what is saved now is there after opening again.
+        let next = subject("Next")
+        try await store.save(next)
+        #expect(try await NightcueStores(folder: folder).subjects.all() == [next])
+    }
+
     // MARK: A store that can't be opened
 
     @Test func aFolderThatCannotBeMadeThrows() async throws {

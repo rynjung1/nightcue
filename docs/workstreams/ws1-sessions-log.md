@@ -11,7 +11,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 1a | Spike S1: the loop ends by itself; two small faults from the audit | accepted at 9365e2c and audited |
 | 1b | Spike S1: its actions appear in Shortcuts | met on the iPhone with build 3 (2026-12-23); trials 1 to 4 passed: the day flow stands |
 | 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | accepted at 37c05fc |
-| 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | handed out 2026-12-23 |
+| 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee; audit running |
 | 2b | Store, part 2: StudySessionStore | proposed; waits for CCR-12 in main |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -450,6 +450,11 @@ files: the brief asks that only of deleting everything.
   - Not documented for these files: the protection class of the side files, and what resets the backup mark. Both stay checks on the iPhone (task 9).
   - Rejected: trusting the documentation of `erase()`, which has no text on this.
 
+- **D10. No stored field is text; every record is an id plus one block of data** (found by the implementer in task 2). Core Data writes the text of a row to the system log when it takes a failed
+  save for a collision. Dates or numbers that a query needs may be fields of their own; whether they are logged too is checked in 2b. Rejected: text fields, and trusting that such failures don't happen.
+- **D11. A record that can't be decoded makes the read throw.** Rejected: leaving it out in silence, since the plan would then miss a subject without anyone knowing. To keep it
+  from happening after an update, task 3 adds a test that reads records in today's format from fixed bytes.
+
 ## Reviews
 
 ### Task 1, part A: ACCEPTED at d14fef5, round 1 (2026-12-23)
@@ -514,6 +519,14 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
 - No audit: only test code with made-up texts, no change to what the app does. The audit comes with the real store.
 - For the store's spec: `deleteAll()` while another context of the same container is alive or reading, then a save from that context and a new search;
   a mark for an unfinished clean-up, checked at launch; every result code checked; the clean-up tried again when busy.
+
+### Task 2: ACCEPTED at 05ecaee, round 1 (2026-12-23)
+- Verifier: 34 of 34 tests, the Sessions tests 3 more times without a failure, lint, privacy and import checks exit 0, no compiler warnings, no `try!` or logging in Sources. No made-up name in
+  any line of the output, Core Data's errors included.
+- Reviewer: PASS, no findings on criteria 1 to 8. Paths: only the module, its unit tests and this log. The manager read all of the code.
+- Most likely way it was still wrong: a second `deleteAll()` on the same open store after a blocked clean-up, which the code promised and no test showed. Added as
+  `deletingAllAgainAfterABlockedCleanUpFinishesIt`; it passes, with the other 8.
+- For task 9, on the iPhone: go to the background during `deleteAll()`. iOS can end an app that is suspended while it holds a file lock in a shared folder (Apple, 0xdead10cc). The mark covers the recovery.
 
 ## Needs Ryan
 
