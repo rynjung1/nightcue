@@ -20,6 +20,7 @@ iPhone is used only overnight (D1).
 | 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | **accepted** 2026-12-23: code at 3c5caeb, tests at 74c6e12; audited |
 | 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app **accepted** 2026-12-23, at ed3b599; audited |
 | 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | handed out 2026-12-23. Then the measuring, on an evening that Ryan chooses, not the one of S1 or S2 |
+| 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14) | planned, after 7c2 and before the measuring |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | to do; needs 7c, and CCR-11 in main. **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
@@ -687,6 +688,25 @@ a night with S2.
 
 **Main risk.** A new engine sounds on the speaker, or after the run is over.
 
+### Task 7c3: S4, the music briefly lowered (handed out after 7c2)
+
+**Goal.** Ryan can compare D14's two ways on one evening, and we know whether iOS lowers music only briefly on a locked phone.
+
+**Acceptance criteria**
+1. *Two more ways to start,* by button and in Shortcuts. In both, one pass of the signature (at most 12 s) sounds every 60 s, with silence in
+   between, at the chosen level. The music is lowered only from just before the pass until just after it.
+   - "Lower, way A": `.duckOthers` is added and removed on the active session.
+   - "Lower, way B": each time stop the engine, deactivate, set the category with or without `.duckOthers`, activate, new engine. Without a wait.
+2. S4 sets the option itself; `PhoneAudio` stays unchanged. Our own changes of category don't end the run. If way B's activation fails, the run ends,
+   silent, and the session is inactive, so the music isn't left low.
+3. *Every end gives the music back:* stop, limit, loss, call, reset and failure all deactivate the session.
+4. Rows: each change with its result and how long it took, route reasons, configuration changes, and the gap between passes as measured.
+5. 7c's criteria 2 and 3 hold: never from the iPhone's speaker, 10 minutes at most, nothing starts by itself after an end.
+6. Tests for 2, 3 and 5 on pretend hardware; no warnings; privacy, imports, lint.
+
+**Out of scope.** Pausing other apps (`.interruptSpokenAudioAndMixWithOthers`), and any change in `Packages/`.
+**Main risk.** The music stays low, or way B is suspended or refused on a locked phone.
+
 **The measuring** (manager and Ryan; case letters from task 7c)
 
 | Case | Do | Write down |
@@ -700,6 +720,9 @@ a night with S2.
 | B3 | Sound plays, a call is answered, then hung up | Interruption seen? Does it stay silent? |
 | C1 | Sound plays; start Spotify, then Apple Music, and change tracks | Does the engine report a configuration change with the same outputs? Then the study sound would end unseen |
 | C2 | Sound plays, iPhone locked, with and without music | The buffer length that iOS grants. With the fade, a stop must be over within 50 ms; settle it before tasks 8 to 10 |
+| E1 | Spotify at normal volume: the sound at -14, -9, -5, 0. Clearly audible? Distorted? | The first level that is clearly audible (D14) |
+| E2 | Spotify: way A, then way B, 5 passes each on a locked iPhone. Then Apple Music and a podcast | Does the music get lower, and does it come back each time? Any gap, pause or refusal? Which does Ryan prefer, E1 or E2? |
+| E3 | Close S4 in the app switcher while the music is low | Does the music come back? |
 | D1 | Sound plays in one pair of headphones; switch to another | Notices and their order, how long it takes, whether the speaker shows up in between, whether the engine reports a configuration change |
 
 **`isPlaying` may count as "it is heard" only if** A4 and B1 to B3 never give true without sound in the AirPods. Otherwise the case is named in the
@@ -920,6 +943,17 @@ locked; seeing other apps' audio; permission never asked, denied and revoked. Th
 
 *Unknown, for the iPhone (task 3):* whether our retries change an alarm's volume or output; whether `outputVolume` reports changes on a
 locked phone. No other way to see the volume was found. Developers report that it doesn't update in the background.
+
+### Platform facts, fifth round: lowering other apps' music (researcher, 2026-12-23)
+*From Apple:*
+- "Ducking begins when you activate your app's audio session and ends when you deactivate the session", and it isn't meant for "more than a few
+  seconds" ([duckOthers](https://developer.apple.com/documentation/avfaudio/avaudiosession/categoryoptions-swift.struct/duckothers)). So a loop
+  without a break would keep the music low all the time.
+- An app that only plays has no way to choose how far or how fast (SDK headers). `.interruptSpokenAudioAndMixWithOthers` pauses podcasts: we leave it out.
+
+*Unknown, for the iPhone:* whether removing the option on an active session brings the music back; whether a quick deactivation and activation
+works on a locked phone; how far the music is lowered; whether iOS limits or distorts the sum of our sound and loud music.
+*Reported by developers only:* Spotify staying low afterwards.
 
 ### Platform facts, fourth round: AirPods between iPhone and iPad (researcher, 2026-12-23)
 *From Apple:*
