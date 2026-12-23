@@ -40,8 +40,10 @@ public struct CueController: CueControlling {
     private var cueCount = 0
     private var lastCue: Date?
     private var lastEstimate: Date?
-    /// The seconds between estimates since the last cue, without jumps and gaps. After one of those
-    /// nobody knows how long ago the cue was, so it stays to blame.
+    /// The latest time seen since the last cue, that of the cue included.
+    private var latestSinceCue: Date?
+    /// The seconds between estimates since the last cue, each counted once, without jumps and gaps.
+    /// After one of those nobody knows how long ago the cue was, so it stays to blame.
     private var observedSinceCue: TimeInterval = 0
     /// Whether a cue has played since the ceiling was last lowered.
     private var hasUnansweredCue = false
@@ -87,6 +89,7 @@ public struct CueController: CueControlling {
         sounds[next].count += 1
         cueCount += 1
         lastCue = estimate.time
+        latestSinceCue = estimate.time
         observedSinceCue = 0
         hasUnansweredCue = true
         return [.play(sounds[next].signature, level: level)]
@@ -131,13 +134,17 @@ public struct CueController: CueControlling {
     }
 
     private mutating func observe(_ time: Date) {
-        // Written so that a step to or from a time that is not finite adds nothing.
-        if let step = lastEstimate.map({ time.timeIntervalSince($0) }),
-            (0...Self.longestStep).contains(step)
-        {
-            observedSinceCue += step
-        }
+        let previous = lastEstimate
         lastEstimate = time
+        // An infinite latest time would stop the count until the next cue.
+        guard time.timeIntervalSinceReferenceDate.isFinite else { return }
+        let latest = latestSinceCue ?? time
+        latestSinceCue = max(latest, time)
+        // Written so that a step from a time that is not finite adds nothing.
+        guard let previous, (0...Self.longestStep).contains(time.timeIntervalSince(previous))
+        else { return }
+        // After a late estimate, the seconds up to the latest time were already counted.
+        observedSinceCue += max(0, time.timeIntervalSince(latest))
     }
 
     // MARK: When
