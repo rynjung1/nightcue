@@ -14,7 +14,9 @@ actor StoreFile {
 
     /// Every model in the store. The container is made from this list, and a test checks that none
     /// has a field that Core Data could log as text.
-    static var models: [any PersistentModel.Type] { [SubjectRecord.self] }
+    static var models: [any PersistentModel.Type] {
+        [SubjectRecord.self, NightRecord.self, ScoreRecord.self]
+    }
 
     /// Whether a clean-up was due when this opening began, also if it is done by now.
     nonisolated let wasCleanUpDue: Bool

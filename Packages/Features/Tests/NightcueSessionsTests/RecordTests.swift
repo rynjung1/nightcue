@@ -1,0 +1,254 @@
+import Foundation
+import NightcueCore
+import SQLite3
+import SwiftData
+import Testing
+
+@testable import NightcueSessions
+
+// Records in the format of the first version, byte for byte. A later version has to read them:
+// don't change these texts to make a test pass.
+
+private let subjectID = "11111111-2222-3333-4444-555555555555"
+
+private let subjectBytes = """
+    {"id":"11111111-2222-3333-4444-555555555555","name":"MATH 239",\
+    "schedule":[{"endMinute":650,"startMinute":600,"weekday":2}],\
+    "signatureID":"sig-01","studyApps":["googleDocs"]}
+    """
+
+private let nightBytes = """
+    {"cues":[{"level":{"value":-45.5},"pDeep":"nan","signatureID":"sig-01","time":721700100.25}],\
+    "healthStages":[{"end":721701000,"stage":"deep","start":721700000}],\
+    "lightsOut":721699000,\
+    "plan":{"ceiling":{"value":"-inf"},"controlSignature":"sig-control","cueInterval":10,\
+    "cueWindow":[900,10800],\
+    "cued":[{"signatureID":"sig-01","subjectID":"11111111-2222-3333-4444-555555555555",\
+    "weight":1}],\
+    "isAdaptationNight":false,"maxCueTime":1800,"night":721692800.25,\
+    "uncuedControl":"11111111-2222-3333-4444-555555555555"},\
+    "sleepOnset":721699200,"stops":["windowEnded"]}
+    """
+
+private let scoreBytes = """
+    {"date":721692800,"score":0.75,"subjectID":"11111111-2222-3333-4444-555555555555"}
+    """
+
+private func night(at start: Date) -> NightSummary {
+    NightSummary(
+        plan: NightPlan(
+            night: start, cued: [], uncuedControl: nil, isAdaptationNight: true,
+            controlSignature: SignatureID(rawValue: "sig-control"), cueWindow: 900...10_800,
+            cueInterval: 10, maxCueTime: 1_800, ceiling: DBFS(value: -40)),
+        lightsOut: start, sleepOnset: nil, cues: [], stops: [], healthStages: [])
+}
+
+@Suite struct RecordTests {
+    private func withFolder(_ test: (URL) async throws -> Void) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await test(folder)
+    }
+
+    // MARK: The first version's format
+
+    @Test func readsASubjectOfTheFirstVersion() async throws {
+        let id = try #require(UUID(uuidString: subjectID))
+        let expected = Subject(
+            id: id, name: "MATH 239", signatureID: SignatureID(rawValue: "sig-01"),
+            studyApps: [.googleDocs],
+            schedule: [WeeklySlot(weekday: 2, startMinute: 600, endMinute: 650)])
+        #expect(try RecordCoding.encode(expected) == Data(subjectBytes.utf8))
+        try await withFolder { folder in
+            let file = try await StoreFile.open(folder)
+            try await file.write { context in
+                let record = try SubjectRecord(expected)
+                record.content = Data(subjectBytes.utf8)
+                context.insert(record)
+            }
+            #expect(try await StoredSubjects(file: file).all() == [expected])
+        }
+    }
+
+    @Test func readsANightOfTheFirstVersion() async throws {
+        let id = try #require(UUID(uuidString: subjectID))
+        let start = Date(timeIntervalSinceReferenceDate: 721_692_800.25)
+        try await withFolder { folder in
+            let file = try await StoreFile.open(folder)
+            try await file.write { context in
+                let record = try NightRecord(night(at: start))
+                record.content = Data(nightBytes.utf8)
+                context.insert(record)
+            }
+            let found = try #require(try await StoredNights(file: file).nights(last: 1).first)
+            #expect(found.plan.night == start)
+            #expect(found.plan.ceiling.value == -.infinity)
+            #expect(found.plan.cueWindow == 900...10_800)
+            #expect(found.plan.cued.map(\.subjectID) == [id])
+            #expect(found.plan.uncuedControl == id)
+            #expect(found.sleepOnset == Date(timeIntervalSinceReferenceDate: 721_699_200))
+            #expect(found.cues.first?.pDeep.isNaN == true)
+            #expect(found.cues.first?.level == DBFS(value: -45.5))
+            #expect(found.stops == [.windowEnded])
+            #expect(found.healthStages.map(\.stage) == [.deep])
+            // Every field is in the bytes, so writing it again gives the same.
+            #expect(try RecordCoding.encode(found) == Data(nightBytes.utf8))
+        }
+    }
+
+    @Test func readsAScoreOfTheFirstVersion() async throws {
+        let id = try #require(UUID(uuidString: subjectID))
+        let expected = SelfCheckScore(
+            subjectID: id, date: Date(timeIntervalSinceReferenceDate: 721_692_800), score: 0.75)
+        #expect(try RecordCoding.encode(expected) == Data(scoreBytes.utf8))
+        try await withFolder { folder in
+            let file = try await StoreFile.open(folder)
+            try await file.write { context in
+                let record = try ScoreRecord(expected)
+                record.content = Data(scoreBytes.utf8)
+                context.insert(record)
+            }
+            let found = try await StoredScores(file: file)
+                .scores(from: expected.date, to: expected.date + 1)
+            #expect(found == [expected])
+        }
+    }
+
+    /// So a field that a later version adds has to be optional, or old records can't be read.
+    @Test func aRecordWithoutAFieldThrows() async throws {
+        try await withFolder { folder in
+            let file = try await StoreFile.open(folder)
+            try await file.write { context in
+                let record = try NightRecord(night(at: .now))
+                record.content = Data(
+                    nightBytes.replacing("\"lightsOut\":721699000,", with: "").utf8)
+                context.insert(record)
+            }
+            let error = await #expect(throws: NightcueStoresError.self) {
+                try await StoredNights(file: file).nights(last: 1)
+            }
+            #expect(error?.step == .read)
+        }
+    }
+
+    // MARK: An older store
+
+    @Test func opensAStoreMadeWithTheSubjectsAlone() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            let subject = Subject(
+                id: UUID(), name: mark.long, signatureID: SignatureID(rawValue: "sig-01"),
+                studyApps: [], schedule: [])
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            do {
+                let container = try ModelContainer(
+                    for: Schema([SubjectRecord.self]),
+                    configurations: ModelConfiguration(
+                        url: StoreFolder(url: folder).database, cloudKitDatabase: .none))
+                let context = ModelContext(container)
+                context.insert(try SubjectRecord(subject))
+                try context.save()
+            }
+            let stores = try await NightcueStores(folder: folder)
+            #expect(try await stores.subjects.all() == [subject])
+            let start = Date.now
+            try await stores.nights.save(night(at: start))
+            #expect(try await stores.nights.nights(last: 1).map(\.plan.night) == [start])
+
+            // The change of format left no copy with the name in it.
+            #expect(try ByteSearch.traces(of: [mark], under: folder).contains { !$0.found.isEmpty })
+            try await stores.subjects.deleteAll()
+            let traces = try ByteSearch.traces(of: [mark], under: folder)
+            #expect(traces.filter { !$0.found.isEmpty }.map(\.path) == [])
+            #expect(
+                Set(traces.map(\.path)) == [
+                    "nightcue.store", "nightcue.store-shm", "nightcue.store-wal",
+                ])
+        }
+    }
+
+    // MARK: Odd values and failures
+
+    @Test func keepsNightsWithOddDates() async throws {
+        try await withFolder { folder in
+            let store = try await NightcueStores(folder: folder).nights
+            let start = Date(timeIntervalSinceReferenceDate: 721_692_800.123456)
+            for date in [Double.nan, .infinity, -.infinity] {
+                try await store.save(night(at: Date(timeIntervalSinceReferenceDate: date)))
+            }
+            try await store.save(night(at: start))
+            var odd = night(at: Date(timeIntervalSinceReferenceDate: .nan))
+            odd.lightsOut = Date(timeIntervalSinceReferenceDate: .nan)
+            try await store.save(odd)
+            let found = try await store.nights(last: .max).map(\.plan.night)
+            #expect(found.count == 4)
+            #expect(found.contains(start))
+            #expect(found.contains { $0.timeIntervalSinceReferenceDate.isNaN })
+            #expect(found.last == Date(timeIntervalSinceReferenceDate: .infinity))
+        }
+    }
+
+    @Test func savingANightAgainReplacesItAmongMany() async throws {
+        try await withFolder { folder in
+            let store = try await NightcueStores(folder: folder).nights
+            // Dates with many digits, as `Date.now` has.
+            let nights = (0..<100).map { night(at: Date(timeIntervalSinceNow: Double($0) / 7)) }
+            for one in nights + nights.shuffled() { try await store.save(one) }
+            let found = try await store.nights(last: 200)
+            #expect(found.map(\.plan.night) == nights.map(\.plan.night))
+        }
+    }
+
+    @Test func aFailedSaveOfANightOrAScoreChangesNothing() async throws {
+        try await withFolder { folder in
+            let stores = try await NightcueStores(folder: folder)
+            let start = Date(timeIntervalSinceReferenceDate: 721_692_800)
+            let score = SelfCheckScore(subjectID: UUID(), date: start, score: 0.25)
+            try await stores.nights.save(night(at: start))
+            try await stores.selfChecks.save(score)
+
+            var database: OpaquePointer?
+            let path = StoreFolder(url: folder).database.path
+            try #require(
+                sqlite3_open_v2(path, &database, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+            defer { sqlite3_close(database) }
+            func forEachTrigger(_ statement: (String, String, String) -> String) throws {
+                for table in ["ZNIGHTRECORD", "ZSCORERECORD"] {
+                    for event in ["INSERT", "UPDATE"] {
+                        let text = statement("stop\(table)\(event)", event, table)
+                        try #require(sqlite3_exec(database, text, nil, nil, nil) == SQLITE_OK)
+                    }
+                }
+            }
+            try forEachTrigger {
+                "CREATE TRIGGER \($0) BEFORE \($1) ON \($2) "
+                    + "BEGIN SELECT abs(-9223372036854775808); END"
+            }
+            var changed = night(at: start)
+            changed.stops = [.userEnded]
+            for one in [changed, night(at: start + 86_400)] {
+                let error = await #expect(throws: NightcueStoresError.self) {
+                    try await stores.nights.save(one)
+                }
+                #expect(error?.step == .write)
+            }
+            for (date, value) in [(start, 0.5), (start + 86_400, 0.75)] {
+                let new = SelfCheckScore(subjectID: score.subjectID, date: date, score: value)
+                let error = await #expect(throws: NightcueStoresError.self) {
+                    try await stores.selfChecks.save(new)
+                }
+                #expect(error?.step == .write)
+            }
+            try forEachTrigger { name, _, _ in "DROP TRIGGER \(name)" }
+
+            let nights = try await stores.nights.nights(last: 5)
+            #expect(nights.map(\.plan.night) == [start])
+            #expect(nights.map(\.stops) == [[]])
+            let scores = try await stores.selfChecks.scores(from: start, to: .distantFuture)
+            #expect(scores == [score])
+            // And it works on.
+            try await stores.nights.save(changed)
+            #expect(try await stores.nights.nights(last: 5).map(\.stops) == [[.userEnded]])
+        }
+    }
+}

@@ -517,6 +517,27 @@ files: the brief asks that only of deleting everything.
 - **What could go wrong:** the migration leaves a copy of the old store in the folder, with names in it: the test lists the files. A `Date` that doesn't come back exactly would break replacing.
 - No contract change and no file outside my paths needed.
 
+**Report (implementer, 2026-12-23)**
+- **Commits:** part A is 80a1e54, part B the commit of this report.
+- **Files:** A: `Folder.swift`, `StoreFile.swift`, `NightcueStores.swift`, `EraseTests.swift`, `StoreTests.swift`. B: `RecordCoding.swift`, `NightRecord.swift`, `ScoreRecord.swift` and `RecordTests.swift` (new, 8 tests),
+  `SubjectRecord.swift`, `StoreFile.swift` (the list of models), `NightcueStores.swift`.
+- **Run on the final code,** on NC-ws1: `xcodebuild test -scheme Features-Package`: exit 0, 63 tests, 20 of them the acceptance tests: all 7 new ones can be met. Store, erase, record and acceptance tests 5 more
+  times: exit 0, 245 of 245. `-scheme Nightcue`: exit 0, 3 tests. `test_task17_privacy.py`: OK, 25 tests. `swift format lint`, `check-privacy.sh`, `check-imports.sh`: exit 0. No compiler warnings.
+  Not run: Shared, as nothing of mine there changed.
+- **Part A alone** was tested in a scratch copy without `NightAndScoreAcceptanceTests.swift`, which can't compile before part B: exit 0, 43 tests, the erase tests 10 times. So a checkout of 80a1e54 doesn't build
+  its acceptance tests; the next commit does.
+- **`F_FULLFSYNC`** is accepted for files and folders on this Mac's disk (tried with a small program). On the iPhone: not verified. The fallback to `fsync` was not exercised.
+- **A later version (criterion 8):**
+  - A new model: a store made with the subjects' model alone opens, keeps its subjects and takes nights. The change left no other file in the folder, and `deleteAll()` afterwards left no name.
+  - A new field inside a record (a Core type): it has to be optional, or be given a value while decoding. Without that `all()` throws for old records, as a test with a missing field shows. A field that is removed or
+    renamed in Core is the same case. So a contract change that adds a field needs a look at this, CCR-12 not yet, as no sessions are stored.
+- **NaN as a night's own date:** the date field gets a stand-in and the block keeps the NaN. Two such nights replace each other, and they sort first. All other odd numbers come back as they were.
+- **Night edge cases:** 10 (storage full): a failed save of a night is thrown and the earlier record stays, shown with the stand-in for a full disk. What then happens to the night's record is ws0's. 7 (locked) and 6 (killed): as
+  in task 2, open until task 9. 9 (time zones): the store keeps exact moments. If the time zone changes between two saves of one night or day, "start of the day" is another moment, and both are kept.
+- **Not verified:** the iPhone; a loss of power; a real full disk; whether the night's date, the score's date or its subject id is logged when two saves collide. The three are fields of their own, and D10 leaves
+  that check to 2b.
+- **Known gaps:** a night that can't be decoded makes `nights(last:)` throw for all of them (D11).
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.

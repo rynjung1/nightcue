@@ -11,27 +11,21 @@ import SwiftData
 /// database without an error. ``StoreFile`` lets one write run at a time instead.
 @Model final class SubjectRecord {
     var id: UUID
-    /// The ``Subject`` as JSON with sorted keys.
+    /// The `Subject` in the format of ``RecordCoding``.
     var content: Data
 
     init(_ subject: Subject) throws {
         id = subject.id
-        content = try Self.encode(subject)
+        content = try RecordCoding.encode(subject)
     }
 
-    func update(to subject: Subject) throws { content = try Self.encode(subject) }
+    func update(to subject: Subject) throws { content = try RecordCoding.encode(subject) }
 
-    func subject() throws -> Subject { try JSONDecoder().decode(Subject.self, from: content) }
+    func subject() throws -> Subject { try RecordCoding.decode(Subject.self, from: content) }
 
     static func with(_ id: SubjectID, in context: ModelContext) throws -> SubjectRecord? {
         try context.fetch(FetchDescriptor(predicate: #Predicate<SubjectRecord> { $0.id == id }))
             .first
-    }
-
-    private static func encode(_ subject: Subject) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        return try encoder.encode(subject)
     }
 }
 

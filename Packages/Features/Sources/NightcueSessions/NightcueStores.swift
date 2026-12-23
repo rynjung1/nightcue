@@ -6,6 +6,10 @@ import NightcueCore
 public struct NightcueStores: Sendable {
     /// The subjects.
     public let subjects: any SubjectStore
+    /// The records of the nights.
+    public let nights: any NightLogStore
+    /// The scores of the self-checks.
+    public let selfChecks: any SelfCheckStore
 
     private let file: StoreFile
 
@@ -25,6 +29,8 @@ public struct NightcueStores: Sendable {
     public init(folder: URL) async throws {
         file = try await StoreFile.open(folder)
         subjects = StoredSubjects(file: file)
+        nights = StoredNights(file: file)
+        selfChecks = StoredScores(file: file)
     }
 
     /// Whether a clean-up after a `deleteAll()` was due when this opening began, also if it is done
