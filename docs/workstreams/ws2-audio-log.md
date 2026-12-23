@@ -277,13 +277,23 @@ volume, used twice), `noCheckDuringANight`, `foldedNoiseStaysUnderTheLimit`, and
 - The real audio code with the microphone, not committed: a check answered after 3 s gave -71.1 dBFS, and the start of a night after it ran for
   6 s with 62 levels, the check's level and the volume in the start line. The numbers are deleted, the permission is reset.
 
-*Still to run:* the 17 planted faults.
+*Still to run then:* the 17 planted faults, see part 2 below.
 
 *Not covered so far:*
 - The way to the ear: the simulator reports a latency of 0.1 ms. With earbuds it is far longer, and only the iPhone can show it.
 - A real change of the volume, and another app that really plays: both are made up in the tests. That iOS reports the volume through
   the observer at all is not shown.
 - Release build, tapping through the screen, anything on an iPhone.
+
+#### Report for task 2, part 2 of the runs (implementer, 2026-12-23)
+
+The code and tests are as at b8d664b. 17 planted faults on NC-ws2, one after another, with 18 GB or more free, each with only the suite it
+targets: all caught by the test they were meant for, at least one for each of the 13 named tests. Two had to be rewritten first:
+- "Every tap counts" didn't compile, so its first run showed nothing.
+- "A check during a night" was not caught at first: only the first of two guards was removed, and the second still refused the check. With
+  both removed, `noCheckDuringANight` fails.
+
+What is not covered is unchanged from part 1.
 
 ## Decisions
 
