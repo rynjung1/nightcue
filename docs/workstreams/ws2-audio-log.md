@@ -10,7 +10,8 @@ iPhone is used only overnight (D1).
 | 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, the noise stops on an output change or interruption | **accepted** 2026-12-23, at 63bd4bd |
 | 1b | S2 app: fixes from the audit of task 1 | **accepted** 2026-12-23, at 63bd4bd; audited |
 | 2 | S2 app, part 2: hearing check, and a noise limit that holds if iOS folds the channels into one | **accepted** 2026-12-23, at f24e793; audited |
-| 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | handed out 2026-12-23 |
+| 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | review and audit passed; accepted together with 2c |
+| 2c | S2 app: short audio buffers, a silent microphone counts as lost, and a test that missed a planted fault | handed out 2026-12-23 |
 | 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | to do |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | to do |
@@ -379,6 +380,27 @@ Written down after the code, not before it as the procedure asks. My mistake.
   The test needs a tone that is due 2 s after the last level. Not changed yet, waiting for the manager.
 - The scratch copy, the build folder and the app are deleted, and NC-ws2 is shut down.
 
+### Task 2c: S2 app, last fixes before the iPhone
+
+**Goal.** What the review, the audit and the planted faults of 2b left open. Simulator only.
+
+**Acceptance criteria**
+1. *Short buffers.* The app asks iOS for audio buffers of 10 ms, in the one place that sets up the session, at every activation. The file
+   holds the duration iOS really gives: at the start and at each change, asked for every second. If iOS refuses the request, the audio
+   starts anyway, and the file says so.
+2. *A silent microphone counts as lost.* When every level is -160 for 10 s, the recording counts as lost: a line in the file, "No levels" on
+   the screen, retries as for any loss, and no tones until a level above -160 arrives. The levels of -160 still go to the file. The noise
+   isn't changed by it. Shorter silence changes nothing. A retry that brings only silence doesn't count as recovered.
+3. *The missed fault.* `noToneWithoutLevels` also covers a tone that is due 2 s after the last level, as the implementer proposed.
+4. Tasks 1 to 2b still hold; privacy check and lint clean.
+
+**Acceptance tests** (D2; each must fail if its rule is broken): `shortBuffersAreAskedFor`, `theFileHoldsTheBufferDuration`,
+`aSilentMicrophoneCountsAsLost`, `shortSilenceChangesNothing`, `noToneWithoutLevels` (extended, with the missed fault run again).
+
+**Out of scope.** Any iPhone run. Anything else in the app.
+
+**Main risk.** A really quiet room is taken for a silent microphone. Only exactly -160 counts, which real input shouldn't give; task 3 looks at it.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
@@ -443,6 +465,23 @@ locked; seeing other apps' audio; permission never asked, denied and revoked. Th
 locked phone. No other way to see the volume was found. Developers report that it doesn't update in the background.
 
 ## Reviews
+
+### Task 2b at 3364c62: review and audit passed, open until 2c (2026-12-23)
+**Evidence.** Verifier: 72 tests passed, 0 failed, 1 skipped (file protection), no compiler warnings; privacy, imports and lint clean.
+Reviewer, fresh: PASS. All changed files are in owned paths. The manager's own check was the main risk, a tone after a stop: no path found.
+**Not yet met:** the implementer reports 20 of 21 planted faults caught. `noToneWithoutLevels` doesn't fail when tones play up to 60 s after
+the last level. The app has the right limit, 1 s. Task 2c, criterion 3.
+
+**From the review:** the 50 ms stop is only shown with buffers of 256 frames. Longer ones on a locked phone could delay a stop while the main
+thread is blocked. Task 2c, criterion 1; task 3 reads the real value.
+
+**Audit at 3364c62:** 0 critical, 0 high, 1 medium, 2 low.
+
+| # | Severity | Finding | What was done |
+| --- | --- | --- | --- |
+| 1 | medium | The evening's instructions allowed the night even if a call, a restart or the file protection test failed | Fixed at 39a228c |
+| 2 | low | A microphone that delivers only silence counts as working | Task 2c, criterion 2; the same rule for task 10 (manager) |
+| 3 | low | No clean-up of the evening's files if the night is cancelled | Fixed at 39a228c |
 
 ### Task 2 at f24e793: ACCEPTED (2026-12-23)
 **Evidence.** Verifier at b8d664b: 57 tests passed, 0 failed, 1 skipped (file protection), no Swift compiler warnings; privacy, imports and
