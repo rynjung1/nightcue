@@ -323,6 +323,15 @@ the current code should pass.
 **Main risk.** Private data of a real night on screen, from where it is copied into a log.
 **Night edge cases.** None of its own.
 
+**Implementer's plan.**
+- Files, new in `Tools/replay/`: `Package.swift`, `Sources/ReplayReport/ReplayReport.swift` (text, errors and exit code, without files or
+  printing), `Sources/replay/main.swift` (arguments, reading, printing, exit) and `Tests/ReplayReportTests/`. In `Packages/Shared` only the doc
+  comments of criterion 5.
+- Reading and printing are passed in as functions, so the tests cover every line and exit code without a file.
+- My readings: "lowered by" is how far the ceiling really dropped, so at most down to -160. Rounding is that of `%.1f` and `%.0f`.
+- What could go wrong: private text in an error. The cause of a failure is dropped where it happens and never reaches the printing.
+- Until ws0 gives a turn for the extra build folder: only a type-check against the modules already built, which writes nothing.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
