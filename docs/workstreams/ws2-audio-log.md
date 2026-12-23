@@ -12,7 +12,7 @@ iPhone is used only overnight (D1).
 | 2 | S2 app, part 2: hearing check, and a noise limit that holds if iOS folds the channels into one | **accepted** 2026-12-23, at f24e793; audited |
 | 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | **accepted** 2026-12-23, with 2c; audited |
 | 2c | S2 app: short audio buffers, a silent microphone counts as lost, and a test that missed a planted fault | **accepted** 2026-12-23, at 32f91d9; audited |
-| 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | running since 2026-12-23, afternoon: S2 is on the iPhone as an optimized build of the accepted code, `filesHaveTheDefaultProtection` passed there. Ryan reports that the first round (lines 1 to 7, microphone denied) and the second work. **Not confirmed:** the iPhone holds no file of any night, though each start writes one at once. Until that is explained nothing counts as passed, and there is no night. Instructions: ws2-audio-evening.md |
+| 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | running since 2026-12-23, afternoon: S2 is on the iPhone as an optimized build of the accepted code, `filesHaveTheDefaultProtection` passed there. Ryan reports that the first round (lines 1 to 7, microphone denied) and the second work. **Not confirmed:** the iPhone holds no file of any night, though each start writes one at once. Until that is explained nothing counts as passed, and there is no night. On hold since 2026-12-23, as Ryan wants to move on; goes on with a two-minute try that shows whether a night starts and is saved. Instructions: ws2-audio-evening.md |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
@@ -20,7 +20,7 @@ iPhone is used only overnight (D1).
 | 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | **accepted** 2026-12-23: code at 3c5caeb, tests at 74c6e12; audited |
 | 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app **accepted** 2026-12-23, at ed3b599; audited |
 | 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | **accepted** 2026-12-23, at 15c16bd; audited |
-| 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | handed out 2026-12-23. Then the measuring, on an evening that Ryan chooses, not one of S2 |
+| 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | changes requested 2026-12-23, round 1, at cb07bee. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | to do; needs 7c, and CCR-11 in main. **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
@@ -727,7 +727,7 @@ a night with S2.
 | C1 | Sound plays; start Spotify, then Apple Music, and change tracks | Does the engine report a configuration change with the same outputs? Then the study sound would end unseen |
 | C2 | Sound plays, iPhone locked, with and without music | The buffer length that iOS grants. With the fade, a stop must be over within 50 ms; settle it before tasks 8 to 10 |
 | E1 | Spotify at normal volume: the sound at -14, -9, -5, 0. Clearly audible? Distorted? | The first level that is clearly audible (D14) |
-| E2 | Spotify: way A, then way B, 5 passes each on a locked iPhone. Then Apple Music and a podcast | Does the music get lower, and does it come back each time? Any gap, pause or refusal? Which does Ryan prefer, E1 or E2? |
+| E2 | Spotify: way A, then way B, 5 passes each on a locked iPhone. Then Apple Music and a podcast | Does the music get lower, and does it come back each time? Any gap, pause or refusal? Is the end of the sound cut off? Which does Ryan prefer, E1 or E2? |
 | E3 | Close S4 in the app switcher while the music is low | Does the music come back? |
 | D1 | Sound plays in one pair of headphones; switch to another | Notices and their order, how long it takes, whether the speaker shows up in between, whether the engine reports a configuration change |
 
@@ -1104,6 +1104,20 @@ channels, and whether 10 ms buffers are granted. The owner together with the rea
 which then doesn't play. A halted engine is freed after one second; a notice that takes longer could still free it from inside.
 
 ## Reviews
+
+### Task 7c3 at cb07bee, round 1: CHANGES REQUESTED (2026-12-23)
+**Evidence.** Reviewer: CHANGES NEEDED, 1 medium, 4 low; no path found that leaves the music low, the session active, or sound on the speaker.
+**Not finished:** the verifier and the audit stopped at the usage limit. Both run on the next commit instead; the audit covers the whole range from 73903af.
+
+1. *Criterion 2* (medium; confirmed by the manager in the code). Once the headphones are steady, `engineHalted` always ends the run, also when our own
+   change of the session caused it: way B's new engine, headphones that come back with another format, or way A's change of the option. While no pass
+   sounds, and within 2 s of our own change, a halted engine gets a new one, silent, at most 5 times in a run, with a row; a sound for the new rate. During a
+   pass, or without a change of ours, it still ends the run. Tests: both ways, during and just after the change, and headphones that go and return with a halt.
+2. *Criterion 2* (low). In way B, look once more whether the run goes on just before the activation, so that a call in the middle of a change isn't followed by one.
+   Tests in the middle of a change: a call, a reset, a new start and the 10 minutes.
+3. *Criterion 7* (low). The test at ProbeTests.swift:828 waits until the sound is stored, not only made.
+
+**Accepted:** way B may cut the last moment of a pass on Bluetooth. Ryan listens for it in E2.
 
 ### Task 7c2 at 15c16bd: ACCEPTED (2026-12-23), round 2
 **Evidence.** Verifier: Release build for the simulator without warnings; 36 of 36 tests passed, three times in a row; privacy, imports and lint clean.
