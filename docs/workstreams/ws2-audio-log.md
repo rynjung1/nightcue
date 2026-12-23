@@ -7,7 +7,7 @@ iPhone is used only overnight (D1).
 
 | # | Task | Status |
 | --- | --- | --- |
-| 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, everything stops on an output change or interruption | to do |
+| 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, the noise stops on an output change or interruption | handed out 2026-12-23 |
 | 2 | S2 app, part 2: hearing check, 1 a.m. test tone, volume watch, and the limits shown to Ryan in the evening, before the first night | to do |
 | 3 | Short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | to do |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
@@ -22,12 +22,81 @@ iPhone is used only overnight (D1).
 **Waits for others.** Tasks 8 to 10 can't be accepted before ws0's task 19 (conformance suites: sounds of 5 s, noise after an
 interruption). No real night with cues before CCR-10 is settled.
 
+### Task 1: S2 app, part 1
+
+**Goal.** A throwaway app in `Spikes/S2-night-audio/` that plays quiet pink noise and records microphone levels through a locked night, and
+goes silent on any output change or interruption. This task is simulator only: **nothing is installed on the iPhone** (D1).
+
+**Acceptance criteria**
+1. *Project.* `S2NightAudio.xcodeproj`, shared scheme `S2NightAudio`, app and unit test targets, iOS 26.5, Swift 6 mode, no packages, its own
+   bundle ID. Its base configuration includes the ignored `Config/Local.xcconfig` only if that exists. `git grep` finds no team ID.
+   `UIBackgroundModes` has `audio`; the microphone usage text is true.
+2. *Session.* Set in one place: `.playAndRecord`, mode `.default`, options `.mixWithOthers`, `.allowBluetoothA2DP`, `.defaultToSpeaker`,
+   no HFP; the built-in microphone is preferred. The screen shows the output's port type before the start.
+3. *Start.* Only by a tap, in the foreground, with microphone permission granted. Without it nothing starts, no sound and no file, and the
+   screen says why. Opening or restarting the app never starts sound or recording.
+4. *Noise.* The level can be set, never above -30 dBFS. NaN, infinite and above-0 levels start nothing; other levels above -30 count as -30.
+   On rendered audio at the highest setting: the RMS of every 1 s window is at most -30 dBFS, and no sample is above -12 dBFS.
+5. *Stop for the night.* Each of these silences the noise within 50 ms of the app handling it, and it stays silent until a person taps
+   Start for a new night: a different set of outputs (port type and UID) than at the start; an interruption beginning; an
+   `AVAudioEngineConfigurationChange` after the start; a media services reset. The end of an interruption doesn't bring it back. A route
+   notification with the same outputs, whatever its reason, changes nothing.
+6. *Recording goes on* after each event in 5. If the microphone can't restart, the app tries again at least every 30 s, and also when
+   an interruption's end is reported, for as long as the night runs. The retry never starts the noise.
+7. *Levels.* One RMS value per exact 100 ms of input, counted in frames at the real sample rate, whatever size the tap's buffers
+   have. Always finite and in -160...0; silence is -160. The tap's closure passes on numbers only; no audio is ever stored.
+8. *Files.* Levels and events (start, end, stops and their cause, recording lost and back, output port type, battery level, charging,
+   Low Power Mode) go to a folder with `isExcludedFromBackup` set and the default file protection. No port name, UID or other
+   identifier is written or logged. A killed app loses at most the last 10 s. A failed write never stops the app or delays a
+   stop; the screen shows it and writing is tried again.
+9. *End.* A tap ends the night; it also ends by itself after 12 hours. Then the noise and the microphone are off and the files closed.
+10. `scripts/check-privacy.sh` passes, and so does `swift format lint --strict --recursive Spikes`. No force unwraps or `try!` outside tests.
+
+**Acceptance tests.** In the app's own test target, written by the implementer, with these names (D2). Each must fail if its rule is broken:
+`startWithoutPermissionStartsNothing`, `launchStartsNothing`, `noiseLevelIsLimited`, `badNoiseLevelsAreRefused`,
+`renderedNoiseStaysUnderTheLimit`, `outputChangeSilencesForTheNight`, `interruptionSilencesForTheNight`,
+`engineConfigurationChangeSilencesForTheNight`, `mediaResetSilencesForTheNight`, `sameOutputNotificationChangesNothing`,
+`noiseIsSilentWithin50ms` (rendered audio), `recordingRetriesWithoutNoise`, `windowsAreExactly100ms` (44.1 and 48 kHz, uneven buffers),
+`levelsStayInRange`, `filesAreLeftOutOfBackups`, `filesHoldNoIdentifiers`, `aFailedWriteDoesNotDelayAStop`, `nightEndsAfter12Hours`.
+
+Verify: `xcodebuild test -project Spikes/S2-night-audio/S2NightAudio.xcodeproj -scheme S2NightAudio -destination 'platform=iOS Simulator,name=NC-ws2'`.
+The report says what the simulator could not show.
+
+**Out of scope.** Hearing check, test tone, volume watch, other apps' audio (task 2). Any iPhone run. Anything in Packages/.
+
+**Main risk.** The recording restart brings the noise back, because both use one engine.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
   `NC-ws2` first, and what needs the iPhone (tasks 3, 4 and part of 11) is collected for the night. Showing Ryan the limits of the S2
   app happens in the evening, before its first night. Tasks that don't depend on S2's result don't wait for it, so tasks 5 and 6 may
   run before the S2 report. Rejected: sharing the iPhone by day, which would disturb ws1's tests.
+- **D2. The spike's acceptance tests are named here and written by the implementer** in the spike's own test target. Spikes are never
+  imported, so the manager's test folder can't reach them. The reviewer checks that each test can fail. Rejected: the manager writing
+  in `Spikes/`, which mixes the two roles.
+- **D3. Mixable `.playAndRecord` without HFP for S2.** Sources below. Rejected: a non-mixable session, which can't be activated in the
+  background, so the microphone could never come back after a call; and `.measurement` mode, which lowers the playback level.
+- **D4. An engine configuration change also silences S2 for the night,** though the brief names only output changes and interruptions.
+  The engine has stopped by then, and staying silent is the safe side. Rejected: restarting the noise if the outputs look the same.
+
+### Platform facts (researcher, 2026-12-23)
+*From Apple's documentation:*
+- A non-mixable session can't be activated in the background ([cannotInterruptOthers](https://developer.apple.com/documentation/coreaudiotypes/avaudiosession/errorcode/cannotinterruptothers)).
+- `.measurement` lowers the playback level ([measurement](https://developer.apple.com/documentation/avfaudio/avaudiosession/mode-swift.struct/measurement)).
+- The engine stops when the hardware's sample rate or channel count changes ([configuration change](https://developer.apple.com/documentation/foundation/nsnotification/name-swift.struct/avaudioengineconfigurationchange)).
+- The tap may choose another buffer size ([installTap](https://developer.apple.com/documentation/avfaudio/avaudionode/installtap(onbus:buffersize:format:block:))).
+- The end of an interruption isn't always reported. The notice about other apps' audio reaches only apps in the foreground.
+- Apple's pages disagree on whether `.defaultToSpeaker` overrides connected earbuds.
+
+*Only reported by developers, mostly from search snippets:* restarting recording in the background often fails; `outputVolume` isn't
+updated in the background; changing the microphone permission kills the app.
+
+*Inferred, not documented:* comparing outputs by port type and UID; recording going on while locked.
+
+*For the iPhone (task 3):* levels and noise while locked; which output and microphone are used with earbuds; alarm, declined call,
+answered call and Siri, and whether the microphone comes back; whether noise leaks to the speaker when earbuds drop; volume buttons while
+locked; seeing other apps' audio; permission never asked, denied and revoked. The simulator can't show any of these.
 
 ## Reviews
 
