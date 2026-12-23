@@ -76,7 +76,7 @@ struct AudioOwnerTests {
             #expect(hardware.peak() > 0)
         } catch {
             #expect(!starts)
-            #expect(error as? AudioRefusal == .lost)
+            #expect(error as? AudioRefusal == .cancelled)
             #expect(hardware.state.withLock { $0.render == nil && !$0.isActive })
         }
     }
@@ -87,7 +87,7 @@ struct AudioOwnerTests {
             $0.duringActivation = { [hardware] in hardware.send(.interruptionBegan) }
         }
         let player = StudyLoop(owner: AudioOwner(hardware: hardware))
-        await #expect(throws: AudioRefusal.lost) {
+        await #expect(throws: AudioRefusal.cancelled) {
             try await player.start(signature: sound, mode: .alone)
         }
         #expect(hardware.state.withLock { $0.render == nil && !$0.isActive })
@@ -113,7 +113,9 @@ struct AudioOwnerTests {
             }
         }
         #expect(hardware.peak() > 0)
-        let stop = Task { if claims { try await owner.claim(.night) } else { await player.stop() } }
+        let stop = Task {
+            if claims { _ = try await owner.claim(.night) } else { await player.stop() }
+        }
         // Silent soon, though nothing else can happen until the start is let go.
         var peak: Float = 1
         for _ in 0..<1_000 where peak > 0 {
@@ -139,16 +141,13 @@ struct AudioOwnerTests {
 
     @Test func onlyOneCheckOrNightAtATime() async throws {
         let owner = AudioOwner(hardware: hardware)
-        await #expect(throws: AudioRefusal.inUse) { try await owner.claim(.study) }
-        try await owner.claim(.hearingCheck)
+        await #expect(throws: AudioRefusal.inUse) { _ = try await owner.claim(.study) }
+        let check = try await owner.claim(.hearingCheck)
         for use in [AudioUse.hearingCheck, .night] {
-            await #expect(throws: AudioRefusal.inUse) { try await owner.claim(use) }
+            await #expect(throws: AudioRefusal.inUse) { _ = try await owner.claim(use) }
         }
-        // Not the night's to give back.
-        await owner.release(.night)
-        await #expect(throws: AudioRefusal.inUse) { try await owner.claim(.night) }
-        await owner.release(.hearingCheck)
-        try await owner.claim(.night)
+        await owner.release(check)
+        _ = try await owner.claim(.night)
     }
 
     /// Nobody could stop the loop any more.
@@ -163,8 +162,8 @@ struct AudioOwnerTests {
         #expect(hardware.state.withLock { $0.render == nil && !$0.isActive })
     }
 
-    /// A call hits a slow start while the next one already waits. The clean-up after the call comes last,
-    /// and must not end the next loop.
+    /// New earbuds hit a slow start while the next one already waits, and may start on them. The clean-up
+    /// after the first comes last, and must not end the next loop.
     @Test func aLossDoesNotEndTheNextLoop() async throws {
         let player = StudyLoop(owner: AudioOwner(hardware: hardware))
         let playing = DispatchSemaphore(value: 0)
@@ -185,11 +184,43 @@ struct AudioOwnerTests {
         hardware.state.withLock { $0.duringPlay = nil }
         let second = Task { try await player.start(signature: sound, mode: .overMusic) }
         try await Task.sleep(for: .milliseconds(300))  // until the second one waits
-        hardware.send(.interruptionBegan)
+        hardware.state.withLock { $0.outputs = [Self.earbuds] }
+        hardware.send(.outputsMayHaveChanged)
         release.signal()
-        await #expect(throws: AudioRefusal.lost) { try await first.value }
+        await #expect(throws: AudioRefusal.cancelled) { try await first.value }
         try await second.value
         try await Task.sleep(for: .milliseconds(300))  // until the clean-up has run
         #expect(hardware.peak() > 0)
+    }
+
+    /// Gone and back again before the start had its turn: still a loss from the call of `start` on.
+    @Test func earbudsThatDropForAMomentStopAWaitingStart() async throws {
+        hardware.state.withLock {
+            $0.outputs = [Self.earbuds]
+            $0.duringActivation = { [hardware] in
+                hardware.state.withLock { $0.outputs = [Self.speaker] }
+                hardware.send(.outputsMayHaveChanged)
+                hardware.state.withLock { $0.outputs = [Self.earbuds] }
+                hardware.send(.outputsMayHaveChanged)
+            }
+        }
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        await #expect(throws: AudioRefusal.cancelled) {
+            try await player.start(signature: sound, mode: .alone)
+        }
+        // The next call starts afresh.
+        hardware.state.withLock { $0.duringActivation = nil }
+        try await player.start(signature: sound, mode: .alone)
+        #expect(hardware.peak() > 0)
+    }
+
+    /// A stop that comes first belongs to what was called before it.
+    @Test func aStopDoesNotCancelALaterStart() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        for _ in 0..<3 {
+            await player.stop()
+            try await player.start(signature: sound, mode: .alone)
+            #expect(hardware.peak() > 0)
+        }
     }
 }

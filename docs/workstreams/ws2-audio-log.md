@@ -581,6 +581,24 @@ measures until the engine is halted, not until the test goes on: a busy Mac made
 
 *Not covered:* real hardware, and what is heard from the speaker before the notice about lost earbuds arrives.
 
+#### Report for task 7, round 1 fixes (implementer, 2026-12-23)
+
+1. *A loss before the sound starts.* Every `start` takes a ticket at its call: how many cancellations there were, and the outputs. A lost
+   outside output, an interruption, a halted engine and a services reset each count as a cancellation. An older ticket makes the start throw,
+   at its turn, after the activation, before the engine starts and after it. Earbuds that drop and come back meanwhile count too. New earbuds
+   before the engine starts don't.
+2. *A stop or a claim* is a cancellation as well, from the moment it is called.
+3. *Claims.* `claim` returns an `AudioClaim` with a number of its own; `release` with an old one does nothing.
+
+- `AudioRefusal.lost` is now `cancelled`, because a stop or a claim gives it too.
+- `aLossDoesNotEndTheNextLoop` now uses new earbuds, after which a waiting start may go on. New tests of my own:
+  `earbudsThatDropForAMomentStopAWaitingStart` and `aStopDoesNotCancelALaterStart`.
+- On the Mac with `swiftc`: 66 of 66 audio tests passed in three full runs in a row (the manager's 45, 21 of mine), no compiler warnings.
+- 8 planted faults on a copy, all caught.
+- Lint, privacy and import checks: clean. Not run: the Features tests on the simulator.
+
+*For 7b:* `engineHalted` during our own `halt` cancels the next loop, as the new tests ask. So a halt on purpose must not send it.
+
 ### Task 6: levels
 
 **Goal.** The one place where a level becomes sound, with a ceiling that only falls. Tasks 7 to 9 build on it.

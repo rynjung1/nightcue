@@ -7,8 +7,15 @@ enum AudioRefusal: Error, Equatable {
     /// A hearing check or a night has the audio, or the use can't be claimed.
     case inUse
     case unknownSound
-    /// The output changed, or something took the audio, while the sound was starting.
-    case lost
+    /// After the call of `start`, an output was lost, something took the audio, or somebody stopped the
+    /// sound.
+    case cancelled
+}
+
+/// Who has the audio. Only the claim that is in force can give it back.
+struct AudioClaim: Sendable {
+    let use: AudioUse
+    fileprivate let id: Int
 }
 
 /// Owns all audio: who may use it, what plays, and when that must stop.
@@ -28,11 +35,22 @@ final class AudioOwner: Sendable {
         var isLost = false
     }
 
+    /// What a start remembers from the moment it was called. It holds until the start returns.
+    private struct Ticket {
+        let cancellations: Int
+        let outputs: Set<AudioOutput>
+    }
+
     private struct State {
         /// The hearing check or the night that has the audio.
-        var claim: AudioUse?
+        var claim: AudioClaim?
         var sound: Sound?
+        /// Numbers for sounds and claims.
         var count = 0
+        /// Grows with every loss, stop and claim. A start whose ticket is older must not be heard.
+        var cancellations = 0
+        /// The outputs at the latest start or notice.
+        var outputs: Set<AudioOutput> = []
     }
 
     private let hardware: any AudioHardware
@@ -59,37 +77,41 @@ final class AudioOwner: Sendable {
 
     /// Takes the audio for a hearing check or a night, and ends the study sound first. Throws if either
     /// has it already.
-    func claim(_ use: AudioUse) async throws {
+    func claim(_ use: AudioUse) async throws -> AudioClaim {
         guard use != .study else { throw AudioRefusal.inUse }
-        silenceStudy()
-        try await run {
-            let isFree = self.state.withLock { state in
-                guard state.claim == nil else { return false }
-                state.claim = use
-                return true
+        cancelStudy()
+        return try await run {
+            let claim: AudioClaim? = self.state.withLock { state in
+                guard state.claim == nil else { return nil }
+                state.count += 1
+                state.claim = AudioClaim(use: use, id: state.count)
+                return state.claim
             }
-            guard isFree else { throw AudioRefusal.inUse }
+            guard let claim else { throw AudioRefusal.inUse }
             self.end()
+            return claim
         }
     }
 
-    /// Gives the audio back. Starts nothing. Does nothing if another use has it.
-    func release(_ use: AudioUse) async {
+    /// Gives the audio back. Starts nothing. Does nothing if the claim is no longer in force.
+    func release(_ claim: AudioClaim) async {
         try? await run {
-            self.state.withLock { if $0.claim == use { $0.claim = nil } }
+            self.state.withLock { if $0.claim?.id == claim.id { $0.claim = nil } }
         }
     }
 
     // MARK: The study sound
 
-    /// Loops a signature in place of any that plays. If it throws, nothing plays.
+    /// Loops a signature in place of any that plays. If it throws, nothing plays. A loss, a stop or a claim
+    /// from the call on makes it throw, also while it waits for its turn.
     func startStudy(_ signature: SignatureID, level: DBFS) async throws {
+        let ticket = takeTicket()
         try await run {
             guard self.state.withLock({ $0.claim == nil }) else { throw AudioRefusal.inUse }
             // The session stays active for the next loop.
             self.end(deactivates: false)
             do {
-                try self.begin(signature, level: level)
+                try self.begin(signature, level: level, ticket)
             } catch {
                 self.state.withLock { $0.sound?.renderer }?.stop()
                 self.end(waitsForFade: false)
@@ -99,32 +121,43 @@ final class AudioOwner: Sendable {
     }
 
     func stopStudy() async {
-        silenceStudy()
+        cancelStudy()
         try? await run {
             guard self.state.withLock({ $0.claim == nil }) else { return }
             self.end()
         }
     }
 
-    /// At once, also while the queue is busy starting the loop. Only before queueing: later it could hit a
-    /// loop that was started after the call.
-    private func silenceStudy() {
-        state.withLock { if $0.claim == nil { $0.sound?.renderer?.stop() } }
+    /// Silences the loop and cancels every start called so far, at once. Only before queueing: later it
+    /// could hit a start that was called after the stop.
+    private func cancelStudy() {
+        state.withLock {
+            $0.cancellations += 1
+            if $0.claim == nil { $0.sound?.renderer?.stop() }
+        }
     }
 
-    private func begin(_ signature: SignatureID, level: DBFS) throws {
-        // On record before the hardware is touched: from here on every loss counts, and `end` cleans up.
-        let before = hardware.outputs()
-        state.withLock {
+    private func takeTicket() -> Ticket {
+        // Counted before the outputs are read, so that a loss in between is not missed.
+        let cancellations = state.withLock { $0.cancellations }
+        let outputs = hardware.outputs()
+        state.withLock { $0.outputs = outputs }
+        return Ticket(cancellations: cancellations, outputs: outputs)
+    }
+
+    private func begin(_ signature: SignatureID, level: DBFS, _ ticket: Ticket) throws {
+        // On record before the hardware is touched, so that `end` cleans up.
+        try state.withLock {
             $0.count += 1
             $0.sound = Sound(id: $0.count)
+            guard $0.cancellations == ticket.cancellations else { throw AudioRefusal.cancelled }
         }
         let known = SignatureCatalog.subjects + [SignatureCatalog.control]
         guard known.contains(signature) else { throw AudioRefusal.unknownSound }
         let rate = try hardware.activate(.study)
         // Activating may move the sound between the phone's own outputs. Earbuds that are gone are a loss.
         let outputs = hardware.outputs()
-        guard before.subtracting(outputs).allSatisfy(\.isBuiltIn) else { throw AudioRefusal.lost }
+        guard !Self.isLoss(from: ticket.outputs, to: outputs) else { throw AudioRefusal.cancelled }
         guard let samples = SignatureCatalog.samples(for: signature, sampleRate: rate) else {
             throw AudioRefusal.unknownSound
         }
@@ -134,19 +167,28 @@ final class AudioOwner: Sendable {
             $0.sound?.renderer = renderer
             $0.sound?.outputs = outputs
         }
-        try checkNothingIsLost()
+        // From here on a stop also finds the renderer, so nothing that comes after this check is heard.
+        try check(ticket)
         try hardware.play { renderer.render(into: $0) }
-        try checkNothingIsLost()
+        try check(ticket)
     }
 
-    private func checkNothingIsLost() throws {
+    private func check(_ ticket: Ticket) throws {
         // Read again: a notice may have come before there was anything to compare with.
         let outputs = hardware.outputs()
         let isIntact = state.withLock { state in
-            guard let sound = state.sound else { return false }
+            guard let sound = state.sound, state.cancellations == ticket.cancellations else {
+                return false
+            }
             return !sound.isLost && sound.outputs == outputs
         }
-        guard isIntact else { throw AudioRefusal.lost }
+        guard isIntact else { throw AudioRefusal.cancelled }
+    }
+
+    /// Whether earbuds or another output outside the phone are gone. New ones are no loss before a sound
+    /// starts: it simply starts on them.
+    private static func isLoss(from old: Set<AudioOutput>, to new: Set<AudioOutput>) -> Bool {
+        !old.subtracting(new).allSatisfy(\.isBuiltIn)
     }
 
     // MARK: Silence
@@ -155,14 +197,17 @@ final class AudioOwner: Sendable {
     private func handle(_ notice: AudioNotice) {
         let outputs = notice == .outputsMayHaveChanged ? hardware.outputs() : nil
         let lost: Int? = state.withLock { state in
-            guard let sound = state.sound, !sound.isLost else { return nil }
             switch notice {
             case .interruptionEnded: return nil
+            case .interruptionBegan, .engineHalted, .servicesReset: state.cancellations += 1
             case .outputsMayHaveChanged:
-                // Without outputs of its own the sound is still starting. `begin` compares them later.
-                guard let own = sound.outputs, own != outputs else { return nil }
-            case .interruptionBegan, .engineHalted, .servicesReset: break
+                let new = outputs ?? []
+                if Self.isLoss(from: state.outputs, to: new) { state.cancellations += 1 }
+                state.outputs = new
+                // A sound that plays also stops for new ones. Without outputs of its own it doesn't yet.
+                guard let own = state.sound?.outputs, own != new else { return nil }
             }
+            guard let sound = state.sound, !sound.isLost else { return nil }
             state.sound?.isLost = true
             sound.renderer?.stop()
             return sound.id
@@ -171,7 +216,7 @@ final class AudioOwner: Sendable {
         // Only an engine that still runs can render the fade.
         let waitsForFade = notice == .outputsMayHaveChanged
         queue.async { [self] in
-            // A start that was running has cleaned up by itself, and another may have followed.
+            // A start that was running has cleaned up by itself, and one that waited may have followed.
             guard state.withLock({ $0.sound?.id == lost }) else { return }
             end(waitsForFade: waitsForFade)
         }
@@ -197,8 +242,10 @@ final class AudioOwner: Sendable {
         state.withLock { $0.sound = nil }
     }
 
-    private func run(_ work: @escaping @Sendable () throws -> Void) async throws {
-        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
+    private func run<Value: Sendable>(
+        _ work: @escaping @Sendable () throws -> Value
+    ) async throws -> Value {
+        try await withCheckedThrowingContinuation { done in
             queue.async { done.resume(with: Result { try work() }) }
         }
     }
