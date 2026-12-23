@@ -1,10 +1,11 @@
 import Foundation
 import NightcueCore
-import NightcueTestSupport
+@testable import NightcueTestSupport
 import Testing
 
 // Task 4. The fakes pass the audio suites, and each rig below has one planted fault that the suite
-// must report under the right rule.
+// must report under the right rule. The hearing faults run in a set time; `fakesPassTheAudioSuites` and
+// `aCheckThatStartsAtZeroGainPasses` keep the suite's real time covered.
 
 private func level(_ value: Double) -> DBFS { DBFS(value: value) }
 private let firstSound = SignatureID(rawValue: "sig-01")
@@ -296,8 +297,10 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
     private var last = Last.nothing
     private var sounding: SignatureID?
     private var beganAt: ContinuousClock.Instant?
+    private let time: FakeTime
 
-    init(fault: HearingFault) {
+    init(fault: HearingFault, time: FakeTime) {
+        self.time = time
         let fake = FakeNightAudioEngine()
         self.fault = fault
         self.fake = fake
@@ -311,12 +314,12 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
             try await base.begin(signature: signature, source: source)
         } catch HearingCheckError.interrupted where fault == .startsDuringInterruption {}
         sounding = fault == .playsTheWrongSound ? firstSound : signature
-        if beganAt == nil || fault != .restartsWhereItWas { beganAt = .now }
+        if beganAt == nil || fault != .restartsWhereItWas { beganAt = time.now }
         last = .began
     }
 
     private var seconds: Double {
-        beganAt.map { (ContinuousClock.now - $0) / .seconds(1) } ?? 0
+        beganAt.map { (time.now - $0) / .seconds(1) } ?? 0
     }
 
     /// With nobody answering, it reaches -20 after 15 s and ends 5 s later.
@@ -400,7 +403,10 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
 
 @Test(.timeLimit(.minutes(2)), arguments: HearingFault.allCases)
 private func hearingSuiteCatches(_ fault: HearingFault) async {
-    let found = await HearingCheckConformance.run { BrokenHearingRig(fault: fault) }
+    let time = FakeTime(.now)
+    let found = await HearingCheckConformance.run(time: time.forSuite) {
+        BrokenHearingRig(fault: fault, time: time)
+    }
     #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
 }
 

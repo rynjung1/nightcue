@@ -44,27 +44,28 @@ public enum SleepSignalSourceConformance {
         for sample in night.samples { input.yield(sample) }
         input.finish()
 
-        let clock = ContinuousClock()
-        let read = Locked((estimates: [SleepEstimate](), last: clock.now, isFinished: false))
+        let read = Locked((estimates: [SleepEstimate](), isFinished: false))
         let reader = Task {
             for await estimate in stream {
-                read.withLock {
-                    $0.estimates.append(estimate)
-                    $0.last = clock.now
-                }
+                read.withLock { $0.estimates.append(estimate) }
             }
             read.withLock { $0.isFinished = true }
         }
         // The source may work through the samples slowly, so its first answer may take longer. With no
         // samples, no answer is needed.
-        let began = clock.now
         let patience: Duration = night.samples.isEmpty ? .seconds(1) : .seconds(10)
-        while clock.now - began < patience {
-            let isDone = read.withLock {
-                $0.isFinished || !$0.estimates.isEmpty && clock.now - $0.last > .seconds(2)
-            }
-            if isDone { break }
+        let clock = ContinuousClock()
+        var (waited, quiet, count) = (Duration.zero, Duration.zero, 0)
+        while waited < patience {
+            let (now, isFinished) = read.withLock { ($0.estimates.count, $0.isFinished) }
+            if now != count { (count, quiet) = (now, .zero) }
+            if isFinished || count > 0 && quiet > .seconds(2) { break }
+            let before = clock.now
             try? await Task.sleep(for: .milliseconds(10))
+            // If the whole process stood still, the source did too, so that counts as one short step.
+            let step = min(clock.now - before, .milliseconds(100))
+            waited += step
+            quiet += step
         }
         reader.cancel()
         return read.withLock { $0.estimates }

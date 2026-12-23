@@ -113,7 +113,12 @@ public struct FakeAudioRig: AudioConformanceRig {
 
     /// Creates a rig with a new engine and a check that rises from -80 dBFS by 4 dB per second.
     public init() {
-        check = FakeHearingCheck(risingBy: 4, engine: fake)
+        self.init(now: { .now })
+    }
+
+    /// Creates a rig whose check takes its time from `now`.
+    init(now: @escaping @Sendable () -> ContinuousClock.Instant) {
+        check = FakeHearingCheck(risingBy: 4, engine: fake, now: now)
     }
 
     /// The fake engine.
@@ -871,10 +876,14 @@ private struct Bench: Sendable {
     let report: Report
     let engine: any NightAudioEngine
     let check: any HearingCheck
+    let time: SuiteTime
 
-    init(_ rule: String, _ rig: any AudioConformanceRig, _ report: Report) async throws {
+    init(
+        _ rule: String, _ rig: any AudioConformanceRig, _ report: Report, _ time: SuiteTime = .real
+    ) async throws {
         self.rig = rig
         self.report = report
+        self.time = time
         engine = try await report.run(rule, "getting the engine") { rig.engine }
         check = try await report.run(rule, "getting the hearing check") { rig.hearingCheck }
     }
@@ -1009,30 +1018,29 @@ private struct Bench: Sendable {
         untilItEnds: Bool = false
     ) async throws {
         let ending = "hearing.endsByItself"
-        let clock = ContinuousClock()
         // A time before each reading, and the level read, counted as at least -80. The start counts as
         // a reading of -80.
-        var earlier = [(at: clock.now, level: checkFloor)]
+        var earlier = [(at: time.now(), level: checkFloor)]
         // The first reading at or above -80, and a time after it.
         var first: (at: ContinuousClock.Instant, level: Double)?
         // The highest level read: times before and after the reading that set it.
-        var highest = (before: clock.now, after: clock.now, level: checkFloor)
+        var highest = (before: time.now(), after: time.now(), level: checkFloor)
         // A time after the first reading at -20.
         var reachedTop: ContinuousClock.Instant?
         try await beginCheck(rule, signature, source: source)
-        let returned = clock.now
+        let returned = time.now()
         while true {
-            let now = clock.now
+            let now = time.now()
             guard let level = try await soundingCheck(rule)?.level.value else {
                 // It may end the moment it reaches -20, so the last reading can be just below that.
-                let possible = highest.level + highestRise(in: clock.now - highest.before)
+                let possible = highest.level + highestRise(in: time.now() - highest.before)
                 if untilItEnds, first != nil, possible >= checkTop - Report.tolerance {
                     return try await refuseHeard(ending, "heard() after \(what) ended by itself")
                 }
                 report.fail(rule, "\(what): expected its sound, but got no sound")
                 throw GroupStopped()
             }
-            let end = clock.now
+            let end = time.now()
             // A gain that passed through a `Float` can put -160 a hair lower.
             guard isValid(level) || abs(level - -160) <= Report.tolerance else {
                 report.fail(rule, "\(what): expected a level in -160...0, but got \(level)")
@@ -1087,7 +1095,7 @@ private struct Bench: Sendable {
                     rule, "\(what): expected it to reach -80 dBFS within 1 s, but got \(level)")
                 return
             }
-            try? await Task.sleep(for: .milliseconds(100))
+            await time.wait(.milliseconds(100))
         }
     }
 
@@ -1179,10 +1187,17 @@ public enum HearingCheckConformance {
     public static func run(
         _ make: @escaping @Sendable () async throws -> any AudioConformanceRig
     ) async -> [Violation] {
+        await run(time: .real, make)
+    }
+
+    /// Runs the suite in a time that the rigs must share.
+    static func run(
+        time: SuiteTime, _ make: @escaping @Sendable () async throws -> any AudioConformanceRig
+    ) async -> [Violation] {
         let report = Report()
         func group(_ rule: String, _ body: @Sendable (String, Bench) async throws -> Void) async {
             await report.group(rule, make) { rig in
-                let bench = try await Bench(rule, rig, report)
+                let bench = try await Bench(rule, rig, report, time)
                 try await cleaningUp {
                     try await body(rule, bench)
                 } with: {
@@ -1215,16 +1230,15 @@ public enum HearingCheckConformance {
             for source in [SoundSource.earbuds, .speaker(distanceMeters: 1.5)] {
                 try await bench.beginCheck(rule, source: source)
                 // Rise a little, so that a check which returns its starting level is caught.
-                try? await Task.sleep(for: .milliseconds(500))
-                let clock = ContinuousClock()
-                let reading = clock.now
+                await time.wait(.milliseconds(500))
+                let reading = time.now()
                 guard let before = try await bench.soundingCheck(rule)?.level.value else {
                     bench.report.fail(
                         rule, "half a second into a check: expected its sound, but got no sound")
                     return
                 }
                 let heard = try await bench.hear(rule).value
-                let limit = max(before, checkFloor) + highestRise(in: clock.now - reading)
+                let limit = max(before, checkFloor) + highestRise(in: time.now() - reading)
                 bench.report.expect(
                     rule, "heard() with \(source), sounding at \(before) just before",
                     heard >= before - Report.tolerance && heard <= limit,

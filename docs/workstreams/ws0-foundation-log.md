@@ -1344,6 +1344,9 @@ right line, and the acceptance checks again in a scratch git checkout. CI has no
 - **D49. The engine keeps pink noise at -30 dBFS or below,** the same limit as ws5's screen. Rejected: a limit only in the screen.
 - **D50. A night ends by itself after 12 hours.** Otherwise a forgotten End Night leaves the microphone on all day. Rejected: a fixed hour
   in the morning, which is wrong after a late or an early start.
+- **D51. Build turns between 15 and 25 GB free** (Ryan asked for turns near the limit; the numbers are mine). With ws1 and ws2 building
+  together, free space fell from 25 to 14 GB within the hour, much of it swap. Rejected: turns only below 20 GB, as the last 5 GB went
+  in minutes. ws1 goes first and has the iPhone on 2026-12-23 (Ryan), then ws2.
 
 ## Reviews
 
@@ -1917,6 +1920,13 @@ one-off pushes were all refused again. CI on this commit had not run when this w
   40 zeros of a deletion; `_printChanges` and `.print()`.
 - After the merge: update the main folder, start a workstream with `ws.sh`, then look once at `git config core.hooksPath`.
 
+### Pull requests 5 and 4: MERGED (2026-12-23)
+- **5** (rules and briefs) as 86d4f5d: CI passed on b690827, its audited commit.
+- **4** (privacy check) as c053222. **One-time exception by Ryan, not a new rule:** merged before CI had finished, because GitHub had
+  no free Mac machines, on the strength of the full test run on this Mac at 371c18d. The review passed and the audit had nothing
+  critical or high. Main equals 82f41af, which differs from 371c18d only in this log. Of its CI run, "Features package and app" had
+  passed; "Shared package and scripts" was still waiting. CI on main is run 51330050356; a failure there is repaired at once.
+
 ### Audit of pull request 4 (2026-12-23)
 371c18d: 0 critical, 0 high, 3 medium, 9 low. All stay open for the merge and are owned by ws0. The briefs are repaired in the next small
 pull request, before ws1 or ws3 builds what they describe: both start with a spike.
@@ -1929,12 +1939,36 @@ pull request, before ws1 or ws3 builds what they describe: both start with a spi
 | 4 | low | The check misses text files of a night, iPhone identifiers, submodules, C code | Task 20 |
 | 5 | low | The check before each push is off until `ws.sh` runs from an updated main folder | After the merge, see task 18 |
 | 6 | low | The log names the iPhone's model and iOS version | Allowed: no identifier. CLAUDE.md rule 8 will say so |
-| 7 | low | A shortcut could keep a subject's name and sync it | ws1's brief, after the researcher's answer |
-| 8 | low | Widgets may show on a Mac or Watch | ws5's brief, after the researcher's answer |
+| 7 | low | A shortcut could keep a subject's name and sync it | ws1's brief: hidden from Shortcuts, only the UUID is known to the system |
+| 8 | low | Widgets may show on a Mac or Watch | ws5's brief: names are off by default, and the setting says so. An app can't prevent it for Live Activities (Apple engineer, forum 765634) |
 | 9 | low | A night that ends by the 12-hour rule looks like a failure | ws0's brief: it is saved as `.userEnded` |
 | 10 | low | A restart after 04:00 belongs to the next evening | ws0's brief: within 12 hours of an unfinished night, it continues that night |
 | 11 | low | The fake keeps its noise through an interruption | Task 19 |
 | 12 | low | "7 nights off" across a clock change | ws4's brief: round to whole days |
+
+### Audit of pull request 6 (2026-12-23)
+841fcf2: 0 critical, 0 high, 3 medium, 6 low. All nine repaired in the briefs on this branch, one each:
+a paper session's sound ends at 2 hours; the ceiling is lowered once per bout of stirring (ws4 was told at once); a night that starts
+unlocked; a second start after End Night; 12 hours from the latest start; who asks for an end time, and what "confirmed" means; the
+exception for subject names in rule 10; a notification button needs an unlocked phone; two outdated references.
+Also from ws4's audit of its task 1: a late `.play`, and actions after End Night. Both are in ws0's brief for `NightCoordinator`.
+
+### Second audit of pull request 6 (2026-12-23)
+9e8b773: 0 critical, 0 high, 3 medium, 6 low. Logged, not repaired in this pull request, as each change to the text needs a new audit. The
+texts are repaired in the next pull request with briefs. Until then this table goes before the briefs, and no task that depends on a
+line starts without it.
+
+| # | Severity | Finding | Decision | Owner |
+| --- | --- | --- | --- | --- |
+| 1 | medium | Reading the day's sessions also ends the running one, and has no range | Two calls: one settles, only at Start Night; one only reads, with `from` and `to` from ws0, and also returns the running session | ws1, before its task 4 (told) |
+| 2 | medium | A start just after the 2-hour end brings the loop back without a limit | It is a new session with its own 2 hours. An end by the limit, exactly 2 hours included, is unconfirmed until answered | ws1, before its task 4 (told) |
+| 3 | medium | Two sleeps in one study day, more than 12 hours apart, replace each other's record | The later start plans again, and adds to the saved record of that `night`; cue time already used counts. Test 05:00, then 22:00 | ws0, before task 9 |
+| 4 | low | Subject names may also show in CarPlay | Researcher first, then rule 10 and the text beside the setting | ws0 and ws5, before ws5 builds the setting |
+| 5 | low | The report can't know that the phone was never locked; the lock signal needs a passcode | ws0 passes the fact to the report; the lights-out screen mentions the passcode | ws0 task 10, ws5 |
+| 6 | low | ws4's D6 lowers the ceiling only within 60 s of a cue, the brief has no window | D6 holds | ws4 (told) |
+| 7 | low | ARCHITECTURE.md still has the old session rules | Update step 3 of the day flow | ws0, next pull request with briefs |
+| 8 | low | A night that stopped listening is later saved as `.userEnded` | Only if levels were still arriving; else the last real stop stays | ws0 task 10 |
+| 9 | low | `swift test` below 15 GB is unclear | It waits too. Above 15 GB it needs no turn, also after a clean-up | ws0, next pull request with briefs (ws4 told) |
 
 ### Audits of pull request 5, the rules (2026-12-23)
 - **838beb9:** 0 critical, 2 high, 6 medium, 7 low. High: a spike's project could publish the team ID; recorded nights had no safe place
@@ -2023,6 +2057,7 @@ fakes. At most two pairs at once for now: this Mac has about 25 GB free, and wor
 
 - **Told, not blocking (2026-12-23):** the store is left out of iPhone backups (D46). Ryan can reverse it.
 - **Open, not urgent (2026-12-23):** public commits carry Ryan's email address. GitHub's no-reply address can replace it from now on.
+- **Told (2026-12-23):** if Ryan turns on subject names, iOS can also show them on their Mac or Apple Watch. Off by default.
 - **Coming:** CCR-10, the volume buttons, after spike S2.
 
 ## Contract Change Requests

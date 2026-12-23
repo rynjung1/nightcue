@@ -1,6 +1,6 @@
 import Foundation
 import NightcueCore
-import NightcueTestSupport
+@testable import NightcueTestSupport
 import Testing
 
 // The manager's acceptance tests plant 83 faults in the conformance suites. These add faults for the
@@ -9,6 +9,18 @@ import Testing
 private struct Refused: Error {}
 private let start = Date(timeIntervalSince1970: 1_700_000_000)
 private func level(_ value: Double) -> DBFS { DBFS(value: value) }
+
+extension SetTime {
+    /// For the suites: waiting moves the time on at once.
+    fileprivate var forSuite: SuiteTime {
+        SuiteTime(
+            now: { self.now },
+            wait: {
+                self.advance(by: $0)
+                await Task.yield()
+            })
+    }
+}
 
 // MARK: Audio
 
@@ -143,13 +155,16 @@ private actor VariantRig: AudioConformanceRig {
     private var wasInterrupted = false
     private var changedDuringACall = false
     private var outputChanges = 0
-    private var checkBeganAt = ContinuousClock.now
+    private let time: SetTime
+    private var checkBeganAt: ContinuousClock.Instant
     private var firstCheckSound: SignatureID?
     private var checkStart = -80.0
     private var lastHeard: DBFS?
 
-    init(fault: AudioFault) {
+    init(fault: AudioFault, time: SetTime) {
         self.fault = fault
+        self.time = time
+        checkBeganAt = time.now
         check = FakeHearingCheck(levelWhenHeard: level(-52.5), engine: base)
     }
 
@@ -186,7 +201,7 @@ private actor VariantRig: AudioConformanceRig {
         return base.isNoisePlaying
     }
     private func checkBegan(_ signature: SignatureID, _ source: SoundSource) {
-        checkBeganAt = .now
+        checkBeganAt = time.now
         checkStart = -80
         if fault == .startsLoudOnASpeaker, source != .earbuds { checkStart = -60 }
         if fault == .nextCheckStartsWhereTheLastEnded, let lastHeard {
@@ -195,9 +210,9 @@ private actor VariantRig: AudioConformanceRig {
         firstCheckSound = firstCheckSound ?? signature
     }
     /// It reaches -20 after 12 s.
-    private var checkHasEnded: Bool { ContinuousClock.now - checkBeganAt > .seconds(21.5) }
+    private var checkHasEnded: Bool { time.now - checkBeganAt > .seconds(21.5) }
     private func risenLevel() -> DBFS {
-        let seconds = (ContinuousClock.now - checkBeganAt) / .seconds(1)
+        let seconds = (time.now - checkBeganAt) / .seconds(1)
         if fault == .staysAtTheFloor { return level(seconds < 0.15 ? -160 : -80) }
         if fault == .startsAtNegativeInfinity, seconds < 0.15 { return level(-.infinity) }
         if fault == .startsJustUnderTheRange, seconds < 0.1 {
@@ -214,7 +229,7 @@ private actor VariantRig: AudioConformanceRig {
     private func checkEnded(at level: DBFS) { lastHeard = level }
     func soundingHearingCheck() async -> SoundingSound? {
         guard var sound = check.sounding, !checkHasEnded else { return nil }
-        if fault == .fallsSilentLate, ContinuousClock.now - checkBeganAt > .seconds(10) {
+        if fault == .fallsSilentLate, time.now - checkBeganAt > .seconds(10) {
             return nil
         }
         sound.level = risenLevel()
@@ -270,9 +285,10 @@ extension FakeHearingCheck.Call {
 
 @Test(.timeLimit(.minutes(1)), arguments: AudioFault.allCases)
 private func audioSuitesCatch(_ fault: AudioFault) async {
+    let time = SetTime()
     let found =
-        await NightAudioEngineConformance.run { VariantRig(fault: fault) }
-        + HearingCheckConformance.run { VariantRig(fault: fault) }
+        await NightAudioEngineConformance.run { VariantRig(fault: fault, time: time) }
+        + HearingCheckConformance.run(time: time.forSuite) { VariantRig(fault: fault, time: time) }
     if let rule = fault.rule {
         #expect(found.map(\.rule).contains(rule), "\(found)")
     } else {
@@ -482,9 +498,9 @@ private struct LoopsTwiceRig: StudySoundRig {
 private struct DeafRig: AudioConformanceRig {
     let fake: FakeNightAudioEngine
     let check: FakeHearingCheck
-    init() {
+    init(_ time: SetTime) {
         fake = FakeNightAudioEngine()
-        check = FakeHearingCheck(risingBy: 4, engine: fake)
+        check = FakeHearingCheck(risingBy: 4, engine: fake, now: { time.now })
     }
     var engine: any NightAudioEngine { fake }
     var hearingCheck: any HearingCheck { check }
@@ -519,15 +535,19 @@ private actor Made<Rig: Sendable> {
 }
 
 @Test func everyGroupCleansUpAlsoAfterAFailure() async {
+    let time = SetTime()
     let forEngine = Made<DeafRig>()
-    #expect(await !NightAudioEngineConformance.run { await forEngine.add(DeafRig()) }.isEmpty)
+    #expect(await !NightAudioEngineConformance.run { await forEngine.add(DeafRig(time)) }.isEmpty)
     let engineRigs = await forEngine.rigs
     #expect(!engineRigs.isEmpty)
     #expect(
         engineRigs.allSatisfy { $0.fake.calls.last == .endNight && $0.check.calls.last == .cancel })
 
     let forCheck = Made<DeafRig>()
-    #expect(await !HearingCheckConformance.run { await forCheck.add(DeafRig()) }.isEmpty)
+    #expect(
+        await !HearingCheckConformance.run(time: time.forSuite) {
+            await forCheck.add(DeafRig(time))
+        }.isEmpty)
     let checkRigs = await forCheck.rigs
     #expect(!checkRigs.isEmpty)
     #expect(checkRigs.allSatisfy { $0.check.calls.last == .cancel })
@@ -557,7 +577,8 @@ private func hang() async {
 
 /// An engine that deadlocks when the output changes.
 private struct HangingRig: AudioConformanceRig {
-    let base = FakeAudioRig()
+    let base: FakeAudioRig
+    init(_ time: SetTime) { base = FakeAudioRig(now: { time.now }) }
     var engine: any NightAudioEngine { base.engine }
     var hearingCheck: any HearingCheck { base.hearingCheck }
     func soundingCue() async -> SoundingSound? { await base.soundingCue() }
@@ -574,7 +595,8 @@ private struct HangingRig: AudioConformanceRig {
     let clock = ContinuousClock()
     let began = clock.now
     async let store = SubjectStoreConformance.run { HangingStore() }
-    async let check = HearingCheckConformance.run { HangingRig() }
+    let time = SetTime()
+    async let check = HearingCheckConformance.run(time: time.forSuite) { HangingRig(time) }
     let (found, hearing) = await (store, check)
     #expect(found.map(\.rule) == ["subject.deleteAll"])
     #expect(hearing.map(\.rule) == ["hearing.stops", "hearing.routeCancels"])

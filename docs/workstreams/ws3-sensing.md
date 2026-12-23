@@ -37,7 +37,11 @@ Simulator: `NC-ws3`
    A stall is the exception: noticing that samples stopped needs a timer.
    Digital silence counts as a stall: after 10 s of samples at -160 dBFS, `signalOK = false`. A real room is never that quiet; a
    muted or forbidden microphone is.
-   So does a gap of more than 10 s between two `sample.time` values, as after a call: the calm period starts again.
+   **Using the phone means awake.** An unlock at any time of the night counts as stirring, and `stirring` stays true for as long as the
+   phone is unlocked. The calm period starts again at the lock. The night begins with an unlocked phone, so read the state at the start; don't
+   wait for a notification. What iOS reports is whether protected data is available: it needs a passcode, and comes some seconds after
+   the lock (ws1's research).
+   A gap counts as a stall too: more than 10 s between two `sample.time` values, as after a call: the calm period starts again.
 5. **Optional, do last: HealthKitSleepHistory: SleepHistoryProvider.** Ryan has no sleep tracker, so this only matters if he adds one later (for example an under-mattress sensor that syncs to Health). Reads sleep analysis samples (core, deep, REM,
    awake) for a time range; handles no tracker, denied permission, and overlapping sources.
 6. **Optional, personal build only:** a watch heart-rate/motion source. Not for the first milestone.
@@ -46,7 +50,8 @@ Simulator: `NC-ws3`
 - Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying
   who handles it.
 - Pure detectors have table-driven tests with synthetic level streams, including a cue overlap,
-  a 15 s stall, and a phone unlock mid-night.
+  a 15 s stall, and a phone unlock mid-night: `stirring` is true in every estimate until the lock, also in a silent room. The same for a night that
+  starts unlocked.
 - `signalOK` goes false within one estimate of a 10 s stall, and of 10 s of samples at -160 dBFS. Neither ever counts as calm
   sleep for onset or `pDeep`.
 - If built, the HealthKit reader passes the SleepHistoryProvider conformance suite with a fake store and returns
