@@ -1,12 +1,12 @@
 # ws1-sessions log
 
-Status: Ryan approved the plan on 2026-12-23. Task 1 is with the implementer.
+Status: Ryan approved the plan on 2026-12-23. Task 1, part A is accepted; its audit is running.
 
 ## Tasks
 
 | # | Task | Status |
 | --- | --- | --- |
-| 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | handed out 2026-12-23 |
+| 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5; audit, then trials |
 | 2 | Store, part 1: SwiftData container, folder left out of backups, SubjectStore and StudySessionStore | proposed |
 | 3 | Store, part 2: NightLogStore and SelfCheckStore; `deleteAll()` leaves no bytes behind; failed saves and opens | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -125,7 +125,15 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
 
 ## Reviews
 
-None yet.
+### Task 1, part A: ACCEPTED at d14fef5, round 1 (2026-12-23)
+- Verifier: check script 9 of 9, S1Kit 19 of 19, Features 8 of 8, lint, privacy and import checks exit 0. No compiler warnings, also in a fresh build.
+- Reviewer: PASS, no material findings. Paths: only the spike's folder and this log.
+- Most likely remaining fault, a trial that gives a misleading answer: the manager read all the source and found no wrong record. Two things go
+  into the trial steps: the "is closed" automation is made only for trial 8, since it could stop the loop at the lock in trial 5; and trial 4 is
+  judged by the red rows after "Sound started", not by the longest gap, which also counts the time before GoodNotes opened.
+- Criterion 5 changed, on the implementer's evidence: the launch event carries no app state, as it read "background" on the simulator for an app
+  opened in front. "Screen opened" and the first beat show it instead. Rejected: keeping a value that misleads.
+- Accepted gap: no test of a start whose activation fails. By reading, the step and code are logged and no sound is left.
 
 ## Needs Ryan
 
