@@ -11,7 +11,8 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 1a | Spike S1: the loop ends by itself; two small faults from the audit | accepted at 9365e2c and audited |
 | 1b | Spike S1: its actions appear in Shortcuts | met on the iPhone with build 3 (2026-12-23); trials 1 to 4 passed: the day flow stands |
 | 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | accepted at 37c05fc |
-| 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee; audit running |
+| 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee and audited |
+| 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | handed out 2026-12-23 |
 | 2b | Store, part 2: StudySessionStore | proposed; waits for CCR-12 in main |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -422,6 +423,27 @@ files: the brief asks that only of deleting everything.
 - **Known gaps:** the folder is marked for backups at each opening, not after each save. A record that can't be decoded makes `all()` throw, and hides the other subjects until it is repaired.
   A clean-up blocks other writes for the length of one try. With a reader in the way SQLite waits up to 0.1 s per step; the total was not measured.
 
+### Task 2c: a damaged store, and an unfinished clean-up that can be seen (handed out 2026-12-23)
+
+**Goal.** Findings 1, 4 and 5 of the audit of task 2. Ryan can always delete everything, also when the store can't be opened, and the app can say when a deletion isn't finished.
+**Acceptance criteria**
+1. `static func erase(folder: URL) async throws` on `NightcueStores` removes the store in the folder without opening it. Its comment says that it is only for an explicit "delete everything" by Ryan,
+   never as an answer to a failed opening. After it, no file in the folder holds a name, and a new, empty store can be opened there.
+2. It throws, and changes nothing, while any opening of that folder is alive in the process. No store in the folder: it does nothing.
+3. Cut short at any point, it doesn't leave a mix of old and new: a mark is written and synced before the first file goes, and removed last. An opening that finds it finishes the erasing first,
+   since Ryan asked for it and nothing can have been saved since. If that fails, the opening throws.
+4. `wasCleanUpDueAtOpening: Bool` says whether a clean-up was due when this opening began, also if it is done by now. `isCleanUpDue() async -> Bool` says whether one is due now.
+5. One list of models, used by the container and by the test against text fields. That test allows only UUID, Data, Date, Bool and numbers, so that an enum with a text value fails too. Show once,
+   by a throwaway change, that it fails for a model with such a field, and say so in the report.
+6. Unit tests of your own: erasing cut short after the mark, and after the main file but not the `-wal` file is gone.
+
+**Tests.** `DamagedStoreAcceptanceTests`, 4 tests: `erasingADamagedStoreLeavesNoNameAndANewStoreOpens`, `erasingAnOpenStoreIsRefusedAndChangesNothing`, `erasingWhereThereIsNoStoreDoesNothing`,
+`aCleanUpThatIsStillDueCanBeSeen`. They were not tried on a throwaway store: if one can't be met, say so. The 9 of task 2 still pass.
+**Builds.** Only once the manager says that ws1 has the build turn.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Telling "locked since the restart" or "storage full" from "damaged" (task 9); any screen or button (ws5); nights and scores (3).
+**Main risk.** A way to erase that can hit a healthy store.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
@@ -527,6 +549,19 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
 - Most likely way it was still wrong: a second `deleteAll()` on the same open store after a blocked clean-up, which the code promised and no test showed. Added as
   `deletingAllAgainAfterABlockedCleanUpFinishesIt`; it passes, with the other 8.
 - For task 9, on the iPhone: go to the background during `deleteAll()`. iOS can end an app that is suspended while it holds a file lock in a shared folder (Apple, 0xdead10cc). The mark covers the recovery.
+
+### Audit of task 2, e8ea34c..05ecaee (2026-12-23)
+0 critical, 0 high, 1 medium, 4 low. No way found for data to leave the phone, and no path that reports success after a failed step. The manager checked 1, 4 and 5 against the code: all three hold.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | A damaged store can't be opened, so nothing in the app can delete it | Task 2c, before any other store work |
+| 2 | low, not proven | The error may not tell "locked since the restart" or "storage full" from "damaged" | ws1, task 9: note the code for each on the iPhone. **Until then no screen offers erasing after a failed opening alone**; ws5 and ws0 are told before they build one |
+| 3 | low, not proven | iOS may end the app when it is suspended during an ordinary save too, not only during `deleteAll()` | ws1, task 9 checks both. Possible way out, put to ws0: a private folder of the app, as only the app opens the store (D8) |
+| 4 | low | A clean-up that failed again, or a deletion cut short before it began, isn't visible to anyone | Task 2c |
+| 5 | low | The test against text fields names one model by hand and misses enums with a text value | Task 2c |
+
+Night edge cases: 6 and 10 are handled for subjects as far as a simulator can show; 5, 7 and the rest of 6 wait for task 9; the others aren't built yet or don't touch the store.
 
 ## Needs Ryan
 
