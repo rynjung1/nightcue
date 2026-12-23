@@ -6,7 +6,7 @@ struct ProbeScreen: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Text("Plays only in headphones, for 10 minutes at most.")
+            Text("Never from the iPhone's own speaker, and for 10 minutes at most.")
                 .font(.footnote)
             Picker("Level", selection: $level) {
                 ForEach(S4.levels, id: \.self) { Text("\($0) dBFS") }
@@ -20,8 +20,9 @@ struct ProbeScreen: View {
             Button("Stop") { Task { await S4.probe.stop() } }
                 .font(.title2.bold())
             if record.hasTrouble { Text("Some rows are not in the file.").foregroundStyle(.red) }
-            List(record.rows.indices.reversed(), id: \.self) { row in
-                Text(record.rows[row]).font(.caption.monospaced())
+            // A copy with the rows in it: an index could outlive a row that is deleted.
+            List(Array(record.rows.enumerated().reversed()), id: \.offset) { row in
+                Text(row.element).font(.caption.monospaced())
             }
             .listStyle(.plain)
             Button("Delete the record", role: .destructive) { record.delete() }

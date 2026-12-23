@@ -728,6 +728,24 @@ a night with S2.
 **`isPlaying` may count as "it is heard" only if** A4 and B1 to B3 never give true without sound in the AirPods. Otherwise the case is named in the
 log and in the contract text, through ws0, and ws1 goes on treating it as unproven.
 
+#### Report for task 7c2 (implementer, 2026-12-23)
+1. *A halt in the silent wait* brings a new activation and a new engine, up to 5 times within the 15 s, also in the mode "with silence". The sound
+   for the old rate is dropped at the halt, so nothing can be let through until the new one is ready. A call in the middle of it ends the run.
+2. *After a change of outputs* the muted engine runs on for a second. A stop, a call, a reset or a new start ends that second at once. The
+   app's own timer ends it, every 0.1 s, so it may take a little longer.
+3. *Samples:* one row each, "at 0.5 s: ...", with "LATE" from 0.3 s of delay on. They also come after a run that ended early.
+4. The list works on a copy of the rows. New text on the screen.
+5. The scheme runs Release, and the first row of a run names the build. Tests still use Debug.
+6. All the tests asked for, and more.
+
+- On NC-ws2: 28 tests, all passed in both runs of the final code, no warnings. The Release build for the simulator succeeds, also without warnings.
+- 13 planted faults on the Mac, all caught. Two got through at first; the test for the old sample rate is stronger now.
+- Lint, privacy and import checks: clean. NC-ws2 is off, build output deleted.
+- **Not run:** the app by hand, deleting the record while the list is on the screen, Shortcuts, `PhoneAudio` inside this app, anything on the iPhone.
+
+*For the measuring:* a row "engine halted while silent, new engine 1 of 5" answers whether the switch stops the engine. The rows after it show the
+new sample rate and outputs.
+
 #### Report for task 7c (implementer, 2026-12-23)
 The app is in `Spikes/S4-study-audio/`. It compiles seven of our files by reference, `PhoneAudio` among them, and NightcueCore as a local
 package. No plan was needed: everything in the criteria works with our files.

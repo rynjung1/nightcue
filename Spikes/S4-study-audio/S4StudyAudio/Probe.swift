@@ -20,19 +20,35 @@ final class Probe: Sendable {
     static let patience = 15.0
     static let longest = 600.0
     static let samples = [0.5, 1, 3, 10]
+    /// How often a silent run gets a new engine after a halt.
+    static let restarts = 5
+    /// How long the muted engine runs on after a change of outputs, so that its own notice is recorded.
+    static let linger = 1.0
+
+    #if DEBUG
+    static let build = "Debug"
+    #else
+    static let build = "Release"
+    #endif
 
     struct Ended: Error {}
 
     private struct Run {
         let id: Int
         let mode: Mode
+        let level: DBFS
         let start: Double
         let voice: Voice
+        /// Made for the sample rate of the present engine. Nil until it is ready.
         var renderer: SoundRenderer?
+        /// The number of the present engine: how many have halted while the run was silent.
+        var engine = 0
         /// Where the sound is heard. Nil while it isn't.
         var outputs: Outputs?
         var isOver = false
         var fades = false
+        /// When the muted engine is halted, if not at once.
+        var lingersUntil: Double?
         var samplesTaken = 0
     }
 
@@ -91,22 +107,36 @@ final class Probe: Sendable {
         let id = state.withLock { state in
             state.run?.voice.mute()
             state.count += 1
-            state.run = Run(id: state.count, mode: mode, start: time, voice: voice)
+            state.run = Run(
+                id: state.count, mode: mode, level: level, start: time, voice: voice)
             return state.count
         }
         let loudness = mode == .sound ? ", \(Int(level.value)) dBFS" : ""
-        record(0, "START \(mode.rawValue)\(loudness), from \(origin)")
-        let rate = try await onQueue { try self.begin(id, mode, voice) }
+        record(0, "START \(mode.rawValue)\(loudness), from \(origin), \(Self.build) build")
+        let rate = try await onQueue {
+            // First, so that a run that is over by now has its samples too.
+            if self.ticks { self.tickLater(id) }
+            return try self.begin(id, mode, voice)
+        }
         guard mode == .sound else { return }
+        try prepare(id, engine: 0, rate: rate, level: level)
+        await settle()
+    }
+
+    /// Makes the sound for one engine, and opens it as soon as that is allowed. Not on the queue: it takes a
+    /// while, and the silence plays meanwhile.
+    private func prepare(_ id: Int, engine: Int, rate: Double, level: DBFS) throws {
         do {
-            // Not on the queue: it takes a while, and the silence plays meanwhile.
             let renderer = try makeSound(rate, level)
-            state.withLock { if $0.run?.id == id { $0.run?.renderer = renderer } }
+            state.withLock {
+                // A newer engine may have another rate.
+                if $0.run?.id == id, $0.run?.engine == engine { $0.run?.renderer = renderer }
+            }
         } catch {
             end(id, "the sound can't be made")
             throw error
         }
-        try? await onQueue { self.openIfAllowed() }
+        queue.async { [self] in openIfAllowed() }
     }
 
     func stop() async {
@@ -131,10 +161,9 @@ final class Probe: Sendable {
     // MARK: On the queue
 
     private func begin(_ id: Int, _ mode: Mode, _ voice: Voice) throws -> Double {
-        // Whatever an earlier run left.
+        // Whatever an earlier run or engine left.
         hardware.halt()
         guard isGoingOn(id) else { throw Ended() }
-        if ticks { tickLater(id) }
         note("before activation: \(Self.types(hardware.outputs()))")
         let rate: Double
         do { rate = try hardware.activate(.study) } catch {
@@ -153,6 +182,20 @@ final class Probe: Sendable {
         note("engine started")
         guard isGoingOn(id) else { throw Ended() }
         return rate
+    }
+
+    /// In place of an engine that halted while the run was silent. The voice stays closed until
+    /// `openIfAllowed` finds headphones.
+    private func restart(_ id: Int, engine: Int) {
+        guard let run = state.withLock({ $0.run }), run.id == id, run.engine == engine, !run.isOver,
+            now() - run.start < Self.patience
+        else { return }
+        // What fails ends the run and is on record.
+        guard let rate = try? begin(id, run.mode, run.voice), run.mode == .sound
+        else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            try? prepare(id, engine: engine, rate: rate, level: run.level)
+        }
     }
 
     private func isGoingOn(_ id: Int) -> Bool {
@@ -175,7 +218,9 @@ final class Probe: Sendable {
         }
         guard let id else { return }
         // iOS moves the sound before it says so.
-        guard hardware.outputs() == outputs else { return end(id, "outputs changed") }
+        guard hardware.outputs() == outputs else {
+            return end(id, "outputs changed", lingers: true)
+        }
         note("sound on, \(Self.types(outputs))")
     }
 
@@ -185,7 +230,8 @@ final class Probe: Sendable {
             tick()
             let goesOn = state.withLock { state in
                 guard let run = state.run, run.id == id else { return false }
-                return !run.isOver || run.samplesTaken < Self.samples.count
+                return !run.isOver || run.lingersUntil != nil
+                    || run.samplesTaken < Self.samples.count
             }
             if goesOn { tickLater(id) }
         }
@@ -201,13 +247,19 @@ final class Probe: Sendable {
         if due > run.samplesTaken {
             state.withLock { if $0.run?.id == run.id { $0.run?.samplesTaken = due } }
             let asks = time - run.voice.askedAt < 1 ? "asks for sound" : "asks for nothing"
-            record(elapsed, "\(Self.types(outputs)), engine \(asks)\(grants())")
+            let found = "\(Self.types(outputs)), engine \(asks)\(grants())"
+            for sample in Self.samples[run.samplesTaken..<due] {
+                record(elapsed, "at \(sample) s\(elapsed - sample > 0.3 ? ", LATE" : ""): \(found)")
+            }
         }
-        guard !run.isOver else { return }
+        guard !run.isOver else {
+            if let end = run.lingersUntil, time >= end { finish(run.id) }
+            return
+        }
         if elapsed >= Self.longest {
             end(run.id, "10 minutes")
         } else if let own = run.outputs {
-            if own != outputs { end(run.id, "outputs changed") }
+            if own != outputs { end(run.id, "outputs changed", lingers: true) }
         } else if elapsed >= Self.patience {
             end(run.id, run.mode == .sound ? "no headphones" : "done")
         } else {
@@ -226,6 +278,7 @@ final class Probe: Sendable {
             let time = Int((ContinuousClock.now - start) / .milliseconds(1))
             note(run.voice.isSilent ? "faded, \(time) ms" : "no fade within \(time) ms")
         }
+        state.withLock { if $0.run?.id == id { $0.run?.lingersUntil = nil } }
         hardware.halt()
         hardware.deactivate()
         note("halted and deactivated")
@@ -233,21 +286,49 @@ final class Probe: Sendable {
 
     // MARK: Silence, on any thread
 
-    private func end(_ id: Int, _ reason: String, fades: Bool = false) {
-        let hasEnded = state.withLock { state in
-            guard let run = state.run, run.id == id, !run.isOver else { return false }
+    /// With `lingers` the engine is halted a little later, by `tick`. The sound is silent at once anyway.
+    private func end(_ id: Int, _ reason: String, fades: Bool = false, lingers: Bool = false) {
+        let time = now()
+        let (isNew, isDue) = state.withLock { state -> (Bool, Bool) in
+            guard let run = state.run, run.id == id else { return (false, false) }
+            guard !run.isOver else {
+                // A loss during the fade of a stop.
+                if !fades { run.voice.mute() }
+                // A stop, a call or a reset doesn't wait for an engine that lingers.
+                guard run.lingersUntil != nil, !lingers else { return (false, false) }
+                state.run?.lingersUntil = nil
+                return (false, true)
+            }
             if fades { run.voice.fadeOut() } else { run.voice.mute() }
             state.run?.isOver = true
             state.run?.fades = fades && run.outputs != nil
-            return true
+            state.run?.lingersUntil = lingers ? time + Self.linger : nil
+            return (true, !lingers)
         }
-        guard hasEnded else {
-            // A loss during the fade of a stop.
-            if !fades { state.withLock { if $0.run?.id == id { $0.run?.voice.mute() } } }
-            return
+        if isNew { note("END \(reason)") }
+        if isDue { queue.async { [self] in finish(id) } }
+    }
+
+    /// A run that was never heard gets a new engine, a few times. Any other ends.
+    private func handleHalt(_ id: Int) {
+        let time = now()
+        let engine: Int? = state.withLock { state in
+            guard let run = state.run, run.id == id, !run.isOver, run.outputs == nil,
+                run.mode != .activation, run.engine < Self.restarts,
+                time - run.start < Self.patience
+            else { return nil }
+            state.run?.engine += 1
+            // It may have the wrong rate now. Without it nothing can open the voice.
+            state.run?.renderer = nil
+            return run.engine + 1
         }
-        note("END \(reason)")
-        queue.async { [self] in finish(id) }
+        guard let engine else { return end(id, "engine halted", lingers: isOver(id)) }
+        note("engine halted while silent, new engine \(engine) of \(Self.restarts)")
+        queue.async { [self] in restart(id, engine: engine) }
+    }
+
+    private func isOver(_ id: Int) -> Bool {
+        state.withLock { $0.run?.id == id && $0.run?.isOver == true }
     }
 
     /// On the thread of the notice. The sound is silent before this returns.
@@ -256,7 +337,7 @@ final class Probe: Sendable {
         switch notice {
         case .interruptionEnded: return
         case .interruptionBegan: end(run.id, "interruption")
-        case .engineHalted: end(run.id, "engine halted")
+        case .engineHalted: handleHalt(run.id)
         case .servicesReset: end(run.id, "services reset")
         case .outputsMayHaveChanged:
             let outputs = hardware.outputs()
@@ -265,7 +346,7 @@ final class Probe: Sendable {
                 return state.run?.id == run.id ? state.run?.outputs : nil
             }
             if let own {
-                if own != outputs { end(run.id, "outputs changed") }
+                if own != outputs { end(run.id, "outputs changed", lingers: true) }
             } else {
                 queue.async { [self] in openIfAllowed() }
             }

@@ -14,6 +14,8 @@ private final class BenchHardware: AudioHardware {
         var render: (@Sendable (UnsafeMutableBufferPointer<Float>) -> Void)?
         var isActive = false
         var calls = 0
+        var plays = 0
+        var rate = 48_000.0
         var duringActivation: (@Sendable () -> Void)?
         var refuses = false
     }
@@ -34,11 +36,12 @@ private final class BenchHardware: AudioHardware {
         }?()
         if state.withLock({ $0.refuses }) { throw NSError(domain: "bench", code: 42) }
         state.withLock { $0.isActive = true }
-        return 48_000
+        return state.withLock { $0.rate }
     }
     func play(_ render: @escaping @Sendable (UnsafeMutableBufferPointer<Float>) -> Void) throws {
         state.withLock {
             $0.calls += 1
+            $0.plays += 1
             $0.render = render
         }
     }
@@ -70,6 +73,7 @@ struct ProbeTests {
     private let probe: Probe
     private let clock = Clock()
     private let rows = Rows()
+    private let rates = Rates()
 
     private final class Clock: Sendable {
         private let time = Mutex(1_000.0)
@@ -82,14 +86,42 @@ struct ProbeTests {
         var all: [String] { rows.withLock { $0 } }
     }
 
+    /// Makes a constant sound, higher for the lower rate, so that a test can tell which one it hears.
+    private final class Rates: Sendable {
+        private struct State {
+            var all: [Double] = []
+            var during: (@Sendable () -> Void)?
+        }
+        private let state = Mutex(State())
+        var all: [Double] { state.withLock { $0.all } }
+
+        /// Runs once, while the next sound is being made.
+        func during(_ body: @escaping @Sendable () -> Void) { state.withLock { $0.during = body } }
+
+        func sound(rate: Double, level: DBFS) throws -> SoundRenderer {
+            let during = state.withLock { state in
+                state.all.append(rate)
+                defer { state.during = nil }
+                return state.during
+            }
+            during?()
+            return try SoundRenderer(
+                samples: [Float](repeating: Self.sample(rate), count: 4_800), sampleRate: rate,
+                level: level, loops: true)
+        }
+
+        private static func sample(_ rate: Double) -> Float { rate == 24_000 ? 1 : 0.5 }
+
+        func heard(_ render: (@Sendable (UnsafeMutableBufferPointer<Float>) -> Void)?) -> Double {
+            peak(render) > 0.75 * Levels.gain(of: DBFS(value: -14)) ? 24_000 : 48_000
+        }
+    }
+
     init() {
         probe = Probe(
             hardware: hardware, now: { [clock] in clock.now }, ticks: false,
-            makeSound: { rate, level in
-                try SoundRenderer(
-                    samples: [Float](repeating: 0.5, count: 4_800), sampleRate: rate, level: level,
-                    loops: true)
-            }, record: { [rows] in rows.add($0, $1) })
+            makeSound: { [rates] in try rates.sound(rate: $0, level: $1) },
+            record: { [rows] in rows.add($0, $1) })
     }
 
     private func start(_ mode: Mode = .sound) async throws {
@@ -168,14 +200,13 @@ struct ProbeTests {
         probe.tick()
         await settle()
         #expect(peak(render) == 0)
-        #expect(hardware.isOff)
         clock.advance(to: 60)
         probe.tick()
         await settle()
         #expect(hardware.isOff, "nothing starts by itself")
     }
 
-    @Test(arguments: [Loss.call, .engine, .services])
+    @Test(arguments: [Loss.call, .services])
     func aLossWhileWaitingEndsTheStart(loss: Loss) async throws {
         try await start()
         cause(loss)
@@ -191,7 +222,9 @@ struct ProbeTests {
         let render = hardware.render
         probe.tick()
         #expect(peak(render) == 0)
-        await settle()
+        clock.advance(to: 2)
+        probe.tick()
+        #expect(peak(render) == 0)
         #expect(hardware.isOff)
     }
 
@@ -280,11 +313,184 @@ struct ProbeTests {
         let all = rows.all
         for time in [0.5, 1, 3, 10] {
             #expect(
-                all.filter { $0.hasPrefix("\(time) Speaker, engine asks for sound") }.count == 1)
+                all.filter { $0.hasPrefix("\(time) at \(time) s: Speaker, engine asks for sound") }
+                    .count == 1)
         }
         #expect(all.contains { $0.contains("before activation: Speaker") })
         #expect(all.contains { $0.contains("after activation: Speaker") })
         #expect(!all.contains { $0.contains("hidden") })
+    }
+
+    /// Waits for the sound that is made after a restart, off the queue.
+    private func waitUntil(_ isTrue: () -> Bool) async throws {
+        for _ in 0..<1_000 where !isTrue() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(isTrue())
+    }
+
+    @Test func aHaltInTheWaitBringsANewEngineForTheNewRate() async throws {
+        try await start()
+        hardware.state.withLock { $0.rate = 24_000 }
+        hardware.send(.engineHalted)
+        await settle()
+        #expect(hardware.state.withLock { $0.plays } == 2)
+        #expect(peak(hardware.render) == 0, "still on the speaker")
+        try await waitUntil { rates.all == [48_000, 24_000] }
+        await settle()
+        #expect(peak(hardware.render) == 0, "still on the speaker")
+        hardware.move(to: [BenchHardware.earbuds])
+        try await waitUntil {
+            probe.tick()
+            return peak(hardware.render) > 0
+        }
+        #expect(rows.all.contains { $0.contains("engine halted while silent, new engine 1 of 5") })
+    }
+
+    /// The new sound takes long, and there are headphones. The old one is ready, or is still being made when
+    /// the engine halts.
+    @Test(arguments: [false, true])
+    func aSoundForAnOldRateIsNeverHeard(isReady: Bool) async throws {
+        let isLetGo = DispatchSemaphore(value: 0)
+        let halt: @Sendable () -> Void = { [hardware, rates] in
+            rates.during { _ = isLetGo.wait(timeout: .now() + 60) }
+            hardware.state.withLock { $0.rate = 24_000 }
+            hardware.send(.engineHalted)
+        }
+        if !isReady { rates.during(halt) }
+        try await start()
+        if isReady { halt() }
+        hardware.move(to: [BenchHardware.earbuds])
+        await settle()
+        probe.tick()
+        #expect(hardware.state.withLock { $0.plays } == 2)
+        #expect(peak(hardware.render) == 0)
+        isLetGo.signal()
+        try await waitUntil {
+            probe.tick()
+            return peak(hardware.render) > 0
+        }
+        #expect(rates.all == [48_000, 24_000])
+        #expect(rates.heard(hardware.render) == 24_000)
+    }
+
+    @Test(arguments: [Mode.sound, .silence]) func theSixthHaltEndsTheRun(mode: Mode) async throws {
+        try await start(mode)
+        for halt in 1...5 {
+            hardware.send(.engineHalted)
+            await settle()
+            #expect(hardware.state.withLock { $0.plays } == 1 + halt)
+        }
+        hardware.send(.engineHalted)
+        await settle()
+        #expect(hardware.isOff)
+        hardware.move(to: [BenchHardware.earbuds])
+        probe.tick()
+        await settle()
+        #expect(hardware.isOff && hardware.state.withLock { $0.plays } == 6)
+    }
+
+    @Test func noNewEngineAfter15Seconds() async throws {
+        try await start()
+        clock.advance(to: 15)
+        hardware.send(.engineHalted)
+        await settle()
+        #expect(hardware.isOff && hardware.state.withLock { $0.plays } == 1)
+    }
+
+    @Test func aHaltAfterTheSoundWasOnEndsTheRun() async throws {
+        hardware.move(to: [BenchHardware.earbuds])
+        try await start()
+        hardware.send(.engineHalted)
+        await settle()
+        #expect(hardware.isOff && hardware.state.withLock { $0.plays } == 1)
+    }
+
+    /// iOS may report the halt first and the call right after it, in the middle of the new activation.
+    @Test func aCallDuringTheRestartEndsTheRun() async throws {
+        try await start()
+        hardware.state.withLock {
+            $0.outputs = [BenchHardware.earbuds]
+            $0.duringActivation = { [hardware] in hardware.send(.interruptionBegan) }
+        }
+        hardware.send(.engineHalted)
+        await settle()
+        await settle()
+        #expect(hardware.isOff && hardware.state.withLock { $0.plays } == 1)
+    }
+
+    /// Muted at once, but the engine runs on for a second, so that its own notice comes.
+    @Test func theEngineLingersAfterAChangeOfOutputs() async throws {
+        hardware.move(to: [BenchHardware.earbuds])
+        try await start()
+        let render = hardware.render
+        hardware.move(to: [BenchHardware.speaker])
+        #expect(peak(render) == 0)
+        clock.advance(to: 0.9)
+        hardware.send(.engineHalted)
+        probe.tick()
+        await settle()
+        #expect(hardware.render != nil && peak(render) == 0)
+        #expect(hardware.state.withLock { $0.plays } == 1)
+        clock.advance(to: 1.1)
+        probe.tick()
+        #expect(hardware.isOff)
+        #expect(rows.all.filter { $0.contains("END") }.count == 1)
+    }
+
+    @Test(arguments: [false, true]) func aStopOrACallDoesNotLinger(stops: Bool) async throws {
+        hardware.move(to: [BenchHardware.earbuds])
+        try await start()
+        hardware.move(to: [BenchHardware.speaker])
+        await settle()
+        #expect(hardware.render != nil)
+        if stops { await probe.stop() } else { hardware.send(.interruptionBegan) }
+        await settle()
+        #expect(hardware.isOff)
+    }
+
+    @Test func aStartWithinThatSecondPlaysOn() async throws {
+        hardware.move(to: [BenchHardware.earbuds])
+        try await start()
+        let old = hardware.render
+        hardware.move(to: [AudioOutput(type: "Headphones", id: "hidden-3")])
+        clock.advance(to: 0.2)
+        try await start()
+        #expect(peak(hardware.render) > 0 && peak(old) == 0)
+        clock.advance(to: 5)
+        probe.tick()
+        await settle()
+        #expect(peak(hardware.render) > 0)
+    }
+
+    @Test func samplesThatAreDueTogetherEachGetARow() async throws {
+        try await start()
+        clock.advance(to: 3.1)
+        probe.tick()
+        let samples = rows.all.filter { $0.hasPrefix("3.1") && $0.contains(" at ") }
+        #expect(samples.count == 3)
+        #expect(samples.filter { $0.contains("LATE") }.count == 2, "not the one at 3 s")
+    }
+
+    /// With the probe's own timer, on a clock that runs five times as fast.
+    @Test func aRunThatEndsEarlyHasAllItsSamples() async throws {
+        let began = ContinuousClock.now
+        let now: @Sendable () -> Double = { (ContinuousClock.now - began) / .seconds(1) * 5 }
+        let rows = Rows()
+        let hardware = BenchHardware()
+        let probe = Probe(hardware: hardware, now: now, record: { rows.add($0, $1) })
+        try await probe.start(.silence, level: DBFS(value: -14), from: "a test")
+        let start = now()
+        while now() - start < 0.2 { try await Task.sleep(for: .milliseconds(5)) }
+        hardware.send(.interruptionBegan)
+        let samples = { rows.all.filter { $0.contains(" at ") } }
+        try await waitUntil { samples().count == 4 }
+        for (row, time) in zip(samples(), Probe.samples) { #expect(row.contains(" at \(time) s")) }
+        #expect(hardware.isOff)
+    }
+
+    @Test func theFirstRowNamesTheBuild() async throws {
+        try await start()
+        let row = try #require(rows.all.first)
+        #expect(row.contains("START") && row.contains("Debug build"))
     }
 
     /// The signature itself, as the app plays it.
