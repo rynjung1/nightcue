@@ -155,7 +155,18 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
 - For ws2 and tasks 4 and 5: a change between two outputs looks like unplugging to S1 and ends the sound for the rest of the session. The session has to go on, with an end that needs confirming.
 - The delay from opening Docs to the start of the intent is Ryan's impression, not measured.
 - The sound: S1's pulse is soft on purpose (peak about -30.5 dBFS). Ryan wants the study sound to be heard over music, by a louder mix or by lowering the music for a moment. That is ws2's.
-- Still to do: 5 and the AirPods test, today or another day; 10 on another day; 6 to 9 later. The lock rule (trial 5) is needed before task 4, trial 9 before task 6.
+- **AirPods test (automatic switching on, Start button).** S1's list holds one start and one stop for the three cases, so not every case can be matched to it.
+
+  | Case | Ryan | S1's list |
+  | --- | --- | --- |
+  | iPad silent, start on the iPhone | AirPods move to the iPhone, pulse heard | loop runs |
+  | iPad plays a video, start on the iPhone | AirPods stay on the iPad; pulse heard nowhere, also not from the iPhone's speaker | **no start of its own: not answered** |
+  | Loop runs, then a video on the iPad | AirPods go to the iPad, pulse lost | the iPhone noticed: old output gone (reason 2), loop stopped at once |
+
+  - So when the iPad takes the AirPods, `isPlaying` can turn false and the end needs confirming. The delay between the video's start and the notice isn't known.
+  - The second case is the risk: a loop that counts as running and that nobody hears. To be repeated, one start only. Until then, the session rules may not take
+    `isPlaying` true as heard, as already decided under CCR-12.
+- Still to do: 5 and the second AirPods case, today or another day; 10 on another day, with the AirPods setting from the brief; 6 to 9 later. The lock rule (trial 5) is needed before task 4, trial 9 before task 6.
 
 ### Task 1a: the loop ends by itself
 
@@ -402,7 +413,7 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
   are deleted.
 - **Closed (2026-12-23):** GoodNotes is on Ryan's iPad. See D6, and the brief.
 
-- **Open (2026-12-23):** trials 1 to 4 are done. Left, most important first: 5, 10, 9, 6, 7, 8, and the AirPods test. All with the earbuds as Ryan
+- **Open (2026-12-23):** trials 1 to 4 are done. Left, most important first: the second AirPods case, 5, 10, 9, 6, 7, 8. All with the earbuds as Ryan
   really uses them. S1 can be deleted for ws2's night and installed again.
 - **Closed (2026-12-23):** Ryan confirmed that the study sound plays only through headphones, and that the session is recorded silently without them. In the brief.
 - **Open (2026-12-23):** Ryan's AirPods switch by themselves between iPhone and iPad. ws1 takes ws2's test of this with S1's Start button, before S1 is deleted: iPad

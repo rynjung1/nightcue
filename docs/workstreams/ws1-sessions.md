@@ -92,6 +92,10 @@ Ryan studies in GoodNotes on the iPad; the iPhone doesn't have it. The iPhone ma
   2-hour limit or Start Night. Test a GoodNotes session with the phone locked for more than 2 minutes.
 - Turning off and on within 2 minutes continues the session, as with an app that is opened again.
 - The end can be missed if the Focus stays on or the change doesn't arrive. Then the 2-hour limit ends the sound, and the end time is asked for.
+- **Setup step for AirPods, on the iPad** (Ryan, 2026-12-23): with the AirPods in the ears and connected to the iPad, Settings > the AirPods > Audio & Routing (if shown) > Connect to
+  This iPad > "When Last Connected to This iPad". Apple says this turns off automatic switching (support.apple.com HT212204, 2026-10-07). Then connect them to the iPhone before studying.
+  Without it, a video on the iPad takes the AirPods and the study sound is lost (seen in S1). Not tested yet with the setting: do that in trial 10. Rejected as the
+  main advice: playing audio from the iPhone all the time, as a video on the iPad still took the AirPods from a sound that was playing. It also needs doing every time.
 - The Focus says only "Study", not which app. So it always counts as GoodNotes, also when Ryan turns it on by hand for something else.
 - Subject guess: the same rule, with `goodNotes` as the app: class schedule, else the last confirmed subject for GoodNotes, else none and a prompt. It must
   work without notifications, which a Focus can silence: the open question also waits in the app and, without a subject name, in the widget.
