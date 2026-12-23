@@ -18,7 +18,8 @@ iPhone is used only overnight (D1).
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
 | 7 | Audio owner and study sound: the rules, on pretend hardware | **accepted** 2026-12-23, at 0db929b; audited |
 | 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | **accepted** 2026-12-23: code at 3c5caeb, tests at 74c6e12; audited |
-| 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app handed out 2026-12-23; the measuring needs an evening with Ryan, not the one of S1 or S2 |
+| 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app **accepted** 2026-12-23, at ed3b599; audited |
+| 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | handed out 2026-12-23. Then the measuring, on an evening that Ryan chooses, not the one of S1 or S2 |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | to do; needs 7c, and CCR-11 in main. **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
@@ -668,7 +669,25 @@ end it.
 **Main risk.** It plays from the speaker in a quiet room, or a forgotten automation starts it at night. So it and its automations are deleted before
 a night with S2.
 
-**The measuring** (manager and Ryan)
+### Task 7c2: S4, so that one evening is enough
+
+**Goal.** A switch of headphones gives a full answer at the first try.
+
+**Acceptance criteria**
+1. *A halted engine during the silent wait doesn't end the run.* Before the sound was ever on, `engineHalted` brings a new activation and a new
+   engine, silent again, at most 5 times and only within the 15 s; the row says so. The sound is made for the new sample rate. Once the sound was on,
+   a halted engine ends the run for good, as now. A call, an interruption and a services reset always do.
+2. *After a change of outputs* the run is muted at once, as now, but the silent engine is halted only 1 s later, so that its configuration change
+   is recorded. A new start doesn't wait for that second. After a stop, a call or a reset nothing changes.
+3. *One row for each sample,* also when several are due at once; a late one says so.
+4. The list can't go out of range when the record is deleted. The screen says "Never from the iPhone's own speaker".
+5. The scheme runs the app in Release. The record's first row of a run says which configuration it is.
+6. Tests: a halt in the wait, with a new rate; six halts; a halt after the sound was on; a call in the wait; a start within that second; a run with
+   ticks on that ends at 0.2 s and still has all four rows. As before: no warnings, privacy, imports, lint.
+
+**Main risk.** A new engine sounds on the speaker, or after the run is over.
+
+**The measuring** (manager and Ryan; case letters from task 7c)
 
 | Case | Do | Write down |
 | --- | --- | --- |
@@ -718,7 +737,7 @@ inside this app. Nothing on the iPhone.
 
 ### Task 7d: headphones only, `isPlaying`, and what 7b left open (to be written after 7c)
 - The level over music, as chosen by Ryan's ears (D14), and the level without music.
-- D13, with the wait that 7c shows to be needed.
+- D13, with the wait that 7c shows to be needed, and with a list of the output types that count as headphones: not AirPlay, HDMI or a car.
 - `isPlaying`: also checks that sound is still rendered, and reads the outputs again.
 - Each `play` gets a number, which its `engineHalted` carries; the owner ignores an older one (review 1, audit 3).
 - An engine whose connection fails is kept for a second too (review 2).
@@ -963,6 +982,20 @@ channels, and whether 10 ms buffers are granted. The owner together with the rea
 which then doesn't play. A halted engine is freed after one second; a notice that takes longer could still free it from inside.
 
 ## Reviews
+
+### Task 7c at ed3b599: ACCEPTED (2026-12-23)
+**Evidence.** Verifier: 16 of 16 tests passed, three times in a row, no compiler warnings; privacy, imports and lint clean; four actions in the built
+app, none opens it; no team in any file. Reviewer: PASS. Audit: 0 critical, 0 high, 1 medium, 3 low. All files in owned paths.
+
+| From | Finding | What was done |
+| --- | --- | --- |
+| audit, medium | The checklist for the S2 night didn't name S4: a forgotten automation could play the study sound that night | Fixed in ws2-audio-evening.md, part 1 |
+| review, medium, suspected | If the switch to the headphones changes the format, the engine halts and the run ends before anything is heard | Task 7c2, 1 (implementer), before the iPhone |
+| review, audit, low | A slow activation swallows sample rows | Task 7c2, 3 |
+| review, low | "locked" is read late | Logged: in the locked cases wait for the row "iPhone locked" before the start (manager) |
+| review, low | The list might go out of range after a delete | Task 7c2, 4 |
+| audit, low | AirPlay, HDMI and a car count as headphones | Text in 7c2, 4; none of them connected during the test. For the app: task 7d allows a list of output types |
+| audit, low | The measuring would run in a Debug build | Task 7c2, 5 |
 
 ### Task 7b: ACCEPTED (2026-12-23), code at 3c5caeb, tests at 74c6e12
 **The repeat at 74c6e12:** all 91 Features tests passed, three times in a row, no compiler warnings; privacy, imports and lint clean. Only tests and

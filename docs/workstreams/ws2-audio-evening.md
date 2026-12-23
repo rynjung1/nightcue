@@ -19,6 +19,7 @@ AirPods have switched. Both need code of our own, before D13 is built.
 ## 1. Before anything is installed
 Ryan confirms:
 - [ ] The S1 app is deleted, and its Shortcuts automations too. Its start action is also offered to Siri and Spotlight.
+- [ ] S4 is deleted too, if it was ever installed, and its Shortcuts automations. It could play the study sound at night.
 - [ ] The alarm for the morning is set on **another device**. Whether S2 disturbs an alarm isn't known yet.
 - [ ] Off for tonight, as they change the volume by themselves: Headphone Accommodations, Conversation Awareness, Personalized Volume.
       Mono Audio stays as it is from the check until the morning.
