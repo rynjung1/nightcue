@@ -13,6 +13,7 @@ iPhone is used only overnight (D1).
 | 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | **accepted** 2026-12-23, with 2c; audited |
 | 2c | S2 app: short audio buffers, a silent microphone counts as lost, and a test that missed a planted fault | **accepted** 2026-12-23, at 32f91d9; audited |
 | 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | running since 2026-12-23, afternoon: S2 is on the iPhone as an optimized build of the accepted code, `filesHaveTheDefaultProtection` passed there. Ryan reports that the first round (lines 1 to 7, microphone denied) and the second work. **Not confirmed:** the iPhone holds no file of any night, though each start writes one at once. Until that is explained nothing counts as passed, and there is no night. On hold since 2026-12-23, as Ryan wants to move on; goes on with a two-minute try that shows whether a night starts and is saved. Instructions: ws2-audio-evening.md |
+| 3b | S2 shows on its screen that a night runs and is saved | planned, after 7c3 and before S2 goes on |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
@@ -687,6 +688,25 @@ a night with S2.
    ticks on that ends at 0.2 s and still has all four rows. As before: no warnings, privacy, imports, lint.
 
 **Main risk.** A new engine sounds on the speaker, or after the run is over.
+
+### Task 3b: S2 shows that a night runs and is saved (handed out after 7c3)
+
+**Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
+- The place was right: the app's own storage could be listed, and it had no `Application Support` folder at all. The code writes to `Nights` in there.
+- Every successful start writes a row at once, by the same path as in the tests. A failed write is shown in red, during a night and after it (tested).
+- A start that fails leaves no file, but it shows a message and no "End the night".
+- Not covered by any test: the app's real folder. All tests use a folder of their own.
+
+So most likely no night was ever started: "Start the check" and "Start" are easy to mix up. Not proven.
+
+**Acceptance criteria**
+1. During a night the screen shows, read from the file on disk and not from memory: "Saved: <n> rows, last one <s> s ago", red if nothing was added for 15 s.
+   Without a night: "Nights saved on this iPhone: <n>".
+2. After a completed check the screen says that no night runs yet, and that "Start the night" begins it. That is the button's new name.
+3. A test on NC-ws2 with the app's real folder and pretend sound: a start leaves a file, and the screen's values come from it. It removes only its own file.
+4. Nothing else changes: noise, tones, limits and file format as accepted at 32f91d9. All tests pass, no warnings.
+
+**Then with Ryan:** one start of two minutes with the phone locked, and the file is read. Only after that the evening test again, with the files read after its first round.
 
 ### Task 7c3: S4, the music briefly lowered
 
