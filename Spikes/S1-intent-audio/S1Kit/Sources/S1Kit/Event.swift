@@ -11,6 +11,8 @@ public enum AppState: String, Codable, Sendable {
 
 public enum StopCause: String, Codable, Sendable {
     case stopIntent, button, outputUnplugged, interruption, mediaServicesReset, restart
+    /// Our own limit, not iOS: see `LoopPlayer.limit`.
+    case timeLimit
     /// The player gave up without telling us.
     case playerStopped
 }

@@ -132,6 +132,7 @@ extension StopCause {
         case .interruption: "interruption"
         case .mediaServicesReset: "iOS reset its audio"
         case .restart: "replaced by a new start"
+        case .timeLimit: "our time limit"
         case .playerStopped: "the player stopped by itself"
         }
     }
