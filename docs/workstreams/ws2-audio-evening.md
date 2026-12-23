@@ -1,6 +1,6 @@
 # ws2-audio: S2 on the iPhone (task 3 evening, task 4 night)
 
-Draft until task 2b is accepted. The manager runs everything on the Mac; Ryan does what is on the iPhone. About an hour in the evening.
+For the S2 app accepted at 32f91d9. The manager runs everything on the Mac; Ryan does what is on the iPhone. About an hour in the evening.
 The iPhone is only used after ws1 is done with it for the day (D1).
 
 ## 1. Before anything is installed

@@ -10,9 +10,9 @@ iPhone is used only overnight (D1).
 | 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, the noise stops on an output change or interruption | **accepted** 2026-12-23, at 63bd4bd |
 | 1b | S2 app: fixes from the audit of task 1 | **accepted** 2026-12-23, at 63bd4bd; audited |
 | 2 | S2 app, part 2: hearing check, and a noise limit that holds if iOS folds the channels into one | **accepted** 2026-12-23, at f24e793; audited |
-| 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | review and audit passed; accepted together with 2c |
-| 2c | S2 app: short audio buffers, a silent microphone counts as lost, and a test that missed a planted fault | handed out 2026-12-23 |
-| 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | to do |
+| 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | **accepted** 2026-12-23, with 2c; audited |
+| 2c | S2 app: short audio buffers, a silent microphone counts as lost, and a test that missed a planted fault | **accepted** 2026-12-23, at 32f91d9; audited |
+| 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | ready; waits for Ryan and the iPhone. Instructions: ws2-audio-evening.md |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | to do |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | to do |
@@ -497,6 +497,22 @@ locked phone. No other way to see the volume was found. Developers report that i
 
 ## Reviews
 
+### Task 2c at 32f91d9: ACCEPTED, with task 2b (2026-12-23)
+**Evidence.** Verifier at 04b4567: 77 tests passed, 0 failed, 1 skipped (file protection), no compiler warnings; privacy, imports and lint
+clean. Only the log and the evening's instructions changed since. Reviewer, fresh: PASS. All changed files are in owned paths. The
+implementer reports 10 of 10 planted faults caught, with the one missed in 2b. The manager's own check was the main risk, a quiet
+room taken for a silent microphone: only 10 s of exactly -160 count, and the result is fewer tones, never more sound.
+
+**Audit at 04b4567:** 0 critical, 0 high, 0 medium, 3 low.
+
+| # | Severity | Finding | What was done |
+| --- | --- | --- | --- |
+| 1 | low | The evening's files were read only in the morning | Fixed at 38ba84f: read before the night, with limits for "no night" |
+| 2 | low | The timer test couldn't fail, because a declined call had already silenced the sound | Fixed at 38ba84f: a line of its own |
+| 3 | low | Restarting a silent microphone every 5 s could end the noise, or lose a recording that would have recovered | Logged. It needs 10 s of exact -160, which the evening's files show; then no night. Task 3, then task 10 (manager) |
+
+**S2 is ready for the iPhone.**
+
 ### Task 2b at 3364c62: review and audit passed, open until 2c (2026-12-23)
 **Evidence.** Verifier: 72 tests passed, 0 failed, 1 skipped (file protection), no compiler warnings; privacy, imports and lint clean.
 Reviewer, fresh: PASS. All changed files are in owned paths. The manager's own check was the main risk, a tone after a stop: no path found.
@@ -600,8 +616,8 @@ a tap, starts noise, and the recording has an engine of its own.
 
 ## Needs Ryan
 
-- **Open (2026-12-23), blocks installing S2 on the iPhone:** Ryan confirms that the S1 app and its Shortcuts automations are deleted. A
-  leftover automation could start a sound at night (from ws0). The manager asks once S2 is ready for the iPhone.
+- **Open (2026-12-23), S2 is ready and waits for this:** an evening of about an hour with the iPhone, then the night. Before that Ryan confirms that the S1 app and its Shortcuts automations are deleted. A
+  leftover automation could start a sound at night (from ws0). ws1 must be done with S1 first.
 - **Closed (2026-12-23):** the ignored `Config/Local.xcconfig` is in this worktree.
 - **Closed (2026-12-23):** tasks 5 and 6 may run before the S2 report (D1).
 
