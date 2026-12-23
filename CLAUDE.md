@@ -54,7 +54,8 @@ Tools/replay/                 replay CLI for logged nights          (owner: ws4)
     tab, which writes it into the project file. `scripts/check-privacy.sh` checks this in CI, and before each push once
     `scripts/ws.sh` has run. That check runs from the main folder: keep it on an up-to-date main.
 11. Nothing that can be seen or heard on a locked phone names a subject by default: widgets, Live Activities, controls,
-    notifications, Now Playing, and App Intent dialogs, results and suggestions (Siri, Spotlight).
+    notifications, Now Playing, and App Intent dialogs, results and suggestions (Siri, Spotlight). No part of a notification, and nothing that CarPlay can show, ever
+    names one, also with names turned on.
 
 ## Verify (WS0 makes these exact; run in this order)
 ```
@@ -73,8 +74,9 @@ don't collide.
 Check `df -h /System/Volumes/Data` before each build. Builds also fill the memory, and macOS then uses the disk for it.
 - 25 GB free or more: every workstream may build.
 - 15 to 25 GB: one workstream at a time, one run at a time. The ws0 manager gives out the turns; say when you are done. A turn covers
-  `xcodebuild`, simulator runs and extra build copies, also by subagents. Plain `swift test` in the existing build folder needs none.
-- Below 15 GB: nobody starts a build. Tell the ws0 manager, who tells Ryan.
+  `xcodebuild`, simulator runs and extra build copies, also by subagents. Plain `swift test` needs none, also when it
+  has to build again after a clean-up.
+- Below 15 GB: nobody starts a build, `swift test` included. Tell the ws0 manager, who tells Ryan.
 
 After every review, manager and implementer delete the build files they made, and shut down their simulator when it isn't
 needed. Look before deleting, and leave other workstreams' files alone.
@@ -101,3 +103,6 @@ only logs findings needs no new audit. The night edge cases it covers are listed
 - Push the workstream branch after every commit: `git push -u origin HEAD`. This applies to the manager and
   the implementer, and to every commit, including logs and acceptance tests.
 - Work reaches `main` only through a pull request that ws0 reviews and merges.
+- The ws0 manager merges with a merge commit, without asking Ryan, once the review passed, the audit has nothing critical or high,
+  and CI passed. Ask Ryan first if the pull request changes the frozen contracts, weakens a privacy or safety rule, or would merge
+  without CI passing. Tell Ryan after each merge in one line.
