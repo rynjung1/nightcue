@@ -9,8 +9,8 @@ Ryan gave the go on 2026-12-23.
 | 1 | CueController: when to cue, rotation by weight, cap and window end, a stop on all four causes, silence after a route change | accepted at d17cce9 |
 | 2 | CueController: lower the ceiling on stirring, 5 calm minutes before cues return, property tests over generated nights | accepted at 6709b37 |
 | 2b | CueController: only observed minutes count towards the 5 calm minutes | accepted at 73c0aa8 |
-| 3 | NightPlanner, an ordinary night: who qualifies, minutes, weights, defaults, whose turn it is as the control | handed out |
-| 4 | NightPlanner: adaptation nights, shared signatures | proposed |
+| 3 | NightPlanner, an ordinary night: who qualifies, minutes, weights, defaults, whose turn it is as the control | accepted at 40433d2 |
+| 4 | NightPlanner: adaptation nights, shared signatures, history with a wrong date | handed out |
 | 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | proposed |
 | 6 | `Tools/replay`: a thin command-line runner around task 5 | proposed |
 | 7 | Milestone: edge-case table, final audit, pull request to main | proposed |
@@ -204,8 +204,26 @@ cap are left to the rotation. The others don't reach the planner.
   overlap, count twice: the planner trusts ws1's sessions. Tonight's own record is found by an exactly equal `night`, so ws0 must pass
   the same `Date` again after a restart or a change of time zone.
 
-### For task 4, from pull request 6
-Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
+### Task 4: NightPlanner, adaptation nights and shared sounds
+
+**Goal.** The planner follows every rule of the brief, and can be used for real nights.
+
+**Acceptance criteria.** Task 3's criteria still hold, apart from "always false" for `isAdaptationNight`.
+1. History that counts: nights with at least one cue whose `night` is before the one being planned. A record with a later date decides
+   nothing, neither the control nor adaptation.
+2. Tonight is an adaptation night if no night counts, or if the latest one that counts is 8 or more days ago (7 nights off). Days are the
+   difference in seconds divided by 86,400, rounded to the nearest whole number, so 23 and 25 hour days are right (pull request 6).
+3. On an adaptation night `cued` is empty and there is no control, whatever was studied, also after a day without study. Window, interval,
+   cap and control sound are as always. An adaptation night with a cue counts as history; it changes no one's wait.
+4. Choose the control as in task 3. A qualifying subject with the same signature as the control is not cued either, and the rest share the
+   night by minutes. If all that qualify share one signature, all are cued and there is no control (D10).
+5. The doc comment of `plan` says that `history` must hold all nights, or at least the last 365.
+
+**Acceptance tests.** `PlannerHistoryTests.swift` (9). A trial planner passed them in a small program outside the package, and all 13 planted
+faults were caught. The implementer's own tests that plan without history will now see an adaptation night: adjust them.
+**Out of scope.** Choosing another control because of a shared sound. Finding tonight's record under a different `Date`.
+**Main risk.** Nights off counted one too many or too few around a clock change.
+**Night edge cases.** 9: criteria 1 and 2. 11: criterion 3. 12: criterion 4. The others don't reach the planner.
 
 ## Decisions
 
@@ -234,6 +252,9 @@ Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
   first turn, and a holiday changes nothing. Turns come out equal, not shares: with one subject studied daily and two on alternate days, the
   daily one is uncued on a third of its nights and the others on two thirds. Ryan was told on 2026-12-23; the rule stays unless they
   change it. Rejected: balancing each subject towards half its own nights, which is not what Ryan chose.
+- **D10. The turn decides the control first, and subjects that share its sound sit the night out.** Cueing the sound would cue the control too. If
+  that leaves nobody, there is no control. Rejected: preferring a control with a sound of its own, because the same subject would then be uncued
+  every night; and cueing nothing, which would waste the night.
 
 ## Reviews
 
@@ -285,6 +306,25 @@ e1edff1, so CueController may now be used and merged.
 | # | Severity | Finding | Outcome |
 | --- | --- | --- | --- |
 | 1 | low | Up to 60 s without any estimate still count as calm, also when the first estimate after a call is old | Open, owner ws3: its brief already turns a gap of more than 10 s into a lost signal, which restarts the run. Checked at the milestone. Rejected: a shorter limit here, as no contract sets the pace of estimates |
+
+### Task 3: ACCEPTED at 40433d2 (2026-12-23), round 1
+- **Verifier**, in the existing build folder: 167 of 167 tests, strict lint, import and privacy checks all exit 0. The source type-checks with
+  warnings as errors.
+- **Reviewer:** PASS. "Cued" in D9 means planned to be cued, also if the night stopped before the subject's first cue: the tests in
+  `PlannerTests.swift` already fix that, as their nights have one cue.
+- **Paths:** only owned ones.
+- **Own check**, order or odd history changing the turn: 40,000 random days against a separately written planner, and again with all inputs
+  shuffled, no difference.
+- **The implementer's readings** (whole milliseconds, 31 years at most, lowest `rawValue`, no nights without a finite date) are right.
+  Tonight's record under another `Date` is harmless: after a cue ws0 keeps the plan (its brief), and without one the record doesn't count.
+
+**Audit of 73c0aa8..40433d2:** 0 critical, 0 high, 2 medium, 1 low. No privacy findings.
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | medium | One record with a wrong, later date can keep a subject uncued every night | Task 4, criterion 1 |
+| 2 | medium | Adaptation nights and shared sounds are missing | Task 4. **Until it is accepted: no merge of NightPlanner to main, and no use in NightCoordinator** |
+| 3 | low | Nobody says how much history the planner needs | Task 4, criterion 5; ws0's manager is told to pass at least 365 nights |
 
 ## Needs Ryan
 
