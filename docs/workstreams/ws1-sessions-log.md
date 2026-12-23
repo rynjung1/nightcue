@@ -437,6 +437,16 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
   2. Both versions build to the same file name. Fixed by procedure, manager: each iPhone build gets its own empty folder, its actions are read before the
      install, and the second version gets build number 3.
 
+### Task 2a: review at 37c05fc, round 1 (2026-12-23). Verifier still to run, after ws2's build
+- Reviewer: PASS on criteria 1 to 7; two gaps between a claim and its evidence, neither changes the answer. Paths: only `NightcueSessionsTests` and the log.
+  1. The report doesn't say how many history entries were left after the history was deleted. The test prints it: to be read from the verifier's run. In the real store: asserted.
+  2. The test of an open reader checks "busy", but not that the truncation, and not the vacuum, was the step that failed. The step is printed: the same.
+- Most likely way it is still wrong, a search that misses the text: read and ruled out. Every current text must be found whole before each delete, and
+  the two weaker methods show that it finds leftovers after one.
+- No audit: only test code with made-up texts, no change to what the app does. The audit comes with the real store.
+- For the store's spec: `deleteAll()` while another context of the same container is alive or reading, then a save from that context and a new search;
+  a mark for an unfinished clean-up, checked at launch; every result code checked; the clean-up tried again when busy.
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
