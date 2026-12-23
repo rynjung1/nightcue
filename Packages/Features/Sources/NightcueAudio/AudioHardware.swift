@@ -1,0 +1,42 @@
+import Foundation
+
+/// One output of the phone. `id` is only compared, never logged or stored.
+struct AudioOutput: Hashable, Sendable {
+    var type: String
+    var id: String
+
+    /// The phone's own speaker or receiver, which can't be unplugged.
+    var isBuiltIn: Bool { type == "Speaker" || type == "Receiver" }
+}
+
+/// What the audio is used for. One use at a time.
+enum AudioUse: Sendable {
+    case study, hearingCheck, night
+}
+
+/// What the phone reports about its audio.
+enum AudioNotice: Sendable {
+    /// The outputs may still be the same.
+    case outputsMayHaveChanged
+    case interruptionBegan
+    case interruptionEnded
+    /// The engine stopped by itself.
+    case engineHalted
+    case servicesReset
+}
+
+/// The only way to the audio session and the engine. Tests use a pretend one.
+///
+/// Every call but `observe` and `outputs` may block, so none of them belongs on the main thread.
+protocol AudioHardware: Sendable {
+    /// Calls `handler` for every notice, on any thread.
+    func observe(_ handler: @escaping @Sendable (AudioNotice) -> Void)
+    func outputs() -> Set<AudioOutput>
+    /// Sets up the session and activates it. Returns the sample rate of the output.
+    func activate(_ use: AudioUse) throws -> Double
+    /// Starts an engine that plays one sound. `render` is called on the audio thread.
+    func play(_ render: @escaping @Sendable (UnsafeMutableBufferPointer<Float>) -> Void) throws
+    /// Stops the engine and lets go of `render`. Fine if nothing plays.
+    func halt()
+    func deactivate()
+}

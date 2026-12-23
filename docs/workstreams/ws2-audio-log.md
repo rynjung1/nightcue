@@ -555,6 +555,30 @@ Each task that plays sound has these in its criteria, with a test:
 - *An owner that goes away* while a sound plays stops it.
 - *What could go wrong:* the 100 ms wait for a fade after a changed output, when the engine renders nothing any more. It only delays the halt.
 
+#### Report for task 7 (implementer, 2026-12-23)
+
+- New: `AudioHardware.swift`, `AudioOwner.swift`, `StudyLoop.swift`, and `AudioOwnerTests.swift` with 7 tests of my own.
+- On the Mac with `swiftc`, all 59 audio tests, no compiler warnings. With the final code 5 full runs: 4 passed, and in one
+  `aStopDoesNotWaitForAHaltedEngine` failed (1.2 s, limit 0.5 s). It had failed once before too. `StudySoundTests` alone passed.
+- *Why it failed:* the load of the tests, not the stop. Timed inside the owner in 4 more full runs on a copy, the stop took 0.100 to 0.103 s
+  each time. In one of them the test went on only 0.35 s after that, because all of Swift's threads were busy making sounds. The test measures
+  both together, so it may fail on the simulator too. For the manager.
+- 8 planted faults on a copy, all caught: earbuds lost while activating; a stop, and a notice, that only silence on the queue; a late clean-up
+  that ends the next loop (after I made its test stronger); an owner that leaves its loop playing; a fade waited for too long; anybody can
+  release; a loss during the start forgotten.
+- A real fault of mine, found by reading before the first run: an unknown sound in place of a loop left the session active. Fixed, with a
+  test of its own, which was never run against the fault.
+- Lint, privacy and import checks: clean. Not run: the Features tests on the simulator.
+
+*For 7b and later:*
+- Errors are `AudioRefusal`: `inUse`, `unknownSound`, `lost`. Tasks 8 to 10 extend the owner's record of the sound to the other uses; today
+  a claim only keeps the study sound out and doesn't activate anything.
+- The owner takes "Speaker" and "Receiver" as the phone's own outputs. 7b should check these names against AVFoundation.
+- `engineHalted` always counts as a loss, so 7b may only send it for the engine that plays now, not for one that was halted on purpose.
+- An interruption that is still going on doesn't stop a new start; on the phone the activation has to fail then.
+
+*Not covered:* real hardware, and what is heard from the speaker before the notice about lost earbuds arrives.
+
 ### Task 6: levels
 
 **Goal.** The one place where a level becomes sound, with a ceiling that only falls. Tasks 7 to 9 build on it.
