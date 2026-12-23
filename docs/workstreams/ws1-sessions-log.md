@@ -337,7 +337,7 @@ Each cell: runs with old text, of 20 (2 situations x with and without saves afte
   text, and included values that had been replaced long before the delete.
 - The last method was also clean in an earlier full round of 20 runs, so 40 of 40.
 - **`erase()` with the container still in use ends the app.** A read with the same context: fatal error in SwiftData, "Editors must register their
-  identifiers", 2 of 2. With a new context of the same container the first read gives nothing, without an error, 6 of 6, and the first save then ended the process, 1 of 1
+  identifiers", 2 of 2. With a new context of the same container the first read gave nothing, without an error, in the 5 runs that finished, and the first save then ended the process, 1 of 1
   (Core Data: "no persistent stores"). Not repeated 5 times, since one failure is a failure. These two aren't in the test run, as each would stop it.
 - **Rejected: `erase()` and a new container.** Its files are clean, but it empties the whole container, so `deleteAll()` on one store would delete the
   other three as well, and anything still holding the old container would crash.
