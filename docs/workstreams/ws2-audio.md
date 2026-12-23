@@ -18,6 +18,11 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    audible test tone (set with a hearing check that evening) every 10 s for 10 minutes at 1 a.m. Record: did it survive until morning, battery used
    while charging, any interruption, does the mic level show the tone (so `cuePlaying` gating is
    needed). Report before task 2. Part of the night runs in Low Power Mode.
+   **This spike plays sound next to a sleeping person, so it is held to the night's limits, and shows Ryan that they work before the first
+   night:** noise at most -30 dBFS; the check starts at -80, rises by at most 5 dB per second and stops at -20; the tone is never above
+   that evening's check, and lasts at most 5 s. Any change of output, and any interruption, stops the tone and the noise at once
+   for the rest of the night; recording goes on. It never starts sound by itself after a restart. Ryan doesn't touch the volume after
+   the check. A larger volume than at the check, if the app can see it, stops the tone too.
    Signing: the spike's project includes the ignored `Config/Local.xcconfig`, as `Config/Base.xcconfig` does. A new worktree doesn't
    have that file: ask Ryan to copy it. Push the project only once the privacy check is in main (CLAUDE.md rule 10).
 2. **Signature sounds:** 8 original, distinct, soft loops (2–4 s) plus one control sound, generated
@@ -46,9 +51,12 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
 ## Safety rules from the first audit (2026-12-23)
 - **Recorded nights:** on the phone, the file of levels lies in a folder with `isExcludedFromBackup` set. In the morning, copy it by
   cable to `Spikes/S2-night-audio/recordings/` on the Mac, which git ignores, and delete it from the phone. Never by AirDrop or iCloud.
+  On 2026-12-23 this Mac's Desktop was not synced to iCloud. Check again before the first recorded night: iCloud ignores .gitignore.
 - **Microphone:** `beginNight` throws, and starts nothing, unless `recordPermission` is granted. Without permission iOS delivers
   silence, not an error.
 - **Unplugged while studying:** when earbuds are unplugged or drop, the study loop stops. It never goes on from the phone's speaker.
+- **Other sound during the check and the night:** the check doesn't start while another app plays, and is cancelled if one starts. Music
+  would hide the signature, so Ryan would tap too late and the ceiling would be too high. The researcher confirms how to tell.
 - **Study sound:** `StudySoundPlayer.start` throws and plays nothing while a hearing check or a night is running, and starting a check
   or a night stops the study loop.
 - **One cue ends by itself:** each `play` sounds the signature once, for at most 5 s. It never loops; only the study sound does.
@@ -59,7 +67,8 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
 - **Pink noise** is never louder than -30 dBFS, whatever `beginNight` is given.
 - **The volume buttons** change every sound after the ceiling. Spike S2 also measures this, before the engine is built: does
   `outputVolume` report a change on a locked phone, on the speaker and on earbuds, by event and by asking each second? Reports say it
-  may not. The result goes to ws0 for a change request (CCR-10). No real night with cues before that is settled.
+  may not. The result goes to ws0 for a change request (CCR-10). No real night with cues before that is settled; S2 itself is
+  the one exception, within its limits above.
 - **Short device test, with S2:** microphone never asked, denied, and revoked while running; a declined call, an answered call and an
   alarm on a locked phone, and whether the audio can start again from the background.
 
