@@ -412,3 +412,29 @@ private func estimate(_ seconds: TimeInterval, stirring: Bool = false) -> SleepE
     #expect(controller.handle(.routeChanged) == [.stopCues(.routeChanged)])
     #expect(controller.handle(estimate(2_000)) == [])
 }
+
+// Task 21. A rising check takes its time from the test, so a machine that stalls can't break it.
+@Test func aRisingCheckFollowsTheTimeItIsGiven() async throws {
+    let start = ContinuousClock.now
+    let time = FakeTime(start)
+    let hearing = FakeHearingCheck(risingBy: 4, now: { time.now })
+    let signature = SignatureID(rawValue: "sig-01")
+    try await hearing.begin(signature: signature, source: .earbuds)
+
+    #expect(hearing.sounding?.level == DBFS(value: -80))
+    time.now = start + .seconds(5)
+    #expect(hearing.sounding?.level == DBFS(value: -60))
+    // The top after 15 s, and the end 5 s later.
+    time.now = start + .seconds(15)
+    #expect(hearing.sounding?.level == DBFS(value: -20))
+    time.now = start + .seconds(19.5)
+    #expect(hearing.sounding?.level == DBFS(value: -20))
+    time.now = start + .seconds(20.5)
+    #expect(hearing.sounding == nil)
+    await #expect(throws: HearingCheckError.notRunning) { try await hearing.heard() }
+
+    // A new check counts from its own beginning.
+    try await hearing.begin(signature: signature, source: .earbuds)
+    time.now = start + .seconds(25.5)
+    #expect(try await hearing.heard() == DBFS(value: -60))
+}
