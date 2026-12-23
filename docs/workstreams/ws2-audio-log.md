@@ -470,6 +470,19 @@ Written down after the code, not before it as the procedure asks. My mistake.
 - *Rates* from 8 to 384 kHz; anything else gives nil.
 - *What could go wrong:* tones of 2 to 4 s with quiet gaps have high peaks, so equal loudness may leave little room below 1.
 
+#### Report for task 5, before the simulator (implementer, 2026-12-23)
+
+- Compiled with `swiftc` for the Mac, no warnings, and both test sets run there: 15 of 15 passed, the manager's 9 and 6 of my own.
+- Measured at 44.1 and 48 kHz: all nine at -23.0 dB with A-weighting, highest peak 0.62, at least 99.9% of the energy between 150 and
+  2,500 Hz, steepest rise 21% of the loudest in 10 ms (limit 25%), highest likeness of two sounds 0.26 (limit 0.5).
+- Changed after the first measurement: the control was a cloud of 40 tones, which fluttered like noise; it is now three equal swells of five
+  tones that form no chord. The wooden steps start more slowly, and the slow chords hardly overlap.
+- For Ryan's ears: `~/Desktop/nightcue-sounds`, nine files with three passes of the loop each. Not in the repo. Nobody has listened yet.
+- Not run yet: the Features tests on the simulator.
+
+*Not covered:* whether the sounds are pleasant and easy to tell apart. That no melody is a copy rests on how they were made, a few notes
+chosen for each; it wasn't compared with existing music. How they sound on the iPhone's speaker or in earbuds.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
