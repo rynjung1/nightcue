@@ -19,7 +19,8 @@ Simulator: `NC-ws3`
 1. **Spike S3 (uses S2's recordings or its own throwaway recorder).** Three nights of mic RMS levels
    with pink noise playing, plus Health sleep stages from Ryan's tracker if he wears one. Can
    rustling/turning over be separated from steady noise? Output: a recommended stirring threshold,
-   and synthetic level-only JSON fixtures in `Fixtures/nights/` for ws4's replay simulator.
+   and synthetic nights in `Fixtures/nights/` for ws4's replay simulator. Replay reads `SleepEstimate`s and `AudioEvent`s, never microphone
+   levels, so make them by running synthetic levels through your `PhoneSleepSource`. The format is ws4's `RecordedNight`.
    On the phone, recorded levels lie in a folder with `isExcludedFromBackup` set. Copy them by cable to `Fixtures/private/`, then
    delete them from the phone. A recorder of your own keeps every limit and rule in ws2's brief for
    spike S2 and recorded nights, is signed the same way, and plays no cue.
