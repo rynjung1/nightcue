@@ -29,6 +29,11 @@ class Workflow(unittest.TestCase):
         self.assertRegex(self.text, r"(?m)^\s+push:")
         self.assertNotIn("pull_request_target", self.text)
 
+    def test_every_push_to_main_is_checked(self):
+        # Runs in one group replace each other, also while they wait. Each push to main needs its own.
+        for group in re.findall(r"group: *(.+)", self.text):
+            self.assertIn("github.run_id", group)
+
     def test_versions_are_pinned(self):
         self.assertEqual(set(re.findall(r"runs-on: *(\S+)", self.text)), {"macos-26"})
         self.assertRegex(self.text, r"DEVELOPER_DIR: *\S*/Applications/Xcode_26\.6\.app")

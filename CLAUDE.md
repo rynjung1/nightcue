@@ -52,6 +52,9 @@ xcodebuild test -scheme Features-Package -destination 'platform=iOS Simulator,na
 xcodebuild test -scheme Nightcue -destination 'platform=iOS Simulator,name=<your simulator>'
 swift format lint --strict --recursive Packages App WidgetExtension
 ```
+Switch the simulator on first: `xcrun simctl bootstatus <your simulator> -b`. From off, it can refuse to
+open the app ("Busy", "Application failed preflight checks").
+
 Each workstream uses its own simulator (named in its brief) so parallel test runs
 don't collide.
 

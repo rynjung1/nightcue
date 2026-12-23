@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 6 accepted. Task 7 is with the implementer.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 7 accepted. Task 8 is with the implementer.
 
 ## Tasks
 
@@ -17,8 +17,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 6 accepted. Tas
 | 5b | Conformance suite: NightPlanning | accepted at 8f6d815 (round 1) |
 | 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider; three carried-over faults | accepted at d5155f8 (round 1) |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | accepted at 87047fe (round 1) |
-| 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | sent |
-| 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | proposed |
+| 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | accepted at 057ddfa (round 1) |
+| 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | sent |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
 
@@ -1505,6 +1505,33 @@ is free (first 20, lowered by Ryan the same day).
 iPhone only.
 **Out of scope.** Signing, archives, release, branch protection.
 **Main risk.** A check that seems to run on GitHub but can't fail.
+
+### Task 7: ACCEPTED at 057ddfa, round 1 (2026-12-22)
+- GitHub's records for run 51171023777, on d5e2345: each job passed fresh three times (Shared in attempts 2, 4 and 9; iOS in
+  3, 11 and 13). No job that started has failed. The cancelled ones have no steps: GitHub had no machine within 15 minutes.
+  After d5e2345 only the log changed. The two jobs never passed fresh in one attempt; task 8 asks for that on the final sha.
+- CI can fail: run 51170802482, at "Package layout and tools", because of a forbidden import.
+- Verifier, at 057ddfa: Shared 90 of 90, 0 of 20 repeats failed; 3 clean thread sanitizer runs; Features 8 of 8; scripts
+  15, 4, 8 and 8; import check and strict lint exit 0. Scheme Nightcue failed: "Application failed preflight checks".
+- That failure is NC-ws0, not the app. Started from off with the app already installed, it failed 10 of 10 times. Switched on
+  first: passed 6 of 6. With the app removed: passed. A new simulator: passed 2 of 2, from off. The Verify section in
+  CLAUDE.md now says to switch it on first (D36). CI makes new simulators, so it needs no change.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+
+### Task 8: last fixes and the freeze (spec)
+
+**Implementer**
+1. Every push to main gets its own CI run. Now a waiting run on main is replaced by a newer one, although the comment in
+   ci.yml says otherwise. Runs for pull requests may still replace each other. Test: `test_every_push_to_main_is_checked`.
+2. Shown once on GitHub: a failing Swift test turns a run red. Use a throwaway branch with its own draft pull request, then
+   close it and delete the branch.
+
+**Manager, on the final sha**
+3. Every Verify command and script passes in a new clone from GitHub, with no warnings in Shared.
+4. One CI run in which both jobs run fresh and pass.
+5. docs/CONTRACTS.md matches NightcueCore. Compared 2026-12-22: all 144 declarations in the document are in the code; the
+   code adds only the public initializers.
+6. The pull request gets its summary and evidence, and Ryan is told. After the merge: tag `v0-contracts`.
 
 ## Needs Ryan
 
