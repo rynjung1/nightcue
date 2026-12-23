@@ -2012,6 +2012,10 @@ Auditor: 0 critical, 0 high, 0 medium, 3 low, all to task 19 (owner ws0): (1) th
 counting of a stall: assert that a hanging call is reported after 3 to 6 s; (3) on an overloaded machine the sleep suite's 20 s limit can
 end before its own 10 s of patience, a false alarm: raise the outer limit. **No real engine is accepted on these suites before task 19.**
 
+### Pull request 8: MERGED (2026-12-23)
+As e047cd0, a merge commit, under D53: review passed, audit 0 critical and 0 high, CI passed on 76beee1. Main's code equals that commit and its
+documents equal pull request 6, both audited, so main as merged is covered.
+
 ### Pull request 6: MERGED (2026-12-23)
 As 4ba2cd2, a merge commit, approved by Ryan. CI passed on 4fed78a, and main equals that commit, so the audit of 9e8b773 plus a log commit
 covers main as merged.
