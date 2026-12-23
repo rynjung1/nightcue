@@ -46,7 +46,8 @@ Tools/replay/                 replay CLI for logged nights          (owner: ws4)
    a real night.
 9. Claims about Apple API behaviour need a source or a device test (use the researcher
    subagent). Don't settle them from memory.
-10. Nothing leaves the phone. In Swift outside tests: no networking or http(s) URLs, no iCloud or CloudKit,
+10. Nothing leaves the phone. One exception, off by default: if Ryan turns on subject names, iOS can show them on their own Mac
+    or Apple Watch. In Swift outside tests: no networking or http(s) URLs, no iCloud or CloudKit,
     no recording audio to files. No subject names, scores or sleep data in logs, `print` or crash text. Stores keep
     the default file protection, so they can be written while the phone is locked. No Team ID in any file: every
     project, spikes too, takes it only from the ignored `Config/Local.xcconfig`. Never pick a team in Xcode's Signing

@@ -17,7 +17,7 @@ Simulator: `NC-ws1`
    Record: does it start with the phone unlocked, how fast, any prompts, and does Spotify keep
    playing. Result decides the day flow; report it before task 2.
    Signing: the spike's project includes the ignored `Config/Local.xcconfig`, as `Config/Base.xcconfig` does. A new worktree doesn't
-   have that file: ask Ryan to copy it. Push the project only once the privacy check is in main (CLAUDE.md rule 10).
+   have that file: ask Ryan to copy it. Push the project only with the check before each push switched on (CLAUDE.md rule 10).
 2. **SwiftData store in the App Group container** implementing SubjectStore, StudySessionStore,
    NightLogStore, SelfCheckStore. `deleteAll()` on each store removes everything that store
    holds. Saving a self-check score for the same subject and date (start of the local day)
@@ -28,7 +28,8 @@ Simulator: `NC-ws1`
      a report. The store has no call to delete one session.
    - Reopening the same app within 2 minutes continues the same session: call `finish` on it again with the new end.
    - Device locked for 2 minutes ends the running session, if it is study in an app on this phone. Study on paper (`.paper`) goes on
-     with a locked phone, and ends by Stop or the question after 2 hours. The app is still running because the
+     with a locked phone. **At 2 hours every session ends for the time being and its sound stops, whether or not anyone answers** the
+     question about the end time: nobody may sleep beside a forgotten loop. Test it with an unanswered question. The app is still running because the
      study loop is playing, so it can observe the lock (protected-data notifications; researcher
      confirms this works while backgrounded with audio).
    - Sessions over 2 hours ask for confirmation of the end time.
@@ -37,7 +38,9 @@ Simulator: `NC-ws1`
    - Subject guess: class schedule slot match, else the last confirmed subject for that app, else none
      (then a one-tap prompt).
    - **One public function that ws0 calls before it plans a night.** It settles the running session, returns those whose end needs
-     confirming, and returns the usable sessions of the study day: ended, confirmed, at least 5 minutes. ws0 can't tell from the
+     confirming, and returns the usable sessions of the study day: ended, with an end that was
+     observed or confirmed, at least 5 minutes. A guessed subject counts too: this isn't `subjectConfirmed`. ws5's screens get the same
+     list through the app shell. ws0 can't tell from the
      store alone which sessions are running, unconfirmed or too short. Test it with a session whose loop stopped unseen.
 4. **App Intents:** `StartStudySession(app:)` (AudioPlaybackIntent; starts the study loop via
    `StudySoundPlayer`), `StopStudySession`, `ConfirmSubject(session:subject:)`. They run without
@@ -59,6 +62,7 @@ Simulator: `NC-ws1`
   (Apple). So `ConfirmSubject` has `isDiscoverable = false`; a subject is known to the system only by its UUID; no App Shortcut or
   automation takes a subject; no `IndexedEntity`, no donations. Test on the iPhone that a hidden intent still runs from the widget, the
   control and a notification: Apple's text names only the app and widgets.
+- A notification button that confirms a subject requires an unlocked phone by its own option (`authenticationRequired`).
 - From the start of the hearing check until the night ends, or the user leaves Start Night without a night, `StartStudySession` makes no sound: ws0's action refuses. The
   session is still recorded.
 - Deleting everything leaves nothing behind: after `deleteAll()` no file of the store holds an earlier subject name, also not

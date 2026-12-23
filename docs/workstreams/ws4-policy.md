@@ -27,6 +27,8 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
    - On stirring while cueing: `.stopCues(.stirring)` and `.lowerCeiling(byDecibels: 3)`; every
      later `.play` stays at or below `plan.ceiling` minus all reductions so far tonight; resume
      only after 5 minutes without stirring.
+   - Lower by 3 dB once per bout of stirring: at the first stirring estimate after a cue. Further ones only repeat the stop, as stirring
+     can last for as long as the phone is unlocked. Test 10 minutes of stirring without a break.
    - On signal loss, route change, interruption: stop. After a route change, no more cues tonight.
    - Every stirring, signal loss, route change and interruption gets a `.stopCues` in the same call, even before
      the first cue, after the last one, or when it repeats. Never return a `.play` beside any stop.

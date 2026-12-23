@@ -24,7 +24,7 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    for the rest of the night; recording goes on. It never starts sound by itself after a restart. Ryan doesn't touch the volume after
    the check. A larger volume than at the check, if the app can see it, stops the tone too.
    Signing: the spike's project includes the ignored `Config/Local.xcconfig`, as `Config/Base.xcconfig` does. A new worktree doesn't
-   have that file: ask Ryan to copy it. Push the project only once the privacy check is in main (CLAUDE.md rule 10).
+   have that file: ask Ryan to copy it. Push the project only with the check before each push switched on (CLAUDE.md rule 10).
 2. **Signature sounds:** 8 original, distinct, soft loops (2–4 s) plus one control sound, generated
    in code or bundled; no copyrighted audio. Each gets a SignatureID. Publish the list of
    subject IDs and the control ID: the app shell passes them to ws4's planner and ws5's screens.

@@ -1943,6 +1943,12 @@ pull request, before ws1 or ws3 builds what they describe: both start with a spi
 | 11 | low | The fake keeps its noise through an interruption | Task 19 |
 | 12 | low | "7 nights off" across a clock change | ws4's brief: round to whole days |
 
+### Audit of pull request 6 (2026-12-23)
+841fcf2: 0 critical, 0 high, 3 medium, 6 low. All nine repaired in the briefs on this branch, one each:
+a paper session's sound ends at 2 hours; the ceiling is lowered once per bout of stirring (ws4 was told at once); a night that starts
+unlocked; a second start after End Night; 12 hours from the latest start; who asks for an end time, and what "confirmed" means; the
+exception for subject names in rule 10; a notification button needs an unlocked phone; two outdated references.
+
 ### Audits of pull request 5, the rules (2026-12-23)
 - **838beb9:** 0 critical, 2 high, 6 medium, 7 low. High: a spike's project could publish the team ID; recorded nights had no safe place
   on the phone. Both fixed in 929364b, with the rest, except the email address (Needs Ryan) and a preview of the pink noise.
@@ -2030,6 +2036,7 @@ fakes. At most two pairs at once for now: this Mac has about 25 GB free, and wor
 
 - **Told, not blocking (2026-12-23):** the store is left out of iPhone backups (D46). Ryan can reverse it.
 - **Open, not urgent (2026-12-23):** public commits carry Ryan's email address. GitHub's no-reply address can replace it from now on.
+- **Told (2026-12-23):** if Ryan turns on subject names, iOS can also show them on their Mac or Apple Watch. Off by default.
 - **Coming:** CCR-10, the volume buttons, after spike S2.
 
 ## Contract Change Requests
