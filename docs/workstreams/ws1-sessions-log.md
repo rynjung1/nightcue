@@ -1,14 +1,14 @@
 # ws1-sessions log
 
-Status: Ryan approved the plan on 2026-12-23. Task 1, part A is accepted and audited. Task 1a waits: no builds until Ryan has
-settled the free disk space (below his 15 GB limit on 2026-12-23).
+Status: Ryan approved the plan on 2026-12-23. Task 1, part A is accepted and audited. Task 1a is with the implementer; the install on
+the iPhone follows it.
 
 ## Tasks
 
 | # | Task | Status |
 | --- | --- | --- |
 | 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials after 1a |
-| 1a | Spike S1: the loop ends by itself; two small faults from the audit | spec ready, not handed out: disk space |
+| 1a | Spike S1: the loop ends by itself; two small faults from the audit | handed out 2026-12-23 |
 | 2 | Store, part 1: SwiftData container, folder left out of backups, SubjectStore and StudySessionStore | proposed |
 | 3 | Store, part 2: NightLogStore and SelfCheckStore; `deleteAll()` leaves no bytes behind; failed saves and opens | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -167,7 +167,8 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
-- **Open, blocks 1a and the trials (2026-12-23):** free disk space is at the 15 GB limit. ws0 has asked Ryan.
+- **Closed (2026-12-23):** Ryan freed disk space; ws0 coordinates builds. Ryan approved installing S1 on the iPhone if the audit is clear: that
+  means after 1a, which fixes its one medium finding.
 - **Coming:** Ryan's time for the trials of task 1, part B, once part A is accepted.
 
 ## Contract Change Requests
