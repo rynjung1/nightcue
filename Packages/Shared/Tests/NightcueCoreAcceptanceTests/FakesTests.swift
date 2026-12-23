@@ -153,6 +153,56 @@ private func estimate(_ seconds: TimeInterval, stirring: Bool = false) -> SleepE
     #expect(await !player.isPlaying)
 }
 
+// Task 23, CCR-13.
+@Test func theStudyLoopCanComeBackInOtherHeadphones() async throws {
+    let player = FakeStudySoundPlayer()
+    try await player.start(signature: signature, mode: .alone)
+    player.switchHeadphones()
+    #expect(player.playing == nil)
+    #expect(await !player.isPlaying)
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == signature)
+    #expect(await player.isPlaying)
+    #expect(player.calls == [.start(signature: signature, mode: .alone)])
+
+    // Nothing waits any more, so a second resume after a stop does nothing.
+    await player.stop()
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == nil)
+}
+
+@Test func theWaitForOtherHeadphonesEndsForGood() async throws {
+    let player = FakeStudySoundPlayer()
+    let other = SignatureID(rawValue: "sig-other")
+    player.switchHeadphones()
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == nil, "nothing had played")
+
+    try await player.start(signature: signature, mode: .alone)
+    player.switchHeadphones()
+    await player.stop()
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == nil, "after stop")
+
+    try await player.start(signature: signature, mode: .alone)
+    player.switchHeadphones()
+    player.stopByItself()
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == nil, "after a call, or without headphones")
+
+    try await player.start(signature: signature, mode: .alone)
+    player.switchHeadphones()
+    try await player.start(signature: other, mode: .alone)
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == other, "after a new start")
+
+    player.switchHeadphones()
+    player.failNext(with: Boom())
+    await #expect(throws: Boom()) { try await player.start(signature: signature, mode: .alone) }
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == nil, "after a start that threw")
+}
+
 @Test func sessionsWithTheSameStartKeepTheirOrder() async throws {
     let store = FakeStudySessionStore()
     var ids: [UUID] = []

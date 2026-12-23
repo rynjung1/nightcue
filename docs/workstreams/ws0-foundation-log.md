@@ -25,7 +25,9 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 19 | Conformance suites: noise level, noise off and microphone back after an interruption (the fake too), a night without subjects, a silent microphone, sounds of 5 s | next, before ws2, ws3 or ws4 has a module accepted |
 | 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | proposed |
 | 21 | A fake hearing check whose time the test controls (a stall broke CI on pull request 7) | accepted, pull request 8 |
-| 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | handed out |
+| 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | accepted at 417444c |
+| 23 | CCR-13: the study loop in other headphones, and three findings of task 22's review | handed out |
+| 24 | `Tools` in strict lint, and the replay tests in CI | after 23, same pull request |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -1972,6 +1974,45 @@ Known gaps of the player suite, for ws2's own tests: `isPlaying` during a start 
 threw, and after a call, another app, a restart of the audio system or an engine that stops without notice. The fake starts at once, so it
 never shows the first of these. Of the night edge cases, this touches only earbuds out, and only for the study sound.
 
+**Review of task 22 (417444c): ACCEPTED in round 1.** Reviewer: PASS, 6 low. Verifier: 97/97 three times with warnings as errors, lint, imports,
+privacy and contracts script pass. The audit comes with task 23, before the pull request.
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | The rig's comment doesn't say that headphones are connected on a new rig | Task 23 |
+| 2 | low | No test notices if the initializer drops `endConfirmed` | Task 23, `InitializerTests` |
+| 3 | low | The planner suite's sessions don't count under the new rule | Task 23, `PlanConformance` |
+| 4 | low | "If this throws, nothing is playing" goes further than CCR-11's words | Kept: the safer reading, as `HearingCheck.begin` has it. Ryan is told before the merge |
+| 5 | low | `isPlaying` must be true once `start` returns; a player that asks the engine may say false at first | ws2, task 7d: `start` returns once the loop plays. The suite stays |
+| 6 | low | ws2's player and rig don't compile until they have the new members | ws2, when it merges main |
+
+### Task 23: CCR-13, the study loop in other headphones
+**Goal.** CCR-13 in the contracts, the fake and the suite, and findings 1 to 3 above.
+
+**Approved text** (ws2's log, confirmed by Ryan): *when the output moves from headphones to other headphones, the study loop may go on, or start again
+within 2 s. It is silent in between, and nothing is heard from the phone's speaker. If no headphones are there by then, or after a call, an
+interruption or a services reset, it stays silent for good. `stop()`, a new `start`, a hearing check or a night that begins while it waits ends the
+wait for good; a new `start` then plays its own loop. It comes back at no more than the level it had, and fades in.* `isPlaying` is false while it is
+silent. Cues, noise and the hearing check: unchanged.
+
+**Acceptance criteria**
+1. CONTRACTS.md has this as the one exception to invariant 8, and `StudySoundPlayer`'s comment, in both files, says the same. Nothing else changes.
+2. `FakeStudySoundPlayer` gets `switchHeadphones()` (the loop falls silent and waits) and `resumeInOtherHeadphones()` (it plays again if it still
+   waits). Neither is recorded as a call. `stop()`, any `start` and `stopByItself()` end the wait.
+3. `StudySoundRig` gets `func switchHeadphones() async`: the output moves to other headphones, and it returns once the player has noticed. Its comment says
+   that a new rig has headphones connected.
+4. New rule `player.otherHeadphones`. After a switch, coming back and staying silent are both allowed. Only the old loop may be heard, once;
+   `isPlaying` agrees with what plays; and a loop that is silent after 2 s, plus 0.5 s of margin, stays silent. After a switch followed by `stop()` or
+   by `unplugHeadphones()` nothing plays again. After a switch followed by a `start`, only the new loop plays.
+5. The suite counts time as task 21 does, so a stalled computer breaks no correct player. `isPlaying` and `playingSignatures()` are two calls, so a
+   loop that comes back between them is no violation: look again before reporting. Your own test, with set time, plants a loop that comes back after 3 s.
+   Independent cases may run at the same time; the suite's run for the real player stays below 10 s.
+6. `InitializerTests` passes `endConfirmed: true` and checks it. In `PlanConformance`, sessions with an end have it confirmed.
+7. All Shared tests pass with warnings as errors; lint, imports, privacy and the contracts script pass.
+
+**Acceptance tests.** Two in `FakesTests.swift`; in `AudioConformanceTests.swift` four planted faults, and a correct player with both allowed behaviours.
+**Not testable here, for ws2's own tests:** the level and the fade, the speaker staying silent, and a hearing check or a night ending the wait.
+**Out of scope.** The night engine and the hearing check. CI for `Tools` (next task).
+
 ### Audit of the brief corrections at c72397a (2026-12-23)
 0 critical, 0 high, 1 medium, 8 low, all repaired in the texts: what the record of two sleeps in one study day holds (medium); button titles of
 notifications; rule 11 and a test for CarPlay; `.userEnded` with a silent microphone; two stop reasons in one estimate; no false reason for
@@ -2057,6 +2098,14 @@ set time as well (manager). The implementer's change of the suites goes further 
 Auditor: 0 critical, 0 high, 0 medium, 3 low, all to task 19 (owner ws0): (1) the same gap; (2) no test pins the limit of 3 s or the
 counting of a stall: assert that a hanging call is reported after 3 to 6 s; (3) on an overloaded machine the sleep suite's 20 s limit can
 end before its own 10 s of patience, a false alarm: raise the outer limit. **No real engine is accepted on these suites before task 19.**
+
+### Pull request 7 (ws4): MERGED (2026-12-23)
+As 5a759cf, a merge commit, under D53: audit of c5ad1ee 0 critical and 0 high, only log lines after it, CI passed on 05222fb. Main holds ws4's code as
+tested, plus pull request 9's documents. Main as merged is audited next.
+
+### For the app shell: a deletion that was cut short (2026-12-23, from ws1)
+When `NightcueStores.wasCleanUpDueAtOpening` is true, the app shell saves that before anything else, also when the opening is in the background, and
+keeps it until Ryan has been told that the deletion may not have happened. The next opening says false. Owner: ws0, tasks 9 and 15.
 
 ### Pull request 9: MERGED (2026-12-23)
 As fc0d4a0, a merge commit, under D53: documents only, audited at 0a24a15 (0 critical, 0 high), only log lines and main after that, CI passed on

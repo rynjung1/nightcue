@@ -469,6 +469,8 @@ private struct BrokenPlayerRig: StudySoundRig, StudySoundPlayer {
         case neverStarts, neverStops, keepsTheOldLoop
         case alwaysSaysItPlays, neverSaysItPlays, saysItPlaysWithoutHeadphones,
             playsWithoutHeadphones
+        case comesBackAfterStop, comesBackWithoutHeadphones, comesBackOverANewLoop,
+            saysItPlaysWhileWaiting
         var rule: String {
             switch self {
             case .neverStarts, .keepsTheOldLoop: "player.start"
@@ -476,30 +478,56 @@ private struct BrokenPlayerRig: StudySoundRig, StudySoundPlayer {
             case .alwaysSaysItPlays, .neverSaysItPlays, .saysItPlaysWithoutHeadphones:
                 "player.isPlaying"
             case .playsWithoutHeadphones: "player.headphones"
+            case .comesBackAfterStop, .comesBackWithoutHeadphones, .comesBackOverANewLoop,
+                .saysItPlaysWhileWaiting:
+                "player.otherHeadphones"
             }
         }
     }
-    let fault: Fault
+    /// What it does wrong; nil for a correct player.
+    let fault: Fault?
+    /// Whether the loop comes back after a switch of headphones. Both are allowed.
+    var comesBack = true
     let base = FakeStudySoundPlayer()
     var player: any StudySoundPlayer { self }
 
     func start(signature: SignatureID, mode: ListeningMode) async throws {
         if fault != .neverStarts { try await base.start(signature: signature, mode: mode) }
     }
-    func stop() async { if fault != .neverStops { await base.stop() } }
+    func stop() async {
+        // It forgets that a loop is still waiting.
+        if fault == .comesBackAfterStop, base.playing == nil { return }
+        if fault != .neverStops { await base.stop() }
+    }
     var isPlaying: Bool {
         get async {
             switch fault {
             case .alwaysSaysItPlays: true
             case .neverSaysItPlays: false
             // It only knows about its own calls.
-            case .saysItPlaysWithoutHeadphones:
+            case .saysItPlaysWithoutHeadphones, .saysItPlaysWhileWaiting:
                 if case .start = base.calls.last { true } else { false }
             default: await base.isPlaying
             }
         }
     }
-    func unplugHeadphones() async { if fault != .playsWithoutHeadphones { base.stopByItself() } }
+    func unplugHeadphones() async {
+        if fault == .comesBackWithoutHeadphones, base.playing == nil { return }
+        if fault != .playsWithoutHeadphones { base.stopByItself() }
+    }
+    func switchHeadphones() async {
+        let before = base.playing
+        base.switchHeadphones()
+        guard comesBack, fault != .saysItPlaysWhileWaiting else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            if fault == .comesBackOverANewLoop, let before {
+                try? await base.start(signature: before, mode: .alone)
+            } else {
+                base.resumeInOtherHeadphones()
+            }
+        }
+    }
     func playingSignatures() async -> [SignatureID] {
         guard let playing = base.playing else { return [] }
         return fault == .keepsTheOldLoop && playing != firstSound
@@ -511,6 +539,14 @@ private struct BrokenPlayerRig: StudySoundRig, StudySoundPlayer {
 private func playerSuiteCatches(_ fault: BrokenPlayerRig.Fault) async {
     let found = await StudySoundPlayerConformance.run { BrokenPlayerRig(fault: fault) }
     #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
+}
+
+@Test(arguments: [true, false])
+func playerSuiteAllowsBothWaysToDealWithOtherHeadphones(comesBack: Bool) async {
+    let found = await StudySoundPlayerConformance.run {
+        BrokenPlayerRig(fault: nil, comesBack: comesBack)
+    }
+    #expect(found.isEmpty, "\(found)")
 }
 
 // MARK: The fakes, for CCR-5 and a case the task 3b review found untested
