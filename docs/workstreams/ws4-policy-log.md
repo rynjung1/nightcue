@@ -406,6 +406,16 @@ times and long jumps, and its rules follow D13 and D14. All but the unclear time
 **Main risk.** The observed time isn't set back to zero at every cue, so a long night stops lowering.
 **Pushing.** Not until the manager has accepted: ws0 asked for that.
 
+**Implementer's plan.**
+- `CalmRun.add`: once the estimate has been found usable and to follow on, remove the last entry if it has the same time, then append. The
+  run's start stays. An unusable estimate still ends the run before that point.
+- `CueController`: keep the time of the last estimate and the seconds observed since the last cue. Each estimate adds its step if that is 0...60 s;
+  a cue sets the sum to 0. `mayBlameCue` compares the sum, no longer the cue's own time. The step after an estimate without a finite time can't
+  be measured either, so it adds nothing: the cue stays to blame a little longer, which is the quiet side.
+- Files: `CalmRun.swift`, `CueController.swift`, `CueControllerTests.swift`.
+- What could go wrong: the sum isn't reset at every cue; it is added after the blame check instead of before; estimates that can't be used for
+  the average (lost signal) are left out of the observed time, though the spec counts them.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
