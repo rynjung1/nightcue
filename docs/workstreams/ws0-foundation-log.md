@@ -2054,6 +2054,13 @@ Known gaps
 2. `test_task7_ci.py` passes, and so do both commands here.
 **Rejected.** A job of its own: it would wait for a third machine. **Out of scope.** The privacy check's gaps (task 20).
 
+**Plan (implementer).** Two changes in `ci.yml`: `Tools` in the lint step, and a step for the replay tests right after the shared tests. What could go
+wrong: the package builds the shared code a second time, in a folder of its own, which costs CI some time.
+
+**Report (implementer), code at 3a7d53d.** Files: `ci.yml` and this log. Strict lint with `Tools`: exit 0. `swift test --package-path
+Tools/replay -Xswiftc -warnings-as-errors`, in a new build folder: exit 0, 7/7. `test_task7_ci.py`: 11/11. Import and privacy checks: exit 0.
+Not run: the workflow on GitHub, which runs only for a pull request or on main, so its time there is unknown.
+
 ### Audit of the brief corrections at c72397a (2026-12-23)
 0 critical, 0 high, 1 medium, 8 low, all repaired in the texts: what the record of two sleeps in one study day holds (medium); button titles of
 notifications; rule 11 and a test for CarPlay; `.userEnded` with a silent microphone; two stop reasons in one estimate; no false reason for
