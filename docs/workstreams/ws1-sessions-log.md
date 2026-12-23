@@ -13,7 +13,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | accepted at 37c05fc |
 | 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee and audited |
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
-| 2b | Store, part 2: StudySessionStore | proposed; waits for CCR-12 in main |
+| 2b | Store, part 2: StudySessionStore, and the small findings of the audit of task 3 | spec written, not handed out; waits for CCR-12 in main |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
 | 5 | Session tracker: starts, stops, resumes and ends sessions on lock, with store, player and clock injected | proposed |
@@ -539,6 +539,27 @@ files: the brief asks that only of deleting everything.
   that check to 2b.
 - **Known gaps:** a night that can't be decoded makes `nights(last:)` throw for all of them (D11).
 
+### Task 2b: study sessions in the store (spec, not handed out: waits for CCR-12 in main)
+
+**Goal.** Sessions are kept with everything the rules of task 4 need, and the store stays small over a year of nights.
+**Acceptance criteria**
+1. `sessions: any StudySessionStore` on `NightcueStores`. The conformance suite with `endConfirmed` finds no violation. A finished, an unconfirmed and a running session are the same after opening
+   again: a running one stays without an end.
+2. The store has no study rules: it keeps short sessions, two running at once, and any number for one app. The rules are task 4's.
+3. `StoreError.notFound` and `.endBeforeStart` reach the caller as they are, not as a `NightcueStoresError`. An end that isn't a number is refused as `endBeforeStart`, and changes nothing.
+4. The new model is in the one list, without text fields: app and mode only inside the block of data. `deleteAll()` leaves nothing of the sessions in any file, their subject ids included, and keeps the
+   other three kinds. `erase` removes them too. A store made with today's three models opens and takes sessions. A record in today's format is read from fixed bytes (D11).
+5. D10: see what Core Data logs of a date and a UUID in fields of their own when two saves collide, for this model, the nights and the scores. If it logs them, say so, and move them into the
+   block of data where no query needs them. The check may end the test process, so it isn't part of the test run.
+6. Change history older than the opening is deleted once per opening, without holding up the opening by more than a second, and never fails it. Measured with 10 nights of 400 saves each:
+   the size of the files and the time of a `deleteAll()`, with and without. The report gives a year by calculation, and says so.
+7. Comments: at `wasCleanUpDueAtOpening`, that it covers one `deleteAll()` only, and that "delete everything" needs `erase` or a mark of the caller's; at `erase`, never to move the folder while it is open.
+
+**Tests.** `SessionStoreAcceptanceTests`, written when CCR-12 is in main: before that they don't compile and would stop every other acceptance test.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Every rule about sessions; which of them count for a plan (task 4).
+**Main risk.** An estimated end that comes back as a confirmed one, so that guessed minutes count.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
@@ -780,6 +801,9 @@ doesn't change if ws0 passes only the usable sessions. Stored data: none yet.
   itself: that takes a stop or a lock that was seen, `isPlaying` true, and no gap in the noted times. Open until ws2's test on the iPhone: AirPods that the iPad
   takes over, and a start during a call.
 - Rejected: asking for a stream of stop events. A suspended app wouldn't get them in time either.
+
+**State (2026-12-23).** Built and accepted on ws0's branch, which ws1 doesn't merge. It reaches main together with CCR-13, after Ryan's OK. CCR-13 lets the study loop go on in other headphones within 2 s: `isPlaying` is
+false in between, so task 5 may not take one false answer as the end of the loop until those 2 s are over.
 
 **Until it is in main.** ws0 builds CCR-11 and CCR-12 in a pull request after number 8 and tells ws1. The spec and tests may be written against the approved text; code that needs
 it waits for the merge. ws0's rule holds in any case: a session not seen to end needs confirming, also when the
