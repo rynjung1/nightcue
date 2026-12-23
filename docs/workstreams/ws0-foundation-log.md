@@ -2098,6 +2098,11 @@ the iPhone. New suspect, not confirmed: the `.debug.dylib` of Debug builds; buil
 is, task 14 checks the real app's actions on the iPhone with a Release build.
 S2 waits until Ryan confirms that the S1 app and its automations are deleted: its start action is also offered to Siri and Spotlight.
 
+### From ws1: S1's first result (2026-12-23)
+The day flow stands for an app on the iPhone, shown with Google Docs: an automation started the sound 5 times out of 5, music played on, and
+the loop ran for more than 9 minutes in the background without a gap. Open: the Focus from the iPad (trial 10), the lock rule (5), intents
+in a package (9). ARCHITECTURE.md's day flow keeps waiting for trial 10.
+
 ### From ws1: GoodNotes is used on the iPad (2026-12-23)
 ws1 tries a shared Focus as a bridge to the iPhone (its brief, d96e70b). The day flow in ARCHITECTURE.md, also finding 7 above, waits for
 the result of S1 trial 10. An iPad app with iCloud sync is an idea for later: it would break rule 10, so it needs Ryan's decision first.
