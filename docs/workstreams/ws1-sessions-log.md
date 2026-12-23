@@ -14,12 +14,13 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee and audited |
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
 | 2b | Store, part 2: StudySessionStore | proposed; waits for CCR-12 in main |
-| 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe; audit running |
+| 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
 | 5 | Session tracker: starts, stops, resumes and ends sessions on lock, with store, player and clock injected | proposed |
 | 6 | App Intents: start, stop, confirm subject | proposed |
 | 7 | Widget and Control Center control, without subject names | proposed |
-| 8 | Shortcuts setup content, as data | proposed |
+| 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | handed out 2026-12-23, before 2b to 7, which wait |
+| 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9 | Checks of the real store on Ryan's iPhone, then the pull request to main | proposed; needs ws0's app target |
 
 Specs are written one at a time, when a task is handed out.
@@ -538,6 +539,26 @@ files: the brief asks that only of deleting everything.
   that check to 2b.
 - **Known gaps:** a night that can't be decoded makes `nights(last:)` throw for all of them (D11).
 
+### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
+
+**Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
+**Acceptance criteria**
+1. `public enum SetupGuide` with `automations: [Automation]`, `airPodsOnIPad: [String]`, `startActionTitle` and `stopActionTitle`. `Automation` is `Identifiable`, `Hashable` and `Sendable`, with
+   `id: String`, `app: StudyApp`, `trigger` (`.opened`, `.closed`), `action` (`.start`, `.stop`) and `steps: [String]`, one thing to do per step.
+2. Four automations: Google Docs and Quizlet, each opened → start, then closed → stop. "Run Immediately". None for GoodNotes (8b), paper or the flashcards.
+3. The order and the words are those of Shortcuts on Ryan's iPhone: Automation, App, the app, Is Opened or Is Closed, Run Immediately, then the action. Seen there in S1: App, Is Opened, Run Immediately and the action.
+   Every other word comes from an Apple source, or the report lists it as not checked. In a start automation the last step says which app to choose in the action.
+4. The action titles are "Start Study Session" and "Stop Study Session". Task 6 uses these two constants for the intents, so that the guide can't name an action that isn't there.
+5. `airPodsOnIPad`: the setting from the brief, only for Ryan's AirPods with automatic switching.
+6. No subject name, no web address, no claim that something is set up: iOS doesn't tell the app.
+
+**Tests.** `SetupGuideAcceptanceTests`, 5 tests. Not run yet.
+**Builds.** Not before the manager says so, probably after 9 pm.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Any screen; the intents; the Focus "Study".
+**Main risk.** A step that names something Ryan can't find on the screen. Ryan follows the steps on the iPhone in task 9.
+**No audit:** fixed texts only, no data, sound or permission. The audit before the pull request covers them.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
@@ -693,6 +714,16 @@ Night edge cases: 6 and 10 are handled for subjects as far as a simulator can sh
   is found by a search from the beginning of time. No test makes an erase mark appear between the two looks of an opening; the step it reports was checked by reading.
 - Most likely way it is still wrong: the same night or day kept twice, if the time zone changes and the start of the day is worked out again. For ws0 and ws5: work out `plan.night` once per night and keep it;
   for scores, task 4 says how a day is found again. Contract changes to a stored type need a look at old records (D11).
+
+### Audit of task 3, 8a9fddc..aeb6efe (2026-12-23)
+0 critical, 0 high, 0 medium, 4 low. No way for data to leave the phone, no success reported after a failed step, no path that loses a saved night.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | "Delete everything" made of several `deleteAll()` calls, cut short between two kinds, leaves no trace | Told ws0, for its task 15: use `erase(folder:)`, whose mark covers all kinds, or a mark of its own. ws1 says so in the comment of `wasCleanUpDueAtOpening`, task 2b |
+| 2 | low, not proven | Dates and ids in fields of their own may reach the system log when two saves collide | ws1, task 2b, as in D10 |
+| 3 | low | SwiftData's change history is never trimmed, and a night may be saved once a minute | ws1, task 2b: delete old history at opening, and measure a year of nights |
+| 4 | low | A folder that is moved while the store is open isn't recognised by `erase` | ws1, task 2b: one line in the comment. No code moves it. The plan of task 3 says "refuses more, never less", which is wrong for this case |
 
 ## Needs Ryan
 
