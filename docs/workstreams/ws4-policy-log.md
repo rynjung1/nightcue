@@ -269,6 +269,15 @@ caught. Also new: `aBreakDoesNotChangeWhoseTurnItIs`, which the reviewer of task
 **Main risk.** A share that looks like proof although no tracker recorded the night.
 **Night edge cases.** None of its own: it runs after the night.
 
+**Implementer's plan.**
+- Files, all new: `RecordedNight.swift` (the logged night and its JSON), `ReplaySimulator.swift` (the run and its result) and
+  `ReplaySimulatorTests.swift`. No contract change, nothing outside my paths.
+- One pass over the steps with a real `CueController`. The simulator keeps the ceiling only from the actions it gets back, so it can't
+  hide a fault of the controller.
+- A step's JSON is written by hand, because Swift's own form for enums adds a `_0` level. My reading: a step with both keys, or
+  neither, throws, as a guess at the order could change the night.
+- What could go wrong: a share without its count looks like proof, so the doc comments say what nil and few known stages mean.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
