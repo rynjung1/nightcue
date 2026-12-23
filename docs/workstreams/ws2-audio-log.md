@@ -413,6 +413,19 @@ Written down after the code, not before it as the procedure asks. My mistake.
 - *What could go wrong:* asking for the buffer again at each retry, every 5 s while the microphone is silent, might disturb the noise on a
   phone. The simulator can't show that.
 
+#### Report for task 2c, part 1 of the runs (implementer, 2026-12-23)
+
+- Full S2 suite at 6fad8b9, one run: 78 tests in 7 suites, 77 passed, 0 failed, 1 skipped (`filesHaveTheDefaultProtection`, task 3).
+  Nothing had to be fixed.
+- Besides the named tests there is `silenceAtTheStartAndAfterACallCounts`.
+- Lint and privacy check: clean.
+- Not run yet: the 10 planted faults (part 2).
+
+*Not covered:*
+- The duration a real iPhone gives, and whether 10 ms makes a stop faster there. On the simulator only the request itself was checked.
+- Whether real input ever reads exactly -160. No microphone was used for this task.
+- Whether asking for the buffer again at each retry disturbs the noise.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
