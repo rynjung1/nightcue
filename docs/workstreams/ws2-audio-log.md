@@ -8,8 +8,8 @@ iPhone is used only overnight (D1).
 | # | Task | Status |
 | --- | --- | --- |
 | 1 | S2 app, part 1: signed throwaway app, noise at most -30 dBFS, mic levels to a file outside backups, the noise stops on an output change or interruption | **accepted** 2026-12-23, at 63bd4bd |
-| 1b | S2 app: fixes from the audit of task 1 | **accepted** 2026-12-23, at 63bd4bd; audit running |
-| 2 | S2 app, part 2: hearing check, and a noise limit that holds if iOS folds the channels into one | written, waits for the audit of 1b |
+| 1b | S2 app: fixes from the audit of task 1 | **accepted** 2026-12-23, at 63bd4bd; audited |
+| 2 | S2 app, part 2: hearing check, and a noise limit that holds if iOS folds the channels into one | handed out 2026-12-23 |
 | 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | to do |
 | 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | to do |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
@@ -238,12 +238,16 @@ A night can only start after such a check. Simulator only.
    task 1, criterion 4. It then holds whether iOS adds the channels or averages them.
 8. The night file's start line holds the check's level and the volume. No sound starts by itself at launch, after a cancelled check, or after a
    night. Tasks 1 and 1b still hold; privacy check and lint clean.
+9. *From the audit of 1b: old levels never count as a restarted microphone.* Every restart throws away what arrived before it, also when
+   activating the session fails. The app then keeps asking for background time.
+10. *From the audit of 1b: nothing sounds after a change during the start.* If the outputs change, or an interruption, media reset or engine
+    change comes after the start has read the outputs, the noise never becomes audible. The same goes for the start of a check.
 
 **Acceptance tests** (D2; each must fail if its rule is broken): `checkStartsSilentAndRisesSlowly`, `checkNeverPassesItsLimit`,
 `unansweredCheckEndsWithoutAResult`, `heardReturnsTheSoundingLevel`, `aLateOrSecondTapGivesNothing`, `aNewCheckDropsTheOldResult`,
 `checkIsCancelledByEachChange` (each cause in 5), `checkWaitsForOtherAudio`, `nightNeedsAFreshCheck` (none, too old, other outputs, louder
 volume, used twice), `noCheckDuringANight`, `foldedNoiseStaysUnderTheLimit`, and, left over from 1b,
-`outputChangeDuringTheStartSilences`: the outputs change after the start has read them.
+`changeDuringTheStartStaysSilent` (every cause in 10). Also `oldLevelsDoNotCountAsARestart`, with a fake whose activation can fail.
 
 **Out of scope.** The test tone at night and watching the volume during the night (task 2b). Any iPhone run.
 
@@ -323,6 +327,14 @@ controller disagreeing: no path found, as both use one rule and the same reading
 - On which thread iOS posts interruptions and media resets. If it is the main thread, a blocked main thread still delays that stop. The
   researcher, before tasks 9 and 10.
 - No test changes the outputs during the start. The code handles it (`begin` checks again at its end). Goes into task 2's tests.
+
+**Audit at 63bd4bd:** 0 critical, 0 high, 1 medium, 2 low. Of the first audit's findings, 1 to 5 are fixed.
+
+| # | Severity | Finding | What was done |
+| --- | --- | --- | --- |
+| 1 | medium | After a failed activation, old levels can count as a restarted microphone, and the app gives its background time back | Task 2, criterion 9. Checked: `recordingLost()` returns early, so the old arrivals stay |
+| 2 | low | A change during the start can let the noise sound briefly on the new output | Task 2, criterion 10 |
+| 3 | low | Earbuds that drop and return before the notice is read go unnoticed | Task 3 (manager) records what iOS reports: the reason and the previous outputs. Not fixed now, because our own start may post the same notices, and every night would then be silent |
 
 ### Task 1, round 2 at 1f0b143: review passed, open until 1b (2026-12-23)
 **Evidence so far.** Reviewer, fresh: PASS, both items of round 1 met, no material findings. The manager read the diff of the fixes: the app
