@@ -849,6 +849,29 @@ before the notice; the order of the notices; whether timers, Siri and other play
 - Observers without a queue run on the posting thread. Tests: the three asked for, the engine outliving its notice, and the owner with a
   silent start on the real engine if that is possible without sound.
 
+#### Report for task 7b (implementer, 2026-12-23)
+Built as planned, in `PhoneAudio.swift`.
+
+- `PhoneAudioTests`: 7 of 7 passed at the first build that compiled. None was wrong about the simulator.
+- Mine, `PhoneAudioUnitTests`, 6: `channelsShareTheLevel` (1, 2, 4 and 6 channels), `onlyThePlayingEngineReportsItsHalt`,
+  `aHaltOnPurposeIsNeverReported`, `startsAndHaltsBringNoHaltFromTheSystem` (the real notification center, five starts and halts),
+  `anEngineOutlivesItsNotice`, `withoutASessionNothingPlays`.
+- All Features tests on NC-ws2, final code: 91 tests, 85 of them for audio. **Three of four runs passed; one failed** in
+  `aStopFadesBeforeItHalts`. Before the last change to the render block three more runs passed. No compiler warnings.
+- *That failure.* The test uses the pretend phone only, none of the new code. By reading, the one way to it is that the test's audio thread
+  got no turn for 100 ms, so the owner halted without the fade, as criterion 7 of task 7 allows. **Not proven:** 210 repeats on the Mac,
+  150 of them under heavy load, all passed.
+- 7 planted faults on a copy, all caught; the two about channels again on the final code.
+- *Render block,* optimized for the iPhone: it calls `render`, `memmove`, and the system's retain and release around the block; `render`
+  calls only `bzero`. `UnsafeMutableAudioBufferListPointer` is avoided because it looked up its type on the audio thread.
+- Lint, privacy and import checks: clean. NC-ws2 is off, build output deleted.
+
+*Not covered.* A real configuration change, interruption or reset: the tests post those notices themselves. Real outputs, more than two real
+channels, and whether 10 ms buffers are granted. The owner together with the real engine: its sounds are audible, so there is no test.
+
+*Known gaps.* A notice that has just found its engine on record while that is being halted can still be reported and cancel the next start,
+which then doesn't play. A halted engine is freed after one second; a notice that takes longer could still free it from inside.
+
 ## Reviews
 
 ### Task 7 at 0db929b: ACCEPTED (2026-12-23)
