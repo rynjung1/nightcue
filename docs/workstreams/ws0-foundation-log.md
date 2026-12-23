@@ -2183,7 +2183,7 @@ fakes. At most two pairs at once for now: this Mac has about 25 GB free, and wor
 - **Told, not blocking (2026-12-23):** the store is left out of iPhone backups (D46). Ryan can reverse it.
 - **Open, not urgent (2026-12-23):** public commits carry Ryan's email address. GitHub's no-reply address can replace it from now on.
 - **Told (2026-12-23):** if Ryan turns on subject names, iOS can also show them on their Mac or Apple Watch. Off by default.
-- **Coming:** CCR-11, a way to see that the study loop still plays (audit at 0a24a15, no. 2), before ws1's task 4 is accepted.
+- **Asked (2026-12-23): CCR-11 and CCR-12**, below. They hold up ws1's task 4 and the session part of its store.
 - **Coming:** CCR-10, the volume buttons, after spike S2.
 
 ## Contract Change Requests
@@ -2414,3 +2414,30 @@ A change of output device stops the pink noise within 50 ms, before `.routeChang
 set for the old output. It stays off until the next `beginNight`. The night goes on: microphone levels still arrive.
 
 **Affects:** ws2 and the ws0 coordinator.
+
+### CCR-11: whether the study loop still plays (proposed 2026-12-23, waits for Ryan)
+
+**Change.** `StudySoundPlayer` gets `var isPlaying: Bool { get async }`: true only while a loop started by `start` is playing. False before the
+first start, after `stop()`, after a `start` that threw, and as soon as the loop has stopped by itself: earbuds out, a call, another app
+taking the sound, or the audio system starting again. It never starts or stops anything. Contract text also: `start` throws and plays nothing without
+headphones (Ryan's decision, reported by ws1 and ws2).
+
+**Why.** ws1 can't tell a loop that still plays from one that stopped unseen, so a forgotten session would count too many minutes.
+**Rejected.** A stream of events: ws1 needs the answer only at a lock, at Start Night and when a screen opens, and a missed event would stay wrong.
+A closure from the app shell: a private way around the contract that no conformance suite checks.
+**Touches.** ws0: Core, CONTRACTS.md, the fake with a way to stop the loop unseen, the study sound suite. ws2: its player. ws1: uses it.
+
+### CCR-12: a session knows whether its end is confirmed (proposed by ws1 2026-12-23, waits for Ryan)
+
+**Change.** `StudySession` gets `endConfirmed: Bool`: false while running and when the end is our estimate, true when the end was observed or Ryan
+gave it. `finish(_ id: UUID, at time: Date, confirmed: Bool)` replaces `finish(_:at:)`, without a default. A repeated call replaces the end and
+the flag; a refused one changes neither. `begin` returns false; `assign` leaves the flag alone. Contract text: a session counts for a plan
+or a report only with an `end` and with `endConfirmed` true.
+
+**Why.** After a relaunch the store can't tell a guessed end from an observed one, so guessed minutes would count in the night plan.
+**Rejected** (ws1's log at 88b646e): no `end` until confirmed, which looks like a running session and loses the estimate; the flag only in ws1's store, though ws0
+and ws5 need it; a list of reasons, which nobody uses.
+**Touches.** ws0: Core, CONTRACTS.md, the fake store, the session suite. The initializer of `StudySession` takes `endConfirmed` last, false by default, so ws4's
+tests still build. No stored data exists yet. The planner's rule doesn't change: ws0 passes only usable sessions.
+
+**Order, once approved.** After pull requests 7 and 8, in one pull request of its own.
