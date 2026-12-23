@@ -16,8 +16,8 @@ iPhone is used only overnight (D1).
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
-| 7 | Audio owner and study sound: the rules, on pretend hardware | changes requested 2026-12-23, round 2 |
-| 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | to do |
+| 7 | Audio owner and study sound: the rules, on pretend hardware | **accepted** 2026-12-23, at 0db929b; audited |
+| 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | handed out 2026-12-23 |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -529,7 +529,8 @@ Each task that plays sound has these in its criteria, with a test:
    deactivated and the renderer let go. A notice without a change of output changes nothing.
 5. *Start.* Anything of 4 between the call of `start` and its return makes it throw, silently, also while it waits or replaces a loop. Only new
    earbuds before the engine starts are no loss. A stop or a claim cancels every start called before it, before it is heard (after round 1). Earbuds that
-   were lost under a sound count even if their notice hasn't come yet when `start` is called (after round 2). A failed start, or an unknown signature, leaves nothing playing and the
+   were lost under a sound count even if their notice hasn't come yet when `start` is called (after round 2). A start after a
+   finished stop is a fresh one, on whatever output there is then (settled after round 3; see Needs Ryan). A failed start, or an unknown signature, leaves nothing playing and the
    session inactive.
 6. *One at a time.* A new loop starts only after the old one is silent and halted. Calls from many tasks run one after another.
 7. *Never stuck, no click.* A stop waits for its fade before it halts, for at most 100 ms: a halted engine renders no fade. Also when a
@@ -635,6 +636,36 @@ measures until the engine is halted, not until the test goes on: a busy Mac made
 
 *For 8 and 9:* a check's or a night's sound must not go on record as a study sound does: a study stop counts as a cancellation and would
 end it.
+
+5. **A study stop, or a claim that is refused, never touches the sound of a check or a night.** `cancellations` counts both today. Test: a check
+   sounds, `StudyLoop.stop()` and a refused claim follow, the check goes on. (From the review of task 7, for tasks 8 to 10.)
+
+### Task 7b: the real hardware
+
+**Goal.** `AudioHardware` on AVAudioSession and AVAudioEngine, for the study sound. The rules stay in task 7's owner.
+
+**Acceptance criteria**
+1. `final class PhoneAudio: AudioHardware` with `init(notifications: NotificationCenter = .default)`. The only file that touches
+   AVAudioSession or AVAudioEngine. Making it touches nothing.
+2. *Session.* `activate(.study)`: `.playback`, `.mixWithOthers`, no ducking, 10 ms buffers asked for (a refusal doesn't stop the start). Returns the
+   session's sample rate. Other uses throw until tasks 8 and 9.
+3. *Notices* arrive on the thread that posts them, before the post returns: route changes, interruptions (one that can't be read counts as a
+   beginning), services lost or reset, and a configuration change of the engine as `engineHalted`.
+4. *`engineHalted` only for the engine that plays now.* Never for a halt on purpose, also not late, and never for an older engine.
+5. *Engine.* A new one for each `play`. After `halt()` returns, `render` is never called again and is let go of, not on the audio thread. No engine
+   is freed inside its own configuration notice: it can deadlock.
+6. *Channels.* The level is the sum of all output channels (rule 3), for 1, 2 and more channels. Nothing is allocated and nothing waits in the
+   render block.
+7. No Now Playing info and no remote commands. The names of the built-in outputs fit `AudioOutput.isBuiltIn`.
+8. Features tests, privacy and import checks and lint pass, without compiler warnings.
+
+**Acceptance tests** (manager): `PhoneAudioTests`, 9 tests, on the simulator; they play only digital silence. They compile, but no code has
+passed them yet. **By the implementer,** because they need the inside: `channelsShareTheLevel` (rendered offline, criterion 6),
+`onlyThePlayingEngineReportsItsHalt` and `aHaltOnPurposeIsNeverReported`, also late (criterion 4).
+
+**Out of scope.** Microphone, check and night sessions, the public entry for the app shell, and anything audible.
+
+**Main risk.** A late configuration notice cancels the next loop, or the real one is missed.
 
 ### Task 6: levels
 
@@ -789,6 +820,26 @@ locked phone. No other way to see the volume was found. Developers report that i
 before the notice; the order of the notices; whether timers, Siri and other players interrupt a mixable session; Spotify and Apple Music.
 
 ## Reviews
+
+### Task 7 at 0db929b: ACCEPTED (2026-12-23)
+**Evidence.** Verifier: all 80 Features tests passed, three times in a row, 72 of them for audio, no compiler warnings; privacy, imports and
+lint clean. All changed files are in owned paths. The review and the audit found all three items of round 2 fixed; item 3 by reading.
+
+**The review said CHANGES NEEDED for one case; accepted all the same, by the manager.** Earbuds drop, the loop is stopped, and another starts,
+all before the notice: the new loop plays from the speaker. Once the stop is done, that start is no different from one an hour later, and
+starting on the speaker is allowed today. The criterion now says so. Whether it should be allowed at all is Ryan's question; if not, the
+owner refuses such starts, and this case goes too.
+
+**Other findings,** all low:
+
+| From | Finding | What was done |
+| --- | --- | --- |
+| review | New earbuds while the sound is being made cancel the start | Logged. The safe side. Task 11 (manager) looks whether it happens on the iPhone |
+| review | A study stop could end a check's sound once tasks 8 to 10 exist | Rule 5 for those tasks |
+| both | An owner that goes away while a loop plays may click | Logged. The app shell keeps one owner for its lifetime (task 11, manager) |
+| audit, medium | A start may succeed during a call | As before: task 11 (manager), on the iPhone; not connected to the app shell before |
+| audit | Earbuds that change their profile count as lost | As before: task 11 (manager) |
+| implementer | A stop at the very end of a start silences it, but `start` returns without an error | Accepted: the loop is silent, and no caller can tell it from a stop a moment later |
 
 ### Task 7 at a5903e6: CHANGES REQUESTED, round 2 (2026-12-23)
 **Evidence.** Verifier: all 72 Features tests passed, three times in a row, 66 of them for audio, no compiler warnings; privacy, imports and
@@ -1009,6 +1060,9 @@ a tap, starts noise, and the recording has an engine of its own.
   side, the output shown before the start, and what the file holds after the app is killed.
 
 ## Needs Ryan
+
+- **Open, wanted before the study sound reaches the app:** may the study sound play from the phone's speaker, or only through headphones?
+  Today a start without headphones plays from the speaker, also from an automation in a quiet room. The manager recommends headphones only.
 
 - **Not blocking:** if earbuds are put in while the study sound plays from the speaker, the sound stops until the next start (D12). Is that fine?
 
