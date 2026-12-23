@@ -40,8 +40,8 @@ Simulator: `NC-ws1`
    opening the app.
 5. **Widget and Control Center control views** with Start/Stop buttons that run the intents
    (ws0 hosts them in the extension).
-6. **Shortcuts setup content:** the exact automations to create for GoodNotes, Google Docs, Quizlet
-   (opened → Start, closed → Stop, Run Immediately), as data the onboarding screen can show.
+6. **Shortcuts setup content:** the exact automations to create, as data the onboarding screen can show. On the iPhone, for Google Docs and
+   Quizlet: opened → Start, closed → Stop, Run Immediately. For GoodNotes, which Ryan uses on the iPad: see "GoodNotes on the iPad".
 
 ## Privacy
 - Widgets, Live Activities, controls and notification text show no subject names by default, also not in accessibility labels
@@ -78,6 +78,21 @@ Simulator: `NC-ws1`
   doesn't fire on lock on 27.2.1). That's why the lock rule exists.
 - Starting a Live Activity from the background can fail with "Target is not foreground"; prefer
   widgets and controls for Start/Stop.
+
+## GoodNotes on the iPad (Ryan, 2026-12-23)
+Ryan studies in GoodNotes on the iPad; the iPhone doesn't have it. The iPhone makes the sound and keeps the session.
+- **Bridge for the prototype:** a shared Focus named "Study". The iPad turns it on when GoodNotes opens, or Ryan does so by hand. Focus sharing turns it on on
+  the iPhone, where "Study turns on" runs `StartStudySession(app: goodNotes)` and "Study turns off" runs `StopStudySession`. **Spike S1, trial 10, decides
+  whether it is used.**
+- **Fallback:** the widget or the Control Center button on the iPhone, which needs a way to start a GoodNotes session. **Later, not now:** an iPad app with iCloud sync.
+- One Focus for all subjects. Never one per subject: its name can be seen on a locked phone and is shared between devices (CLAUDE.md rule 11).
+- The lock rule doesn't apply: the iPhone is normally locked while Ryan writes on the iPad. A session ends by the Focus turning off, a manual stop, the
+  2-hour limit or Start Night. Test a GoodNotes session with the phone locked for more than 2 minutes.
+- Turning off and on within 2 minutes continues the session, as with an app that is opened again.
+- The end can be missed if the Focus stays on or the change doesn't arrive. Then the 2-hour limit ends the sound, and the end time is asked for.
+- The Focus says only "Study", not which app. So it always counts as GoodNotes, also when Ryan turns it on by hand for something else.
+- Subject guess: the same rule, with `goodNotes` as the app: class schedule, else the last confirmed subject for GoodNotes, else none and a prompt. It must
+  work without notifications, which a Focus can silence: the open question also waits in the app and, without a subject name, in the widget.
 
 ## Out of scope
 Audio implementation, UI screens beyond widget/control views, reading notes from GoodNotes or Docs.

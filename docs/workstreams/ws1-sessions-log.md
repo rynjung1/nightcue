@@ -65,6 +65,7 @@ after A is accepted and audited.
 | 7 | A call, declined once and answered once, then lock. During the answered call, open GoodNotes | The same. Does a start sound during the call? |
 | 8 | "GoodNotes is closed" runs Stop: go Home; lock; open Control Center | Which of the three fires it? |
 | 9 | Trial 1 with `S1StartFromPackageIntent` | Any difference |
+| 10 | GoodNotes opens on the iPad, which turns on the shared Focus "Study"; the iPhone runs `S1StartIntent` when it turns on, `S1StopIntent` when it turns off. Twice with the iPhone unlocked, three times locked for at least a minute. Then leave GoodNotes, three times. Only these two automations exist on the iPhone | Sound? Delay from opening GoodNotes, by Ryan's watch. Does the stop arrive, and how late? Which device does the sound come from, with earbuds as Ryan really uses them? |
 
 **App used (2026-12-23):** Google Docs in place of GoodNotes in every trial, as Ryan's iPhone has no GoodNotes. The trigger is the same; what the trials
 show is shown for Google Docs only.
@@ -78,6 +79,8 @@ Make the "is closed" automation only for trial 8.
   no gap. Otherwise Ryan chooses another start, such as the widget or control, before task 2.
 - **The lock rule stands** if trial 5 sees all three 60 s locks, each within 60 s. Otherwise such an end counts as not observed, and the app asks.
 - Trials 6 and 7 are expected to miss the lock sometimes. They tell task 5 when an end is not observed.
+- **The Focus bridge stands** if trial 10 gives sound 5 times out of 5, each within 30 s, also with the iPhone locked. If the stop doesn't arrive 3 times out of 3
+  within 2 minutes, the bridge can stand, but such an end counts as not observed. Otherwise GoodNotes sessions start from the widget or control.
 - Trial 9 decides whether the real intents can live in NightcueSessions. If not, ws0 must know before task 6.
 
 **After the trials, the same day.** Delete both automations and the spike from the iPhone, before ws2 uses it for the night: a forgotten automation could
@@ -167,6 +170,10 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
   the package is the cause.
 - **D4. The lock is read from the protected-data notifications.** Rejected: private lock-state signals, which Apple doesn't support.
 - **D5. The S1 check is a script in docs/workstreams.** Rejected: the acceptance-test folder, as Swift tests there can't build another project.
+- **D6. GoodNotes on the iPad reaches the iPhone through a shared Focus "Study"** (Ryan, 2026-12-23), if trial 10 passes. Fallback: widget or control. Rejected
+  for now: an iPad app with iCloud sync. Our app sends nothing; the Focus state travels through Apple's own sharing and names no subject.
+- **D7. GoodNotes counts as study away from this phone, so the lock rule skips it.** `StudySession` has no field for the device, and Ryan has no GoodNotes on
+  the iPhone. Rejected: a contract change for one case.
 
 ## Reviews
 
@@ -214,7 +221,7 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
   means after 1a, which fixes its one medium finding.
 - **Open (2026-12-23):** the trials of task 1, part B, in the daytime. The signed build of the audited code installed without errors. Not checked yet:
   that it opens. Before the evening the spike and its automations are deleted.
-- **Question, before task 8:** Ryan's iPhone has no GoodNotes. Where does Ryan use GoodNotes, and should its setup steps stay in the iPhone app?
+- **Closed (2026-12-23):** GoodNotes is on Ryan's iPad. See D6, and the brief.
 
 ## Contract Change Requests
 
