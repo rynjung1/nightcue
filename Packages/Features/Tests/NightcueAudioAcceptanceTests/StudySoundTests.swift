@@ -169,12 +169,10 @@ struct StudySoundTests {
         try await whileAStartHangs { [player, first] in
             try? await player.start(signature: first, mode: .overMusic)
         } _: {
-            waiting.withLock {
-                $0 = Task { [player, second] in
-                    (try? await player.start(signature: second, mode: .overMusic)) != nil
-                }
+            let start = OwnThread.call { [player, second] in
+                (try? await player.start(signature: second, mode: .overMusic)) != nil
             }
-            try await Task.sleep(for: .milliseconds(300))
+            waiting.withLock { $0 = start }
             cause(loss)
         }
         let started = await waiting.withLock { $0 }?.value
@@ -189,20 +187,81 @@ struct StudySoundTests {
         try await whileAStartHangs { [player, first] in
             try? await player.start(signature: first, mode: .overMusic)
         } _: {
-            stopping.withLock {
-                $0 = Task { [player, owner] in
-                    if claims {
-                        _ = try? await owner.claim(.night)
-                    } else {
-                        await player.stop()
-                    }
+            let stop = OwnThread.call { [player, owner] in
+                if claims {
+                    _ = try? await owner.claim(.night)
+                } else {
+                    await player.stop()
                 }
             }
-            try await Task.sleep(for: .milliseconds(300))
+            stopping.withLock { $0 = stop }
         }
         await stopping.withLock { $0 }?.value
         #expect(!hardware.calls.contains(.play))
         #expect(!hardware.isActive)
+    }
+
+    enum Arrival: CaseIterable { case whileTheOldLoopEnds, duringTheStart, afterTheStart }
+
+    /// iOS moves the sound first and tells the app later. A start in between must not use the speaker.
+    @Test(arguments: Arrival.allCases)
+    func earbudsLostBeforeTheirNoticeStopTheNextLoop(notice: Arrival) async throws {
+        hardware.change(to: FakeAudioHardware.earbuds)
+        try await player.start(signature: first, mode: .overMusic)
+        hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+        let send: @Sendable () -> Void = { [hardware] in hardware.send(.outputsMayHaveChanged) }
+        switch notice {
+        case .whileTheOldLoopEnds: hardware.onceDuringHalt(send)
+        case .duringTheStart: hardware.onceDuringActivation(send)
+        case .afterTheStart: break
+        }
+        await #expect(throws: (any Error).self) {
+            try await player.start(signature: second, mode: .overMusic)
+        }
+        #expect(isSilent)
+        send()
+        #expect(isSilent)
+        #expect(hardware.soundCount == 0)
+        #expect(!hardware.isActive)
+        // Now it is the speaker that is asked for.
+        try await player.start(signature: second, mode: .overMusic)
+        #expect(hardware.heard().map(\.signature) == [second])
+    }
+
+    /// Nothing played when they went, so nothing moves to the speaker.
+    @Test func earbudsRemovedLongAgoStopNothing() async throws {
+        hardware.change(to: FakeAudioHardware.earbuds)
+        try await player.start(signature: first, mode: .overMusic)
+        await player.stop()
+        hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+        try await player.start(signature: second, mode: .overMusic)
+        #expect(hardware.heard().map(\.signature) == [second])
+    }
+
+    /// The engine already sounds, but its start hasn't returned.
+    @Test func aStartCutShortAlsoFades() async throws {
+        let isOver = Atomic(false)
+        let rest = Mutex<[Float]>([])
+        hardware.whilePlayRuns { [hardware] in
+            _ = hardware.render(seconds: 0.5)
+            hardware.change(to: FakeAudioHardware.earbuds)
+        }
+        hardware.onceDuringHalt { [hardware] in
+            let samples = hardware.render(seconds: 0.02)
+            rest.withLock { $0 = samples }
+        }
+        let audioThread = Thread { [hardware] in
+            while !isOver.load(ordering: .relaxed) {
+                Thread.sleep(forTimeInterval: 0.02)
+                _ = hardware.render(seconds: 0.02)
+            }
+        }
+        audioThread.start()
+        await #expect(throws: (any Error).self) {
+            try await player.start(signature: first, mode: .overMusic)
+        }
+        isOver.store(true, ordering: .relaxed)
+        #expect(rest.withLock { !$0.isEmpty && $0.allSatisfy { $0 == 0 } })
     }
 
     /// Halting before the fade is over would click.

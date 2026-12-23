@@ -126,8 +126,13 @@ final class FakeAudioHardware: AudioHardware {
         handler?(notice)
     }
 
-    func change(to output: AudioOutput) {
+    /// iOS already uses another output, but its notice is still on the way.
+    func changeWithoutNotice(to output: AudioOutput) {
         state.withLock { $0.outputs = [output] }
+    }
+
+    func change(to output: AudioOutput) {
+        changeWithoutNotice(to: output)
         send(.outputsMayHaveChanged)
     }
 
@@ -187,5 +192,25 @@ final class FakeAudioHardware: AudioHardware {
             }
             return (SignatureID(rawValue: "unknown"), 0)
         }
+    }
+}
+
+/// Runs a call on a thread of its own, so that a busy Mac can't delay it.
+final class OwnThread: TaskExecutor {
+    private let queue = DispatchQueue(label: "test.own-thread")
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+
+    /// Makes the call, and returns once it waits for something.
+    static func call<Value: Sendable>(
+        _ body: @escaping @Sendable () async -> Value
+    ) -> Task<Value, Never> {
+        let thread = OwnThread()
+        let task = Task(executorPreference: thread) { await body() }
+        thread.queue.sync {}
+        return task
     }
 }

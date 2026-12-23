@@ -16,7 +16,7 @@ iPhone is used only overnight (D1).
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
-| 7 | Audio owner and study sound: the rules, on pretend hardware | changes requested 2026-12-23 |
+| 7 | Audio owner and study sound: the rules, on pretend hardware | changes requested 2026-12-23, round 2 |
 | 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | to do |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
@@ -528,14 +528,16 @@ Each task that plays sound has these in its criteria, with a test:
    notice**, on its thread, without waiting for another thread. It never comes back by itself. The engine is then halted, the session
    deactivated and the renderer let go. A notice without a change of output changes nothing.
 5. *Start.* Anything of 4 between the call of `start` and its return makes it throw, silently, also while it waits or replaces a loop. Only new
-   earbuds before the engine starts are no loss. A stop or a claim cancels every start called before it, before it is heard (after round 1). A failed start, or an unknown signature, leaves nothing playing and the
+   earbuds before the engine starts are no loss. A stop or a claim cancels every start called before it, before it is heard (after round 1). Earbuds that
+   were lost under a sound count even if their notice hasn't come yet when `start` is called (after round 2). A failed start, or an unknown signature, leaves nothing playing and the
    session inactive.
 6. *One at a time.* A new loop starts only after the old one is silent and halted. Calls from many tasks run one after another.
-7. *Never stuck, no click.* A stop waits for its fade before it halts, for at most 100 ms: a halted engine renders no fade.
+7. *Never stuck, no click.* A stop waits for its fade before it halts, for at most 100 ms: a halted engine renders no fade. Also when a
+   start is cut short.
 8. No hardware call runs on the main thread, except `observe` and `outputs`. Making an owner or a player touches nothing.
 9. Features tests, privacy and import checks and lint pass, without compiler warnings.
 
-**Acceptance tests** (manager): `StudySoundTests`, 18 tests (5 added after round 1), on `FakeAudioHardware`. Tried on a throwaway model: the right one passes, and
+**Acceptance tests** (manager): `StudySoundTests`, 21 tests (5 added after round 1, 3 after round 2), on `FakeAudioHardware`. Tried on a throwaway model: the right one passes, and
 12 of 12 planted faults are caught, one of them by never ending. After the implementer's report `aStopDoesNotWaitForAHaltedEngine`
 measures until the engine is halted, not until the test goes on: a busy Mac made it fail now and then.
 
@@ -752,6 +754,37 @@ locked phone. No other way to see the volume was found. Developers report that i
 before the notice; the order of the notices; whether timers, Siri and other players interrupt a mixable session; Spotify and Apple Music.
 
 ## Reviews
+
+### Task 7 at a5903e6: CHANGES REQUESTED, round 2 (2026-12-23)
+**Evidence.** Verifier: all 72 Features tests passed, three times in a row, 66 of them for audio, no compiler warnings; privacy, imports and
+lint clean. The items of round 1 are fixed. Reviewer: CHANGES NEEDED. The review and the audit found item 1 separately. The manager had
+seen that gap while reading and wrongly judged it too small to raise.
+
+1. Criteria 4 and 5: iOS moves the sound to the speaker before its notice arrives. A `start` called in between takes the speaker for the
+   normal output, overwrites `state.outputs`, and plays there. Lost earbuds count if a sound is on record; not if nothing played (then a
+   first start must work). Tests `earbudsLostBeforeTheirNoticeStopTheNextLoop`, `earbudsRemovedLongAgoStopNothing`.
+2. Criterion 7: a start cut short by a stop, a claim or new earbuds after `play` has begun halts without its fade. Test
+   `aStartCutShortAlsoFades`. After an interruption, a halted engine or a reset no fade is needed.
+3. Criterion 6: the queued part of a stop can end a loop whose `start` was called after the stop. It may only end older ones. A claim ends
+   everything. No test shows this from outside; the review checks it by reading.
+
+Also: two tests of the implementer prove less than they say (audit, finding 5). The manager's tests no longer wait a fixed 300 ms:
+`OwnThread` in `FakeAudioHardware.swift` returns once a call is under way, and may be used in unit tests by a copy.
+
+The current code fails the new tests of items 1 and 2. A copy repaired by the manager outside the repo passes all 21.
+
+**Audit at a5903e6:** 0 critical, 0 high, 2 medium, 3 low.
+
+| # | Severity | Finding | What was done |
+| --- | --- | --- | --- |
+| 1 | medium | A start between the drop of earbuds and its notice plays on the speaker | Item 1 above |
+| 2 | medium | A start may succeed during a call | As at df265a5: task 11 (manager), on the iPhone. Not connected to the app shell before that |
+| 3 | low | A stop can end a later start | Item 3 above |
+| 4 | low | A start cut short may click | Item 2 above |
+| 5 | low | Two unit tests prove less than they say | Implementer, in this round |
+
+From the review, no change: outputs read just before earbuds connect can be stale; the start then stays on the speaker it was called on.
+**For 7b:** a halt on purpose must never lead to `engineHalted`, also not late, or the next loop is cancelled. With a test.
 
 ### Task 7 at df265a5: CHANGES REQUESTED, round 1 (2026-12-23)
 **Evidence.** Verifier: all 65 Features tests passed, three times in a row, 59 of them for audio, no compiler warnings; privacy, imports and
