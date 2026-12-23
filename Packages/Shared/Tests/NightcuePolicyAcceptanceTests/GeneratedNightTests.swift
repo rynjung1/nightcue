@@ -3,7 +3,7 @@ import NightcueCore
 import NightcuePolicy
 import Testing
 
-// Tasks 2 and 2b: thousands of made-up nights, each answer compared with the rules worked out separately here.
+// Tasks 2, 2b and 8: thousands of made-up nights, each answer compared with the rules worked out separately here.
 
 /// The same numbers for the same seed, so a failure can be repeated.
 private struct Dice {
@@ -21,7 +21,7 @@ private struct Dice {
     mutating func pick<T>(_ values: [T]) -> T { values[Int(roll() * Double(values.count))] }
 }
 
-/// The rules of tasks 1, 2 and 2b, kept as plain facts about the night so far.
+/// The rules of tasks 1, 2, 2b and 8, kept as plain facts about the night so far.
 private struct Rulebook {
     let plan: NightPlan
     var recent: [(time: Double, pDeep: Double)] = []
@@ -29,6 +29,8 @@ private struct Rulebook {
     var cues: [Double] = []
     var reductions = 0
     var answeredCues = 0
+    var lastTime: Double?
+    var observedSinceCue = 0.0
     var quietSince = -Double.infinity
     var waitsForEstimate = false
     var interrupted = false
@@ -57,6 +59,7 @@ private struct Rulebook {
         }
         if estimate.signalOK, (0...1).contains(estimate.pDeep) {
             runStart = runStart ?? time
+            recent.removeAll { $0.time == time }
             recent.append((time, estimate.pDeep))
             recent.removeAll { time - $0.time >= 240 }
         } else {
@@ -64,6 +67,8 @@ private struct Rulebook {
         }
         if waitsForEstimate || estimate.stirring { quietSince = max(quietSince, time) }
         waitsForEstimate = false
+        if let lastTime, (0...60).contains(time - lastTime) { observedSinceCue += time - lastTime }
+        lastTime = time
 
         let sinceOnset = estimate.sleepOnset.map { estimate.time.timeIntervalSince($0) }
         let sinceCue = cues.last.map { time - $0 } ?? .infinity
@@ -80,7 +85,9 @@ private struct Rulebook {
                 actions.append(.stopCues(.windowEnded))
             }
         }
-        if estimate.stirring, cues.count > answeredCues, sinceCue <= max(60, plan.cueInterval) {
+        if estimate.stirring, cues.count > answeredCues,
+            observedSinceCue <= max(60, plan.cueInterval)
+        {
             answeredCues = cues.count
             reductions += 1
             actions.append(.lowerCeiling(byDecibels: 3))
@@ -94,6 +101,7 @@ private struct Rulebook {
         let average = recent.reduce(0) { $0 + $1.pDeep } / Double(recent.count)
         guard average >= 0.9 - 1e-9 else { return actions }
         cues.append(time)
+        observedSinceCue = 0
         return nil
     }
 }
@@ -118,7 +126,7 @@ private func runNight(seed: Int) -> Tally {
     var onsetShift = 0.0
     var clockJumps = 0
     while time < 3_600 {
-        time += dice.chance(trouble) ? dice.pick([55, 60, 61, 200]) : spacing
+        time += dice.chance(trouble) ? dice.pick([0, 55, 60, 61, 200, 4_000]) : spacing
         if clockJumps < 3, dice.chance(trouble / 6) {
             clockJumps += 1
             time -= dice.pick([5, 30, 200, 600])

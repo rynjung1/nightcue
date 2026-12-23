@@ -14,6 +14,7 @@ Ryan gave the go on 2026-12-23.
 | 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | accepted at 48e9cc3 |
 | 6 | `Tools/replay`: a thin command-line runner around task 5 | accepted at 2ce665c |
 | 7 | Milestone: edge-case table, final audit, pull request to main | in progress |
+| 8 | CueController: repeated estimates count once; stirring at an unclear time still lowers the ceiling | handed out |
 | - | NightTuner | parked: optional, and Ryan has no sleep tracker |
 
 Baseline at c053222: `swift test --package-path Packages/Shared`, 92 tests passed.
@@ -383,6 +384,28 @@ the current code should pass.
 ws3 paces them by its samples. A flight across about 12 time zones can shift the count of nights off by one. The thresholds for deep sleep
 are SleepStim's and unproven for `pDeep` from a phone.
 
+### Task 8: estimates with repeated or unclear times
+
+ws0's review of pull request 7 at 2e08ac6 found two low faults; the manager reproduced both. With ws0's agreement the fixes go into the same pull
+request.
+
+**Acceptance criteria**
+1. An estimate with the same time as the one before replaces it in the 4-minute average, so each moment counts once (D13). A lost signal or an
+   unusable `pDeep` still ends the calm run, also at a repeated time.
+2. Stirring lowers the ceiling if a cue is unanswered and at most max(60 s, `cueInterval`) have been **observed** since the last one (D14). Observed
+   time is the sum of the steps between estimates. A step back, a step of more than 60 s and an estimate whose time isn't finite add nothing.
+   Everything else in D6 stays: once per disturbance, 3 dB, after the stops.
+3. Nothing else changes: cap, interval, window and the waits still use the estimates' own times.
+4. Only `CalmRun.swift`, `CueController.swift`, `CueControllerTests.swift` and this log change. All tests pass, with no source warnings; strict lint,
+   import and privacy checks pass.
+
+**Acceptance tests.** `CueUnclearTimeTests.swift`: `aRepeatedEstimateCountsOnce`, `theNewestOfTwoEstimatesForOneMomentCounts`,
+`stirringAtAnUnclearTimeAfterACueLowersTheCeiling`, `calmAfterAJumpStillCountsTowardsTheMinute`. `generatedNightsFollowEveryRule` now has repeated
+times and long jumps, and its rules follow D13 and D14. All but the unclear times that lie in the past fail on the code of 2e08ac6.
+**Out of scope.** Weighting the average by time.
+**Main risk.** The observed time isn't set back to zero at every cue, so a long night stops lowering.
+**Pushing.** Not until the manager has accepted: ws0 asked for that.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
@@ -417,6 +440,10 @@ are SleepStim's and unproven for `pDeep` from a phone.
   first one, which would depend on the order of the file.
 - **D12. The tool prints times since the first estimate and the lowering, never clock times or levels.** CLAUDE.md rule 8 keeps both of a real
   night out of logs, and terminal output gets pasted. Rejected: clock times, which are easier to compare with memory.
+- **D13. A repeated time replaces the last estimate.** Rejected: ignoring the repeat, which would also ignore a newer and lower `pDeep`.
+- **D14. Blame for stirring uses observed time.** After a jump or a gap nobody knows how long ago the cue was, so it stays to blame: a cue too
+  quiet costs little, one too loud wakes the user. Rejected: comparing clock times, which let a jump clear the cue, and lowering at every
+  unclear time, also long after the last cue.
 
 ## Reviews
 
