@@ -26,8 +26,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | proposed |
 | 21 | A fake hearing check whose time the test controls (a stall broke CI on pull request 7) | accepted, pull request 8 |
 | 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | accepted at 417444c |
-| 23 | CCR-13: the study loop in other headphones, and three findings of task 22's review | handed out |
-| 24 | `Tools` in strict lint, and the replay tests in CI | handed out, same pull request as 22 and 23 |
+| 23 | CCR-13: the study loop in other headphones, and three findings of task 22's review | accepted at 07f1196 (round 2) |
+| 24 | `Tools` in strict lint, and the replay tests in CI | accepted at dc4cd56 |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -2063,6 +2063,9 @@ Two new planted faults in set time: a loop that returns at 0.2 s, stops and retu
 the old suite both tests fail; now both pass. Shared tests with warnings as errors: 218/218, twice. Player suite tests with two real 10 s stalls:
 8/8 in both runs, all 4 stalls confirmed. A correct player takes 7.0 s in the full run. Lint, imports and privacy: exit 0. Contracts script: exit 0.
 Not run: as in round 1. New gap: a disagreement that begins at the very last look is not reported.
+
+**Round 2 (07f1196): ACCEPTED.** Verifier on round 1: 216/216 three times, all checks pass; round 2 changes only the suite and its tests, and the
+final check runs on the pull request's last commit. Known and accepted: a disagreement of `isPlaying` shorter than 0.1 s, or at the last look.
 
 ### Task 24: `Tools` in lint and CI
 **Goal.** CI lints, builds and tests `Tools/replay`, so that a change to the shared code can't break it, or its privacy test, unseen.
