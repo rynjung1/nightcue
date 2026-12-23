@@ -12,44 +12,55 @@ actor StoreFile {
     /// Data may answer by ending the app. Another process must never open the store.
     private static let writing = NSLock()
 
+    /// Every model in the store. The container is made from this list, and a test checks that none
+    /// has a field that Core Data could log as text.
+    static var models: [any PersistentModel.Type] { [SubjectRecord.self] }
+
+    /// Whether a clean-up was due when this opening began, also if it is done by now.
+    nonisolated let wasCleanUpDue: Bool
+
     private let container: ModelContainer
-    private let database: URL
-    private let mark: URL
+    private let folder: StoreFolder
     private let patience: Duration
 
-    private init(container: ModelContainer, folder: URL, patience: Duration) {
+    private init(
+        container: ModelContainer, folder: StoreFolder, wasCleanUpDue: Bool, patience: Duration
+    ) {
         self.container = container
-        database = Self.database(in: folder)
-        mark = Self.mark(in: folder)
+        self.folder = folder
+        self.wasCleanUpDue = wasCleanUpDue
         self.patience = patience
     }
 
-    /// The SQLite file.
-    static func database(in folder: URL) -> URL { folder.appending(path: "nightcue.store") }
-
-    /// An empty file that is there while a clean-up is due.
-    static func mark(in folder: URL) -> URL { folder.appending(path: "clean-up-due") }
-
-    /// Opens the store, and finishes a clean-up that is due.
+    /// Opens the store. First it finishes an erasing that is due, then a clean-up.
     ///
     /// - Parameter patience: How long `deleteAll` keeps trying. Opening tries for at most a second.
-    static func open(_ folder: URL, patience: Duration = .seconds(3)) async throws -> StoreFile {
+    static func open(_ url: URL, patience: Duration = .seconds(3)) async throws -> StoreFile {
+        let folder = StoreFolder(url: url)
+        let wasCleanUpDue = folder.has(.cleanUp)
         try attempt(.makeFolder) {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         }
+        // If this fails the store must stay closed: what is saved now would be erased next time.
+        if folder.has(.erase) { try await erase(folder, isDue: true) }
         try attempt(.excludeFromBackup) {
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
-            var marked = folder
+            var marked = url
             try marked.setResourceValues(values)
         }
         let container = try attempt(.open) {
-            try ModelContainer(
-                for: SubjectRecord.self,
-                configurations: ModelConfiguration(
-                    url: database(in: folder), cloudKitDatabase: .none))
+            try Openings.shared.open(folder) {
+                // Looked at again, now that nothing can be erased until the store is open.
+                guard !folder.has(.erase) else { throw NightcueStoresError(.erase, code: 0) }
+                return try ModelContainer(
+                    for: Schema(models),
+                    configurations: ModelConfiguration(
+                        url: folder.database, cloudKitDatabase: .none))
+            }
         }
-        let file = StoreFile(container: container, folder: folder, patience: patience)
+        let file = StoreFile(
+            container: container, folder: folder, wasCleanUpDue: wasCleanUpDue, patience: patience)
         if await file.isCleanUpDue {
             // It stays due if this fails, and the store can be used all the same.
             try? await turns.run {
@@ -58,6 +69,36 @@ actor StoreFile {
             }
         }
         return file
+    }
+
+    /// Removes the store in the folder without opening it. Throws, and changes nothing, while the
+    /// folder is open in this process.
+    static func erase(_ url: URL) async throws {
+        try await erase(StoreFolder(url: url), isDue: false)
+    }
+
+    /// - Parameter isDue: Whether this finishes an earlier erasing. If another opening has finished
+    ///   it by the time it is this one's turn, nothing is left to do, and a new store may be open.
+    private static func erase(_ folder: StoreFolder, isDue: Bool) async throws {
+        // An opening that was just let go may need a moment to close.
+        let deadline = ContinuousClock.now + .milliseconds(500)
+        while true {
+            let isDone = try attempt(.erase) {
+                try Openings.shared.whileNothingOpens(folder) { isOpen in
+                    if !folder.has(.erase) {
+                        guard try !isDue && !folder.storeFiles().isEmpty else { return true }
+                    }
+                    guard !isOpen else { return false }
+                    try folder.eraseStore()
+                    return true
+                }
+            }
+            if isDone { return }
+            guard ContinuousClock.now < deadline else {
+                throw NightcueStoresError(.stillOpen, code: 0)
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
     }
 
     /// Reads with a new context, so that nothing old is held in memory.
@@ -93,17 +134,12 @@ actor StoreFile {
 
     // MARK: The steps of deleteAll
 
-    var isCleanUpDue: Bool { FileManager.default.fileExists(atPath: mark.path) }
+    var isCleanUpDue: Bool { folder.has(.cleanUp) }
 
     /// Written and synced before the first row goes, so that a clean-up which is cut short is known
     /// at the next opening.
     func noteCleanUpDue() throws {
-        try Self.attempt(.noteCleanUp) {
-            try Data().write(to: mark)
-            let handle = try FileHandle(forWritingTo: mark)
-            defer { try? handle.close() }
-            try handle.synchronize()
-        }
+        try Self.attempt(.noteCleanUp) { try folder.write(.cleanUp) }
     }
 
     func deleteRows<Model: PersistentModel>(of model: Model.Type) throws {
@@ -115,7 +151,7 @@ actor StoreFile {
     private func cleanUp(until deadline: ContinuousClock.Instant) async throws {
         try await Self.retry(until: deadline) { try await self.removeDeletedText() }
         // Only now. If the mark can't be removed, the next opening cleans once more, which is harmless.
-        try? FileManager.default.removeItem(at: mark)
+        try? folder.remove(.cleanUp)
     }
 
     private func removeDeletedText() throws {
@@ -127,7 +163,7 @@ actor StoreFile {
                 guard try context.fetchHistory(all).isEmpty else {
                     throw NightcueStoresError(.cleanUp, code: 0)
                 }
-                try vacuumAndTruncate(database.path)
+                try vacuumAndTruncate(folder.database.path)
             }
         }
     }

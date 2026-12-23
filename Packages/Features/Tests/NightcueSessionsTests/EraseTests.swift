@@ -1,0 +1,185 @@
+import Foundation
+import NightcueCore
+import Testing
+
+@testable import NightcueSessions
+
+private func subject(_ name: String) -> Subject {
+    Subject(
+        id: UUID(), name: name, signatureID: SignatureID(rawValue: "sig-01"), studyApps: [],
+        schedule: [])
+}
+
+@Suite struct EraseTests {
+    private let files = FileManager.default
+
+    private func withFolder(_ test: (URL) async throws -> Void) async throws {
+        let folder = files.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: folder) }
+        try await test(folder)
+    }
+
+    /// Saves a subject and closes the store again. Returns the `-wal` file as it was while open,
+    /// which SQLite empties when the store is closed.
+    @discardableResult
+    private func save(_ mark: Mark, in folder: URL) async throws -> Data {
+        let store = try await NightcueStores(folder: folder).subjects
+        try await store.save(subject(mark.long))
+        return try Data(contentsOf: sideFile(folder))
+    }
+
+    private func sideFile(_ folder: URL) -> URL { folder.appending(path: "nightcue.store-wal") }
+
+    private func isThere(_ mark: Mark, in folder: URL) throws -> Bool {
+        try ByteSearch.traces(of: [mark], under: folder).contains { !$0.found.isEmpty }
+    }
+
+    /// The store is new and empty, and what is saved from now on stays.
+    private func expectFreshStore(in folder: URL, without mark: Mark) async throws {
+        let next = subject("Next")
+        do {
+            let store = try await NightcueStores(folder: folder).subjects
+            #expect(try await store.all().isEmpty)
+            #expect(try !isThere(mark, in: folder))
+            #expect(!StoreFolder(url: folder).has(.erase))
+            try await store.save(next)
+        }
+        #expect(try await NightcueStores(folder: folder).subjects.all() == [next])
+    }
+
+    // MARK: Cut short
+
+    @Test func cutShortAfterTheMark() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            try await save(mark, in: folder)
+            try StoreFolder(url: folder).write(.erase)
+            #expect(try isThere(mark, in: folder))
+            try await expectFreshStore(in: folder, without: mark)
+        }
+    }
+
+    @Test func cutShortAfterTheMainFileAndBeforeTheSideFile() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            let side = try await save(mark, in: folder)
+            try StoreFolder(url: folder).write(.erase)
+            try files.removeItem(at: StoreFolder(url: folder).database)
+            try side.write(to: sideFile(folder))
+            #expect(try isThere(mark, in: folder))
+            try await expectFreshStore(in: folder, without: mark)
+        }
+    }
+
+    /// The first opening erases and keeps its new store open. The others must not be refused.
+    @Test func severalOpeningsFindAnErasingThatIsDue() async throws {
+        try await withFolder { folder in
+            for _ in 0..<10 {
+                let mark = Mark("name")
+                try await save(mark, in: folder)
+                try StoreFolder(url: folder).write(.erase)
+                let opened = try await withThrowingTaskGroup(of: NightcueStores.self) { group in
+                    for _ in 0..<4 {
+                        group.addTask { try await NightcueStores(folder: folder) }
+                    }
+                    var opened: [NightcueStores] = []
+                    for try await stores in group { opened.append(stores) }
+                    return opened
+                }
+                for stores in opened { #expect(try await stores.subjects.all().isEmpty) }
+                #expect(try !isThere(mark, in: folder))
+            }
+        }
+    }
+
+    @Test func anErasingThatCannotBeFinishedKeepsTheStoreClosed() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            try await save(mark, in: folder)
+            try StoreFolder(url: folder).write(.erase)
+            try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+            let error = await #expect(throws: NightcueStoresError.self) {
+                try await NightcueStores(folder: folder)
+            }
+            #expect(error?.step == .erase)
+            try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+            try await expectFreshStore(in: folder, without: mark)
+        }
+    }
+
+    @Test func nothingIsRemovedIfTheMarkCannotBeWritten() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            try await save(mark, in: folder)
+            try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+            let error = await #expect(throws: NightcueStoresError.self) {
+                try await NightcueStores.erase(folder: folder)
+            }
+            #expect(error?.step == .erase)
+            try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+            let found = try await NightcueStores(folder: folder).subjects.all()
+            #expect(found.map(\.name) == [mark.long])
+        }
+    }
+
+    // MARK: A healthy store
+
+    @Test func anOpenStoreIsRefusedUnderAnotherPath() async throws {
+        try await withFolder { folder in
+            let link = files.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? files.removeItem(at: link) }
+            // Only the subjects are kept: they need the store too.
+            let store = try await NightcueStores(folder: folder).subjects
+            try await store.save(subject("One"))
+            try files.createSymbolicLink(at: link, withDestinationURL: folder)
+            let detour = folder.appending(path: "../\(folder.lastPathComponent)")
+            for path in [folder, link, detour] {
+                let error = await #expect(throws: NightcueStoresError.self) {
+                    try await NightcueStores.erase(folder: path)
+                }
+                #expect(error?.step == .stillOpen)
+            }
+            #expect(!StoreFolder(url: folder).has(.erase))
+            #expect(try await store.all().map(\.name) == ["One"])
+        }
+    }
+
+    @Test func aClosedStoreCanBeErasedAndOtherFilesStay() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            try await save(mark, in: folder)
+            let other = folder.appending(path: "other")
+            try Data("not ours".utf8).write(to: other)
+            try await NightcueStores.erase(folder: folder)
+            #expect(try files.contentsOfDirectory(atPath: folder.path) == ["other"])
+            try await expectFreshStore(in: folder, without: mark)
+        }
+    }
+
+    /// Whichever comes first, no opening ever works on a store that is being removed.
+    @Test func openingAndErasingAtTheSameTime() async throws {
+        try await withFolder { folder in
+            for _ in 0..<20 {
+                try await withThrowingTaskGroup(of: Void.self) { group in
+                    for number in 0..<3 {
+                        group.addTask {
+                            let store = try await NightcueStores(folder: folder).subjects
+                            let one = subject("Name \(number)")
+                            try await store.save(one)
+                            let all = try await store.all()
+                            #expect(all.contains(one))
+                        }
+                    }
+                    group.addTask {
+                        do {
+                            try await NightcueStores.erase(folder: folder)
+                        } catch let error as NightcueStoresError {
+                            #expect(error.step == .stillOpen)
+                        }
+                    }
+                    try await group.waitForAll()
+                }
+            }
+        }
+    }
+}

@@ -462,6 +462,22 @@ files: the brief asks that only of deleting everything.
 - **What could go wrong:** a container that something still holds after a failed or a finished opening, so that erasing is refused for no reason. The acceptance tests would show it.
 - No contract change and no file outside my paths needed.
 
+**Report (implementer, 2026-12-23)**
+- **Files:** `Folder.swift` (new), `StoreFile.swift`, `NightcueStores.swift`; `EraseTests.swift` (new, 8 tests), `StoreTests.swift`.
+- **Run on the final code,** on NC-ws1: `xcodebuild test -scheme Features-Package`: exit 0, 47 tests, 13 of them the acceptance tests, all met. Store, erase and acceptance tests 5 more times: exit 0, 165 of 165.
+  `-scheme Nightcue`: exit 0, 3 tests. `swift format lint`, `check-privacy.sh`, `check-imports.sh`: exit 0. No compiler warnings. Not run: Shared, as nothing of mine there changed.
+- **Criterion 5, the throwaway change:** an enum with a text value added to `SubjectRecord` made `noFieldIsText` fail and name the field; then taken out again. The test also always runs its check on a small
+  model with a text, an optional text and such an enum, and has to find all three.
+- **The main risk, erasing a healthy store.** `erase` refuses while any opening of the folder is alive, also under another path or through a link, and also if only `subjects` is still held (tested). It can't see an
+  opening in another process (D8). A healthy store that is closed is erased: that is what the call is for, so the caller decides, and the comment says when not to call it.
+- **Changed from the plan:** when several openings find an erasing that is due, the first does it and the others go on; my first version would have refused them. Tested.
+- **For ws5 and ws0:** a refusal is the step `stillOpen`, after half a second of waiting. The app must let go of its `NightcueStores` and of every store it got from it before it erases.
+- **`wasCleanUpDueAtOpening`** doesn't count an erasing that was cut short: criterion 4 speaks of the clean-up. The opening has then finished the erasing, or has thrown.
+- **Not verified:** the iPhone; a real kill (the states it leaves are made by hand); a damaged store other than a broken start of the file; erasing before the first unlock, where I expect the mark not to
+  be writable, so that nothing is removed.
+- **Known gaps:** text that SwiftData might put in a file with a name we don't know would stay, since only known names are removed. With today's model none is made: after erasing, only a file that isn't ours was left (tested).
+- **Build turn:** my first run may have overlapped with ws2's round, as the message to stop arrived while it was going.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.

@@ -7,6 +7,8 @@ public struct NightcueStores: Sendable {
     /// The subjects.
     public let subjects: any SubjectStore
 
+    private let file: StoreFile
+
     /// Opens the store in `folder`, and makes the folder if it isn't there.
     ///
     /// Every file of the store lies in the folder, which is marked as left out of backups each time.
@@ -15,10 +17,37 @@ public struct NightcueStores: Sendable {
     /// again.
     ///
     /// - Parameter folder: A folder of its own, for nothing else.
-    /// - Throws: ``NightcueStoresError`` if the folder can't be made, or the store is damaged or
-    ///   can't be read yet. Nothing is deleted or replaced then.
+    /// An ``erase(folder:)`` that was cut short is finished before the store is opened.
+    ///
+    /// - Throws: ``NightcueStoresError`` if the folder can't be made, if the store is damaged or
+    ///   can't be read yet, or if an `erase` that was cut short can't be finished. A store that
+    ///   Ryan didn't ask to erase is never deleted or replaced.
     public init(folder: URL) async throws {
-        subjects = StoredSubjects(file: try await StoreFile.open(folder))
+        file = try await StoreFile.open(folder)
+        subjects = StoredSubjects(file: file)
+    }
+
+    /// Whether a clean-up after a `deleteAll()` was due when this opening began, also if it is done
+    /// by now. The deletion may even have been cut short before it deleted anything: then what it
+    /// was meant to delete is still there.
+    public var wasCleanUpDueAtOpening: Bool { file.wasCleanUpDue }
+
+    /// Whether a clean-up after a `deleteAll()` is due now: deleted text may still be in a file.
+    public func isCleanUpDue() async -> Bool { await file.isCleanUpDue }
+
+    /// Removes the store in `folder` for good, without opening it. This works on a damaged store too.
+    ///
+    /// Call it only when Ryan explicitly asks to delete everything. Never call it because an opening
+    /// failed: that also happens to a healthy store, for example before the first unlock after a
+    /// restart, or when the phone is full.
+    ///
+    /// If it is cut short, the next opening finishes it before it opens the store. It does nothing
+    /// if there is no store in the folder, and leaves files alone that aren't the store's.
+    ///
+    /// - Throws: ``NightcueStoresError``. With the step `stillOpen` nothing was changed: let go of
+    ///   every ``NightcueStores`` of this folder, and of its stores, first.
+    public static func erase(folder: URL) async throws {
+        try await StoreFile.erase(folder)
     }
 }
 
@@ -41,6 +70,10 @@ public struct NightcueStoresError: Error, Equatable, Sendable {
         /// Removing what was deleted from the files. It is gone for every reader, but its text may
         /// still be in a file. The next opening, or another `deleteAll()`, tries again.
         case cleanUp
+        /// Removing the whole store. It may be gone in part, or not at all.
+        case erase
+        /// Removing the whole store was refused, as it is open. Nothing was changed.
+        case stillOpen
     }
 
     /// What the store was doing.

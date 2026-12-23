@@ -15,12 +15,38 @@ private func subject(_ name: String, id: SubjectID = UUID()) -> Subject {
         ])
 }
 
+/// What must not be in the store: Core Data can log each of these fields as text.
+@Model final class ModelWithText {
+    enum Choice: String, Codable { case one }
+
+    var id: UUID
+    var day: Date?
+    var count: Int
+    var text: String
+    var maybe: String?
+    var choice: Choice
+
+    init() { (id, count, text, choice) = (UUID(), 0, "", .one) }
+}
+
+/// The fields of the models that are anything but an id, data, a date, a yes or no, or a number.
+private func fieldsThatMayHoldText(in models: [any PersistentModel.Type]) -> [String] {
+    let allowed: [Any.Type] = [
+        UUID.self, Data.self, Date.self, Bool.self, Int.self, Double.self, UUID?.self, Data?.self,
+        Date?.self, Bool?.self, Int?.self, Double?.self,
+    ]
+    return Schema(models).entities.flatMap { entity in
+        entity.attributes.filter { field in !allowed.contains { $0 == field.valueType } }
+            .map(\.name) + entity.relationships.map(\.name)
+    }
+}
+
 /// Another connection to the store's file, to get in its way.
 private final class Connection {
     private var database: OpaquePointer?
 
     init(_ folder: URL) throws {
-        let path = StoreFile.database(in: folder).path
+        let path = StoreFolder(url: folder).database.path
         try #require(
             sqlite3_open_v2(path, &database, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
         sqlite3_busy_timeout(database, 1_000)
@@ -46,7 +72,7 @@ private final class Connection {
     }
 
     private func isMarked(_ folder: URL) -> Bool {
-        FileManager.default.fileExists(atPath: StoreFile.mark(in: folder).path)
+        StoreFolder(url: folder).has(.cleanUp)
     }
 
     // MARK: Killed halfway
@@ -121,10 +147,11 @@ private final class Connection {
     /// Core Data logs the text values of a row when two saves collide. That can't be tested, as it
     /// also ends the process, so no field may be text.
     @Test func noFieldIsText() {
-        let fields = Schema([SubjectRecord.self]).entities.flatMap(\.attributes)
-        #expect(fields.count == 2)
-        let texts = fields.filter { $0.valueType is String.Type || $0.valueType is String?.Type }
-        #expect(texts.map(\.name) == [])
+        #expect(!StoreFile.models.isEmpty)
+        #expect(fieldsThatMayHoldText(in: StoreFile.models) == [])
+        // The check finds what it is there for.
+        #expect(
+            fieldsThatMayHoldText(in: [ModelWithText.self]).sorted() == ["choice", "maybe", "text"])
     }
 
     @Test func aFailedDeleteIsReportedAndCanBeRepeated() async throws {
