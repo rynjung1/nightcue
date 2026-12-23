@@ -170,6 +170,18 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
 - *Known gap.* The 20 minutes count from `play()` in clock time. If the app is suspended before the end and runs again after it, "our time limit" is logged then, after the
   red gap row: the sound itself had stopped earlier, at the suspension.
 
+### Task 1b: the S1 actions don't appear in Shortcuts (open, not handed out)
+
+**Seen by Ryan (2026-12-23).** No S1 action in the automation's action search or app list, also after opening the app once and restarting the iPhone. The
+trials that need an automation are blocked. Ryan asked for a fix and a reinstall.
+**Checked in a new iPhone build of the same code** (the installed build itself was not inspected):
+- `Metadata.appintents` is in the app, and holds all three intents with their titles. All are `isDiscoverable: true` and run in the background. No warnings or errors.
+- The extraction steps ran for both the package and the app. "No AppShortcuts found": there is no `AppShortcutsProvider`.
+- The app's display name is "S1 Spike". The manager had told Ryan "S1IntentAudio".
+**So** missing metadata and `isDiscoverable` are ruled out for this build. The cause is not known. Suspects, none tested: no `AppShortcutsProvider`;
+the iPhone didn't index the app; the package's intent makes iOS refuse the whole metadata.
+**Next.** Read the researcher's report on this. Write the criteria, hand the fix to the implementer, then verify, review, audit, reinstall. Needs the build turn from ws0.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
