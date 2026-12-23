@@ -458,6 +458,19 @@ the observed time from the full list of times instead of the code's running sum,
 - Files: `CueController.swift`, `CueControllerTests.swift`.
 - What could go wrong: the latest time isn't set back at a cue; it moves before the step is added, so nothing ever counts.
 
+**Implementer's report, code at 79702a7.**
+- Changed: `CueController.swift`, `CueControllerTests.swift` (2 new tests), this log.
+- `swift build --package-path Packages/Shared --build-tests`: complete, no warnings printed. Incremental, not a clean build.
+- `swift test --package-path Packages/Shared --skip-build --filter NightcuePolicy`: 120 tests passed, acceptance tests included.
+- The same with `--filter NightcueCore`: 91 tests passed.
+- `swift format lint --strict --recursive Packages App WidgetExtension Tools`: exit 0. `check-imports.sh`: 26 files, no violations.
+  `check-privacy.sh`: 34 files, no violations.
+- Not run: `xcodebuild`, Linux, a device, `Tools/replay` (its code didn't change).
+- Night edge cases: only line 9 (time changes) is touched; the tests cover late, far-ahead and non-finite times.
+- Reading to check: an infinite time never becomes the latest time. Otherwise it would stop the count until the next cue.
+- Known gap, follows from D15: after one estimate far ahead, nothing is counted until the times catch up with it or a new cue plays. Until then
+  stirring still lowers the ceiling, once for the last cue.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
