@@ -146,6 +146,10 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
 
 - The list has no holes that could hide trial 4: it begins soon after build 3 was installed, and all of it spans about 12 minutes. The manager doesn't know why it differs
   from what Ryan heard. So **the day flow isn't decided yet**: trial 4 has to have no gap.
+- **Trial 4 repeated: the loop ran 261 s in the background without a gap, then S1 stopped it itself.** The audio output changed: a new one appeared, and the old one went
+  away half a second later (route change reasons 1 and 2). S1 stops on reason 2 by design. No sign that iOS stopped the sound or suspended the app before that. Opening Docs again
+  started it again. What changed the output isn't known: S1 doesn't log it, and Ryan is asked. Still open: 10 minutes without a gap.
+- For ws2 and tasks 4 and 5: a change between two outputs looks like unplugging to S1 and ends the sound for the rest of the session. The session has to go on, with an end that needs confirming.
 - The delay from opening Docs to the start of the intent is Ryan's impression, not measured.
 - The sound: S1's pulse is soft on purpose (peak about -30.5 dBFS). Ryan wants the study sound to be heard over music, by a louder mix or by lowering the music for a moment. That is ws2's.
 - Still to do: 4 again, 5, the AirPods test; 10 on another day; 6 to 9 later.
