@@ -158,6 +158,7 @@ extension SignatureRecipe {
         ])
 
     /// Three equal swells of tones that belong to no chord: hollow, without a pitch to follow.
+    /// Four semitones above the bowl, the sound most like it.
     static let control = SignatureRecipe(
         name: "sig-control", seconds: 3.6,
         timbre: Timbre(
@@ -168,6 +169,6 @@ extension SignatureRecipe {
                 Partial(ratio: 3.39, gain: 0.25),
             ], attack: 0.5, release: 0.6),
         notes: [
-            Note(0.01, 1.18, key: 62), Note(1.21, 1.18, key: 62), Note(2.41, 1.18, key: 62),
+            Note(0.01, 1.18, key: 66), Note(1.21, 1.18, key: 66), Note(2.41, 1.18, key: 66),
         ])
 }

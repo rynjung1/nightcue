@@ -2,8 +2,10 @@ import Foundation
 
 /// Turns a recipe into samples by adding up sine tones. The same recipe always gives the same samples.
 enum SignatureSynth {
-    /// The A-weighted level of every sound, in dBFS over one pass.
-    static let loudness = -23.0
+    /// The A-weighted level of the loudest moment of every sound, in dBFS. The moment counts and not the
+    /// mean, because it is what is heard first in a check and what could wake at night.
+    static let loudness = -19.0
+    private static let momentSeconds = 0.2
     private static let vibratoFrequency = 5.0
 
     static func render(_ recipe: SignatureRecipe, sampleRate: Double) -> [Float] {
@@ -19,12 +21,24 @@ enum SignatureSynth {
                     phase: Double(index * index) * 0.618, sampleRate: sampleRate, to: &sum, &heard)
             }
         }
-        let power = heard.reduce(0) { $0 + $1 * $1 } / Double(count)
+        let power = loudestPower(of: heard, window: Int(momentSeconds * sampleRate))
         guard power > 0 else { return [] }
         let peak = sum.reduce(0) { max($0, abs($1)) }
         // No recipe reaches the second limit; it is there so that a level can never be passed.
         let gain = min(pow(10, loudness / 20) / power.squareRoot(), 0.999 / peak)
         return sum.map { Float($0 * gain) }
+    }
+
+    /// The mean power of the loudest `window` samples in a row.
+    private static func loudestPower(of samples: [Double], window: Int) -> Double {
+        var sum = 0.0
+        var loudest = 0.0
+        for index in samples.indices {
+            sum += samples[index] * samples[index]
+            if index >= window { sum -= samples[index - window] * samples[index - window] }
+            loudest = max(loudest, sum)
+        }
+        return loudest / Double(window)
     }
 
     private static func add(

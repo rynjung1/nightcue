@@ -485,6 +485,17 @@ Written down after the code, not before it as the procedure asks. My mistake.
 *Not covered:* whether the sounds are pleasant and easy to tell apart. That no melody is a copy rests on how they were made, a few notes
 chosen for each; it wasn't compared with existing music. How they sound on the iPhone's speaker or in earbuds.
 
+#### Report for task 5, round 1 fixes (implementer, 2026-12-23)
+
+1. *Equally loud.* `SignatureSynth` scales each sound by its loudest 200 ms with A-weighting. Measured at 44.1 and 48 kHz: all nine at
+   -19.0 dB, highest peak 0.46.
+2. *Control.* Moved up four semitones: strongest tone 370 Hz, the bowl's 294 Hz. Its rise is steeper than before, 22% of the loudest in
+   10 ms (limit 25%). The other melodies and all timbres are unchanged.
+
+- On the Mac with `swiftc`: 16 of 16 tests passed (the manager's 10, 6 of my own), no compiler warnings. Lint, privacy and import checks clean.
+- The nine files in `~/Desktop/nightcue-sounds` are rendered again. They replace the first ones.
+- Not run: the Features tests on the simulator (the manager's verifier does that).
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
