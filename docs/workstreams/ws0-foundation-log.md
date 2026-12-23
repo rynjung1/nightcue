@@ -1917,6 +1917,13 @@ one-off pushes were all refused again. CI on this commit had not run when this w
   40 zeros of a deletion; `_printChanges` and `.print()`.
 - After the merge: update the main folder, start a workstream with `ws.sh`, then look once at `git config core.hooksPath`.
 
+### Pull requests 5 and 4: MERGED (2026-12-23)
+- **5** (rules and briefs) as 86d4f5d: CI passed on b690827, its audited commit.
+- **4** (privacy check) as c053222. **One-time exception by Ryan, not a new rule:** merged before CI had finished, because GitHub had
+  no free Mac machines, on the strength of the full test run on this Mac at 371c18d. The review passed and the audit had nothing
+  critical or high. Main equals 82f41af, which differs from 371c18d only in this log. Of its CI run, "Features package and app" had
+  passed; "Shared package and scripts" was still waiting. CI on main is run 51330050356; a failure there is repaired at once.
+
 ### Audit of pull request 4 (2026-12-23)
 371c18d: 0 critical, 0 high, 3 medium, 9 low. All stay open for the merge and are owned by ws0. The briefs are repaired in the next small
 pull request, before ws1 or ws3 builds what they describe: both start with a spike.
