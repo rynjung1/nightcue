@@ -446,7 +446,7 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
   are deleted.
 - **Closed (2026-12-23):** GoodNotes is on Ryan's iPad. See D6, and the brief.
 
-- **Open (2026-12-23):** trials 1 to 4 are done. Left, most important first: the second AirPods case, 5, 10, 9, 6, 7, 8. All with the earbuds as Ryan
+- **Open (2026-12-23):** trials 1 to 4 are done. **Ryan deleted the S1 app, its automations and shortcuts (2026-12-23)**; S1 is installed again for the rest. Left, most important first: 5, 10, 9, 6, 7, 8. ws2 repeats the second AirPods case in S4, which records the output type. All with the earbuds as Ryan
   really uses them. S1 can be deleted for ws2's night and installed again.
 - **Closed (2026-12-23):** Ryan confirmed that the study sound plays only through headphones, and that the session is recorded silently without them. In the brief.
 - **Open (2026-12-23):** Ryan's AirPods switch by themselves between iPhone and iPad. ws1 takes ws2's test of this with S1's Start button, before S1 is deleted: iPad
