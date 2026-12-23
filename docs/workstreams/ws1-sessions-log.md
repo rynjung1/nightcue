@@ -477,6 +477,13 @@ files: the brief asks that only of deleting everything.
 - **D11. A record that can't be decoded makes the read throw.** Rejected: leaving it out in silence, since the plan would then miss a subject without anyone knowing. To keep it
   from happening after an update, task 3 adds a test that reads records in today's format from fixed bytes.
 
+- **D12. The store lies in a folder of its own in the app's Application Support, not in the App Group** (proposed by ws1, agreed by ws0 as its D54, 2026-12-23). Only the app opens it (D8), and
+  iOS can end an app that is suspended while it holds a file lock in a shared folder. The app shell passes the folder. Conditions: default file protection and out of backups, both
+  checked in task 9 in the new folder, and whether that ending is gone. The widget's file stays in the App Group, out of backups; it holds a name only while the setting allows it, is
+  written again when the setting is turned off, and goes with "delete everything" (task 7). If an intent has to write from the extension (tasks 6 and 7): ask ws0 first.
+  Rejected: staying in the App Group with background tasks around each write, which only lowers the risk.
+  **To do:** change items 2, Privacy and the iPhone checks of the brief once pull request 9 is in main and merged here, as it edits the same brief.
+
 ## Reviews
 
 ### Task 1, part A: ACCEPTED at d14fef5, round 1 (2026-12-23)
@@ -556,8 +563,8 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
 | # | Severity | Finding | What is done |
 | --- | --- | --- | --- |
 | 1 | medium | A damaged store can't be opened, so nothing in the app can delete it | Task 2c, before any other store work |
-| 2 | low, not proven | The error may not tell "locked since the restart" or "storage full" from "damaged" | ws1, task 9: note the code for each on the iPhone. **Until then no screen offers erasing after a failed opening alone**; ws5 and ws0 are told before they build one |
-| 3 | low, not proven | iOS may end the app when it is suspended during an ordinary save too, not only during `deleteAll()` | ws1, task 9 checks both. Possible way out, put to ws0: a private folder of the app, as only the app opens the store (D8) |
+| 2 | low, not proven | The error may not tell "locked since the restart" or "storage full" from "damaged" | ws1, task 9: note the code for each on the iPhone. **Until then no screen offers erasing after a failed opening alone**; ws0 has taken this over for the app shell and ws5's brief |
+| 3 | low, not proven | iOS may end the app when it is suspended during an ordinary save too, not only during `deleteAll()` | ws1, task 9 checks both. The store moves to a private folder of the app (D12) |
 | 4 | low | A clean-up that failed again, or a deletion cut short before it began, isn't visible to anyone | Task 2c |
 | 5 | low | The test against text fields names one model by hand and misses enums with a text value | Task 2c |
 
