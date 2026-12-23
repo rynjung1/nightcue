@@ -170,10 +170,17 @@ actor StoreFile {
 
     // MARK: Errors
 
-    private static func attempt<Value>(
+    /// Turns any other error into ours. One of ours passes as it is, as it knows its step better.
+    static func attempt<Value>(
         _ step: NightcueStoresError.Step, _ work: () throws -> Value
     ) throws -> Value {
-        do { return try work() } catch { throw NightcueStoresError(step, error) }
+        do {
+            return try work()
+        } catch let error as NightcueStoresError {
+            throw error
+        } catch {
+            throw NightcueStoresError(step, error)
+        }
     }
 
     /// Tries at least once, then again until the deadline has passed.

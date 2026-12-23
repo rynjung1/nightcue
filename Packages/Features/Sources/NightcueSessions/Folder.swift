@@ -50,14 +50,20 @@ struct StoreFolder: Sendable {
         for file in try storeFiles() { try FileManager.default.removeItem(at: file) }
         try Self.sync(url)
         try remove(.erase)
+        // Else the mark could come back when the power goes, and take a new store with it.
+        try Self.sync(url)
     }
 
-    /// Waits until a file, or the list of files in a folder, is on the disk.
+    /// Waits until a file, or the list of files in a folder, is on the disk. A plain `fsync` may
+    /// leave it in the drive's own memory, where the order can change (`man fsync`), so that is only
+    /// for a file system that has nothing better.
     private static func sync(_ url: URL) throws {
         let file = open(url.path, O_RDONLY)
         guard file >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         defer { close(file) }
-        guard fsync(file) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        guard fcntl(file, F_FULLFSYNC) != -1 || fsync(file) == 0 else {
+            throw POSIXError(.init(rawValue: errno) ?? .EIO)
+        }
     }
 }
 
@@ -65,21 +71,9 @@ struct StoreFolder: Sendable {
 final class Openings: @unchecked Sendable {
     static let shared = Openings()
 
-    /// A folder's number in the file system. Paths won't do: one folder can have several.
-    private struct FolderID: Equatable {
-        let device: dev_t
-        let node: ino_t
-
-        init?(_ url: URL) {
-            var info = stat()
-            guard stat(url.path, &info) == 0 else { return nil }
-            device = info.st_dev
-            node = info.st_ino
-        }
-    }
-
     private struct Opening {
-        let folder: FolderID
+        /// The folder's resolved path.
+        let folder: String
         weak var container: ModelContainer?
     }
 
@@ -94,11 +88,11 @@ final class Openings: @unchecked Sendable {
     ) throws -> ModelContainer {
         try lock.withLock {
             let container = try make()
-            guard let id = FolderID(folder.url) else {
+            guard let path = Self.resolvedPath(folder.url) else {
                 throw NightcueStoresError(.open, code: Int(errno))
             }
             all.removeAll { $0.container == nil }
-            all.append(Opening(folder: id, container: container))
+            all.append(Opening(folder: path, container: container))
             return container
         }
     }
@@ -108,8 +102,15 @@ final class Openings: @unchecked Sendable {
         _ folder: StoreFolder, _ work: (_ isOpen: Bool) throws -> Value
     ) rethrows -> Value {
         try lock.withLock {
-            let id = FolderID(folder.url)
-            return try work(all.contains { $0.folder == id && $0.container != nil })
+            let path = Self.resolvedPath(folder.url)
+            return try work(all.contains { $0.folder == path && $0.container != nil })
         }
+    }
+
+    /// The one path of a folder, without links or `..`. Nil if there is no such folder.
+    private static func resolvedPath(_ url: URL) -> String? {
+        guard let path = realpath(url.path, nil) else { return nil }
+        defer { free(path) }
+        return String(cString: path)
     }
 }

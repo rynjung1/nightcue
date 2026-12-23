@@ -159,8 +159,21 @@ private func subject(_ name: String) -> Subject {
     /// Whichever comes first, no opening ever works on a store that is being removed.
     @Test func openingAndErasingAtTheSameTime() async throws {
         try await withFolder { folder in
+            var erased = 0
             for _ in 0..<20 {
-                try await withThrowingTaskGroup(of: Void.self) { group in
+                // Something to erase, so that an erasing of nothing doesn't count.
+                let before = subject("Before")
+                try await NightcueStores(folder: folder).subjects.save(before)
+                let wasErased = try await withThrowingTaskGroup(of: Bool.self) { group in
+                    group.addTask {
+                        do {
+                            try await NightcueStores.erase(folder: folder)
+                            return true
+                        } catch let error as NightcueStoresError {
+                            #expect(error.step == .stillOpen)
+                            return false
+                        }
+                    }
                     for number in 0..<3 {
                         group.addTask {
                             let store = try await NightcueStores(folder: folder).subjects
@@ -168,18 +181,18 @@ private func subject(_ name: String) -> Subject {
                             try await store.save(one)
                             let all = try await store.all()
                             #expect(all.contains(one))
+                            return false
                         }
                     }
-                    group.addTask {
-                        do {
-                            try await NightcueStores.erase(folder: folder)
-                        } catch let error as NightcueStoresError {
-                            #expect(error.step == .stillOpen)
-                        }
-                    }
-                    try await group.waitForAll()
+                    var wasErased = false
+                    for try await result in group where result { wasErased = true }
+                    return wasErased
                 }
+                let left = try await NightcueStores(folder: folder).subjects.all()
+                #expect(left.contains(before) == !wasErased)
+                if wasErased { erased += 1 }
             }
+            #expect(erased > 0, "Not one erasing succeeded, so this test shows nothing")
         }
     }
 }

@@ -186,6 +186,14 @@ private final class Connection {
         #expect(!"\(error) \(error.localizedDescription)".contains("MATH"))
     }
 
+    /// For example, an opening that meets an erasing says so, and not that it couldn't open.
+    @Test func anErrorOfOursKeepsItsStep() {
+        let error = #expect(throws: NightcueStoresError.self) {
+            try StoreFile.attempt(.open) { throw NightcueStoresError(.erase, code: 3) }
+        }
+        #expect(error == NightcueStoresError(.erase, code: 3))
+    }
+
     // MARK: During a clean-up
 
     @Test func aSaveDuringAHeldUpCleanUpSurvives() async throws {

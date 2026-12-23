@@ -45,7 +45,9 @@ public struct NightcueStores: Sendable {
     /// if there is no store in the folder, and leaves files alone that aren't the store's.
     ///
     /// - Throws: ``NightcueStoresError``. With the step `stillOpen` nothing was changed: let go of
-    ///   every ``NightcueStores`` of this folder, and of its stores, first.
+    ///   every ``NightcueStores`` of this folder, and of its stores, first. It waits half a second
+    ///   for that. If its task is cancelled while it waits, it throws `CancellationError`, and
+    ///   nothing was changed either.
     public static func erase(folder: URL) async throws {
         try await StoreFile.erase(folder)
     }
@@ -88,6 +90,6 @@ public struct NightcueStoresError: Error, Equatable, Sendable {
 
     /// Keeps only the number of `error`: its text can hold the values of the row that failed.
     init(_ step: Step, _ error: any Error) {
-        self.init(step, code: (error as? NightcueStoresError)?.code ?? (error as NSError).code)
+        self.init(step, code: (error as NSError).code)
     }
 }
