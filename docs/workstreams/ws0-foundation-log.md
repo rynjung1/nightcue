@@ -2417,10 +2417,16 @@ set for the old output. It stays off until the next `beginNight`. The night goes
 
 ### CCR-11: whether the study loop still plays (proposed 2026-12-23, waits for Ryan)
 
-**Change.** `StudySoundPlayer` gets `var isPlaying: Bool { get async }`: true only while a loop started by `start` is playing. False before the
-first start, after `stop()`, after a `start` that threw, and as soon as the loop has stopped by itself: earbuds out, a call, another app
-taking the sound, or the audio system starting again. It never starts or stops anything. Contract text also: `start` throws and plays nothing without
-headphones (Ryan's decision, reported by ws1 and ws2).
+**Change** (second wording, after ws2's comments). `StudySoundPlayer` gets `var isPlaying: Bool { get async }`: true only while a loop
+started by `start` is being played. False before the first start, while a start is still going or one loop replaces another, after `stop()`, after a
+`start` that threw, and as soon as the loop has stopped by itself: earbuds out, a call, another app interrupting ours, the audio system starting
+again, or the engine stopping without notice. Music that plays alongside leaves it true. It never starts or stops anything.
+Contract text also, for Ryan's rule that the study sound plays only through headphones: without them `start` throws and nothing can be heard.
+It may first wait a short, limited time for headphones to connect, in silence. A Bluetooth speaker can look the same to iOS as Bluetooth headphones, so
+the contract doesn't promise to refuse one.
+
+**When in doubt, false.** True is not proof that Ryan hears the sound until ws2 has measured two cases on the iPhone: AirPods that the iPad
+takes over, and a start during a call. Until then ws1 doesn't count an end as observed because of `isPlaying` alone.
 
 **Why.** ws1 can't tell a loop that still plays from one that stopped unseen, so a forgotten session would count too many minutes.
 **Rejected.** A stream of events: ws1 needs the answer only at a lock, at Start Night and when a screen opens, and a missed event would stay wrong.
