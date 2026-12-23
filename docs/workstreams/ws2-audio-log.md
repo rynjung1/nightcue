@@ -601,6 +601,41 @@ measures until the engine is halted, not until the test goes on: a busy Mac made
 
 *For 7b:* `engineHalted` during our own `halt` cancels the next loop, as the new tests ask. So a halt on purpose must not send it.
 
+#### Report for task 7, round 2 fixes (implementer, 2026-12-23)
+
+1. *Earbuds lost before their notice.* A start now compares the outputs it reads with those last seen, as a notice does. If a sound is on
+   record, or another start is under way, lost earbuds cancel every start so far and silence the sound. If not, a first start works.
+2. *A start cut short fades* before the halt, if `play` had returned and nothing took the engine away. After an interruption, a halted
+   engine or a reset nothing is waited for.
+3. *A stop's queued part* ends only a sound that is over: lost, or with a ticket older than the latest cancellation. The clean-up after a
+   notice uses the same rule. A claim ends everything.
+
+**Where the calls meet** (by reading; "test" where one shows it)
+
+| Moment | A stop or a claim | A loss |
+| --- | --- | --- |
+| A start is called, not yet queued | Called before the start's ticket: the start goes on after a stop, and is refused after a claim. Called after it: the start throws | Same, by the ticket. Lost earbuds without a notice: throws if a sound or a start is on record (test) |
+| The start waits | Throws at its turn, touches no newer loop (test) | Same (test). New earbuds: it starts on them (test) |
+| The old loop fades and halts | The next start throws before it activates | Same (test) |
+| Activation, and making the samples | Throws before `play` (test) | Same (test), also if earbuds come and go (test) |
+| `play` runs | Silent at once, then throws and fades (test) | Same (tests: new earbuds) |
+| After the last check, before the caller goes on | Silent at once, cleaned up. The start still returns without an error | Same |
+| The loop plays | Silent at once, then fade, halt, inactive (test) | Same (test) |
+| The stop's or loss's clean-up waits, a newer loop plays | A stop leaves it alone. A claim ends it | Left alone (test) |
+| A check or a night has the audio | A stop changes nothing for it. A second claim is refused (test) | There is no study sound to lose |
+
+- Found while doing this, and fixed: if earbuds came and went during the activation and the second notice was late, the loop was
+  cancelled but went on, and later losses no longer silenced it. Test `earbudsThatComeAndGoDuringActivationStopTheStart`.
+- Not closed: "After the last check". A caller can get a success for a loop that was silenced a moment later, as with any loss after the start.
+- Unit tests: `earbudsThatDropForAMomentStopAWaitingStart` now has a start that waits, and `aLossDoesNotEndTheNextLoop` waits for no fixed
+  time. New besides the one above: `earbudsLostUnderAWaitingStartStopTheNextOne`, `aHaltedEngineIsNotWaitedFor`.
+- On the Mac with `swiftc`: 72 of 72 audio tests passed in three full runs in a row (the manager's 48, 24 of mine).
+- 7 planted faults on a copy of the final code, all caught. None is planted for the queued part of a stop on its own.
+- Lint, privacy and import checks: clean. Not run: the Features tests on the simulator.
+
+*For 8 and 9:* a check's or a night's sound must not go on record as a study sound does: a study stop counts as a cancellation and would
+end it.
+
 ### Task 6: levels
 
 **Goal.** The one place where a level becomes sound, with a ceiling that only falls. Tasks 7 to 9 build on it.

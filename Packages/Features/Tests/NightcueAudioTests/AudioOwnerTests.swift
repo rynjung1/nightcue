@@ -12,7 +12,7 @@ private final class BenchHardware: AudioHardware {
         var handler: (@Sendable (AudioNotice) -> Void)?
         var render: (@Sendable (UnsafeMutableBufferPointer<Float>) -> Void)?
         var isActive = false
-        var halts = 0
+        var haltedAt: ContinuousClock.Instant?
         var duringActivation: (@Sendable () -> Void)?
         var duringPlay: (@Sendable () -> Void)?
     }
@@ -34,7 +34,7 @@ private final class BenchHardware: AudioHardware {
     func halt() {
         state.withLock {
             $0.render = nil
-            $0.halts += 1
+            $0.haltedAt = .now
         }
     }
     func deactivate() { state.withLock { $0.isActive = false } }
@@ -48,6 +48,50 @@ private final class BenchHardware: AudioHardware {
         buffer.withUnsafeMutableBufferPointer { render($0) }
         return buffer.map(abs).max() ?? 0
     }
+}
+
+/// Runs a call on a thread of its own, so that a busy Mac can't delay it. As in the acceptance tests.
+private final class CallThread: TaskExecutor {
+    private let queue = DispatchQueue(label: "test.call-thread")
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+
+    /// Makes the call, and returns once it waits for something.
+    static func call<Value: Sendable>(
+        _ body: @escaping @Sendable () async -> Value
+    ) -> Task<Value, Never> {
+        let thread = CallThread()
+        let task = Task(executorPreference: thread) { await body() }
+        thread.queue.sync {}
+        return task
+    }
+}
+
+/// Holds a call to the hardware until the test lets it go.
+private final class Gate: Sendable {
+    private let entered = DispatchSemaphore(value: 0)
+    private let opened = DispatchSemaphore(value: 0)
+
+    /// Called by the hardware.
+    func hold() {
+        entered.signal()
+        _ = opened.wait(timeout: .now() + 60)
+    }
+
+    /// Returns once the hardware is held.
+    func isReached() async {
+        await withCheckedContinuation { done in
+            DispatchQueue.global().async {
+                _ = self.entered.wait(timeout: .now() + 60)
+                done.resume()
+            }
+        }
+    }
+
+    func open() { opened.signal() }
 }
 
 /// What the owner promises beyond the acceptance tests.
@@ -81,6 +125,17 @@ struct AudioOwnerTests {
         }
     }
 
+    /// Whether the start succeeded.
+    private func start(_ player: StudyLoop) async -> Bool {
+        (try? await player.start(signature: sound, mode: .overMusic)) != nil
+    }
+
+    /// iOS uses other outputs from now on.
+    private func move(to output: AudioOutput, notice: Bool = true) {
+        hardware.state.withLock { $0.outputs = [output] }
+        if notice { hardware.send(.outputsMayHaveChanged) }
+    }
+
     /// A call that begins before there is a sound to silence.
     @Test func aCallDuringActivationStopsTheStart() async {
         hardware.state.withLock {
@@ -97,36 +152,21 @@ struct AudioOwnerTests {
     @Test(arguments: [true, false]) func aStopSilencesDuringASlowStart(claims: Bool) async throws {
         let owner = AudioOwner(hardware: hardware)
         let player = StudyLoop(owner: owner)
-        let playing = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
-        hardware.state.withLock {
-            $0.duringPlay = {
-                playing.signal()
-                _ = release.wait(timeout: .now() + 60)
-            }
-        }
-        let start = Task { try? await player.start(signature: sound, mode: .overMusic) }
-        await withCheckedContinuation { done in
-            DispatchQueue.global().async {
-                _ = playing.wait(timeout: .now() + 60)
-                done.resume()
-            }
-        }
+        let gate = Gate()
+        hardware.state.withLock { $0.duringPlay = { gate.hold() } }
+        let starting = CallThread.call { await start(player) }
+        await gate.isReached()
         #expect(hardware.peak() > 0)
-        let stop = Task {
-            if claims { _ = try await owner.claim(.night) } else { await player.stop() }
+        let stop = CallThread.call {
+            if claims { _ = try? await owner.claim(.night) } else { await player.stop() }
         }
-        // Silent soon, though nothing else can happen until the start is let go.
-        var peak: Float = 1
-        for _ in 0..<1_000 where peak > 0 {
-            try await Task.sleep(for: .milliseconds(10))
-            peak = hardware.peak()
-        }
-        #expect(peak == 0)
+        // The fade, though nothing else can happen until the start is let go.
+        _ = hardware.peak()
+        #expect(hardware.peak() == 0)
         #expect(hardware.state.withLock { $0.render != nil }, "the start still hangs")
-        release.signal()
-        await start.value
-        try await stop.value
+        gate.open()
+        #expect(await !starting.value)
+        await stop.value
         #expect(hardware.state.withLock { $0.render == nil && !$0.isActive })
     }
 
@@ -165,53 +205,99 @@ struct AudioOwnerTests {
     /// New earbuds hit a slow start while the next one already waits, and may start on them. The clean-up
     /// after the first comes last, and must not end the next loop.
     @Test func aLossDoesNotEndTheNextLoop() async throws {
-        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
-        let playing = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
-        hardware.state.withLock {
-            $0.duringPlay = {
-                playing.signal()
-                _ = release.wait(timeout: .now() + 60)
-            }
-        }
-        let first = Task { try await player.start(signature: sound, mode: .overMusic) }
-        await withCheckedContinuation { done in
-            DispatchQueue.global().async {
-                _ = playing.wait(timeout: .now() + 60)
-                done.resume()
-            }
-        }
+        let owner = AudioOwner(hardware: hardware)
+        let player = StudyLoop(owner: owner)
+        let oldClaim = try await owner.claim(.hearingCheck)
+        await owner.release(oldClaim)
+        let gate = Gate()
+        hardware.state.withLock { $0.duringPlay = { gate.hold() } }
+        let first = CallThread.call { await start(player) }
+        await gate.isReached()
         hardware.state.withLock { $0.duringPlay = nil }
-        let second = Task { try await player.start(signature: sound, mode: .overMusic) }
-        try await Task.sleep(for: .milliseconds(300))  // until the second one waits
-        hardware.state.withLock { $0.outputs = [Self.earbuds] }
-        hardware.send(.outputsMayHaveChanged)
-        release.signal()
-        await #expect(throws: AudioRefusal.cancelled) { try await first.value }
-        try await second.value
-        try await Task.sleep(for: .milliseconds(300))  // until the clean-up has run
+        let second = CallThread.call { await start(player) }
+        move(to: Self.earbuds)
+        gate.open()
+        #expect(await !first.value)
+        #expect(await second.value)
+        // An old claim changes nothing, but takes its turn after the clean-up.
+        await owner.release(oldClaim)
         #expect(hardware.peak() > 0)
     }
 
-    /// Gone and back again before the start had its turn: still a loss from the call of `start` on.
+    /// Gone and back again while a start waits: still a loss from its call on.
     @Test func earbudsThatDropForAMomentStopAWaitingStart() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        move(to: Self.earbuds)
+        let gate = Gate()
+        hardware.state.withLock { $0.duringActivation = { gate.hold() } }
+        let first = CallThread.call { await start(player) }
+        await gate.isReached()
+        hardware.state.withLock { $0.duringActivation = nil }
+        let second = CallThread.call { await start(player) }
+        move(to: Self.speaker)
+        move(to: Self.earbuds)
+        gate.open()
+        #expect(await !first.value)
+        #expect(await !second.value)
+        #expect(hardware.state.withLock { $0.render == nil && !$0.isActive })
+        // The next call starts afresh.
+        #expect(await start(player))
+        #expect(hardware.peak() > 0)
+    }
+
+    /// Nothing sounds yet, but a start is on its way to the earbuds when they go without a notice. The next
+    /// one must not take the speaker instead.
+    @Test func earbudsLostUnderAWaitingStartStopTheNextOne() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        move(to: Self.earbuds)
+        let gate = Gate()
+        hardware.state.withLock { $0.duringActivation = { gate.hold() } }
+        let first = CallThread.call { await start(player) }
+        await gate.isReached()
+        hardware.state.withLock { $0.duringActivation = nil }
+        move(to: Self.speaker, notice: false)
+        let second = CallThread.call { await start(player) }
+        gate.open()
+        #expect(await !first.value)
+        #expect(await !second.value)
+        #expect(hardware.state.withLock { $0.render == nil && !$0.isActive })
+        #expect(await start(player), "now the speaker is asked for")
+    }
+
+    /// Earbuds come and go during the activation, and the notice of their loss is late. It must not find a
+    /// loop that is cancelled but still sounds.
+    @Test func earbudsThatComeAndGoDuringActivationStopTheStart() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
         hardware.state.withLock {
-            $0.outputs = [Self.earbuds]
             $0.duringActivation = { [hardware] in
-                hardware.state.withLock { $0.outputs = [Self.speaker] }
-                hardware.send(.outputsMayHaveChanged)
                 hardware.state.withLock { $0.outputs = [Self.earbuds] }
                 hardware.send(.outputsMayHaveChanged)
+                hardware.state.withLock { $0.outputs = [Self.speaker] }
             }
         }
-        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
-        await #expect(throws: AudioRefusal.cancelled) {
-            try await player.start(signature: sound, mode: .alone)
-        }
-        // The next call starts afresh.
+        #expect(await !start(player))
+        hardware.send(.outputsMayHaveChanged)
+        #expect(hardware.state.withLock { $0.render == nil && !$0.isActive })
         hardware.state.withLock { $0.duringActivation = nil }
-        try await player.start(signature: sound, mode: .alone)
+        #expect(await start(player))
+        move(to: Self.earbuds)
+        _ = hardware.peak()
+        #expect(hardware.peak() == 0)
+    }
+
+    /// The engine is gone, so nothing would ever render the fade.
+    @Test func aHaltedEngineIsNotWaitedFor() async throws {
+        let owner = AudioOwner(hardware: hardware)
+        let player = StudyLoop(owner: owner)
+        let oldClaim = try await owner.claim(.hearingCheck)
+        await owner.release(oldClaim)
+        #expect(await start(player))
         #expect(hardware.peak() > 0)
+        let began = ContinuousClock.now
+        hardware.send(.engineHalted)
+        await owner.release(oldClaim)
+        let haltedAt = try #require(hardware.state.withLock { $0.haltedAt })
+        #expect(haltedAt - began < .milliseconds(90))
     }
 
     /// A stop that comes first belongs to what was called before it.
