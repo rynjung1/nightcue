@@ -8,7 +8,7 @@ final class AudioSystem: NightHardware {
     var onChange: (@MainActor (AudioChange) -> Void)?
 
     private let session = AVAudioSession.sharedInstance()
-    private var noise: NoisePlayer?
+    private(set) var noise: NoisePlayer?
     private var recorder: AVAudioEngine?
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 

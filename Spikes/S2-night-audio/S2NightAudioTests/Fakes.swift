@@ -31,6 +31,8 @@ final class FakeHardware: NightHardware {
     var noiseStarts: [NoiseLevel] = []
     var recordingAttempts: [Double] = []
     var sessionActivations = 0
+    /// Tests set it to false when the time iOS gives runs out.
+    var isKeptAwake = false
     var isSessionActive = false
     private var onLevels: (@Sendable ([Level]) -> Void)?
     /// Set to render what a night would play.
@@ -63,7 +65,7 @@ final class FakeHardware: NightHardware {
         isNoisePlaying = false
         player?.silence()
     }
-    func keepAwake(_ on: Bool) {}
+    func keepAwake(_ on: Bool) { isKeptAwake = on }
 
     func deliverLevel(_ dBFS: Double = -50) { onLevels?([Level(start: clock.now, dBFS: dBFS)]) }
 }

@@ -214,6 +214,34 @@ struct NightTests {
         #expect(phone.noiseStarts.count == 1)
     }
 
+    /// iOS gives only a little time, so each loss and each failed attempt must ask again.
+    @Test func everyAttemptAsksToStayAwake() async {
+        // Before the first levels.
+        await controller.start(noiseLevel: -40)
+        #expect(!phone.isKeptAwake)
+        phone.recordingFails = true
+        phone.onChange?(.interruptionBegan)
+        #expect(phone.isKeptAwake)
+
+        // The time runs out, the app sleeps through a long call, and the attempt at its end fails.
+        phone.isKeptAwake = false
+        night.clock.advance(1800)
+        phone.onChange?(.interruptionEnded)
+        #expect(!controller.isRecording)
+        #expect(phone.isKeptAwake)
+
+        // The same for an attempt that fails later.
+        phone.isKeptAwake = false
+        night.run(seconds: 5)
+        #expect(phone.isKeptAwake)
+
+        // Once levels arrive, no more time is needed.
+        phone.recordingFails = false
+        night.run(seconds: 6)
+        #expect(controller.isRecording)
+        #expect(!phone.isKeptAwake)
+    }
+
     /// A microphone that needs a few seconds is noticed without another start.
     @Test func aSlowMicrophoneIsNoticed() async {
         await controller.start(noiseLevel: -40)

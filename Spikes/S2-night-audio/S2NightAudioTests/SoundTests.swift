@@ -46,6 +46,20 @@ struct SoundTests {
         }
     }
 
+    /// What the app calls. The engine is off at once, and even a new start of it stays silent.
+    @Test func aStoppedPlayerStaysSilent() throws {
+        let player = try offlinePlayer(try #require(NoiseLevel(-30)), sampleRate: 48_000)
+        let before = try render(player, frames: 48_000)
+        #expect(before.suffix(100).contains { $0 != 0 })
+        player.stop()
+        #expect(!player.engine.isRunning)
+
+        try player.engine.start()
+        let after = try render(player, frames: 48_000)
+        #expect(after.count == 48_000)
+        #expect(after.dropFirst(2_400).allSatisfy { $0 == 0 })
+    }
+
     // MARK: Levels
 
     private func levels(_ samples: [Float], rate: Double, buffers: [Int]) throws -> [Level] {

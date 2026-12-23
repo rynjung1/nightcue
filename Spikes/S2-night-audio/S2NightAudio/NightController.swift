@@ -228,6 +228,7 @@ final class NightController {
             hardware.stopRecording()
             recordingLost()
             arrivals = Arrivals()
+            hardware.keepAwake(true)
             // Leave the audio to the alarm or call for a moment. `tick` tries again.
             lastAttempt = uptime()
         case .interruptionEnded:
@@ -263,6 +264,8 @@ final class NightController {
 
     private func restartRecording() {
         recordingLost()
+        // At every attempt: the time iOS gave after the loss may have run out by now.
+        hardware.keepAwake(true)
         do {
             try hardware.activateSession()
             try startRecording()
