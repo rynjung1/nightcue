@@ -382,6 +382,28 @@ the type exists. The manager tried them on two throwaway stores: one that only d
 files: the brief asks that only of deleting everything.
 **Main risk.** A `deleteAll()` that reports success while a name is still in a file.
 
+**Plan (implementer, 2026-12-23)**
+- **Files in `Sources/NightcueSessions`** (`Placeholder.swift` goes):
+  - `NightcueStores.swift`: the public type and `NightcueStoresError`, which holds only a step and a number. Every system error is turned into it, since Core Data's errors can
+    carry the values of the row that failed.
+  - `StoreFile.swift`: one actor that owns the container and the folder: opening, backups, the mark, deleting all rows of one model, the clean-up. Tasks 2b and 3 use it too.
+  - `CleanUp.swift`: the second SQLite connection (vacuum, truncation, every result code checked) and `Turns`.
+  - `SubjectRecord.swift`: the model and the `SubjectStore`. Apps and class times are kept as JSON in one field each.
+- **A new `ModelContext` for every call.** A failed save then leaves nothing behind in a context for the next save to write, and no context holds old names or rows.
+- **`deleteAll()`:** write the mark and sync it to disk; delete the rows; then delete the history, vacuum, truncate, and check that the history is empty; remove the mark. Busy or failed
+  steps are tried again until 3 seconds are over, then it throws and the mark stays. The rows are deleted once, not in each try: a save that arrives during the clean-up must survive.
+- **One clean-up at a time in the process** (`Turns`). Otherwise the clean-up of one opening could remove the mark that another `deleteAll()` has just written. It
+  runs in a task of its own, so that a cancelled caller doesn't cut it short.
+- **Opening** with a mark: the same clean-up, 1 second at most, without deleting rows. If it fails the store opens and the mark stays.
+- **Unit tests:** the three of criterion 8, the first two by calling the inner steps and stopping there; a failed save through an SQLite trigger that refuses the insert; the same for a failed delete;
+  odd names (empty, emoji, long); a rename seen by a second opening; a cancelled `deleteAll()`; a save during a held-up clean-up survives; the error text. The test of task 2a stays, as it guards the method on new iOS versions.
+- **What could go wrong:** a killed process can't be made in a test, only the state it leaves; a full disk can't either, so the trigger stands in for it. A save by another opening may meet
+  the vacuum's lock: SwiftData is expected to wait, and the acceptance test with readers doesn't cover a writer, so I add one.
+- **One point to know:** if the app is killed after the mark and before the delete, the subjects are still there at the next opening, and stay. `deleteAll()` never returned, and criterion 5
+  forbids deleting at opening what may have been saved since. And if the rows can't be deleted at all, for example with a full disk, `deleteAll()` throws and the subjects are still
+  readable. "Gone for the reader" holds only when the clean-up is what failed.
+- No contract change and no file outside my paths needed.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
