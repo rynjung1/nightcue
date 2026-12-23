@@ -2054,6 +2054,16 @@ Known gaps
 | 3 | low | ws2's rig makes the samples again at every look; the suite could take over 10 s with it (estimated) | ws2, task 7d: keep the samples per signature |
 | 4 | low | ws2's rig calls a loop with a longer fade-in, or one that goes on in the middle, unknown | Round 2 clarifies the comment; ws2 adapts its rig in task 7d |
 
+**Report, round 2 (implementer), code at c28e224.** Files: `AudioConformance.swift`, `ConformanceSuiteTests.swift`, this log.
+1. Every look now checks the loops. For `isPlaying`, the second look is simply the next round: only a disagreement at two looks in a row is reported.
+2. The loop may go from silent to playing once. A second return is reported as "a loop to come back only once".
+3. The comment on `playingSignatures()` says that a loop that is fading in counts, under its own name.
+
+Two new planted faults in set time: a loop that returns at 0.2 s, stops and returns at 0.6 s, and one heard at a single look after `stop()`. With
+the old suite both tests fail; now both pass. Shared tests with warnings as errors: 218/218, twice. Player suite tests with two real 10 s stalls:
+8/8 in both runs, all 4 stalls confirmed. A correct player takes 7.0 s in the full run. Lint, imports and privacy: exit 0. Contracts script: exit 0.
+Not run: as in round 1. New gap: a disagreement that begins at the very last look is not reported.
+
 ### Task 24: `Tools` in lint and CI
 **Goal.** CI lints, builds and tests `Tools/replay`, so that a change to the shared code can't break it, or its privacy test, unseen.
 **Acceptance criteria**
