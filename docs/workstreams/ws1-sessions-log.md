@@ -287,6 +287,18 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
   2. The same label fault as the reviewer's: logged above, ws1, not fixed.
   3. No test covers the deadline check on a start or a beat: logged, ws1, not fixed, throwaway code. Task 5's 2-hour limit gets such a test.
 
+### Task 1b: review and audit at dfdde55 (2026-12-23); acceptance waits for the verifier
+- Reviewer: PASS, no criterion failure. The two versions differ only in the package's intent. Paths: only the spike and this log.
+- Most likely remaining fault, a wrong cause: the manager read the evidence. Removing only `extract.packagedata` from the refused app made all three actions
+  appear, which points at the declaration and at nothing else. It is shown on the simulator only.
+- The check script now refuses an `AppIntentsPackage` declaration (ec5b98c), since the built metadata looks complete either way.
+- For trial 9: if only "S1 Start from package" is missing in Shortcuts, that doesn't show that intents can't live in a package. It is also the only one without an App Shortcut.
+- Audit of effb864..dfdde55: 0 critical, 0 high, 0 medium, 2 low. No data leak.
+  1. S1 Start can now also be started from Siri or Spotlight, perhaps on a locked phone. Fixed by procedure, Ryan: in the evening the **app** is deleted, not only the
+     automations. For task 6, ws1: the rule "no sound from the hearing check until the night ends" covers these ways in too, with a test.
+  2. Both versions build to the same file name. Fixed by procedure, manager: each iPhone build gets its own empty folder, its actions are read before the
+     install, and the second version gets build number 3.
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
