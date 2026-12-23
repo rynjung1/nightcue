@@ -18,11 +18,12 @@ Simulator: `NC-ws1`
    playing. Result decides the day flow; report it before task 2.
    Signing: the spike's project includes the ignored `Config/Local.xcconfig`, as `Config/Base.xcconfig` does. A new worktree doesn't
    have that file: ask Ryan to copy it. Push the project only with the check before each push switched on (CLAUDE.md rule 10).
-2. **SwiftData store in the App Group container** implementing SubjectStore, StudySessionStore,
+2. **SwiftData store in a folder of its own in the app's Application Support** (ws0 D54, ws1 D12; the app shell passes the folder) implementing SubjectStore, StudySessionStore,
    NightLogStore, SelfCheckStore. `deleteAll()` on each store removes everything that store
    holds. Saving a self-check score for the same subject and date (start of the local day)
    replaces the old one. Ranges, order, unknown ids and repeat saves follow docs/CONTRACTS.md.
-   Survives relaunch; readable from the widget extension.
+   Survives relaunch. Only the app opens it. The widget reads a small file of its own in the App Group, which holds a subject name only
+   while the setting allows it, is written again when the setting is turned off, and goes with "delete everything".
 3. **Session rules** (pure functions with FakeClock, fully unit-tested):
    - Ignore sessions shorter than 5 minutes: they stay in the store, and are left out when sessions are read for a plan or
      a report. The store has no call to delete one session.
@@ -64,8 +65,8 @@ Simulator: `NC-ws1`
   aren't Time Sensitive, and never name a subject, as Siri can read them aloud. An app can't keep itself out of CarPlay (Apple's text).
 - The store keeps the default file protection: writable while the phone is locked, after the first unlock. No iCloud: pass
   `cloudKitDatabase: .none`.
-- The store is left out of iPhone backups: it lies in a folder of its own in the App Group folder, with `isExcludedFromBackup` set
-  on that folder at every launch, as some file operations reset it.
+- The store is left out of iPhone backups: it lies in a folder of its own in Application Support, with `isExcludedFromBackup` set
+  on that folder at every launch, as some file operations reset it. The widget's file in the App Group is left out of backups too.
 - `ConfirmSubject` needs an unlocked phone, and names no subject in its dialog, result or suggestions.
 - **Subject names stay out of Shortcuts, Siri and Spotlight.** A shortcut saves the value chosen for it, and shortcuts sync through iCloud
   (Apple). So `ConfirmSubject` has `isDiscoverable = false`; a subject is known to the system only by its UUID; no App Shortcut or
@@ -82,9 +83,10 @@ Simulator: `NC-ws1`
   who handles it.
 - A test of your own searches the bytes of the store's folder for an unusual subject name after `deleteAll()`.
 - On Ryan's iPhone: the store's folder is still marked as left out of backups after a relaunch and after files were made again.
-- On Ryan's iPhone, every file of the real store in the App Group folder, side files too, has the class
+- On Ryan's iPhone, every file of the real store in its folder in Application Support, side files too, has the class
   `completeUntilFirstUserAuthentication`, and a save works while the phone is locked. The simulator can't show this: see the
   probe in `Tests/AppAcceptanceTests/`. Opening the store before the first unlock fails without a crash or lost data.
+  iOS doesn't end the app (0xdead10cc) when it goes to the background during a save or a `deleteAll()`.
 - A test of your own: a widget entry made for an unusual subject name doesn't contain that name while the setting is off, also
   when it was on before. With the setting on, no `systemSmall` entry, `.small` or compact view of a Live Activity, alert or part of a
   notification contains it.

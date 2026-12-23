@@ -12,9 +12,9 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 1b | Spike S1: its actions appear in Shortcuts | met on the iPhone with build 3 (2026-12-23); trials 1 to 4 passed: the day flow stands |
 | 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | accepted at 37c05fc |
 | 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee and audited |
-| 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29; audit running |
+| 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
 | 2b | Store, part 2: StudySessionStore | proposed; waits for CCR-12 in main |
-| 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | proposed |
+| 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | handed out 2026-12-23 |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
 | 5 | Session tracker: starts, stops, resumes and ends sessions on lock, with store, player and clock injected | proposed |
 | 6 | App Intents: start, stop, confirm subject | proposed |
@@ -478,6 +478,31 @@ files: the brief asks that only of deleting everything.
 - **Known gaps:** text that SwiftData might put in a file with a name we don't know would stay, since only known names are removed. With today's model none is made: after erasing, only a file that isn't ours was left (tested).
 - **Build turn:** my first run may have overlapped with ws2's round, as the message to stop arrived while it was going.
 
+### Task 3: nights and self-check scores, and the audit's fixes (handed out 2026-12-23)
+
+**Goal.** The store keeps nights and scores, each kind can be deleted alone, and the findings of the audit of task 2c are closed first.
+**Acceptance criteria, part A, fixes. A commit of its own, before part B**
+1. No `stat()` in Sources: Apple wants a declared reason for it. A folder is recognised by its resolved path instead, and by nothing else that Apple's list of such calls may hold (file times, disk space,
+   start-up time, user defaults). `python3 Tests/AppAcceptanceTests/Scripts/test_task17_privacy.py` passes. It is part of every "ready for review" from now on.
+2. After the erase mark is removed, the folder is synced once more. Marks, and the removal of the erase mark, are synced with `F_FULLFSYNC`: `man fsync` says that a plain `fsync` may lose or
+   reorder writes when the power goes. Where the file system refuses that call, it falls back to `fsync`.
+3. A `NightcueStoresError` keeps its own step on its way out: an opening that meets another caller's unfinished erasing says `erase`. The comment of `erase` mentions cancellation.
+4. `openingAndErasingAtTheSameTime` fails if not one erasing succeeded.
+**Acceptance criteria, part B**
+5. `nights: any NightLogStore` and `selfChecks: any SelfCheckStore` on `NightcueStores`. Both conformance suites find no violation. Both are the same after opening again.
+6. The new models are in the one list, with no text field (D10). `deleteAll()` of one kind leaves the others alone, and no file holds anything of that kind afterwards. `erase` removes all kinds.
+7. A night with numbers that aren't finite (NaN, infinite) is saved and read back as it was: `JSONEncoder` refuses them by default, and the night would be lost.
+8. D11: a unit test for each of the three kinds reads a record in today's format from fixed bytes in the test. The report says what happens when a later version adds a model or a field: checked by opening
+   a store that was made with the subjects' model alone.
+9. A failed save of a night or a score changes nothing and is thrown.
+
+**Tests.** `NightAndScoreAcceptanceTests`, 6 tests: `nightsFollowTheContract`, `scoresFollowTheContract`, `nightsAndScoresAreThereAfterOpeningAgain`, `aNightWithNumbersThatAreNotFiniteIsKept`,
+`deletingOneKindKeepsTheOthersAndLeavesNothingOfItself`, `erasingRemovesEveryKind`. New in the tests of 2c: `erasingIsRefusedWhileOneOfTwoOpeningsIsLeft`. None of these 7 has run yet: if one can't be met, say so.
+**Builds.** ws1 has the build turn, with the same rules as before.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Sessions (2b); saving through the night (ws0); the iPhone (task 9).
+**Main risk.** A night that is lost because one value in it can't be stored.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
@@ -516,7 +541,7 @@ files: the brief asks that only of deleting everything.
   checked in task 9 in the new folder, and whether that ending is gone. The widget's file stays in the App Group, out of backups; it holds a name only while the setting allows it, is
   written again when the setting is turned off, and goes with "delete everything" (task 7). If an intent has to write from the extension (tasks 6 and 7): ask ws0 first.
   Rejected: staying in the App Group with background tasks around each write, which only lowers the risk.
-  **To do:** change items 2, Privacy and the iPhone checks of the brief once pull request 9 is in main and merged here, as it edits the same brief.
+  The brief says so since 2026-12-23.
 
 ## Reviews
 
@@ -613,6 +638,18 @@ Night edge cases: 6 and 10 are handled for subjects as far as a simulator can sh
   `erasingIsRefusedWhileOneOfTwoOpeningsIsLeft`; it runs for the first time with task 3.
 - `wasCleanUpDueAtOpening` doesn't count an erasing that was cut short: agreed, as that is finished before the store opens, or the opening throws.
 - Paths: only the module, its unit tests and this log.
+
+### Audit of task 2c, 2219a32..f7a9c29 (2026-12-23)
+0 critical, 0 high, 2 medium, 4 low. No way found for data to leave the phone, and no path that erases a store open in this process.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | `stat()` needs a declared reason, and CI's manifest check fails. Confirmed by the manager: `test_task17_privacy.py` fails with `FileTimestamp` | Task 3, part A. The manager's verifier now runs that script each time; it had been left out |
+| 2 | medium, not proven | The removal of the erase mark isn't synced, and a plain `fsync` isn't enough when the power goes (`man fsync`) | Task 3, part A |
+| 3 | low | A `deleteAll()` cut short before it deleted anything is known only to the next opening, which may be in the background | Logged for ws0: the app shell saves `wasCleanUpDueAtOpening` before anything else, until Ryan was told. Rejected: a second mark in the store, as `deleteAll()` never reported success |
+| 4 | low, not proven | On a full phone, deleting everything may fail, as it writes a mark first | ws1, task 9, in the check with full storage |
+| 5 | low, not proven | A store that was just let go may not be closed yet when it is erased; the test would pass without a single erasing | The test: task 3, part A. The rest is logged: the old connection holds only the removed files |
+| 6 | low | The wrong step in an error; a cancelled `erase` | Task 3, part A |
 
 ## Needs Ryan
 
