@@ -99,6 +99,10 @@ about 30 s. Both need the iPhone (task 3).
   background, so the microphone could never come back after a call; and `.measurement` mode, which lowers the playback level.
 - **D4. An engine configuration change also silences S2 for the night,** though the brief names only output changes and interruptions.
   The engine has stopped by then, and staying silent is the safe side. Rejected: restarting the noise if the outputs look the same.
+- **D5. Build rules** (Ryan, 2026-12-23). No build or simulator run below 15 GB of free disk space. One test run at a time, never in
+  parallel. ws0 decides when ws2 may build; ws1 has priority on 2026-12-23 for its iPhone test. Writing code goes on meanwhile. Test
+  copies are deleted as soon as their runs finish. This also holds for the verifier. Rejected: parallel runs of copies with planted
+  faults, which filled the disk and memory.
 
 ### Platform facts (researcher, 2026-12-23)
 *From Apple's documentation:*
