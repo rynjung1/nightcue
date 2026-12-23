@@ -70,6 +70,15 @@ after A is accepted and audited.
 **App used (2026-12-23):** Google Docs in place of GoodNotes in every trial, as Ryan's iPhone has no GoodNotes. The trigger is the same; what the trials
 show is shown for Google Docs only.
 
+**The Focus bridge: what we know** (researcher, 2026-12-23)
+- Focus sharing, "app is opened / closed" and "Focus turns on / off" are documented by Apple. Each automation belongs to one device. That a *shared* Focus fires the
+  other device's automation is reported only in forums, 2021 to 2023, with delays of up to 20 s. Unclear: whether it runs on a locked iPhone.
+- "Is closed" also fires when switching to another app (Apple). On iOS 26.6, opening Control Center is reported to fire it (forum 841128).
+- Another Focus, such as Sleep, replaces Study (Apple). Unclear: whether "turns off" then fires.
+- If the earbuds are on the iPad, the iPhone may play from its own speaker (our inference). Trial 10 looks at this.
+- Widget buttons do nothing on a locked phone until Ryan unlocks it (Apple). So the widget fallback needs an unlock; for the control this was not checked.
+- Extra looks in trial 10, not part of the pass mark: Control Center and Split View on the iPad; Sleep turned on while Study is on.
+
 **Rules for every trial** (from the reviews and audits). Tap Stop, then New trial, before each start. A start counts only with its own "Sound started" row,
 not "Already playing". Judge by the red rows after "Sound started", not by the longest gap. An end by "our time limit" (20 minutes) is ours, not iOS's.
 Make the "is closed" automation only for trial 8.
