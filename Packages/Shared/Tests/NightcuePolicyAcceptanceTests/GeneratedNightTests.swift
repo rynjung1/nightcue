@@ -3,7 +3,7 @@ import NightcueCore
 import NightcuePolicy
 import Testing
 
-// Task 2: thousands of made-up nights, each answer compared with the rules worked out separately here.
+// Tasks 2 and 2b: thousands of made-up nights, each answer compared with the rules worked out separately here.
 
 /// The same numbers for the same seed, so a failure can be repeated.
 private struct Dice {
@@ -21,7 +21,7 @@ private struct Dice {
     mutating func pick<T>(_ values: [T]) -> T { values[Int(roll() * Double(values.count))] }
 }
 
-/// The rules of tasks 1 and 2, kept as plain facts about the night so far.
+/// The rules of tasks 1, 2 and 2b, kept as plain facts about the night so far.
 private struct Rulebook {
     let plan: NightPlan
     var recent: [(time: Double, pDeep: Double)] = []
@@ -52,7 +52,9 @@ private struct Rulebook {
 
     /// The expected stops and lowering, or nil if a cue is due.
     mutating func answer(_ estimate: SleepEstimate, at time: Double) -> [CueAction]? {
-        if let last = recent.last, time - last.time > 60 { (recent, runStart) = ([], nil) }
+        if let last = recent.last, time < last.time || time - last.time > 60 {
+            (recent, runStart) = ([], nil)
+        }
         if estimate.signalOK, (0...1).contains(estimate.pDeep) {
             runStart = runStart ?? time
             recent.append((time, estimate.pDeep))
@@ -60,7 +62,7 @@ private struct Rulebook {
         } else {
             (recent, runStart) = ([], nil)
         }
-        if waitsForEstimate || estimate.stirring { quietSince = time }
+        if waitsForEstimate || estimate.stirring { quietSince = max(quietSince, time) }
         waitsForEstimate = false
 
         let sinceOnset = estimate.sleepOnset.map { estimate.time.timeIntervalSince($0) }
@@ -86,7 +88,8 @@ private struct Rulebook {
         guard actions.isEmpty, !finished, !atCap, !interrupted, !routeChanged,
             sinceCue >= plan.cueInterval, time - quietSince >= 300,
             let sinceOnset, plan.cueWindow.contains(sinceOnset),
-            let runStart, time - runStart >= 240, estimate.pDeep >= 0.85
+            let runStart, time - runStart >= (quietSince.isFinite ? 300 : 240),
+            estimate.pDeep >= 0.85
         else { return actions }
         let average = recent.reduce(0) { $0 + $1.pDeep } / Double(recent.count)
         guard average >= 0.9 - 1e-9 else { return actions }
@@ -113,8 +116,13 @@ private func runNight(seed: Int) -> Tally {
     var tally = Tally()
     var time = 0.0
     var onsetShift = 0.0
+    var clockJumps = 0
     while time < 3_600 {
         time += dice.chance(trouble) ? dice.pick([55, 60, 61, 200]) : spacing
+        if clockJumps < 3, dice.chance(trouble / 6) {
+            clockJumps += 1
+            time -= dice.pick([5, 30, 200, 600])
+        }
         if dice.chance(trouble / 3) { onsetShift = dice.pick([0, 200, -200]) }
         if dice.chance(trouble / 2) {
             let event = dice.pick(

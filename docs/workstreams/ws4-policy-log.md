@@ -7,7 +7,8 @@ Ryan gave the go on 2026-12-23.
 | # | Task | Status |
 | --- | --- | --- |
 | 1 | CueController: when to cue, rotation by weight, cap and window end, a stop on all four causes, silence after a route change | accepted at d17cce9 |
-| 2 | CueController: lower the ceiling on stirring, 5 calm minutes before cues return, property tests over generated nights | handed out |
+| 2 | CueController: lower the ceiling on stirring, 5 calm minutes before cues return, property tests over generated nights | accepted at 6709b37 |
+| 2b | CueController: only observed minutes count towards the 5 calm minutes | handed out |
 | 3 | NightPlanner: who qualifies, minutes, weights, defaults, fixed order | proposed |
 | 4 | NightPlanner: adaptation nights, alternating control, shared signatures | proposed |
 | 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | proposed |
@@ -126,6 +127,21 @@ really cue, and stirring after a clock jump may come with a lowering.
 - Known gaps: a clock that jumps forward ends a wait early, because `estimate.time` is the only time known here; over 60 s it also
   breaks the calm run, so at least 4 minutes of estimates still follow. Task 1's gaps (b) to (d) remain; (a) is closed.
 
+### Task 2b: only observed minutes count
+
+**Goal.** The 5 calm minutes after a disturbance are 5 minutes that were really observed.
+
+**Acceptance criteria**
+1. Once there has been stirring or an ended interruption, a cue also needs the calm run (D2) to be at least 5 minutes old. Before the
+   first disturbance of the night, 4 minutes stay enough.
+2. Everything in tasks 1 and 2 still holds.
+
+**Acceptance tests.** `aSignalLostAfterStirringStartsTheFiveMinutesAgain`, `anOldEstimateAfterACallDoesNotShortenTheWait`, and
+`generatedNightsFollowEveryRule`, which now also has this rule and clocks that go back. All three fail at 6709b37. A trial version followed
+the generated rules on 40,000 heavily disturbed nights.
+**Out of scope.** A clock that jumps forward by up to 60 s, which still shortens a wait by that much.
+**Main risk.** Waiting 5 minutes also on a night without any disturbance.
+
 ### For task 4, from pull request 6
 Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
 
@@ -148,7 +164,10 @@ Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
   which didn't cause the stirring. The 60 s is a judgement; replay can test it. ws0's brief change in pull request 6 asks for the
   same, once per bout, because ws3 keeps `stirring` true for as long as the phone is unlocked.
 - **D7. The wait after an interruption starts at the first estimate after its end,** because `AudioEvent` has no time. Rejected: a
-  change to the contract, as this can only make the wait longer.
+  change to the contract. The audit showed that an old estimate could still shorten the wait: D8 closes that.
+- **D8. After a disturbance the calm run must be 5 minutes old too.** Movement can't be seen while the signal is lost, so that time proves
+  nothing. It applies for the rest of the night, so a later signal loss also costs 5 minutes instead of 4. Rejected: going back to 4
+  after the first full wait, which needs more state to save one minute.
 
 ## Reviews
 
@@ -171,6 +190,22 @@ Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
 | 5 | low | The edge-case table could be read as sound restarting by itself | Fixed in the table |
 
 Also for ws0: the controller doesn't know that the night has ended, so the coordinator must stop feeding it then.
+
+### Task 2: ACCEPTED at 6709b37 (2026-12-23), round 1
+- **Verifier**, in the existing build folder because of the disk limit: 145 of 145 tests, strict lint, import and privacy checks all exit 0.
+  Core and Policy sources type-check with warnings as errors. Warnings in the tests are left to CI.
+- **Reviewer:** PASS. It suggested clock jumps in the generated nights: added with task 2b.
+- **Paths:** only owned ones.
+- **Own check**, overlapping waits: 40,000 heavily disturbed nights with clock jumps against separately written rules, 704,584 cues and
+  12,366 lowerings, no difference.
+- **The implementer's reading** (stirring without a usable time waits from the next usable one) is right: it only makes the wait longer.
+
+**Audit of d17cce9..6709b37:** 0 critical, 0 high, 0 medium, 1 low. No privacy findings. The high finding of task 1's audit is fixed at
+e1edff1, so CueController may now be used and merged.
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | low | Minutes without a signal count towards the 5 calm minutes | Task 2b. A forward clock jump of up to 60 s stays open, owner ws4's manager: it costs at most a minute |
 
 ## Needs Ryan
 

@@ -139,6 +139,28 @@ func onlyACueInTheLastMinuteCounts(time: TimeInterval, lowers: Bool) {
     #expect(night.cues.first { $0.time >= 1_000 }?.time == 1_300)
 }
 
+// Task 2b: only minutes that were observed count towards the 5.
+
+@Test func aSignalLostAfterStirringStartsTheFiveMinutesAgain() {
+    var night = cueingNight()
+    night.estimate(at: 1_000, stirring: true)
+    for time in stride(from: 1_005.0, to: 1_240, by: 5) {
+        night.estimate(at: time, signalOK: false)
+    }
+    night.sleep(from: 1_240, to: 1_700)
+    #expect(night.cues.first { $0.time >= 1_000 }?.time == 1_540)
+}
+
+@Test func anOldEstimateAfterACallDoesNotShortenTheWait() {
+    var night = cueingNight()
+    night.event(.interruptionBegan, at: 1_000)
+    night.event(.interruptionEnded, at: 1_600)
+    // The stall is noticed late, and still has the time of the last sample before the call.
+    night.estimate(at: 1_000, signalOK: false)
+    night.sleep(from: 1_600, to: 2_000)
+    #expect(night.cues.first { $0.time >= 1_000 }?.time == 1_900)
+}
+
 @Test func theCapCountsAcrossDisturbances() {
     var night = NightRig(makePlan(maxCueTime: 300))
     for time in stride(from: 0.0, to: 10_000, by: 5) {
