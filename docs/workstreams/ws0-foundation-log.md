@@ -1,6 +1,6 @@
 # ws0-foundation log
 
-Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 7 accepted, and the implementer's part of task 8. Task 8a is with the implementer; then the freeze.
+Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 8a accepted. Left of task 8: a full CI run on the last commit, the merge, and the tag.
 
 ## Tasks
 
@@ -18,8 +18,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Tasks 1 to 7 accepted, and
 | 5c | Conformance suites: SleepSignalSource, SleepHistoryProvider; three carried-over faults | accepted at d5155f8 (round 1) |
 | 6 | Xcode project: app, widget extension, capabilities, shared scheme | accepted at 87047fe (round 1) |
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | accepted at 057ddfa (round 1) |
-| 8a | Hearing check gets a top level and ends by itself (CCR-9) | sent |
-| 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | sent |
+| 8a | Hearing check gets a top level and ends by itself (CCR-9) | accepted at 543419e (round 1) |
+| 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | checks done at 543419e; waiting for CI and the merge |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
 
@@ -1637,6 +1637,23 @@ after `cancel()`." "Keeps rising" holds until then. `heard()` throws `.notRunnin
 -20 and need the same change.
 **Out of scope.** Anything else in the contract: after this it freezes.
 **Main risk.** A correct check that ends right at -20 is reported, or one that never ends isn't.
+
+### Task 8a: ACCEPTED at 543419e, round 1 (2026-12-22)
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- Accepted choices: before -20 the level must reach a new high every 3 s, so a check that stalls can't avoid its end; one that
+  needs over two minutes to get there is reported, a limit of the suite and not of the contract.
+- Not covered: a sound that comes back after the check ended by itself, and an unanswered check that the engine counts as
+  completed. The second is now in ws2's brief.
+
+### Task 8: manager's checks (2026-12-22)
+- In a new clone from GitHub at 543419e: Shared 92 of 92, warnings as errors, and 0 of 20 repeats failed; 3 clean thread
+  sanitizer runs; Features 8 of 8; scheme Nightcue 2 of 2; scripts 15, 4, 8 and 9; import check and strict lint exit 0. The
+  only warning is the known App Intents one. All 134 planted faults caught. The same set passed at 0ebea28.
+- Contract against code: no difference, by my comparison and by the reviewer's, member by member. After that only CCR-9 and
+  D39 changed it, and they are in both.
+- Fakes: every protocol has one. Each passes its suite, except `FakeNightPlanner`, which returns a fixed plan by design (5b),
+  and `FakeClock`, which has no suite (D38).
+- Commits after 543419e change only documents.
 
 ## Needs Ryan
 
