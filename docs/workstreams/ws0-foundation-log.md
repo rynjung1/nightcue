@@ -2086,6 +2086,10 @@ ws4 reproduced both: its task 8. **It must be in main before the app plays a fir
 ### From ws4: checks for `Tools/replay` (2026-12-23)
 Once it is in main: add `Tools` to the strict lint in CLAUDE.md and CI, and `swift test --package-path Tools/replay` to CI. Owner: ws0.
 
+### From ws2: what the study sound waits for (2026-12-23)
+ws2 may own `Spikes/S4-study-audio/`, for the two iPhone cases of CCR-11. ws0 connects no study sound to the app shell before ws2's task 7d
+(headphones only, `isPlaying`) is accepted. ws2's hearing check (its task 8) is accepted only after task 19.
+
 ### From ws1: S1 and the build of App Intents (2026-12-23)
 An `AppIntentsPackage` declaration hid all of S1's intents (shown on the simulator, not yet on the iPhone). In ws0's brief, for task 14.
 **Correction, same day:** without the declaration (build 2) the iPhone still listed nothing. So a listing on the simulator proves nothing for
