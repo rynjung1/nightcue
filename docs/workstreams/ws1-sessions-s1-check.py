@@ -66,6 +66,10 @@ class Source(unittest.TestCase):
     def test_log_is_left_out_of_backups(self):
         self.assertIn("isExcludedFromBackup", swift_text())
 
+    def test_declares_no_intents_package(self):
+        # Task 1b: with it, the simulator lists none of the app's actions, though the built metadata looks complete.
+        self.assertIsNone(re.search(r":\s*(?:AppIntents\.)?AppIntentsPackage\b", swift_text()))
+
 
 class Build(unittest.TestCase):
     @classmethod
