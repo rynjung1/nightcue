@@ -27,7 +27,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 21 | A fake hearing check whose time the test controls (a stall broke CI on pull request 7) | accepted, pull request 8 |
 | 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | accepted at 417444c |
 | 23 | CCR-13: the study loop in other headphones, and three findings of task 22's review | handed out |
-| 24 | `Tools` in strict lint, and the replay tests in CI | after 23, same pull request |
+| 24 | `Tools` in strict lint, and the replay tests in CI | handed out, same pull request as 22 and 23 |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -2045,6 +2045,14 @@ Known gaps
 - A disagreement between `isPlaying` and the loops that lasts under 0.1 s is not reported, and nothing is watched after 4.5 s.
 - On a slow machine the count runs behind the clock, so a loop that comes back a little late can be missed there. Set time has no such gap.
 - A call or a services reset during the wait: the suite can't cause one. ws2's own tests, with the ones the task names.
+
+### Task 24: `Tools` in lint and CI
+**Goal.** CI lints, builds and tests `Tools/replay`, so that a change to the shared code can't break it, or its privacy test, unseen.
+**Acceptance criteria**
+1. `.github/workflows/ci.yml` runs both changed commands from CLAUDE.md's Verify section in the job "Shared package and scripts": strict lint with
+   `Tools`, and the replay tests with warnings as errors. Nothing else in it changes, and its comments stay true.
+2. `test_task7_ci.py` passes, and so do both commands here.
+**Rejected.** A job of its own: it would wait for a third machine. **Out of scope.** The privacy check's gaps (task 20).
 
 ### Audit of the brief corrections at c72397a (2026-12-23)
 0 critical, 0 high, 1 medium, 8 low, all repaired in the texts: what the record of two sleeps in one study day holds (medium); button titles of

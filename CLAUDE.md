@@ -60,9 +60,10 @@ Tools/replay/                 replay CLI for logged nights          (owner: ws4)
 ## Verify (WS0 makes these exact; run in this order)
 ```
 swift test --package-path Packages/Shared
+swift test --package-path Tools/replay
 xcodebuild test -scheme Features-Package -destination 'platform=iOS Simulator,name=<your simulator>' (from Packages/Features)
 xcodebuild test -scheme Nightcue -destination 'platform=iOS Simulator,name=<your simulator>'
-swift format lint --strict --recursive Packages App WidgetExtension
+swift format lint --strict --recursive Packages App WidgetExtension Tools
 ```
 Switch the simulator on first: `xcrun simctl bootstatus <your simulator> -b`. From off, it can refuse to
 open the app ("Busy", "Application failed preflight checks").

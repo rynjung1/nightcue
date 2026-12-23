@@ -59,7 +59,7 @@ class Workflow(unittest.TestCase):
             line.split(" (from ")[0].replace("<your simulator>", "NC-ws0").strip()
             for line in section.splitlines() if line.strip()
         ]  # fmt: skip
-        self.assertEqual(len(commands), 4)
+        self.assertEqual(len(commands), 5)
         for command in commands:
             with self.subTest(command):
                 self.assertIn(re.sub(r"['\"]", "", command), re.sub(r"['\"]", "", self.flat))
@@ -71,7 +71,11 @@ class Workflow(unittest.TestCase):
             self.assertIn(script.name, self.flat)
 
     def test_warnings_in_shared_fail(self):
-        self.assertRegex(self.flat, r"swift (build|test)[^&|;]*-Xswiftc -warnings-as-errors")
+        for package in ["Packages/Shared", "Tools/replay"]:
+            with self.subTest(package):
+                self.assertRegex(
+                    self.flat, rf"swift test --package-path {package} -Xswiftc -warnings-as-errors"
+                )
 
 
 class StartScript(unittest.TestCase):
