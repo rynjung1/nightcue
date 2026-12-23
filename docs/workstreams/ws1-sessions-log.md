@@ -9,7 +9,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | --- | --- | --- |
 | 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials next |
 | 1a | Spike S1: the loop ends by itself; two small faults from the audit | accepted at 9365e2c and audited |
-| 1b | Spike S1: its actions appear in Shortcuts | **not met on the iPhone** with build 2; build 3 installed, Ryan checks Shortcuts |
+| 1b | Spike S1: its actions appear in Shortcuts | met on the iPhone with build 3 (2026-12-23); trials 1 to 4 have begun |
 | 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | proposed; waits for the S1 result |
 | 2 | Store, part 1: SwiftData container, folder left out of backups, SubjectStore and StudySessionStore | proposed |
 | 3 | Store, part 2: NightLogStore and SelfCheckStore; `deleteAll()` leaves no bytes behind; failed saves and opens | proposed |
@@ -237,11 +237,12 @@ first doesn't, trial 9 is answered: real intents can't live in a package this wa
 
 **On the iPhone (2026-12-23).**
 - Build 2 (Debug, first version): Ryan sees no S1 action, also after a restart. It was the build on the phone. So the declaration was not the only cause, or not the cause there.
-- Build 3 is installed: `S1IntentAudioNoPackage`, **Release**, no change to the source. Its metadata holds both actions and both App Shortcuts. Result: open.
+- Build 3 is installed: `S1IntentAudioNoPackage`, **Release**, no change to the source. Its metadata holds both actions and both App Shortcuts. **Result: Ryan sees S1 Start in a normal
+  shortcut and in a new automation.** Whether it runs from there is trial 1.
 - Suspect: a Debug build keeps the app's code in a separate `.debug.dylib`; Release doesn't. One project reports that its iPhone listed nothing until
   `ENABLE_DEBUG_DYLIB = NO` (researcher; one report, another iOS version, no word from Apple). Why the simulator lists it anyway is not known.
-- Build 3 changes two things at once, Release and no package intent, because of the time. If it works, trial 9 and the cause stay open until the
-  first version is tried as a Release build. If it doesn't, the next step is the iPhone's own log, with Ryan's OK.
+- Build 3 changes two things at once, Release and no package intent, because of the time. So the cause isn't proven, and trial 9 stays open until the
+  first version is tried as a Release build. It has to be settled before task 6, as the real intents are planned in a package. The iPhone's log wasn't needed.
 - Not done: a review or audit of build 3 as a Release build. The source is the same as audited at dfdde55.
 
 ## Decisions
