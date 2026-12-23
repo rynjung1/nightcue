@@ -9,7 +9,7 @@ Ryan gave the go on 2026-12-23.
 | 1 | CueController: when to cue, rotation by weight, cap and window end, a stop on all four causes, silence after a route change | handed out |
 | 2 | CueController: lower the ceiling on stirring, 5 calm minutes before cues return, property tests over generated nights | proposed |
 | 3 | NightPlanner: who qualifies, minutes, weights, defaults, fixed order | proposed |
-| 4 | NightPlanner: adaptation nights, alternating control, shared signatures | proposed, needs Q1 |
+| 4 | NightPlanner: adaptation nights, alternating control, shared signatures | proposed |
 | 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | proposed |
 | 6 | `Tools/replay`: a thin command-line runner around task 5 | proposed |
 | 7 | Milestone: edge-case table, final audit, pull request to main | proposed |
@@ -57,6 +57,18 @@ faults were caught. The other, dropping the check that an estimate is newer, cha
 | 11 no study | Criterion 7 |
 | 12 several subjects | Criterion 7 |
 
+**Implementer's plan.**
+- Files: `CueController.swift` (the rules) and `CalmRun.swift` (the 4 minutes of `pDeep`) replace `Placeholder.swift`;
+  `CueControllerTests.swift` replaces my placeholder test. No contract change, nothing outside my paths.
+- Each estimate: update the calm run, collect the causes to stop, add the final stop if it is due, and only if there is no stop at
+  all, check whether a cue may play. So a `.play` can't stand beside a stop.
+- Readings of the spec: the average is a plain mean of the estimates in the last 4 minutes. A stirring estimate with a usable
+  `pDeep` stays in the calm run, as D2 doesn't list stirring. A final stop that is due with a cause is returned in the same array,
+  after the cause. If cap and window end come due with the same estimate, it is `.capReached`. A window that starts before 0
+  still gives no cue before onset (brief). Any plan, silent or not, gets its `.windowEnded`.
+- What could go wrong: rounding (average, ties between shares, cap), times that are NaN or go back, and state kept over a gap.
+  Checks are written so that NaN fails them, and rounding may only delay or drop a cue, except for the tolerance on 0.9.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
@@ -67,6 +79,10 @@ faults were caught. The other, dropping the check that an estimate is newer, cha
 - **D3. One final stop.** `.capReached` comes with the first estimate at least `cueInterval` after the last cue, so that the last cue
   can finish; `.windowEnded` with the first estimate past the window. Neither repeats, only the first of them is sent, and later
   estimates can't reopen the night. Rejected: stopping on the next estimate after the last cue, which would cut it off.
+- **D4. One uncued control a night, the qualifying subject that has waited longest** (Ryan, 2026-12-23). With three or more subjects each is
+  uncued less than half its nights. Rejected: leaving out half the subjects, which needs a contract change to record them.
+- **D5. Replay reads only logged `SleepEstimate`s and `AudioEvent`s, never microphone levels** (Ryan, 2026-12-23). Rejected: reading
+  `MicLevelSample`, because only ws3's code turns those into estimates, and this module may not import it.
 
 ## Reviews
 
@@ -74,13 +90,9 @@ None yet.
 
 ## Needs Ryan
 
-- **Q1, blocks task 4.** With one uncued control a night, a subject is uncued about half its nights only when two subjects qualify.
-  With three it is a third, with four a quarter. Manager's proposal: keep one control, the subject that has waited longest.
-  Alternative: leave out about half the subjects each night. `NightPlan.uncuedControl` holds one subject, so recording
-  them all needs a Contract Change Request.
+- **Q1, closed (2026-12-23).** One uncued control a night, also with three or more subjects: D4.
 - **Q2, closed (2026-12-23).** Ryan confirmed the decision authority: D1.
-- **Q3, before task 5.** The brief lets replay read `MicLevelSample`, but only ws3's code turns those into estimates, and this
-  module may not import it. Manager's proposal: replay reads logged `SleepEstimate`s and `AudioEvent`s only.
+- **Q3, closed (2026-12-23).** Replay reads estimates and audio events only: D5. Ryan also confirmed D1 to D3.
 
 ## Contract Change Requests
 

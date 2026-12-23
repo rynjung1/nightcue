@@ -16,8 +16,8 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
 1. **NightPlanner: NightPlanning.**
    - First night ever, or after 7 nights off: adaptation night (control sound only).
    - Cue only subjects studied today with at least 10 minutes total. Weight by minutes studied.
-   - If 2+ subjects qualify, leave one uncued as the control, alternating which one across nights
-     using history, so each subject spends about half its nights uncued.
+   - If 2+ subjects qualify, leave exactly one uncued as the control: the one that has waited longest,
+     using history. With two subjects each is uncued about half its nights; with more, less often.
    - Defaults: window 15 min to 3 h after onset, interval 10 s, max 30 min of cueing.
 2. **CueController: CueControlling** (a struct with mutating methods):
    - Plays only when onset is known, inside the window, `pDeep` averaged over the last 4 minutes
@@ -42,8 +42,8 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
    - Only nights with at least one cue count as history, for the adaptation night and for alternating the control.
 3. **Optional, do last: NightTuner.** Only useful once a tracker provides Health stages (Ryan has none). From past NightSummaries with Health stages, suggest the next window offset
    (shift toward when deep sleep actually happened relative to onset). Bounded change per night.
-4. **ReplaySimulator + `Tools/replay` CLI:** feed a recorded night (MicLevelSample/SleepEstimate
-   JSON + Health stages) through CueController and print: cues, stops, and the share of cues that
+4. **ReplaySimulator + `Tools/replay` CLI:** feed a recorded night (SleepEstimate and AudioEvent
+   JSON + Health stages, never microphone levels) through CueController and print: cues, stops, and the share of cues that
    landed in Health-deep sleep.
 
 ## Acceptance criteria (property tests over thousands of generated estimate streams)
