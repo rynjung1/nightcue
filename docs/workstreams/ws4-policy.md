@@ -38,6 +38,7 @@ Depends on: NightcueCore only. No simulator needed: `swift test --package-path P
    - Two subjects may share a signature if there are more than 8. Never cue a signature that tonight's uncued control also has.
    - "Today" is what the planner is given: ws0's coordinator passes the sessions of the study day, which runs from 04:00 to 04:00.
      Don't cut at midnight.
+   - Leave out any record in `history` with the same `night` as the one being planned: it is tonight's own.
 3. **Optional, do last: NightTuner.** Only useful once a tracker provides Health stages (Ryan has none). From past NightSummaries with Health stages, suggest the next window offset
    (shift toward when deep sleep actually happened relative to onset). Bounded change per night.
 4. **ReplaySimulator + `Tools/replay` CLI:** feed a recorded night (MicLevelSample/SleepEstimate

@@ -31,6 +31,8 @@ Simulator: `NC-ws1`
      study loop is playing, so it can observe the lock (protected-data notifications; researcher
      confirms this works while backgrounded with audio).
    - Sessions over 2 hours ask for confirmation of the end time.
+   - The study loop can stop without notice (earbuds unplugged, a call), and then iOS may suspend the app and the lock is not seen. A
+     session whose end was not observed asks for its end time, whatever its length. Test it, and check it in S1.
    - Subject guess: class schedule slot match, else the last confirmed subject for that app, else none
      (then a one-tap prompt).
 4. **App Intents:** `StartStudySession(app:)` (AudioPlaybackIntent; starts the study loop via
@@ -49,7 +51,7 @@ Simulator: `NC-ws1`
 - The store is left out of iPhone backups: it lies in a folder of its own in the App Group folder, with `isExcludedFromBackup` set
   on that folder at every launch, as some file operations reset it.
 - `ConfirmSubject` needs an unlocked phone, and names no subject in its dialog, result or suggestions.
-- From the start of the hearing check until the night ends, `StartStudySession` makes no sound: ws0's action refuses. The
+- From the start of the hearing check until the night ends, or the user leaves Start Night without a night, `StartStudySession` makes no sound: ws0's action refuses. The
   session is still recorded.
 - Deleting everything leaves nothing behind: after `deleteAll()` no file of the store holds an earlier subject name, also not
   the side files.

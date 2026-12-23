@@ -36,8 +36,9 @@ script enforces it.
 6. **Settings:** default sound source, max cue time (≤ 30 min; cues × `cueInterval`), delete all data
    (one action from the app shell, after a confirmation; it says so if something could not be deleted).
 7. **Failures in plain words:** microphone not allowed (Start Night is refused, with the way to Settings); storage full; a night
-   that ended unexpectedly ("Nightcue stopped during the night", without a time: the summary has none); more than 8 subjects, so that two share a sound. The Start Night
+   that ended unexpectedly ("Nightcue stopped during the night", without a time: the summary has none; the sign is that the last stop isn't `.userEnded`); more than 8 subjects, so that two share a sound. The Start Night
    screen asks not to change the volume after the hearing check, and to plug in the phone.
+   Before the check it asks to stop other sound, such as music on a sleep timer.
    The app shell says whether the microphone is allowed, before the hearing check: the audio contract has no error for it.
 
 ## From the app shell, through initializers
@@ -48,6 +49,7 @@ script enforces it.
 ## Privacy on the lock screen
 Widgets, Live Activities, Control Center controls and notifications show no subject names by default, only
 neutral words such as "Study session running". Showing names is a setting, off until Ryan turns it on.
+ws0 owns where it is stored, in the App Group, so that ws1's widgets read the same one. Missing or unreadable means off.
 
 ## Acceptance criteria
 - Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying
