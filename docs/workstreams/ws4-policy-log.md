@@ -181,6 +181,17 @@ which the reviewer of task 2b suggested and which the current code should pass.
 **Night edge cases.** 9: criterion 2; ws0 cuts the study day. 11: nobody qualifies, so the plan is empty. 12: criteria 4 and 5; subjects beyond the
 cap are left to the rotation. The others don't reach the planner.
 
+**Implementer's plan.**
+- Files: `NightPlanner.swift` and `NightPlannerTests.swift`, both new. No contract change, nothing outside my paths.
+- Steps: add up study per subject, keep those with 600 s, choose the control, weight and sort the rest. Every sort ends on `uuidString`,
+  which is unique, so no order can come from a `Dictionary`.
+- Study is added in whole milliseconds, which `Double` adds exactly: the order of the sessions can't change a sum, and 4 + 6 minutes
+  can't fall just short of 10 because `Date` rounds. A single session counts for at most 10^12 ms (31 years), so that sums stay finite.
+- History isn't sorted: a subject's last turn is the latest night it was the control, and its wait is the number of later nights that
+  cued it. Nights whose date is not finite are left out.
+- My reading: a subject listed twice with different sounds gets the one with the lowest `rawValue`, so the order can't matter.
+- What could go wrong: an order that differs between launches, rounding, and odd dates that give weights that are not numbers.
+
 ### For task 4, from pull request 6
 Count nights off by rounding to whole days, tested on nights of 23 and 25 hours.
 
