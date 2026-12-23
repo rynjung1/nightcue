@@ -685,6 +685,36 @@ a night with S2.
 **`isPlaying` may count as "it is heard" only if** A4 and B1 to B3 never give true without sound in the AirPods. Otherwise the case is named in the
 log and in the contract text, through ws0, and ws1 goes on treating it as unproven.
 
+#### Report for task 7c (implementer, 2026-12-23)
+The app is in `Spikes/S4-study-audio/`. It compiles seven of our files by reference, `PhoneAudio` among them, and NightcueCore as a local
+package. No plan was needed: everything in the criteria works with our files.
+
+**How it behaves**
+- The engine plays digital silence from the start. The signature (always the first) is let through only while no output is one of the phone's
+  own. Any later change of outputs mutes it for good, with exact zeros from the next buffer on and no fade. Only a stop fades.
+- The 10 minutes are checked for every buffer against a clock that goes on while the phone sleeps. No timer is needed for that.
+- Activation only and silence end after 15 s, with headphones too. The sound without headphones also ends then.
+- The action "activation only" stays running for 11 s, so that the app is awake for the last sample. The others return at once. The app also
+  asks for background time for 17 s.
+- Actions use the level that was last chosen in the app, -14 if none was.
+- Rows come from the app's own observers too, because `PhoneAudio` drops the reasons.
+
+**Checked**
+- On NC-ws2: it builds without warnings, and 17 of 17 tests passed, in one run. The built app lists the four actions, none of them opening the app.
+- 11 planted faults, on the Mac: 10 caught. The other lets a run that has ended open again; it stays silent, because its voice is muted for good.
+- Lint (also on `Spikes`), privacy and import checks: clean. No team in any file. NC-ws2 is off, build output deleted.
+
+**Not run:** the app was never started by hand, and no action was run from Shortcuts. The tests use pretend hardware, so `PhoneAudio` hasn't played
+inside this app. Nothing on the iPhone.
+
+**For the measuring**
+- If the switch from the speaker to AirPods changes the sample rate or the channel count, the engine stops itself (AVAudioEngine.h), and the run
+  ends with "engine halted" before anything is heard. For D13 that is a result: a start would then need a new engine after the switch.
+- "locked" means that protected files can't be read. Not checked: how soon after the lock iOS says so, and that it does without a passcode. So
+  wait for the row "iPhone locked" before the locked cases.
+- 0 dBFS is as loud as the signature gets: start it with the iPhone's volume low.
+- "faded, n ms" after a stop is the time until the engine had rendered the fade. What is still in the output's buffer comes on top (C2).
+
 ### Task 7d: headphones only, `isPlaying`, and what 7b left open (to be written after 7c)
 - The level over music, as chosen by Ryan's ears (D14), and the level without music.
 - D13, with the wait that 7c shows to be needed.

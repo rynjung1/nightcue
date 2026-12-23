@@ -1,0 +1,442 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		54A000000000000000000060 /* AudioHardware.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AudioHardware.swift;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000070 /* AudioHardware.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 54A000000000000000000060 /* AudioHardware.swift */;
+		};
+		54A000000000000000000061 /* Levels.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Levels.swift;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000071 /* Levels.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 54A000000000000000000061 /* Levels.swift */;
+		};
+		54A000000000000000000062 /* PhoneAudio.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PhoneAudio.swift;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000072 /* PhoneAudio.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 54A000000000000000000062 /* PhoneAudio.swift */;
+		};
+		54A000000000000000000063 /* SignatureCatalog.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SignatureCatalog.swift;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000073 /* SignatureCatalog.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 54A000000000000000000063 /* SignatureCatalog.swift */;
+		};
+		54A000000000000000000064 /* SignatureRecipes.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SignatureRecipes.swift;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000074 /* SignatureRecipes.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 54A000000000000000000064 /* SignatureRecipes.swift */;
+		};
+		54A000000000000000000065 /* SignatureSynth.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SignatureSynth.swift;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000075 /* SignatureSynth.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 54A000000000000000000065 /* SignatureSynth.swift */;
+		};
+		54A000000000000000000066 /* SoundRenderer.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SoundRenderer.swift;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000076 /* SoundRenderer.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 54A000000000000000000066 /* SoundRenderer.swift */;
+		};
+		54A000000000000000000080 /* NightcueAudio, by reference */ = {
+			isa = PBXGroup;
+			children = (
+				54A000000000000000000060 /* AudioHardware.swift */,
+				54A000000000000000000061 /* Levels.swift */,
+				54A000000000000000000062 /* PhoneAudio.swift */,
+				54A000000000000000000063 /* SignatureCatalog.swift */,
+				54A000000000000000000064 /* SignatureRecipes.swift */,
+				54A000000000000000000065 /* SignatureSynth.swift */,
+				54A000000000000000000066 /* SoundRenderer.swift */,
+			);
+			name = "NightcueAudio, by reference";
+			path = ../../Packages/Features/Sources/NightcueAudio;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000081 /* XCLocalSwiftPackageReference "../../Packages/Shared" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../../Packages/Shared;
+		};
+		54A000000000000000000082 /* NightcueCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = NightcueCore;
+		};
+		54A000000000000000000083 /* NightcueCore in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = 54A000000000000000000082 /* NightcueCore */;
+		};
+		54A000000000000000000001 /* S4StudyAudio.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = S4StudyAudio.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		54A000000000000000000002 /* S4StudyAudioTests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = S4StudyAudioTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		54A000000000000000000003 /* Base.xcconfig */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xcconfig;
+			name = Base.xcconfig;
+			path = ../../Config/Base.xcconfig;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000004 /* Exceptions for "S4StudyAudio" folder in "S4StudyAudio" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 54A000000000000000000010 /* S4StudyAudio */;
+		};
+		54A000000000000000000005 /* S4StudyAudio */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				54A000000000000000000004,
+			);
+			path = S4StudyAudio;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000006 /* S4StudyAudioTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = S4StudyAudioTests;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000007 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				54A000000000000000000001 /* S4StudyAudio.app */,
+				54A000000000000000000002 /* S4StudyAudioTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000008 = {
+			isa = PBXGroup;
+			children = (
+				54A000000000000000000005 /* S4StudyAudio */,
+				54A000000000000000000006 /* S4StudyAudioTests */,
+				54A000000000000000000080 /* NightcueAudio, by reference */,
+				54A000000000000000000003 /* Base.xcconfig */,
+				54A000000000000000000007 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		54A000000000000000000010 /* S4StudyAudio */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 54A000000000000000000030;
+			buildPhases = (
+				54A000000000000000000012,
+				54A000000000000000000013,
+				54A000000000000000000014,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				54A000000000000000000005 /* S4StudyAudio */,
+			);
+			name = S4StudyAudio;
+			packageProductDependencies = (
+				54A000000000000000000082 /* NightcueCore */,
+			);
+			productName = S4StudyAudio;
+			productReference = 54A000000000000000000001 /* S4StudyAudio.app */;
+			productType = "com.apple.product-type.application";
+		};
+		54A000000000000000000011 /* S4StudyAudioTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 54A000000000000000000031;
+			buildPhases = (
+				54A000000000000000000015,
+				54A000000000000000000016,
+				54A000000000000000000017,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				54A000000000000000000018 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				54A000000000000000000006 /* S4StudyAudioTests */,
+			);
+			name = S4StudyAudioTests;
+			packageProductDependencies = (
+			);
+			productName = S4StudyAudioTests;
+			productReference = 54A000000000000000000002 /* S4StudyAudioTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		54A000000000000000000012 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				54A000000000000000000070 /* AudioHardware.swift in Sources */,
+				54A000000000000000000071 /* Levels.swift in Sources */,
+				54A000000000000000000072 /* PhoneAudio.swift in Sources */,
+				54A000000000000000000073 /* SignatureCatalog.swift in Sources */,
+				54A000000000000000000074 /* SignatureRecipes.swift in Sources */,
+				54A000000000000000000075 /* SignatureSynth.swift in Sources */,
+				54A000000000000000000076 /* SoundRenderer.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		54A000000000000000000013 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				54A000000000000000000083 /* NightcueCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		54A000000000000000000014 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		54A000000000000000000015 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		54A000000000000000000016 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		54A000000000000000000017 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		54A000000000000000000018 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 54A000000000000000000010 /* S4StudyAudio */;
+			targetProxy = 54A000000000000000000019 /* PBXContainerItemProxy */;
+		};
+		54A000000000000000000019 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 54A000000000000000000020 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 54A000000000000000000010;
+			remoteInfo = S4StudyAudio;
+		};
+		54A000000000000000000020 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2660;
+				LastUpgradeCheck = 2660;
+				TargetAttributes = {
+					54A000000000000000000011 = {
+						TestTargetID = 54A000000000000000000010;
+					};
+				};
+			};
+			buildConfigurationList = 54A000000000000000000032;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 54A000000000000000000008;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				54A000000000000000000081 /* XCLocalSwiftPackageReference "../../Packages/Shared" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 54A000000000000000000007 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				54A000000000000000000010 /* S4StudyAudio */,
+				54A000000000000000000011 /* S4StudyAudioTests */,
+			);
+		};
+		54A000000000000000000040 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = S4StudyAudio/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "S4 Study";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.rynjung.nightcue.spike.s4;
+			};
+			name = Debug;
+		};
+		54A000000000000000000041 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = S4StudyAudio/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "S4 Study";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.rynjung.nightcue.spike.s4;
+			};
+			name = Release;
+		};
+		54A000000000000000000042 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.rynjung.nightcue.spike.s4.tests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/S4StudyAudio.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/S4StudyAudio";
+			};
+			name = Debug;
+		};
+		54A000000000000000000043 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.rynjung.nightcue.spike.s4.tests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/S4StudyAudio.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/S4StudyAudio";
+			};
+			name = Release;
+		};
+		54A000000000000000000044 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 54A000000000000000000003 /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				MARKETING_VERSION = 0.1;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		54A000000000000000000045 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 54A000000000000000000003 /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		54A000000000000000000030 /* Build configuration list for PBXNativeTarget "S4StudyAudio" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				54A000000000000000000040 /* Debug */,
+				54A000000000000000000041 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		54A000000000000000000031 /* Build configuration list for PBXNativeTarget "S4StudyAudioTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				54A000000000000000000042 /* Debug */,
+				54A000000000000000000043 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		54A000000000000000000032 /* Build configuration list for PBXProject "S4StudyAudio" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				54A000000000000000000044 /* Debug */,
+				54A000000000000000000045 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = 54A000000000000000000020 /* Project object */;
+}
