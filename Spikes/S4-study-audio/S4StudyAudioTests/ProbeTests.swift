@@ -18,6 +18,9 @@ private final class BenchHardware: AudioHardware {
         var rate = 48_000.0
         var duringActivation: (@Sendable () -> Void)?
         var refuses = false
+        /// So many activations, and then so many engines, fail.
+        var failedActivations = 0
+        var failedPlays = 0
     }
     static let speaker = AudioOutput(type: "Speaker", id: "hidden-1")
     static let earbuds = AudioOutput(type: "BluetoothA2DPOutput", id: "hidden-2")
@@ -34,14 +37,22 @@ private final class BenchHardware: AudioHardware {
             $0.calls += 1
             return $0.duringActivation
         }?()
-        if state.withLock({ $0.refuses }) { throw NSError(domain: "bench", code: 42) }
+        let fails = state.withLock { state in
+            defer { state.failedActivations = max(0, state.failedActivations - 1) }
+            return state.refuses || state.failedActivations > 0
+        }
+        if fails { throw NSError(domain: "bench", code: 42) }
         state.withLock { $0.isActive = true }
         return state.withLock { $0.rate }
     }
     func play(_ render: @escaping @Sendable (UnsafeMutableBufferPointer<Float>) -> Void) throws {
-        state.withLock {
+        try state.withLock {
             $0.calls += 1
             $0.plays += 1
+            guard $0.failedPlays == 0 else {
+                $0.failedPlays -= 1
+                throw NSError(domain: "bench", code: 43)
+            }
             $0.render = render
         }
     }
@@ -79,6 +90,7 @@ struct ProbeTests {
         private let time = Mutex(1_000.0)
         var now: Double { time.withLock { $0 } }
         func advance(to elapsed: Double) { time.withLock { $0 = 1_000 + elapsed } }
+        func advance(by seconds: Double) { time.withLock { $0 += seconds } }
     }
     private final class Rows: Sendable {
         private let rows = Mutex<[String]>([])
@@ -90,13 +102,15 @@ struct ProbeTests {
     private final class Rates: Sendable {
         private struct State {
             var all: [Double] = []
-            var during: (@Sendable () -> Void)?
+            var during: (@Sendable () throws -> Void)?
         }
         private let state = Mutex(State())
         var all: [Double] { state.withLock { $0.all } }
 
         /// Runs once, while the next sound is being made.
-        func during(_ body: @escaping @Sendable () -> Void) { state.withLock { $0.during = body } }
+        func during(_ body: @escaping @Sendable () throws -> Void) {
+            state.withLock { $0.during = body }
+        }
 
         func sound(rate: Double, level: DBFS) throws -> SoundRenderer {
             let during = state.withLock { state in
@@ -104,7 +118,7 @@ struct ProbeTests {
                 defer { state.during = nil }
                 return state.during
             }
-            during?()
+            try during?()
             return try SoundRenderer(
                 samples: [Float](repeating: Self.sample(rate), count: 4_800), sampleRate: rate,
                 level: level, loops: true)
@@ -127,6 +141,24 @@ struct ProbeTests {
     private func start(_ mode: Mode = .sound) async throws {
         try await probe.start(mode, level: DBFS(value: -14), from: "a test")
     }
+    /// Lets the time pass that the same headphones must be there.
+    private func waitForSteadyHeadphones() async {
+        await settle()
+        probe.tick()
+        clock.advance(by: 0.51)
+        probe.tick()
+    }
+    private func startHeard() async throws {
+        try await start()
+        await waitForSteadyHeadphones()
+    }
+    /// Lets the time pass until a new engine is due, and waits for it.
+    private func waitForNewEngine() async {
+        clock.advance(by: 0.31)
+        probe.tick()
+        await settle()
+    }
+    private var plays: Int { hardware.state.withLock { $0.plays } }
     /// Waits for what is already on the queue.
     private func settle() async { await probe.settle() }
 
@@ -152,21 +184,34 @@ struct ProbeTests {
         #expect(peak(hardware.render) == 0)
         hardware.move(to: [BenchHardware.earbuds])
         await settle()
+        clock.advance(by: 0.4)
+        probe.tick()
+        #expect(peak(hardware.render) == 0, "not steady yet")
+        // Gone and back again counts from the start.
+        hardware.move(to: [BenchHardware.speaker])
+        hardware.move(to: [BenchHardware.earbuds])
+        clock.advance(by: 0.4)
+        probe.tick()
+        #expect(peak(hardware.render) == 0, "not steady yet")
+        clock.advance(by: 0.11)
+        probe.tick()
         #expect(peak(hardware.render) > 0)
     }
 
     @Test func headphonesAreAlsoFoundWithoutANotice() async throws {
         try await start()
         hardware.move(to: [BenchHardware.earbuds], notice: false)
-        probe.tick()
+        await waitForSteadyHeadphones()
         #expect(peak(hardware.render) > 0)
     }
 
     @Test func itGivesUpAfter15Seconds() async throws {
         try await start()
-        clock.advance(to: 15)
-        // Too late, also if nothing has ticked yet.
+        clock.advance(to: 14.4)
         hardware.move(to: [BenchHardware.earbuds])
+        clock.advance(to: 15)
+        // Steady by now, but too late, also if nothing has ticked yet.
+        hardware.send(.outputsMayHaveChanged)
         await settle()
         #expect(peak(hardware.render) == 0)
         probe.tick()
@@ -190,7 +235,7 @@ struct ProbeTests {
     /// Exact zeros in the first buffer after the notice, and never again.
     @Test(arguments: Loss.allCases) func aLossIsSilentAtOnceAndForGood(loss: Loss) async throws {
         hardware.move(to: [BenchHardware.earbuds])
-        try await start()
+        try await startHeard()
         let render = try #require(hardware.render)
         #expect(peak(render) > 0)
         cause(loss)
@@ -200,6 +245,9 @@ struct ProbeTests {
         probe.tick()
         await settle()
         #expect(peak(render) == 0)
+        if [.call, .engine, .services].contains(loss) {
+            #expect(hardware.isOff, "without any time passing")
+        }
         clock.advance(to: 60)
         probe.tick()
         await settle()
@@ -218,11 +266,19 @@ struct ProbeTests {
     /// iOS is already on the speaker when the sound goes on, and says so later.
     @Test func headphonesThatGoAtTheLastMoment() async throws {
         try await start()
-        hardware.state.withLock { $0.looks = [[BenchHardware.earbuds], [BenchHardware.earbuds]] }
+        hardware.move(to: [BenchHardware.earbuds])
+        await settle()
+        clock.advance(by: 0.6)
+        // The look of the tick, and the one before the sound goes on.
+        hardware.state.withLock {
+            $0.outputs = [BenchHardware.speaker]
+            $0.looks = [[BenchHardware.earbuds], [BenchHardware.earbuds]]
+        }
         let render = hardware.render
         probe.tick()
         #expect(peak(render) == 0)
-        clock.advance(to: 2)
+        #expect(rows.all.contains { $0.contains("END outputs changed") })
+        clock.advance(by: 2)
         probe.tick()
         #expect(peak(render) == 0)
         #expect(hardware.isOff)
@@ -231,7 +287,7 @@ struct ProbeTests {
     /// Without a single tick: only the engine still runs.
     @Test func theSoundEndsAfter10MinutesWithoutTimers() async throws {
         hardware.move(to: [BenchHardware.earbuds])
-        try await start()
+        try await startHeard()
         clock.advance(to: 599)
         #expect(peak(hardware.render) > 0)
         clock.advance(to: 600)
@@ -245,14 +301,14 @@ struct ProbeTests {
 
     @Test func aStopEndsIt() async throws {
         hardware.move(to: [BenchHardware.earbuds])
-        try await start()
+        try await startHeard()
         let render = hardware.render
         #expect(peak(render) > 0)
         await probe.stop()
         #expect(hardware.isOff)
         _ = peak(render)
         #expect(peak(render) == 0)
-        try await start()
+        try await startHeard()
         #expect(peak(hardware.render) > 0)
     }
 
@@ -274,7 +330,7 @@ struct ProbeTests {
 
     @Test func aNewStartSilencesTheOldOne() async throws {
         hardware.move(to: [BenchHardware.earbuds])
-        try await start()
+        try await startHeard()
         let old = hardware.render
         #expect(peak(old) > 0)
         try await start(.silence)
@@ -332,16 +388,18 @@ struct ProbeTests {
         hardware.state.withLock { $0.rate = 24_000 }
         hardware.send(.engineHalted)
         await settle()
-        #expect(hardware.state.withLock { $0.plays } == 2)
+        clock.advance(by: 0.2)
+        probe.tick()
+        #expect(plays == 1, "not at once")
+        await waitForNewEngine()
+        #expect(plays == 2)
         #expect(peak(hardware.render) == 0, "still on the speaker")
         try await waitUntil { rates.all == [48_000, 24_000] }
         await settle()
         #expect(peak(hardware.render) == 0, "still on the speaker")
         hardware.move(to: [BenchHardware.earbuds])
-        try await waitUntil {
-            probe.tick()
-            return peak(hardware.render) > 0
-        }
+        await waitForSteadyHeadphones()
+        #expect(peak(hardware.render) > 0)
         #expect(rows.all.contains { $0.contains("engine halted while silent, new engine 1 of 5") })
     }
 
@@ -359,9 +417,9 @@ struct ProbeTests {
         try await start()
         if isReady { halt() }
         hardware.move(to: [BenchHardware.earbuds])
-        await settle()
-        probe.tick()
-        #expect(hardware.state.withLock { $0.plays } == 2)
+        await waitForNewEngine()
+        await waitForSteadyHeadphones()
+        #expect(plays == 2)
         #expect(peak(hardware.render) == 0)
         isLetGo.signal()
         try await waitUntil {
@@ -372,12 +430,138 @@ struct ProbeTests {
         #expect(rates.heard(hardware.render) == 24_000)
     }
 
+    /// The time counts for one pair, not for headphones in general.
+    @Test func otherHeadphonesInTheWaitCountFromTheStart() async throws {
+        hardware.move(to: [BenchHardware.earbuds])
+        try await start()
+        clock.advance(by: 0.4)
+        hardware.move(to: [AudioOutput(type: "Headphones", id: "hidden-3")])
+        clock.advance(by: 0.4)
+        probe.tick()
+        #expect(peak(hardware.render) == 0)
+        clock.advance(by: 0.11)
+        probe.tick()
+        #expect(peak(hardware.render) > 0)
+    }
+
+    /// iOS reports the new headphones first, or only a tick sees them, and then the switch halts the engine.
+    @Test(arguments: [false, true])
+    func headphonesFirstAndThenTheHalt(notice: Bool) async throws {
+        try await start()
+        hardware.move(to: [BenchHardware.earbuds], notice: notice)
+        await settle()
+        probe.tick()
+        clock.advance(by: 0.1)
+        probe.tick()
+        #expect(peak(hardware.render) == 0)
+        hardware.state.withLock { $0.rate = 24_000 }
+        hardware.send(.engineHalted)
+        await waitForNewEngine()
+        #expect(plays == 2)
+        try await waitUntil { rates.all == [48_000, 24_000] }
+        clock.advance(by: 0.5)
+        try await waitUntil {
+            probe.tick()
+            return peak(hardware.render) > 0
+        }
+        #expect(rates.heard(hardware.render) == 24_000)
+        #expect(rows.all.filter { $0.contains("headphones there") }.count == 1)
+        #expect(!rows.all.contains { $0.contains("END") })
+    }
+
+    /// The first new engine isn't activated, the second doesn't start, the third plays.
+    @Test func aNewEngineThatFailsIsTriedAgain() async throws {
+        try await start()
+        hardware.state.withLock {
+            $0.failedActivations = 1
+            $0.failedPlays = 1
+        }
+        hardware.send(.engineHalted)
+        for _ in 0..<3 { await waitForNewEngine() }
+        #expect(plays == 3)
+        for number in [1, 2] {
+            #expect(
+                rows.all.contains {
+                    $0.contains(
+                        "engine \(number) failed while silent, new engine \(number + 1) of 5")
+                })
+        }
+        hardware.move(to: [BenchHardware.earbuds])
+        clock.advance(by: 0.51)
+        try await waitUntil {
+            probe.tick()
+            return peak(hardware.render) > 0
+        }
+    }
+
+    @Test(arguments: [false, true]) func onlyFailuresEndTheRun(activates: Bool) async throws {
+        try await start()
+        hardware.state.withLock {
+            if activates { $0.failedPlays = 100 } else { $0.failedActivations = 100 }
+        }
+        hardware.send(.engineHalted)
+        for _ in 0..<8 { await waitForNewEngine() }
+        #expect(hardware.isOff)
+        #expect(hardware.state.withLock { $0.failedPlays + $0.failedActivations } == 95)
+        #expect(rows.all.contains { $0.contains("END engine 5 failed") })
+    }
+
+    @Test(arguments: [false, true]) func aStopOrACallEndsTheWaitForANewEngine(stops: Bool)
+        async throws
+    {
+        try await start()
+        hardware.send(.engineHalted)
+        if stops { await probe.stop() } else { hardware.send(.interruptionBegan) }
+        await waitForNewEngine()
+        #expect(hardware.isOff && plays == 1)
+    }
+
+    private struct NoSound: Error {}
+
+    /// The engine halts while its sound is being made, and then the sound can't be made.
+    @Test func noSoundForAnOldEngineDoesNotEndTheRun() async throws {
+        hardware.move(to: [BenchHardware.earbuds])
+        rates.during { [hardware] in
+            hardware.send(.engineHalted)
+            throw NoSound()
+        }
+        try await start()
+        await waitForNewEngine()
+        clock.advance(by: 0.51)
+        try await waitUntil {
+            probe.tick()
+            return peak(hardware.render) > 0
+        }
+    }
+
+    @Test func noSoundForThePresentEngineEndsTheRun() async throws {
+        rates.during { throw NoSound() }
+        await #expect(throws: NoSound.self) { try await start() }
+        await settle()
+        #expect(hardware.isOff)
+    }
+
+    /// A late halt of the engine before, while the new run is still activating.
+    @Test func aHaltOfAnEarlierRunDoesNotCount() async throws {
+        try await start()
+        hardware.state.withLock {
+            $0.duringActivation = { [hardware] in hardware.send(.engineHalted) }
+        }
+        try await start()
+        for _ in 0..<2 { await waitForNewEngine() }
+        #expect(plays == 2)
+        #expect(!rows.all.contains { $0.contains("engine halted") })
+        hardware.move(to: [BenchHardware.earbuds])
+        await waitForSteadyHeadphones()
+        #expect(peak(hardware.render) > 0)
+    }
+
     @Test(arguments: [Mode.sound, .silence]) func theSixthHaltEndsTheRun(mode: Mode) async throws {
         try await start(mode)
         for halt in 1...5 {
             hardware.send(.engineHalted)
-            await settle()
-            #expect(hardware.state.withLock { $0.plays } == 1 + halt)
+            await waitForNewEngine()
+            #expect(plays == 1 + halt)
         }
         hardware.send(.engineHalted)
         await settle()
@@ -398,7 +582,7 @@ struct ProbeTests {
 
     @Test func aHaltAfterTheSoundWasOnEndsTheRun() async throws {
         hardware.move(to: [BenchHardware.earbuds])
-        try await start()
+        try await startHeard()
         hardware.send(.engineHalted)
         await settle()
         #expect(hardware.isOff && hardware.state.withLock { $0.plays } == 1)
@@ -412,25 +596,24 @@ struct ProbeTests {
             $0.duringActivation = { [hardware] in hardware.send(.interruptionBegan) }
         }
         hardware.send(.engineHalted)
-        await settle()
-        await settle()
+        await waitForNewEngine()
         #expect(hardware.isOff && hardware.state.withLock { $0.plays } == 1)
     }
 
     /// Muted at once, but the engine runs on for a second, so that its own notice comes.
     @Test func theEngineLingersAfterAChangeOfOutputs() async throws {
         hardware.move(to: [BenchHardware.earbuds])
-        try await start()
+        try await startHeard()
         let render = hardware.render
         hardware.move(to: [BenchHardware.speaker])
         #expect(peak(render) == 0)
-        clock.advance(to: 0.9)
+        clock.advance(by: 0.9)
         hardware.send(.engineHalted)
         probe.tick()
         await settle()
         #expect(hardware.render != nil && peak(render) == 0)
         #expect(hardware.state.withLock { $0.plays } == 1)
-        clock.advance(to: 1.1)
+        clock.advance(by: 0.2)
         probe.tick()
         #expect(hardware.isOff)
         #expect(rows.all.filter { $0.contains("END") }.count == 1)
@@ -438,7 +621,7 @@ struct ProbeTests {
 
     @Test(arguments: [false, true]) func aStopOrACallDoesNotLinger(stops: Bool) async throws {
         hardware.move(to: [BenchHardware.earbuds])
-        try await start()
+        try await startHeard()
         hardware.move(to: [BenchHardware.speaker])
         await settle()
         #expect(hardware.render != nil)
@@ -449,11 +632,11 @@ struct ProbeTests {
 
     @Test func aStartWithinThatSecondPlaysOn() async throws {
         hardware.move(to: [BenchHardware.earbuds])
-        try await start()
+        try await startHeard()
         let old = hardware.render
         hardware.move(to: [AudioOutput(type: "Headphones", id: "hidden-3")])
-        clock.advance(to: 0.2)
-        try await start()
+        clock.advance(by: 0.2)
+        try await startHeard()
         #expect(peak(hardware.render) > 0 && peak(old) == 0)
         clock.advance(to: 5)
         probe.tick()

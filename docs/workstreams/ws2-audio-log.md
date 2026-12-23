@@ -746,6 +746,23 @@ log and in the contract text, through ws0, and ws1 goes on treating it as unprov
 *For the measuring:* a row "engine halted while silent, new engine 1 of 5" answers whether the switch stops the engine. The rows after it show the
 new sample rate and outputs.
 
+#### Report for task 7c2, round 1 fixes (implementer, 2026-12-23)
+1. *Steady headphones.* The sound goes on only once the same headphones have been there for 0.5 s without a break. A halt in that time brings a new
+   engine. A new row, "headphones there, <type>", marks when they were first seen, by a notice or by the timer. So the sound starts at least 0.5 s
+   after that row, also with headphones that were there all along.
+2. *A new engine* comes 0.3 s after the halt or the failure (the timer looks every 0.1 s). A failed activation or engine counts as one of the 5; row:
+   "engine 1 failed while silent, new engine 2 of 5". After the fifth: "END engine 5 failed". The very first engine isn't tried again: a
+   refused first activation is the answer that case B1 asks for.
+3. *No sound for an old engine* no longer ends the run.
+4. *A halt counts only* from the run's own engine, from just before its start on.
+5. `aLossIsSilentAtOnceAndForGood` checks the hardware for a call, a reset and a halted engine before the clock moves.
+
+- On the Mac with `swiftc`: 36 of 36 tests passed, three times in a row. This leaves out `PhoneAudio` and the app's screen, actions and notices.
+  The whole app was type-checked against the simulator SDK, Debug and optimized, without warnings.
+- 13 planted faults, all caught. Two got through at first, so there is one more test and one stricter one.
+- Lint, privacy and import checks: clean.
+- **Not run: anything with xcodebuild or on the simulator,** as ws1 has the build turn. Neither the tests in the app nor the Release build.
+
 #### Report for task 7c (implementer, 2026-12-23)
 The app is in `Spikes/S4-study-audio/`. It compiles seven of our files by reference, `PhoneAudio` among them, and NightcueCore as a local
 package. No plan was needed: everything in the criteria works with our files.
