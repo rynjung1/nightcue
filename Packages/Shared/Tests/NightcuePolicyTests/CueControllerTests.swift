@@ -173,3 +173,15 @@ func stirringWithoutAUsableTimeWaitsFromTheNextEstimate(time: TimeInterval) {
     #expect(answer.first == .stopCues(.stirring))
     #expect(controller.sleep(from: 1_005, to: 1_400).first?.time == 1_305)
 }
+
+@Test func aLostSignalCostsFiveMinutesOnlyAfterADisturbance() {
+    for (isDisturbed, next) in [(false, 1_745.0), (true, 1_805)] {
+        var controller = CueController(plan: plan())
+        _ = controller.sleep(from: 0, to: 1_000)
+        _ = controller.handle(estimate(1_000, stirring: isDisturbed))
+        // Long enough for the wait itself to be over.
+        _ = controller.sleep(from: 1_005, to: 1_500)
+        _ = controller.handle(estimate(1_500, signalOK: false))
+        #expect(controller.sleep(from: 1_505, to: 1_900).first?.time == next)
+    }
+}

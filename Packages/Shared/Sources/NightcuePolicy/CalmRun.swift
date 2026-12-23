@@ -36,11 +36,15 @@ struct CalmRun: Sendable {
         recent.removeAll { estimate.time.timeIntervalSince($0.time) >= Self.span }
     }
 
+    /// How long the run has lasted, in seconds. 0 if there is none.
+    var length: TimeInterval {
+        guard let start, let latest = recent.last else { return 0 }
+        return latest.time.timeIntervalSince(start)
+    }
+
     /// Whether the run is long enough, and its last 4 minutes deep enough, for a cue.
     var isDeepSleep: Bool {
-        guard let start, let latest = recent.last,
-            latest.time.timeIntervalSince(start) >= Self.span
-        else { return false }
+        guard let latest = recent.last, length >= Self.span else { return false }
         let average = recent.reduce(0) { $0 + $1.pDeep } / Double(recent.count)
         return average >= Self.lowestAverage - Self.rounding && latest.pDeep >= Self.lowestLatest
     }

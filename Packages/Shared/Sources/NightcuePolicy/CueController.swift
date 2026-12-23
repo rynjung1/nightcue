@@ -109,10 +109,12 @@ public struct CueController: CueControlling {
         waitStart = max(waitStart ?? estimate.time, estimate.time)
     }
 
+    /// Whether 5 calm minutes have yet to pass. They must have been observed: movement can't be seen
+    /// while the signal is lost, so once there has been a wait, the calm run must be as long too.
     private func isWaiting(at time: Date) -> Bool {
         guard !isWaitPending else { return true }
         guard let waitStart else { return false }
-        return time.timeIntervalSince(waitStart) < Self.wait
+        return time.timeIntervalSince(waitStart) < Self.wait || calmRun.length < Self.wait
     }
 
     /// Whether stirring now may come from a cue that hasn't lowered the ceiling yet.
