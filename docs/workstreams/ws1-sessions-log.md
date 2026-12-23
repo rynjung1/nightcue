@@ -557,6 +557,19 @@ Split off from task 2b, because it doesn't need CCR-12. From the audit of task 3
 **Out of scope.** Sessions; making the file smaller at each opening (free pages are used again).
 **Main risk.** Trimming that loses a saved row, or that hides an unfinished clean-up.
 
+**Plan (implementer, 2026-12-23)**
+- **Files:** `StoreFile.swift` (one more step in `open`), `NightcueStores.swift` (comments), `StoreTests.swift`.
+- **Trimming:** after a clean-up that is due, `open` deletes SwiftData's whole change history once, in one try, under the same lock as every write. A failure is swallowed there. It neither reads nor
+  writes a mark, and runs after the clean-up, so that it can't make an unfinished one look finished. Nothing in the module reads the history.
+- **Own tests:** a history that can't be deleted (an SQLite trigger on Core Data's table): the store opens, every kind is kept, no mark, and the next opening trims; trimming while a clean-up stays due leaves
+  the mark; two openings, one of them trimming while the other saves.
+- **Measuring and the log check** run in a copy of the packages in the scratch folder, with a switch for the trimming that the real code doesn't have. Nothing of it goes into the repo, only numbers and conclusions.
+  - Nights grow like real ones: a cue more with most saves, up to 180. One opening per night.
+  - Collisions: two containers on one file, past our lock; and a refused insert, as an insert binds every field. Each in a run of its own. I look at the test's output and at the simulator's system log, as these can
+    differ in what they hide.
+- **What could go wrong:** deleting a long history the first time takes more than a second. Then: in pieces, or after the opening. The numbers decide.
+- No contract change and no file outside my paths needed.
+
 ### Task 2b: study sessions in the store (spec, not handed out: waits for CCR-12 in main)
 
 **Goal.** Sessions are kept with everything the rules of task 4 need, and the store stays small over a year of nights.
