@@ -290,6 +290,27 @@ first doesn't, trial 9 is answered: real intents can't live in a package this wa
 **Main risk.** A pass because the text was never in the file in a form the search knows, or because it was still only in memory. Criterion 3 is there for that.
 **Not shown by this.** The simulator isn't the iPhone: task 9 repeats the search there. And a search of files says nothing about the flash memory below them.
 
+**Plan (implementer, 2026-12-23)**
+- **Files,** all in `NightcueSessionsTests`: `ByteSearch.swift` (search and marks), `ByteSearchTests.swift` (the search tested on files made by hand),
+  `DeletionExperiment.swift` (throwaway models, the four methods, the runs and the printed table). `PlaceholderTests.swift` goes.
+- **Marks.** Every saved value is made of its own 24 random capital letters: once for the short text, repeated to at least 20,000 characters for the long
+  one. A long text is split over several SQLite pages, so it never lies in the file in one piece and a search for the whole of it would miss it.
+- **Search.** One pass over the bytes of every file under the folder, looking for any 8 letters in a row of any mark, in UTF-8 and UTF-16 (both byte orders). A half
+  overwritten value counts as found: any trace is a failure. The table says "whole" or "part".
+- **Proof.** Before each delete, all current texts must be found whole, or the run fails as invalid. As the store may hold only one encoding, the
+  UTF-16 search is proven on files made by hand.
+- **Two situations for each method,** since the text lies in different files: (A) everything written in one run, probably still in the `-wal`; (B) written, the store closed
+  and opened again, changed, then deleted, so old text is in the main file too. 4 methods x 2 situations x 5 runs = 40 runs, each in a fresh folder.
+- **Looked at in every run:** the files right after the delete; a read (nothing left), a save and a read with the same container; the files after the container is
+  released, with a weak reference to show that it is; a read and a save after opening again.
+- **The saves of the same-run check come after the first search,** so that new text can't overwrite old text before it is looked for. For the search after
+  release, each run is made twice: once with those saves and once without.
+- **One extra question:** a second model with a row that isn't deleted. `deleteAll()` belongs to one store, and `erase()` takes no type, so it may take the
+  other stores' rows with it.
+- **What could go wrong:** a method crashes the test process instead of throwing (then it is run alone and reported as such); the container stays alive
+  because something holds it (the weak reference shows it, and the run says so); vacuum finds the file busy (its result codes are checked and printed).
+- The tests fail only on an invalid run. What each method leaves is printed, not asserted, except that the chosen method must be clean every time.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
