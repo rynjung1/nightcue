@@ -426,6 +426,12 @@ Written down after the code, not before it as the procedure asks. My mistake.
 - Whether real input ever reads exactly -160. No microphone was used for this task.
 - Whether asking for the buffer again at each retry disturbs the noise.
 
+#### Report for task 2c, part 2 of the runs (implementer, 2026-12-23)
+
+- 10 planted faults, one at a time on a scratch copy of the code of 6fad8b9: all caught, each by the test it was aimed at. Every named test
+  caught at least one. The fault that 2b missed (a tone up to 60 s after the last level) is now caught by `noToneWithoutLevels`.
+- The scratch copy, the build folder and the app are deleted, and NC-ws2 is shut down.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
