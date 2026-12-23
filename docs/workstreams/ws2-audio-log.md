@@ -700,7 +700,7 @@ package. No plan was needed: everything in the criteria works with our files.
 - Rows come from the app's own observers too, because `PhoneAudio` drops the reasons.
 
 **Checked**
-- On NC-ws2: it builds without warnings, and 17 of 17 tests passed, in one run. The built app lists the four actions, none of them opening the app.
+- On NC-ws2: it builds without warnings, and all 16 tests passed, in two runs. The built app lists the four actions, none of them opening the app.
 - 11 planted faults, on the Mac: 10 caught. The other lets a run that has ended open again; it stays silent, because its voice is muted for good.
 - Lint (also on `Spikes`), privacy and import checks: clean. No team in any file. NC-ws2 is off, build output deleted.
 
