@@ -25,6 +25,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 19 | Conformance suites: noise level, noise off and microphone back after an interruption (the fake too), a night without subjects, a silent microphone, sounds of 5 s | next, before ws2, ws3 or ws4 has a module accepted |
 | 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | proposed |
 | 21 | A fake hearing check whose time the test controls (a stall broke CI on pull request 7) | accepted, pull request 8 |
+| 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | next, after pull request 8 |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -2185,7 +2186,8 @@ fakes. At most two pairs at once for now: this Mac has about 25 GB free, and wor
 - **Told, not blocking (2026-12-23):** the store is left out of iPhone backups (D46). Ryan can reverse it.
 - **Open, not urgent (2026-12-23):** public commits carry Ryan's email address. GitHub's no-reply address can replace it from now on.
 - **Told (2026-12-23):** if Ryan turns on subject names, iOS can also show them on their Mac or Apple Watch. Off by default.
-- **Asked (2026-12-23): CCR-11 and CCR-12**, below. They hold up ws1's task 4 and the session part of its store.
+- **Approved (2026-12-23): CCR-11 and CCR-12**, below. ws0 builds them as task 22, right after pull request 8.
+- **For a public version, later (Ryan):** perhaps a way to mark a Bluetooth device as a speaker, as iOS can't always tell one from headphones.
 - **Coming:** CCR-10, the volume buttons, after spike S2.
 
 ## Contract Change Requests
@@ -2417,7 +2419,7 @@ set for the old output. It stays off until the next `beginNight`. The night goes
 
 **Affects:** ws2 and the ws0 coordinator.
 
-### CCR-11: whether the study loop still plays (proposed 2026-12-23, waits for Ryan)
+### CCR-11: whether the study loop still plays (approved by Ryan 2026-12-23, second wording)
 
 **Change** (second wording, after ws2's comments). `StudySoundPlayer` gets `var isPlaying: Bool { get async }`: true only while a loop
 started by `start` is being played. False before the first start, while a start is still going or one loop replaces another, after `stop()`, after a
@@ -2435,7 +2437,7 @@ takes over, and a start during a call. Until then ws1 doesn't count an end as ob
 A closure from the app shell: a private way around the contract that no conformance suite checks.
 **Touches.** ws0: Core, CONTRACTS.md, the fake with a way to stop the loop unseen, the study sound suite. ws2: its player. ws1: uses it.
 
-### CCR-12: a session knows whether its end is confirmed (proposed by ws1 2026-12-23, waits for Ryan)
+### CCR-12: a session knows whether its end is confirmed (proposed by ws1, approved by Ryan 2026-12-23)
 
 **Change.** `StudySession` gets `endConfirmed: Bool`: false while running and when the end is our estimate, true when the end was observed or Ryan
 gave it. `finish(_ id: UUID, at time: Date, confirmed: Bool)` replaces `finish(_:at:)`, without a default. A repeated call replaces the end and
@@ -2448,4 +2450,4 @@ and ws5 need it; a list of reasons, which nobody uses.
 **Touches.** ws0: Core, CONTRACTS.md, the fake store, the session suite. The initializer of `StudySession` takes `endConfirmed` last, false by default, so ws4's
 tests still build. No stored data exists yet. The planner's rule doesn't change: ws0 passes only usable sessions.
 
-**Order, once approved.** After pull requests 7 and 8, in one pull request of its own.
+**Order.** After pull request 8, in one pull request of its own. It needn't wait for pull request 7: the initializer's default keeps ws4's tests building.
