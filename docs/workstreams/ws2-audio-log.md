@@ -18,7 +18,7 @@ iPhone is used only overnight (D1).
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
 | 7 | Audio owner and study sound: the rules, on pretend hardware | **accepted** 2026-12-23, at 0db929b; audited |
 | 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | **accepted** 2026-12-23: code at 3c5caeb, tests at 74c6e12; audited |
-| 7c | Measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | planned, after S2; needs an evening with Ryan |
+| 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app handed out 2026-12-23; the measuring needs an evening with Ryan, not the one of S1 or S2 |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | to do; needs 7c, and CCR-11 in main. **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
@@ -642,20 +642,40 @@ end it.
 5. **A study stop, or a claim that is refused, never touches the sound of a check or a night.** `cancellations` counts both today. Test: a check
    sounds, `StudyLoop.stop()` and a refused claim follow, the check goes on. (From the review of task 7, for tasks 8 to 10.)
 
-### Task 7c: measure on the iPhone what `isPlaying` and D13 depend on (planned; needs its own app, after S2)
+### Task 7c: S4, measure on the iPhone what `isPlaying` and D13 depend on
 
-**Goal.** Know what iOS reports when AirPods move between iPhone and iPad, and when a start comes during a call. Results decide D13 and how far
-`isPlaying` (CCR-11, approved by Ryan) can be trusted.
+**Goal.** Know what iOS reports when AirPods move between iPhone and iPad, and when a start comes during a call. The results decide D13 and how far
+`isPlaying` (CCR-11, approved by Ryan) can be trusted. This task is the app; the measuring follows on an evening that Ryan chooses.
 
-**The app.** A throwaway spike, never pushed. It uses the same session as `PhoneAudio`. It records only port types, reasons of route changes and
-interruptions, whether sound is rendered, and seconds since the start: no port names or UIDs. Starts from its button and from Shortcuts.
+**Acceptance criteria**
+1. A throwaway app in `Spikes/S4-study-audio/`, bundle ID `com.rynjung.nightcue.spike.s4`, set up like S2: signing only from the ignored
+   `Config/Local.xcconfig`, no team in any file. It compiles our real files (`PhoneAudio`, `SoundRenderer`, `Levels`, the signature files) by
+   reference and unchanged, so that our own code is measured, not a copy.
+2. *Never from the phone's speaker.* A start activates, plays digital silence, and turns the signature up only once the outputs hold no built-in
+   one; after 15 s without headphones it gives up. Headphones lost: silent at once, before the notice returns, and for good.
+3. *Every sound ends:* after 10 minutes at the latest, also after a start from Shortcuts, and also if the app's own timers don't run.
+   Interruption, services reset and halted engine: silent for good. Nothing starts by itself, also not after a relaunch.
+4. *Three ways to start,* from a button and as actions in Shortcuts: activation only, activation with silence, and with the sound. Also a stop. The
+   actions are in the app target, so that Shortcuts lists them, work on a locked iPhone, and name no subject. Levels to choose from before a
+   start: -14, -9, -5 and 0 dBFS (D14).
+5. *The record,* one row per event, in seconds since the start: output types before activation, after it, and at 0.5, 1, 3 and 10 s; each
+   notice with its reason; whether the engine asked for sound in the last second; granted buffer length and sample rate; whether the iPhone is
+   locked. No names or UIDs of outputs, no clock times, no other app's name. In a file outside backups, writable while locked; shown on the
+   screen, with a button that deletes it. No microphone.
+6. Tests on pretend hardware for 2 and 3; the app builds for the simulator without warnings; privacy, imports and lint pass.
+
+**Out of scope.** Any run on the iPhone, changes in `Packages/`, D13 itself.
+**Main risk.** It plays from the speaker in a quiet room, or a forgotten automation starts it at night. So it and its automations are deleted before
+a night with S2.
+
+**The measuring** (manager and Ryan)
 
 | Case | Do | Write down |
 | --- | --- | --- |
 | A1 | AirPods last used by the iPad, iPad silent: start. iPhone unlocked, then locked | Output type before activation, after it, and 0.5, 1, 3 and 10 s later. Where is it heard? |
 | A2 | The same while the iPad plays a video | The same. Does the video stop? |
-| A3 | A1 with activation only, then with digital silence | Which of them makes the AirPods switch, and how fast? Sets D13's wait |
-| A4 | Sound plays from the iPhone in the AirPods; start a video on the iPad. iPhone unlocked, then locked | Which notice, how late? Is anything heard from the speaker? Is sound still rendered? |
+| A3 | A1 with activation only, then with digital silence | Which of them makes the AirPods switch, and how fast? Sets D13's wait, also if neither does |
+| A4 | Sound plays from the iPhone in the AirPods; start a video on the iPad. iPhone unlocked, then locked | Which notice, how late? Is anything heard from the speaker before the app is silent? |
 | B1 | During an answered call: start | Does activation fail? Is sound rendered? Is it heard, also by the other side? |
 | B2 | While the phone rings: start | The same |
 | B3 | Sound plays, a call is answered, then hung up | Interruption seen? Does it stay silent? |

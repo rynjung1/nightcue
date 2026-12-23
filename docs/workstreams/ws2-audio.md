@@ -8,6 +8,7 @@ or blasts a speaker, so safety tests come before features.
 - `Packages/Features/Tests/NightcueAudioTests/` (implementer)
 - `Packages/Features/Tests/NightcueAudioAcceptanceTests/` (manager)
 - `Spikes/S2-night-audio/`
+- `Spikes/S4-study-audio/` (agreed with ws0, 2026-12-23; log, task 7c)
 - Logs: `docs/workstreams/ws2-audio-log.md`
 
 Depends on: NightcueCore only. Simulator: `NC-ws2`
