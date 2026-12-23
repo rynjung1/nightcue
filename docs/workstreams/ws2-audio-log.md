@@ -13,7 +13,7 @@ iPhone is used only overnight (D1).
 | 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | **accepted** 2026-12-23, with 2c; audited |
 | 2c | S2 app: short audio buffers, a silent microphone counts as lost, and a test that missed a planted fault | **accepted** 2026-12-23, at 32f91d9; audited |
 | 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | running since 2026-12-23, afternoon: S2 is on the iPhone as an optimized build of the accepted code, `filesHaveTheDefaultProtection` passed there. The hearing check worked, by Ryan's report: lines 1 to 4, and nothing plays with the microphone denied. Lines 5 to 13 and tests A to F are not done, as no night was started: only "Start the check" was tapped, so the missing file is right (Ryan to ws0). No night before they pass. On hold since 2026-12-23, as Ryan wants to move on; goes on with a two-minute try that shows whether a night starts and is saved. Instructions: ws2-audio-evening.md |
-| 3b | S2 shows on its screen that a night runs and is saved | changes requested 2026-12-23, round 1, at c6ca8a0: one line. S2 goes on only after it |
+| 3b | S2 shows on its screen that a night runs and is saved | **accepted 2026-12-23** at 2753014. Next: the two-minute start with Ryan |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
@@ -1206,6 +1206,19 @@ channels, and whether 10 ms buffers are granted. The owner together with the rea
 which then doesn't play. A halted engine is freed after one second; a notice that takes longer could still free it from inside.
 
 ## Reviews
+
+### Task 3b at 2753014: ACCEPTED (2026-12-23), round 2
+**Evidence.** Verifier: Release build and tests without compiler warnings; 86 passed, 1 skipped (only runs on an iPhone) in each of three runs. Auditor
+(c6ca8a0..2753014): 0 critical, 0 high, 0 medium, 2 low. Reviewer: CHANGES NEEDED for one low point, which the manager accepts, see below.
+The implementer's change to item 1 is right: a completed check shows a message itself, so "nil while a message is shown" would always have hidden the line.
+
+**Logged, not fixed** (all low, owner ws2):
+- Review: if the app isn't in front at the moment of the tap, nothing starts, no message comes, and the orange line stays. Accepted, because the line is true: no
+  night runs. The steps ask for "Tonight" and a growing Saved line before each lock.
+- Audit: after a refusal the reason stands below the button, perhaps out of view. Same safeguard. Ryan's try shows how the screen looks.
+- Review: the new reader test checks what is counted, not how much is read. The code reads only new rows.
+**Fixed here** (audit, low, a real fault of the manager's): after line 8 of the evening steps the tone time was in the past, so later starts were refused,
+and a refused start is silent like a passed line. The steps now set the time back and check that a night runs.
 
 ### Task 3b at c6ca8a0, round 1: CHANGES REQUESTED (2026-12-23)
 **Evidence.** Verifier: S2 85 passed, 1 skipped (only runs on an iPhone) in each of three runs; Features 91 passed with main merged; no compiler warnings.

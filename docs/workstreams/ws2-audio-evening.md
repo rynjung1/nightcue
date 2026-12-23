@@ -1,7 +1,8 @@
 # ws2-audio: S2 on the iPhone (task 3 evening, task 4 night)
 
 For the S2 app of task 3b, at the commit that the log names as accepted. "Start the night" begins a night; the check alone doesn't.
-Before each lock: "Tonight" is on the screen, and the Saved line shows rows and isn't red. The manager runs everything on the Mac; Ryan does what is on the iPhone. About an hour in the evening.
+After each start, before going on: "Tonight" is on the screen, the noise is heard, and the Saved line grows and isn't red. Otherwise the
+line doesn't count: a refused start is silent too. The manager runs everything on the Mac; Ryan does what is on the iPhone. About an hour in the evening.
 The iPhone is only used after ws1 is done with it for the day (D1).
 
 ## 0. Before S1 is deleted: AirPods between iPhone and iPad (Ryan asked for it, 2026-12-23)
@@ -45,7 +46,7 @@ follows right away.
 | 5 | Check, turn the volume up, tap Start the night | Refused |
 | 6 | Volume back, new check, noise at -30, Start the night | Noise is soft enough to sleep next to |
 | 7 | Volume up, with the app open | Silent for the night. End |
-| 8 | New check, tones 2 minutes ahead, Start the night, lock | Tones every 10 s, no louder than in the check. End |
+| 8 | New check, tones 2 minutes ahead, Start the night, lock | Tones every 10 s, no louder than in the check. End. **Then set the tones back to 01:00**, or every later start is refused |
 | 9 | With earbuds: new check, Start the night, both earbuds into the case | Silent, nothing from the speaker |
 | 10 | New check, Start the night, lock, decline a call | Silent from the call on |
 | 11 | New check, Start the night, lock, answer a call for 2 minutes, hang up | Silent from the call on, also after hanging up |
