@@ -21,7 +21,7 @@ iPhone is used only overnight (D1).
 | 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | **accepted** 2026-12-23: code at 3c5caeb, tests at 74c6e12; audited |
 | 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app **accepted** 2026-12-23, at ed3b599; audited |
 | 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | **accepted** 2026-12-23, at 15c16bd; audited |
-| 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | changes requested 2026-12-23, round 1, at cb07bee. Then the measuring, on an evening that Ryan chooses |
+| 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | changes requested 2026-12-23, round 2, at b3c6b17. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | to do; needs 7c, and CCR-11 in main. **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
@@ -747,7 +747,7 @@ a night with S2.
 | C1 | Sound plays; start Spotify, then Apple Music, and change tracks | Does the engine report a configuration change with the same outputs? Then the study sound would end unseen |
 | C2 | Sound plays, iPhone locked, with and without music | The buffer length that iOS grants. With the fade, a stop must be over within 50 ms; settle it before tasks 8 to 10 |
 | E1 | Spotify at normal volume: the sound at -14, -9, -5, 0. Clearly audible? Distorted? | The first level that is clearly audible (D14) |
-| E2 | Spotify: way A, then way B, 5 passes each on a locked iPhone. Then Apple Music and a podcast | Does the music get lower, and does it come back each time? Any gap, pause or refusal? Is the end of the sound cut off? Which does Ryan prefer, E1 or E2? |
+| E2 | Only if E1 finds no level, or Ryan wants to compare. Spotify: way A, then way B, 5 passes each on a locked iPhone. Then Apple Music and a podcast | Does the music get lower, and does it come back each time? Any gap, pause or refusal? Is the end of the sound cut off? Does the music ever stay low on the locked iPhone? In way B, does the sound have the right pitch? Which does Ryan prefer, E1 or E2? |
 | E3 | Close S4 in the app switcher while the music is low | Does the music come back? |
 | D1 | Sound plays in one pair of headphones; switch to another | Notices and their order, how long it takes, whether the speaker shows up in between, whether the engine reports a configuration change |
 
@@ -1017,6 +1017,10 @@ throwaway model: the right one passes, and 11 of 11 planted faults are caught.
   1. *A louder mix:* files at -14, -9, -5 and 0 dBFS; without music -26, -20 and -14, in both cases with each ear's half taken off.
   2. *The music briefly lowered while the sound plays.* Ryan allows this; it replaces "never ducks" in the brief, but other apps are still never
      paused. Heard on the iPhone in S4, once the researcher has shown whether iOS can lower it only briefly.
+  *Ryan's answer (2026-12-23):* all four `music` files are clearly audible over music, the softest one, -14 dBFS, too. So the plan is way 1 at -14, and
+  the music isn't touched. Not proven for the iPhone: the files were to be played on the Mac, where the level beside Spotify can differ, and
+  by the numbers above -14 is softer than S1's pulse, which was inaudible there. E1 decides, at -14 first; way 2 is needed only if no level is enough.
+  The level without music is still open.
   The manager prefers 1 if it is enough, as the music stays as it is. The iPhone confirms the choice (7c). By day only: the night's levels and
   ceiling don't change.
 
@@ -1145,6 +1149,24 @@ channels, and whether 10 ms buffers are granted. The owner together with the rea
 which then doesn't play. A halted engine is freed after one second; a notice that takes longer could still free it from inside.
 
 ## Reviews
+
+### Task 7c3 at b3c6b17, round 2: CHANGES REQUESTED (2026-12-23)
+**Evidence.** Verifier: Release build without warnings, 60 tests passed in each of three runs. Reviewer: CHANGES NEEDED, 1 medium, 2 low.
+Auditor (73903af..b3c6b17): 0 critical, 0 high, 0 medium, 4 low. No path found to sound on the speaker or after an end. The three choices are accepted.
+
+1. *Criterion 2* (medium; reviewer and auditor, confirmed by the manager in the code). `restartBetweenPasses` sets only `changedAt`, not `returnsBy`,
+   though in way B it switches the session again. Headphones that go once more end the run as "outputs changed". Renew both, there and just before
+   each engine start, so that a slow change counts too. Test: way B, headphones that go at every deactivation and return, one halt after the first
+   return: no end, and a pass at the new rate.
+2. *Criterion 5* (low; both). `restartBetweenPasses` looks whether the run goes on just before it activates. Test: a call and a stop there; no
+   activation follows.
+
+**Logged, not fixed:**
+- The music may stay low if iOS suspends the app while an engine is being replaced (low, not proven). Owner: ws2, watched in E2. Until then way 2
+  isn't built into the real app.
+- Way B's new engine keeps the old sample rate if the headphones return with another one and no halt is reported (low, not proven). Owner: ws2, E2.
+
+This is the last round. If only a low point is left after it, it is logged and the task accepted.
 
 ### Task 7c3 at cb07bee, round 1: CHANGES REQUESTED (2026-12-23)
 **Evidence.** Reviewer: CHANGES NEEDED, 1 medium, 4 low; no path found that leaves the music low, the session active, or sound on the speaker.
@@ -1466,7 +1488,7 @@ a tap, starts noise, and the recording has an engine of its own.
   takes the AirPods, and a start during a call. Until then true alone is no proof of studying. Asked for in the text: `start` may wait a short,
   limited time for headphones, with nothing audible; and no promise to refuse a Bluetooth speaker, which can look like headphones by its port type.
 - **Approved by Ryan (2026-12-23): CCR-13,** the study loop may go on after a switch to other headphones.
-- **Open (2026-12-23):** the level of the study sound, with and without music: files in `levels`, next to the nine sounds (D14).
+- **Open (2026-12-23):** the level of the study sound, with and without music: files in `levels`, next to the nine sounds (D14). With music answered: A, -14 dBFS, to be confirmed on the iPhone.
 - **Agreed (2026-12-23):** first S1's trials, then S1 and its automations are deleted, then S2: tonight if there is time, otherwise the night after.
 - **Closed (2026-12-23):** earbuds put in while the speaker plays: can't happen with D13.
 
