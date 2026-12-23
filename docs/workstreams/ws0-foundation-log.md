@@ -1953,6 +1953,23 @@ unlocked; a second start after End Night; 12 hours from the latest start; who as
 exception for subject names in rule 10; a notification button needs an unlocked phone; two outdated references.
 Also from ws4's audit of its task 1: a late `.play`, and actions after End Night. Both are in ws0's brief for `NightCoordinator`.
 
+### Second audit of pull request 6 (2026-12-23)
+9e8b773: 0 critical, 0 high, 3 medium, 6 low. Logged, not repaired in this pull request, as each change to the text needs a new audit. The
+texts are repaired in the next pull request with briefs. Until then this table goes before the briefs, and no task that depends on a
+line starts without it.
+
+| # | Severity | Finding | Decision | Owner |
+| --- | --- | --- | --- | --- |
+| 1 | medium | Reading the day's sessions also ends the running one, and has no range | Two calls: one settles, only at Start Night; one only reads, with `from` and `to` from ws0, and also returns the running session | ws1, before its task 4 (told) |
+| 2 | medium | A start just after the 2-hour end brings the loop back without a limit | It is a new session with its own 2 hours. An end by the limit, exactly 2 hours included, is unconfirmed until answered | ws1, before its task 4 (told) |
+| 3 | medium | Two sleeps in one study day, more than 12 hours apart, replace each other's record | The later start plans again, and adds to the saved record of that `night`; cue time already used counts. Test 05:00, then 22:00 | ws0, before task 9 |
+| 4 | low | Subject names may also show in CarPlay | Researcher first, then rule 10 and the text beside the setting | ws0 and ws5, before ws5 builds the setting |
+| 5 | low | The report can't know that the phone was never locked; the lock signal needs a passcode | ws0 passes the fact to the report; the lights-out screen mentions the passcode | ws0 task 10, ws5 |
+| 6 | low | ws4's D6 lowers the ceiling only within 60 s of a cue, the brief has no window | D6 holds | ws4 (told) |
+| 7 | low | ARCHITECTURE.md still has the old session rules | Update step 3 of the day flow | ws0, next pull request with briefs |
+| 8 | low | A night that stopped listening is later saved as `.userEnded` | Only if levels were still arriving; else the last real stop stays | ws0 task 10 |
+| 9 | low | `swift test` below 15 GB is unclear | It waits too. Above 15 GB it needs no turn, also after a clean-up | ws0, next pull request with briefs (ws4 told) |
+
 ### Audits of pull request 5, the rules (2026-12-23)
 - **838beb9:** 0 critical, 2 high, 6 medium, 7 low. High: a spike's project could publish the team ID; recorded nights had no safe place
   on the phone. Both fixed in 929364b, with the rest, except the email address (Needs Ryan) and a preview of the pink noise.
