@@ -377,6 +377,9 @@ doesn't change if ws0 passes only the usable sessions. Stored data: none yet.
   Stop then arrives.
 - It can be true again after a call while the app was suspended in between. So the tracker also notes the time at short intervals: a gap means the
   app didn't run, and the end isn't confirmed. Tests: stopped and not started again; stopped, suspended and playing again.
+- `isPlaying` false can be relied on; true doesn't prove that Ryan hears the sound (ws0 and ws2, second wording of CCR-11). So true never makes an end observed by
+  itself: that takes a stop or a lock that was seen, `isPlaying` true, and no gap in the noted times. Open until ws2's test on the iPhone: AirPods that the iPad
+  takes over, and a start during a call.
 - Rejected: asking for a stream of stop events. A suspended app wouldn't get them in time either.
 
 **Until it is approved.** Task 4 waits, and so does the part of task 2 that stores sessions. ws0's rule holds meanwhile: a session not seen to end needs confirming, also when the
