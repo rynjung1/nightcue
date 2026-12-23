@@ -12,7 +12,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 1b | Spike S1: its actions appear in Shortcuts | met on the iPhone with build 3 (2026-12-23); trials 1 to 4 passed: the day flow stands |
 | 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | accepted at 37c05fc |
 | 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee and audited |
-| 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | handed out 2026-12-23 |
+| 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29; audit running |
 | 2b | Store, part 2: StudySessionStore | proposed; waits for CCR-12 in main |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | proposed |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -603,6 +603,16 @@ The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the 
 | 5 | low | The test against text fields names one model by hand and misses enums with a text value | Task 2c |
 
 Night edge cases: 6 and 10 are handled for subjects as far as a simulator can show; 5, 7 and the rest of 6 wait for task 9; the others aren't built yet or don't touch the store.
+
+### Task 2c: ACCEPTED at f7a9c29, round 1 (2026-12-23)
+- Verifier: 47 of 47 tests, the Sessions tests 3 more times without a failure, lint, privacy and import checks exit 0, no compiler warnings, no made-up name in the output.
+- Reviewer: PASS, two low findings, neither breaks a criterion. Both go into task 3, ws1:
+  1. The removal of the erase mark isn't synced. After a loss of power the mark could come back beside a new store, and the next opening would erase what was saved since. One more sync.
+  2. An opening that meets an erasing cut short by another caller reports the step `open` instead of `erase`.
+- Most likely way it is still wrong, a healthy store erased because it looks closed: with two openings and one let go, no test showed the refusal. Added as
+  `erasingIsRefusedWhileOneOfTwoOpeningsIsLeft`; it runs for the first time with task 3.
+- `wasCleanUpDueAtOpening` doesn't count an erasing that was cut short: agreed, as that is finished before the store opens, or the opening throws.
+- Paths: only the module, its unit tests and this log.
 
 ## Needs Ryan
 

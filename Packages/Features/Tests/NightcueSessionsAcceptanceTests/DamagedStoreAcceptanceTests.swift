@@ -58,6 +58,24 @@ private func makeDamagedStore(in folder: URL, holding name: String) async throws
         #expect(try await NightcueStores(folder: folder).subjects.all() == [saved])
     }
 
+    /// Closing one of two openings must not make the store look closed.
+    @Test func erasingIsRefusedWhileOneOfTwoOpeningsIsLeft() async throws {
+        let folder = newFolder()
+        defer { remove(folder) }
+        let kept = try await NightcueStores(folder: folder)
+        let saved = subject("One")
+        do {
+            let other = try await NightcueStores(folder: folder)
+            try await other.subjects.save(saved)
+        }
+        // A third opening, which comes and goes after the second is gone.
+        _ = try await NightcueStores(folder: folder).subjects.all()
+        await #expect(throws: (any Error).self) {
+            try await NightcueStores.erase(folder: folder)
+        }
+        #expect(try await kept.subjects.all() == [saved])
+    }
+
     @Test func erasingWhereThereIsNoStoreDoesNothing() async throws {
         let folder = newFolder()
         defer { remove(folder) }
