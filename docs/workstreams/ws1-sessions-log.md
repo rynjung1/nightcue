@@ -322,6 +322,39 @@ first doesn't, trial 9 is answered: real intents can't live in a package this wa
   because something holds it (the weak reference shows it, and the run says so); vacuum finds the file busy (its result codes are checked and printed).
 - The tests fail only on an invalid run. What each method leaves is printed, not asserted, except that the chosen method must be clean every time.
 
+**Report (implementer, 2026-12-23): use "rows and history deleted, then vacuum and truncation over a separate SQLite connection"**
+
+Each cell: runs with old text, of 20 (2 situations x with and without saves after the delete x 5). `test.store-shm` was clean in every run.
+
+| Method | `test.store`, right after | `-wal`, right after | `test.store`, after release | `-wal`, after release | Save and read, same run | Opened again | Other model's row |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Rows deleted and saved | 10 | 20 | 20 | 0 (empty) | works | works | kept |
+| The same, and history | 10 | 20 | 20 | 0 (empty) | works | works | kept |
+| `erase()`, then a new container | 0 | 0 (empty) | 0 | 0 (empty) | works | works | **gone, 20 of 20** |
+| **Rows, history, vacuum, truncate** | **0** | **0 (empty)** | **0** | **0 (empty)** | **works** | **works** | **kept, 20 of 20** |
+
+- The 10 are the runs opened again before the delete: there the old text is in the main file too. What was left was always whole, in both the short and the long
+  text, and included values that had been replaced long before the delete.
+- The last method was also clean in an earlier full round of 20 runs, so 40 of 40.
+- **`erase()` with the container still in use ends the app.** A read with the same context: fatal error in SwiftData, "Editors must register their
+  identifiers", 2 of 2. With a new context of the same container the first read gives nothing, without an error, 6 of 6, and the first save then ended the process, 1 of 1
+  (Core Data: "no persistent stores"). Not repeated 5 times, since one failure is a failure. These two aren't in the test run, as each would stop it.
+- **Rejected: `erase()` and a new container.** Its files are clean, but it empties the whole container, so `deleteAll()` on one store would delete the
+  other three as well, and anything still holding the old container would crash.
+- **For the real store:** the order is delete, save, delete history, `VACUUM`, then `wal_checkpoint(TRUNCATE)`, with `temp_store = MEMORY` so that no temporary copy is
+  written elsewhere. If another connection is reading, `VACUUM` succeeds and the truncation returns busy: old text was still there. After the reader had gone,
+  the same call left nothing. So `deleteAll()` has to check every result code, and throw or try again. A test covers this.
+- **Proof of the search:** in each run all six current texts were found whole before the delete, or the test fails. UTF-8 and both UTF-16 orders are proven on files made by hand.
+- **Files:** `ByteSearch.swift`, `ByteSearchTests.swift`, `DeletionExperiment.swift`, all in `NightcueSessionsTests`; `PlaceholderTests.swift` removed.
+- **Change from the plan:** `erase()` became three cases (same context, new context, new container), as the first crashed.
+- **Run on the final code:** `xcodebuild test -scheme Features-Package` on NC-ws1: exit 0, 15 tests, no compiler warnings. `swift format lint`: exit 0. `check-imports.sh`: exit 0.
+  `check-privacy.sh`: exit 0. Not run: Shared and the Nightcue app, as nothing there changed.
+- **Not verified:** the iPhone; a real app that is killed between the delete and the truncation; a full disk during `VACUUM`; several contexts in use at the same time;
+  texts inside stored `Codable` values or external storage, which the throwaway model doesn't have.
+- **Known gaps for task 3:** if the app is killed or the vacuum fails halfway, the rows are gone but their text stays until the clean-up runs again. A mark that the clean-up
+  is unfinished, checked at launch, would close that. No Apple text was found that supports a second SQLite connection beside SwiftData (D9), so this rests on the test, and
+  the test has to run again on each new iOS version.
+
 ## Decisions
 
 - **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
