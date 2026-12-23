@@ -93,6 +93,25 @@ start a sound during S2. The log gets conclusions and delays in seconds only: no
   from the metadata. A quiet loop may not be heard over Spotify at this peak; trial 3 asks that.
 - *Tests.* In `S1Kit/Tests`, on NC-ws1: rows, gaps, log file, WAV peak, start twice, stop. No contract change and no file outside the task's paths.
 
+**Report, part A (implementer, 2026-12-23), code at fea4ede.**
+- *Files.* Only new files in `Spikes/S1-intent-audio/`, and this log.
+- *Runs, on this code.* `ws1-sessions-s1-check.py -v`: 9 of 9 passed. Unit tests of `S1Kit` on NC-ws1: 19 of 19 passed. `check-privacy.sh`: exit 0.
+  Builds for iOS (unsigned) and the simulator: succeeded, no warnings. `swift format lint --strict` on the spike: clean. The other Verify
+  commands: not run, as nothing in `Packages/` or the app changed.
+- *Finding, package.* `S1StartFromPackageIntent` is in the built app's metadata, next to the two app intents. The app lists the package with
+  `AppIntentsPackage`; without that was not tried. Whether Shortcuts can run it is trial 9.
+- *Finding, launch.* In `didFinishLaunching` the app state read "background" on the simulator although the app opened in front. So the launch event
+  carries no state, a change from the letter of criterion 5. "Screen opened" and the first beat, about 1 s later and always shown after a launch,
+  tell the two apart: a launch by an intent should show no "Screen opened" and "in background".
+- *Not verified.* Any intent run by Shortcuts, or a launch without a scene. `S1StartIntent` and `S1StopIntent` were only built; the package's intent was run by
+  a test, called directly. Unplugging and interruptions were tested with posted notifications, not real ones. The lock, suspension, the protection
+  class of the file, and signing for the iPhone were not tried. The app was opened on the simulator and its table seen, but no button was tapped.
+- *Known gaps.* "Sound started" means that the player's position moved, not that it was heard; its delay counts from the start of the intent, not from
+  the opening of GoodNotes. Reasons and failures are shown as Apple's numbers. If the app isn't running, a gap can't tell suspended from closed until the next launch.
+  A failed start gives no banner in Shortcuts, only a line in the table.
+- *Night edge cases.* 1 to 3 (interruption, other audio, unplugging): the loop stops and only a start brings it back; real ones are trials 3, 6 and 7. 6: nothing
+  starts by itself at launch. 7: the default protection is kept, not checked on a phone. 10: a failed write waits and the screen says so (tested). The others don't apply to the spike.
+
 
 ## Decisions
 
