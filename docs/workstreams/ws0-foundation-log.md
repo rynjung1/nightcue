@@ -20,8 +20,10 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 7 | GitHub Actions CI, exact Verify commands in CLAUDE.md, ws.sh test | accepted at 057ddfa (round 1) |
 | 8a | Hearing check gets a top level and ends by itself (CCR-9) | accepted at 543419e (round 1) |
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | done: merged as 7586da9, tagged `v0-contracts` |
-| 17 | Privacy check in CI, and a privacy manifest in the app and the widget extension | round 2 |
-| 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17 and 13 |
+| 17 | Privacy check in CI, and a privacy manifest in the app and the widget extension | accepted at de5a467 (round 2) |
+| 18 | Privacy check, second part: what the first audit found missing, and a check before each push | handed out 2026-12-23 |
+| 19 | Conformance suites: noise level, microphone after an interruption, a night without subjects, a silent microphone | next, before ws2, ws3 or ws4 has a module accepted |
+| 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
@@ -1330,6 +1332,15 @@ right line, and the acceptance checks again in a scratch git checkout. CI has no
 - **D45. No subject names by default on lock screen surfaces** (Ryan's rule): also in Control Center controls and notification text. The
   names are left out, not marked `.privacySensitive()`: iOS still shows marked content unless the user turns on hiding (Apple, WidgetKit).
   In the briefs of ws5 and ws1, which makes the widgets. Rejected: only ws5's brief.
+- **D46. The store is left out of iPhone backups.** App Group files are in iCloud Backup (Apple engineer, forum 693766), so study and
+  sleep data would leave the phone. Apple documents leaving out a folder, but calls it guidance, not a guarantee: ws1 checks it.
+  Cost: the history is lost with the phone. Ryan was told on 2026-12-23 and can reverse it. Rejected: relying on Apple's encryption
+  of backups, as rule 10 says nothing leaves the phone.
+- **D47. The study day runs from 04:00 to 04:00 local time.** Start Night at 00:30 still belongs to the evening before. One
+  function in the app shell, with `Calendar`. Rejected: midnight, which finds no study after a late evening.
+- **D48. A second start on the same evening continues that night's record:** cues and stops are added up, and the cues already
+  played count towards the limit. Rejected: a separate record, as the store keeps one per evening.
+- **D49. The engine keeps pink noise at -30 dBFS or below,** the same limit as ws5's screen. Rejected: a limit only in the screen.
 
 ## Reviews
 
@@ -1756,8 +1767,9 @@ after `cancel()`." "Keeps rising" holds until then. `heard()` throws `.notRunnin
 **Order.** 9 to 11 need only fakes, so they start now. 13 comes before the first device spike (S1 or S2). 12 grows as each
 module lands. 14 to 16 wait for the workstreams named in the table.
 
-**Order changed (2026-12-23).** 17, then 13, then 9 (Ryan agreed to 13 before 9). Other workstreams start only once 17 is in main,
-as they need the new rules.
+**Order changed (2026-12-23).** 17, 18, 19, the rest of 13, then 9. Ryan wants workstreams in parallel as soon as possible, so the
+rules go to main in a small pull request of their own (CLAUDE.md, prompts, auditor, briefs). ws1, ws2 and ws4 start from it. The
+privacy check follows in PR 4; each workstream then merges main.
 
 ### Task 13: first signed build (2026-12-23)
 At 9d0eab7, Debug, for Ryan's iPhone 14: passed. App and extension are validly signed with a development certificate and carry
@@ -1784,7 +1796,7 @@ a restart. ws1 checks both on its real store. The app stays installed: it shows 
    simulator: expected (D43).
 
 **Tests.** `test_task17_privacy.py` (12), `test_privacy_manifests` in `test_task6_project.py`, one more line in
-`test_task7_ci.py`, and `aSharedStoreCanBeWrittenWhileThePhoneIsLocked`. With a trial fix on a scratch copy, all 12 passed and both
+`test_task7_ci.py`, and `aSharedStoreHasTheDefaultFileProtection`. With a trial fix on a scratch copy, all 12 passed and both
 bundles held their manifest; the changes to task 6's and task 7's scripts were not run there.
 **May change.** `scripts/check-privacy.sh`, `.github/workflows/ci.yml`, the two manifests, and the project file if needed.
 **Out of scope.** Store, widgets, notifications: ws1 and ws5.
@@ -1802,6 +1814,79 @@ bundles held their manifest; the changes to task 6's and task 7's scripts were n
   4. A letters-only team ID in a file name is printed, and not caught when the file itself is clean (criterion 1).
   5. `URLFileProtection.complete` and `.fileProtection = .complete` pass (criterion 1, D42).
 - Accepted as known gaps: an address put together from pieces or escapes, and packages added in the project file (next task).
+
+### Task 17: ACCEPTED at de5a467, round 2 (2026-12-23)
+- Verifier: all green: Shared 92 (nothing there had changed or was rebuilt), Features 8, app 2 and 1 skipped by design, scripts 15,
+  4, 9, 9 and 13, lint and both checks.
+- Reviewer: PASS, nothing blocking. Paths: nothing outside the task's list.
+- Most likely remaining fault, that the script reads a git checkout differently from the tests' plain folders: planted a tracked and an
+  untracked leak in one. Both were caught on the right line, and the ignored team ID file was left alone.
+- To task 18: a test in a git checkout, WatchConnectivity, CoreBluetooth, Handoff, and an address right after `\n` in a string.
+- Audit gate: the first audit, below, ran on round 1's commit. Round 2 changed only the script. The next audit is on the final commit of PR 4.
+
+### Task 18: privacy check, second part
+
+**Goal.** What the first audit found missing fails the check, and a leak is stopped before it is public, not after.
+
+**Acceptance criteria**
+1. `scripts/check-privacy.sh` also refuses: WatchConnectivity, CoreBluetooth and Handoff; the pasteboard and share sheets; `print` and
+   logging, except in Tools/ and Spikes/; an address right after `\n` in a string; sound files outside NightcueAudio's sources; data
+   files, except `Fixtures/nights/*.json` and asset catalogues; packages from the internet in the project file.
+2. `scripts/hooks/pre-push` checks every commit that is about to be published, each one as committed, not the working folder. It
+   refuses the push if one fails or can't be checked, and never prints a team ID.
+3. `scripts/ws.sh` switches the hook on (`core.hooksPath` = `scripts/hooks`), for the whole repo.
+4. All Verify commands and acceptance scripts pass.
+
+**Tests.** `test_task17_privacy.py` (24 now) and one check in `test_task7_ci.py`. All passed with a trial fix on a scratch copy.
+**May change.** `scripts/`, and `.github/workflows/ci.yml` if needed.
+**Out of scope.** Swift code.
+**Main risk.** A hook that passes silently when it could not check, for example in a new worktree or on a new branch.
+**Not covered.** `git push --no-verify`, and a clone where nobody ran `ws.sh`. CI still catches those, but after publishing.
+
+### First audit: whole repo at 91aa12d (2026-12-23)
+0 critical, 6 high, 9 medium, 6 low. The modules are still empty, so nearly all are gaps in briefs, contracts and suites. The manager
+checked the claims against the contract, briefs and suites. "Rule" means: now a binding line in that brief or task, with a test.
+
+| # | Severity | Finding | What was done |
+| --- | --- | --- | --- |
+| 1 | high | Data reaches iCloud Backup | Rule: ws1, D46 |
+| 2 | high | The study sound can play during the check and the night | Rule: tasks 9 and 14, ws1, ws2 |
+| 3 | high | A silent microphone counts as calm sleep | Rule: ws2 (permission), ws3 (silence is a stall); task 19 |
+| 4 | high | A killed night is lost | Rule: task 10, ARCHITECTURE night flow, ws5 |
+| 5 | high | A second start erases the first and resets the limit | Rule: tasks 9 and 10, D48 |
+| 6 | high | Volume buttons raise every sound after the check | **Open.** Needs spike S2's result, then CCR-10 and Ryan. Blocks every real night with cues (ws2, task 16) |
+| 7 | medium | A leak is public before CI sees it; the spike's file has no place | Task 18; rule: ws2 |
+| 8 | medium | "Delete all" can leave data behind | Rule: ws1, task 15, ws5 |
+| 9 | medium | The lock screen rule misses intents, Siri, Spotlight, Now Playing | CLAUDE.md rule 11, ws1 |
+| 10 | medium | Ways past the privacy check | Sockets, URLFileProtection, line ends: task 17 round 2. The rest: task 18 |
+| 11 | medium | A cue has no greatest length | Rule: ws2, 5 s |
+| 12 | medium | Nothing says what happens after an interruption | Rule: ws2; task 19 |
+| 13 | medium | Noise has no limit in the engine and is never measured | Rule: ws2, D49; task 19 |
+| 14 | medium | "Today" is undefined | D47; rule: task 9, ws4 |
+| 15 | medium | No suite night without subjects | Rule: ws4; task 19 |
+| 16 | low | Health is asked for too early | ws5. The usage text is checked again if NightTuner is built |
+| 17 | low | More than 8 subjects share sounds | Rule: ws4, ws5 |
+| 18 | low | Edge-case line missing in ws1 and ws5 | Added |
+| 19 | low | A test's name claims too much | Renamed `aSharedStoreHasTheDefaultFileProtection` |
+| 20 | low | Ryan's email is in the public commits | Needs Ryan |
+| 21 | low | `stops` can grow without limit | Rule: task 10 |
+
+Platform facts (researcher): without permission the app "records only silence" (Apple). iOS kills the app when a permission is changed in
+Settings (Apple engineer, forum), which finding 4's fix covers. The end of an interruption is not always reported (Apple). Unknown,
+so for the device: volume changes on a locked phone, and starting the audio again from the background.
+
+**Rules for later tasks, from this audit**
+- **9:** stops the study sound before the hearing check, and refuses to start it until the night has ended. No hearing check during a
+  night. The study day (D47), tested on both nights when the clocks change, after midnight, and after a change of time zone.
+  A second start on one evening gets only the cue time that is left (D48).
+- **10:** the summary is saved at the start, then after changes, at most once a minute, and at the end. Dropping the coordinator
+  in the middle of a night leaves everything up to the last save. A night without `.userEnded` is shown as ended unexpectedly. A stop is
+  recorded only when its reason changes.
+- **11:** storage full at the start, during and at the end: cues stay safe, and the night goes on if it had started.
+- **15:** one action deletes everything: it ends the night and the session, deletes all four stores and our settings, reloads the
+  widgets, and goes on after an error, which it reports.
+- **18:** the script also refuses audio and data files outside a list of allowed ones, packages added in the project file, the
+  pasteboard, share sheets, and `print` or logging in Sources. A hook runs it before each push.
 
 **What each task must prove**
 - **9.** A ceiling comes only from a hearing check completed for this night: never stored, defaulted or reused (D20). The
@@ -1828,6 +1913,10 @@ fakes. At most two pairs at once for now: this Mac has about 25 GB free, and wor
   to that account. Other worktrees need their own copy (task 13).
 - **Closed (2026-12-23):** Ryan accepted Apple's new license agreement, and the signed build for the iPhone passed. See "Task 13:
   first signed build".
+
+- **Told, not blocking (2026-12-23):** the store is left out of iPhone backups (D46). Ryan can reverse it.
+- **Open, not urgent (2026-12-23):** public commits carry Ryan's email address. GitHub's no-reply address can replace it from now on.
+- **Coming:** CCR-10, the volume buttons, after spike S2.
 
 ## Contract Change Requests
 

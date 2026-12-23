@@ -34,7 +34,7 @@ private let onIPhone = true
 }
 
 @Test(.enabled(if: onIPhone, "needs a real iPhone"))
-func aSharedStoreCanBeWrittenWhileThePhoneIsLocked() throws {
+func aSharedStoreHasTheDefaultFileProtection() throws {
     let container = try #require(
         FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: "group.com.rynjung.nightcue"))

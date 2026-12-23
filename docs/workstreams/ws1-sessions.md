@@ -44,8 +44,19 @@ Simulator: `NC-ws1`
   or button titles that can be read while the phone is locked. ws5 has the setting that turns names on, off by default.
 - The store keeps the default file protection: writable while the phone is locked, after the first unlock. No iCloud: pass
   `cloudKitDatabase: .none`.
+- The store is left out of iPhone backups: it lies in a folder of its own in the App Group folder, with `isExcludedFromBackup` set
+  on that folder at every launch, as some file operations reset it.
+- `ConfirmSubject` needs an unlocked phone, and names no subject in its dialog, result or suggestions.
+- From the start of the hearing check until the night ends, `StartStudySession` makes no sound: ws0's action refuses. The
+  session is still recorded.
+- Deleting everything leaves nothing behind: after `deleteAll()` no file of the store holds an earlier subject name, also not
+  the side files.
 
 ## Acceptance criteria
+- Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying
+  who handles it.
+- A test of your own searches the bytes of the store's folder for an unusual subject name after `deleteAll()`.
+- On Ryan's iPhone: the store's folder is still marked as left out of backups after a relaunch and after files were made again.
 - On Ryan's iPhone, every file of the real store in the App Group folder, side files too, has the class
   `completeUntilFirstUserAuthentication`, and a save works while the phone is locked. The simulator can't show this: see the
   probe in `Tests/AppAcceptanceTests/`. Opening the store before the first unlock fails without a crash or lost data.

@@ -114,6 +114,11 @@ class StartScript(unittest.TestCase):
                 )
                 self.assertIn("ws2-audio", prompt)
                 self.assertNotIn("{{", prompt)
+                # From then on every push in this repo, from any worktree, is checked first.
+                hooks = subprocess.run(
+                    ["git", "-C", self.root, "config", "core.hooksPath"], capture_output=True, text=True
+                )
+                self.assertEqual(hooks.stdout.strip(), "scripts/hooks")
 
     def test_refuses_wrong_arguments(self):
         for args in [[], ["ws2-audio"], ["ws2-audio", "boss"], ["ws9-nothing", "mgr"]]:

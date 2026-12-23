@@ -1,4 +1,4 @@
-"""Acceptance tests for scripts/check-privacy.sh (ws0 task 17). Run from anywhere:
+"""Acceptance tests for scripts/check-privacy.sh and the check before each push (ws0 tasks 17 and 18). Run from anywhere:
 
     python3 Tests/AppAcceptanceTests/Scripts/test_task17_privacy.py -v
 
@@ -6,9 +6,11 @@ Each fault is planted alone in a small copy of the folder layout. The privacy ma
 built app, in test_task6_project.py: here only their contents.
 """
 
+import os
 import pathlib
 import plistlib
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -48,6 +50,9 @@ FAULTS = {
         "let link = socket(AF_INET, SOCK_STREAM, 0)",
         "var address = sockaddr_in6()",
         'let host = gethostbyname("example.com")',
+        "import WatchConnectivity",
+        "import CoreBluetooth",
+        "activity.isEligibleForHandoff = true",
     ],
     "web address": [
         'let address = "https://example.com"',
@@ -55,6 +60,7 @@ FAULTS = {
         'let address = "HTTPS://example.com"',
         'let address = #"https://example.com"#',
         'let address = """\n    https://example.com\n    """',
+        'let text = "Source:\\nhttps://example.com"',
         'let trick = "/*"; let address = "https://example.com" // */',
     ],
     "recording": [
@@ -74,6 +80,20 @@ FAULTS = {
         "let config = ModelConfiguration(cloudKitDatabase: .automatic)",
         'let config = ModelConfiguration(cloudKitDatabase: .private("x"))',
         "let store = NSUbiquitousKeyValueStore.default",
+    ],
+    # Other apps can read what is shared or copied, and the system log can leave the phone in a diagnosis file.
+    "sharing": [
+        "UIPasteboard.general.string = name",
+        "let link = ShareLink(item: name)",
+        "let sheet = UIActivityViewController(activityItems: [name], applicationActivities: nil)",
+    ],
+    "logging": [
+        "print(name)",
+        "debugPrint(name)",
+        "dump(name)",
+        'NSLog("%@", name)',
+        'let log = Logger(subsystem: "nightcue", category: "night")',
+        'os_log("%@", name)',
     ],
     "file protection": [
         "try data.write(to: url, options: .completeFileProtection)",
@@ -114,6 +134,9 @@ ALLOWED = [
     "let file: AVAudioFile",
     'let link = URL(string: "shortcuts://")',
     "let count = 1234567890",
+    "// print(name)",
+    "let blueprint = sprint(3)",
+    "func printable() {}",
 ]
 
 
@@ -193,6 +216,55 @@ class Privacy(unittest.TestCase):
                 self.assertCaught(path, 2)
                 target.unlink()
 
+    def test_tools_and_spikes_may_print(self):
+        for path in ["Tools/replay/main.swift", "Spikes/S2-night-audio/App.swift"]:
+            self.write(path, 'print("3 cues")\n')
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_sound_and_data_files_are_refused(self):
+        for path in [
+            "Spikes/S2-night-audio/night.caf", "Spikes/S2-night-audio/levels.json", "Spikes/S1/night.csv",
+            "Fixtures/night.wav", "Fixtures/nights/night.m4a", "App/default.store", "App/default.store-wal",
+            "notes/night.sqlite", "night.MP3", "Packages/Features/Tests/NightcueAudioTests/room.aiff",
+            "Packages/Features/Sources/NightcueSensing/night.jsonl",
+        ]:  # fmt: skip
+            with self.subTest(path):
+                target = self.write(path, "")
+                self.assertCaught(path, 1)
+                target.unlink()
+
+    def test_our_own_sounds_and_made_up_nights_pass(self):
+        for path in [
+            "Packages/Features/Sources/NightcueAudio/Resources/sig-01.caf", "Fixtures/nights/calm.json",
+            "App/Assets.xcassets/Contents.json", "App/Assets.xcassets/AppIcon.appiconset/Contents.json",
+        ]:  # fmt: skip
+            self.write(path, "{}")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_packages_from_the_internet_are_refused(self):
+        path = "Nightcue.xcodeproj/project.pbxproj"
+        self.write(path, "{\n\tisa = XCRemoteSwiftPackageReference;\n}\n")
+        self.assertCaught(path, 2)
+
+    def test_line_numbers_after_comments_and_other_line_ends(self):
+        self.write(AUDIO, "/* one\r\n two */\r// three\nimport Network\n")
+        self.assertCaught(AUDIO, 4)
+
+    def test_in_a_git_checkout_new_files_count_and_ignored_files_do_not(self):
+        self.write(".gitignore", "Config/Local.xcconfig\nrecordings/\n")
+        self.write("Config/Local.xcconfig", f"DEVELOPMENT_TEAM = {TEAM}\n")
+        self.write("Spikes/S2-night-audio/recordings/night.caf", "")
+        self.write("App/Tracked.swift", "import Network\n")
+        subprocess.run(["git", "init", "-q", self.root], check=True)
+        subprocess.run(["git", "-C", self.root, "add", "App/Tracked.swift"], check=True)
+        self.write("App/New.swift", "import WebKit\n")
+        self.assertCaught("App/Tracked.swift", 1)
+        output = self.assertCaught("App/New.swift", 1)
+        self.assertNotIn("Local.xcconfig", output)
+        self.assertNotIn("night.caf", output)
+
     def test_ordinary_words_pass_outside_swift(self):
         self.write("Nightcue.xcodeproj/project.pbxproj", "ATTRIBUTES = AC0000000000000000000022;\n")
         self.assertEqual(self.check().returncode, 0)
@@ -230,6 +302,83 @@ class Privacy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as empty:
             self.assertEqual(self.check(empty).returncode, 2)
             self.assertEqual(self.check(pathlib.Path(empty) / "missing").returncode, 2)
+
+
+class BeforeEachPush(unittest.TestCase):
+    """The repo is public, so what is pushed is published, also a commit that a later one repairs."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name).resolve() / "repo"
+        shutil.copytree(ROOT / "scripts", self.root / "scripts")
+        remote = self.root.parent / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+        self.git("init", "-q", "-b", "main")
+        for key, value in {
+            "user.name": "Test", "user.email": "test@example.invalid", "commit.gpgsign": "false",
+            "core.hooksPath": "scripts/hooks",
+        }.items():  # fmt: skip
+            self.git("config", key, value)
+        self.git("remote", "add", "origin", remote)
+        self.commit("App/App.swift", "import SwiftUI\n")
+        self.push()
+
+    def git(self, *args, ok=True):
+        # Not the settings of whoever runs this, nor those of a hook that runs it.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        result = subprocess.run(
+            ["git", *args], cwd=self.root, capture_output=True, text=True, timeout=60, env=env
+        )
+        if ok:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def commit(self, path, text):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "change")
+
+    def push(self, *args, ok=True):
+        return self.git("push", "-q", *(args or ["origin", "HEAD"]), ok=ok)
+
+    def assertRefused(self, path):
+        before = self.git("ls-remote", "origin").stdout
+        result = self.push(ok=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(path, result.stderr)
+        self.assertEqual(self.git("ls-remote", "origin").stdout, before)
+
+    def test_clean_work_is_pushed(self):
+        self.commit("App/App.swift", "import SwiftUI\nimport Foundation\n")
+        self.push()
+        self.git("checkout", "-q", "-b", "ws9")
+        self.commit("docs/log.md", "done\n")
+        self.push()
+        self.git("tag", "v1")
+        self.push("origin", "v1")
+        self.push("origin", "--delete", "ws9")
+
+    def test_a_leak_is_not_pushed(self):
+        self.commit("App/Leak.swift", "import Network\n")
+        self.assertRefused("App/Leak.swift:1")
+
+    def test_a_leak_repaired_by_a_later_commit_is_not_pushed(self):
+        self.commit("App/Leak.swift", "import Network\n")
+        self.commit("App/Leak.swift", "import Foundation\n")
+        self.assertRefused("App/Leak.swift:1")
+
+    def test_a_forced_team_id_file_is_not_pushed_or_printed(self):
+        self.commit("Config/Local.xcconfig", f"DEVELOPMENT_TEAM = {TEAM}\n")
+        self.assertRefused("Config/Local.xcconfig:1")
+        self.assertNotIn(TEAM, self.push(ok=False).stderr)
+
+    def test_unfinished_work_does_not_stop_a_push(self):
+        self.commit("docs/log.md", "done\n")
+        (self.root / "App/Draft.swift").write_text("import Network\n")
+        self.push()
 
 
 # Apple's "required reason" APIs: whoever uses one declares it, with a reason that is true.

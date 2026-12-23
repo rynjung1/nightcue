@@ -62,8 +62,9 @@ so it is tested on the simulator.
 4. NightCoordinator (app shell) starts Audio's night engine (pink noise), feeds `micLevels()` into
    Sensing's `SleepSignalSource`, feeds each `SleepEstimate` and every `AudioEvent` into
    CueController, and executes its `CueAction`s on the audio engine.
+   The NightSummary is saved at the start and again as the night goes on, so a night that iOS kills is not lost.
 5. Morning: Sensing reads Health sleep stages (if a tracker such as Apple Watch wrote them);
-   the NightSummary is saved; NightTuner adjusts tomorrow's window; UI shows the report.
+   the final NightSummary is saved; NightTuner adjusts tomorrow's window; UI shows the report.
 
 ## Safety layers for night sound
 1. CueController never emits a level above tonight's current ceiling, which starts at

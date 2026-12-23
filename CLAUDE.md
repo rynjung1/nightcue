@@ -47,8 +47,8 @@ Tools/replay/                 replay CLI for logged nights          (owner: ws4)
 10. Nothing leaves the phone. In Swift outside tests: no networking or http(s) URLs, no iCloud or CloudKit,
     no recording audio to files, no Team ID. CI runs `scripts/check-privacy.sh`. Stores keep the default file
     protection, so they can be written while the phone is locked.
-11. Widgets, Live Activities, controls and notification text show no subject names by default: they can be
-    seen on the lock screen.
+11. Nothing that can be seen or heard on a locked phone names a subject by default: widgets, Live Activities, controls,
+    notifications, Now Playing, and App Intent dialogs, results and suggestions (Siri, Spotlight).
 
 ## Verify (WS0 makes these exact; run in this order)
 ```

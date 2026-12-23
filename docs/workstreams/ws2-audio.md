@@ -41,7 +41,25 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    only to choose how fast the hearing check rises, within CCR-7's limit. Never its starting level, and never the
    ceiling.
 
+## Safety rules from the first audit (2026-12-23)
+- **Recorded nights:** the spike writes its levels only to `Spikes/S2-night-audio/recordings/`, which git ignores.
+- **Microphone:** `beginNight` throws, and starts nothing, unless `recordPermission` is granted. Without permission iOS delivers
+  silence, not an error.
+- **Study sound:** `StudySoundPlayer.start` throws and plays nothing while a hearing check or a night is running, and starting a check
+  or a night stops the study loop.
+- **One cue ends by itself:** each `play` sounds the signature once, for at most 5 s. It never loops; only the study sound does.
+- **After an interruption:** the microphone starts again and levels arrive. The noise stays off (invariant 8). If the restart fails, try
+  again; no levels arrive meanwhile, so Sensing reports a lost signal. iOS may never report the end: also try when other signs show
+  that the audio is free. Handle `AVAudioEngineConfigurationChange` too.
+- **Pink noise** is never louder than -30 dBFS, whatever `beginNight` is given.
+- **The volume buttons** change every sound after the ceiling. Spike S2 also measures this, before the engine is built: does
+  `outputVolume` report a change on a locked phone, on the speaker and on earbuds, by event and by asking each second? Reports say it
+  may not. The result goes to ws0 for a change request (CCR-10). No real night with cues before that is settled.
+- **Short device test, with S2:** microphone never asked, denied, and revoked while running; a declined call, an answered call and an
+  alarm on a locked phone, and whether the audio can start again from the background.
+
 ## Acceptance criteria
+- Each safety rule above has a test, or a device check with what was seen.
 - Each night edge case in `.claude/agents/auditor.md` that this module can meet has a test, or a line in the log saying
   who handles it.
 - Pass the NightAudioEngine, StudySoundPlayer, HearingCheck conformance suites.
