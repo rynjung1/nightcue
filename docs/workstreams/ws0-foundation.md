@@ -47,25 +47,36 @@ Simulator: `NC-ws0`
    It alone calls `beginNight`, and lowers `plan.maxCueTime` to the user's setting. It passes the signature IDs, the start and
    stop actions and the Shortcuts content between modules, which can't import each other.
    CueController has no clock: drop a `.play` whose estimate is more than 5 seconds old, or a held-up app could play a burst of cues.
-   At End Night stop feeding it, and ignore any action that arrives later. Test both. Don't use it before ws4's task 2 is accepted.
+   At End Night stop feeding it, and ignore any action that arrives later. Test both.
+   A lost microphone or an unlocked phone repeats `.stopCues` at every estimate, thousands a night. Execute each one, but add it to
+   `NightSummary.stops` only if the estimate before didn't give the same reason. Test an estimate that gives two reasons each time.
+   Give `NightPlanner` at least `nights(last: 365)`: it works out from them whose turn it is to stay uncued. Use ws4's modules only once
+   they are in main.
 3. Wire App Intents dependencies so `StartStudySession` can reach the real `StudySoundPlayer`
    (researcher: confirm the current App Intents dependency-injection API).
+   Add no `AppIntentsPackage` declaration for NightcueSessions without checking what the system really lists: in S1 it made iOS on the
+   simulator refuse the intents of the whole app, while the built metadata looked complete (ws1-sessions-log.md, task 1b).
 4. Host ws1's widget and Control Center control in the extension.
 5. Process Contract Change Requests; review and merge workstream PRs; keep main green.
 6. Promises the other briefs rely on: the microphone permission is checked before the hearing check; the study sound is stopped before
    the check and refused until the night has ended, or Start Night is left without a night; a running study session is finished before the
-   night is planned, and one whose end is unconfirmed is asked about first or left out of the plan; the study day runs from 04:00 to 04:00 local time, but a start
-   within 12 hours of a night's first start continues that night, however it ended, with the sessions of its study day; ws1's function gives the day's sessions, never the store alone; a second start on one evening
-   keeps that night's plan if a cue was already played, and otherwise plans again, always with the new ceiling and the cue time that is
-   left, and continues its record, without the earlier
-   `.userEnded`; the summary is saved at the start and through the night; a full phone never makes
+   night is planned, and one whose end is unconfirmed is asked about first or left out of the plan; the study day runs from 04:00 to 04:00 local time; ws1's reading call gives the day's sessions, never the store alone, and its settling call is used only at Start Night; starts that belong together follow the
+   rules in 7; ws5 is told whether the phone was seen to lock during the last night: yes, no or unknown, kept with the app's settings so that it
+   survives a killed app, and deleted with all data; the summary is saved at the start and through the night; a full phone never makes
    a night unsafe; one action deletes all data; the setting that shows subject names has one place in the App Group, and is off if missing.
    Changing that setting, or deleting everything, reloads widgets and controls and removes delivered notifications. A night ends by itself
    12 hours (elapsed time) after its latest start, and Start Night first ends a night that is still running;
-   both are saved as `.userEnded`, as nothing went wrong. After a restart the app never starts sound by itself. ws5 can
+   both are saved as `.userEnded` if the last estimate was recent and had `signalOK`; otherwise the last real stop stays, so that the report can say so. After a restart the app never starts sound by itself. ws5 can
    ask whether a night is running.
    Each night edge case in `.claude/agents/auditor.md` has a test in the coordinator, or a line in the log saying who handles it.
-7. `docs/DEVICE-RUNBOOK.md`: how Ryan runs a real night and what to check in the morning.
+7. More than one start:
+   - **The same sleep:** a start within 12 hours of that sleep's first start, however it ended, also after 04:00. It uses the sessions of the
+     study day in which the sleep began, and continues its record. It keeps the plan if a cue was already played, and otherwise plans again.
+   - **Another sleep in the same study day:** a start later than that. It plans again. As the store keeps one record for each `night`, the record
+     takes the new plan, lights-out time and onset, and keeps the earlier cues and stops. It never loses them.
+   - Both take the new ceiling, get only the cue time that is left, and remove an earlier `.userEnded`.
+   - Test 05:00, 22:00, 03:00 and 04:30: two sleeps, one record, and the cue time counted once for all four.
+8. `docs/DEVICE-RUNBOOK.md`: how Ryan runs a real night and what to check in the morning.
 
 ## Out of scope
 Feature logic of other modules. Any backend. App Store submission.
