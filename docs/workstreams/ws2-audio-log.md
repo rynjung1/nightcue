@@ -16,7 +16,8 @@ iPhone is used only overnight (D1).
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
-| 7 | Audio session owner and StudySoundPlayer | to do |
+| 7 | Audio owner and study sound: the rules, on pretend hardware | handed out 2026-12-23 |
+| 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | to do |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -506,6 +507,40 @@ Each task that plays sound has these in its criteria, with a test:
 4. `render` stays on one thread, and the last reference to a renderer is never dropped there. A stop or a level takes effect with the
    next buffer, so the 50 ms limit includes the buffer's length. Nights on the phone use an optimized build.
 
+### Task 7: audio owner and study sound
+
+**Goal.** One owner of all audio, and the study loop on top of it. All rules are here and are tested on pretend hardware; task 7b adds the real one.
+
+**Acceptance criteria**
+1. *Hardware behind a protocol.* `protocol AudioHardware: Sendable`, the only way to the session and the engine:
+   `observe(_ handler: @escaping @Sendable (AudioNotice) -> Void)`, `outputs() -> Set<AudioOutput>`,
+   `activate(_ use: AudioUse) throws -> Double` (sets up and activates the session; returns the output's sample rate),
+   `play(_ render: @escaping @Sendable (UnsafeMutableBufferPointer<Float>) -> Void) throws` (starts an engine with one sound),
+   `halt()` (stops the engine and lets go of `render`) and `deactivate()`. With it: `struct AudioOutput: Hashable, Sendable` (`type`, `id`),
+   `enum AudioUse` (`study`, `hearingCheck`, `night`) and `enum AudioNotice` (`outputsMayHaveChanged`, `interruptionBegan`,
+   `interruptionEnded`, `engineHalted`, `servicesReset`). Notices come on any thread.
+2. *Owner.* `final class AudioOwner: Sendable`: `init(hardware: any AudioHardware)`, `claim(_ use: AudioUse) async throws`,
+   `release(_ use: AudioUse) async`. Claiming the audio for a check or a night first ends the study sound. Until the release, `start` throws and
+   plays nothing. Nothing comes back by itself after the release.
+3. *Study sound.* `StudyLoop: StudySoundPlayer` with `init(owner: AudioOwner)` passes the shared conformance suite. Levels:
+   -14 dBFS over music, -26 alone, one constant each (first guesses; Ryan's ears decide on the iPhone).
+4. *Silent at once.* A changed output (D12), the start of an interruption, a halted engine and a services reset stop the sound **inside the
+   notice**, on its thread, without waiting for another thread. It never comes back by itself. The engine is then halted, the session
+   deactivated and the renderer let go. A notice without a change of output changes nothing.
+5. *Start.* Anything of 4 during a start makes it throw, silently. A failed start, or an unknown signature, leaves nothing playing and the
+   session inactive.
+6. *One at a time.* A new loop starts only after the old one is silent and halted. Calls from many tasks run one after another.
+7. *Never stuck.* A stop waits for its fade for at most 100 ms, then halts anyway: a halted engine renders no fade.
+8. No hardware call runs on the main thread, except `observe` and `outputs`. Making an owner or a player touches nothing.
+9. Features tests, privacy and import checks and lint pass, without compiler warnings.
+
+**Acceptance tests** (manager): `StudySoundTests`, 13 tests, on `FakeAudioHardware`. Tried on a throwaway model: the right one passes, and
+12 of 12 planted faults are caught, one of them by never ending.
+
+**Out of scope.** AVFoundation (7b), the check's and the night's sound and microphone (8 to 10), the public entry for the app shell.
+
+**Main risk.** A lost output is noticed too late, and the loop goes on through the phone's speaker.
+
 ### Task 6: levels
 
 **Goal.** The one place where a level becomes sound, with a ceiling that only falls. Tasks 7 to 9 build on it.
@@ -604,6 +639,10 @@ throwaway model: the right one passes, and 11 of 11 planted faults are caught.
 - **D11. All sound gets its level in our own renderer, sample by sample.** Rejected: the volume of a player node or mixer, whose ramp we
   don't control and couldn't check against the 50 ms limit without a device test.
 
+- **D12. Any change of output stops the study sound,** also when earbuds are put in. Rejected: going on when the sound moves from the speaker to
+  earbuds. The engine may stop by itself then, and the contract forbids a restart by itself. Ryan may decide otherwise; that needs a
+  contract change.
+
 ### Platform facts (researcher, 2026-12-23)
 *From Apple's documentation:*
 - A non-mixable session can't be activated in the background ([cannotInterruptOthers](https://developer.apple.com/documentation/coreaudiotypes/avaudiosession/errorcode/cannotinterruptothers)).
@@ -638,6 +677,21 @@ locked; seeing other apps' audio; permission never asked, denied and revoked. Th
 
 *Unknown, for the iPhone (task 3):* whether our retries change an alarm's volume or output; whether `outputVolume` reports changes on a
 locked phone. No other way to see the volume was found. Developers report that it doesn't update in the background.
+
+### Platform facts, third round: study sound (researcher, 2026-12-23)
+*From Apple:*
+- When earbuds drop, iOS interrupts only Now Playing apps by itself. A mixable session isn't one
+  ([route disconnect](https://developer.apple.com/documentation/avfaudio/avaudiosession/setprefersinterruptiononroutedisconnect(_:)),
+  [Now Playing](https://developer.apple.com/videos/play/wwdc2022/110338/)). The engine stops by itself only when the format changes
+  ([configuration change](https://developer.apple.com/documentation/foundation/nsnotification/name-swift.struct/avaudioengineconfigurationchange)).
+  **So the app must silence the loop itself.** The same page: never free the engine inside that notice, it can deadlock.
+- After a media services reset: build everything anew, and play only when the user starts it
+  ([QA1749](https://developer.apple.com/library/archive/qa/qa1749/_index.html)).
+- `setActive` blocks (header `AVAudioSession.h`). A change of category posts a route change with the reason `categoryChange`.
+- Without `.duckOthers` nothing says that other apps get quieter. No Now Playing entry is expected for a mixable session.
+
+*Unknown, for the iPhone (task 11; the first also from ws1's S1):* start from an automation with the app not running; how much reaches the speaker
+before the notice; the order of the notices; whether timers, Siri and other players interrupt a mixable session; Spotify and Apple Music.
 
 ## Reviews
 
@@ -803,6 +857,8 @@ a tap, starts noise, and the recording has an engine of its own.
   side, the output shown before the start, and what the file holds after the app is killed.
 
 ## Needs Ryan
+
+- **Not blocking:** if earbuds are put in while the study sound plays from the speaker, the sound stops until the next start (D12). Is that fine?
 
 - **Coming, not blocking:** listen to the nine signature sounds in `nightcue-sounds` on the Desktop, and say which ones to change.
   Especially: does the control sound remind of sig-02, sig-05 or sig-07?
