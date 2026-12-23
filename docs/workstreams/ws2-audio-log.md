@@ -12,7 +12,7 @@ iPhone is used only overnight (D1).
 | 2 | S2 app, part 2: hearing check, and a noise limit that holds if iOS folds the channels into one | **accepted** 2026-12-23, at f24e793; audited |
 | 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | **accepted** 2026-12-23, with 2c; audited |
 | 2c | S2 app: short audio buffers, a silent microphone counts as lost, and a test that missed a planted fault | **accepted** 2026-12-23, at 32f91d9; audited |
-| 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | running since 2026-12-23, afternoon: S2 is on the iPhone as an optimized build of the accepted code, `filesHaveTheDefaultProtection` passed there. Ryan reports that the first round (lines 1 to 7, microphone denied) and the second work. **Not confirmed:** the iPhone holds no file of any night, though each start writes one at once. Until that is explained nothing counts as passed, and there is no night. On hold since 2026-12-23, as Ryan wants to move on; goes on with a two-minute try that shows whether a night starts and is saved. Instructions: ws2-audio-evening.md |
+| 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | running since 2026-12-23, afternoon: S2 is on the iPhone as an optimized build of the accepted code, `filesHaveTheDefaultProtection` passed there. The hearing check worked, by Ryan's report: lines 1 to 4, and nothing plays with the microphone denied. Lines 5 to 13 and tests A to F are not done, as no night was started: only "Start the check" was tapped, so the missing file is right (Ryan to ws0). No night before they pass. On hold since 2026-12-23, as Ryan wants to move on; goes on with a two-minute try that shows whether a night starts and is saved. Instructions: ws2-audio-evening.md |
 | 3b | S2 shows on its screen that a night runs and is saved | planned, after 7c3 and before S2 goes on |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
@@ -697,7 +697,7 @@ a night with S2.
 - A start that fails leaves no file, but it shows a message and no "End the night".
 - Not covered by any test: the app's real folder. All tests use a folder of their own.
 
-So most likely no night was ever started: "Start the check" and "Start" are easy to mix up. Not proven.
+**Confirmed by Ryan (to ws0):** no night was started. "Start the check" and "Start" are easy to mix up. S2 did what it should.
 
 **Acceptance criteria**
 1. During a night the screen shows, read from the file on disk and not from memory: "Saved: <n> rows, last one <s> s ago", red if nothing was added for 15 s.
