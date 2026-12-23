@@ -659,7 +659,7 @@ end it.
 7. No Now Playing info and no remote commands. The names of the built-in outputs fit `AudioOutput.isBuiltIn`.
 8. Features tests, privacy and import checks and lint pass, without compiler warnings.
 
-**Acceptance tests** (manager): `PhoneAudioTests`, 9 tests, on the simulator; they play only digital silence. They compile, but no code has
+**Acceptance tests** (manager): `PhoneAudioTests`, 7 tests, on the simulator; they play only digital silence. They compile, but no code has
 passed them yet. **By the implementer,** because they need the inside: `channelsShareTheLevel` (rendered offline, criterion 6),
 `onlyThePlayingEngineReportsItsHalt` and `aHaltOnPurposeIsNeverReported`, also late (criterion 4).
 
