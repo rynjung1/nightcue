@@ -14,7 +14,7 @@ iPhone is used only overnight (D1).
 | 2c | S2 app: short audio buffers, a silent microphone counts as lost, and a test that missed a planted fault | **accepted** 2026-12-23, at 32f91d9; audited |
 | 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | ready; waits for Ryan and the iPhone. Instructions: ws2-audio-evening.md |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
-| 5 | Signature sounds: 8 loops and a control sound, with the published IDs | to do |
+| 5 | Signature sounds: 8 loops and a control sound, with the published IDs | handed out 2026-12-23 |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | to do |
 | 7 | Audio session owner and StudySoundPlayer | to do |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
@@ -432,6 +432,31 @@ Written down after the code, not before it as the procedure asks. My mistake.
   caught at least one. The fault that 2b missed (a tone up to 60 s after the last level) is now caught by `noToneWithoutLevels`.
 - The scratch copy, the build folder and the app are deleted, and NC-ws2 is shut down.
 
+### Task 5: signature sounds
+
+**Goal.** Eight soft, clearly different sounds and one control sound, made in code, that the study loop, the hearing check and the cues use.
+
+**Acceptance criteria**
+1. *Catalog.* `public enum SignatureCatalog` in NightcueAudio, with `public static let subjects: [SignatureID]` ("sig-01" to "sig-08") and
+   `public static let control: SignatureID` ("sig-control"). This is the list for the app shell, ws4 and ws5.
+2. *Samples.* `static func samples(for: SignatureID, sampleRate: Double) -> [Float]?`, internal: one channel, one pass of the loop, nil for an
+   unknown sound or a bad rate. The same call always gives the same samples. Made in code: no sound files, no copied melody.
+3. *Each sound* lasts 2 to 4 s at any sample rate and loops without a click. No sample is louder than 1, because a level is a gain.
+4. *Equally loud.* With A-weighting all nine lie within 1 dB, so that a level found with one sound also fits the others.
+5. *Soft.* At least 99% of the energy lies between 150 and 2,500 Hz, and no sound starts suddenly.
+6. *Distinct.* No two are more than 0.5 alike at their best alignment. They also differ to the ear: by melody, rhythm or timbre, not only
+   by pitch. The control sound has no melody that could pass for one of the eight.
+7. The sound code uses only Foundation and NightcueCore, so that it also runs on the Mac without a simulator. The implementer renders the nine
+   sounds to files outside the repo, and gives the folder in the report, so that Ryan can listen. The files are never committed.
+8. Features tests, privacy and import checks and lint pass, without compiler warnings.
+
+**Acceptance tests** (manager, in `NightcueAudioAcceptanceTests`; they don't build until the catalog exists): `SignatureTests`, 9 tests.
+`SoundAnalysis` was checked on known signals. Limits may only be changed by the manager.
+
+**Out of scope.** Playing anything: sessions, engines, fades at a cue's start and end (tasks 7 to 9).
+
+**Main risk.** The sounds pass the numbers but are unpleasant or hard to tell apart. Only Ryan's ears settle that.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
@@ -459,6 +484,9 @@ Written down after the code, not before it as the procedure asks. My mistake.
 
 - **D9. On outputs other than the built-in speaker, night tones stay 6 dB below the check.** The app can't see that one earbud fell out. Rejected:
   measuring first in task 3, because the first night would then run without the margin.
+
+- **D10. Signature sounds are made in code.** Rejected: bundled files, which need a licence record, a sound file in a public repo and
+  resampling, and whose level can't be checked by reading the code.
 
 ### Platform facts (researcher, 2026-12-23)
 *From Apple's documentation:*
@@ -615,6 +643,8 @@ a tap, starts noise, and the recording has an engine of its own.
   side, the output shown before the start, and what the file holds after the app is killed.
 
 ## Needs Ryan
+
+- **Coming, not blocking:** listen to the nine signature sounds once task 5 is ready, and say which ones to change.
 
 - **Open (2026-12-23), S2 is ready and waits for this:** an evening of about an hour with the iPhone, then the night. Before that Ryan confirms that the S1 app and its Shortcuts automations are deleted. A
   leftover automation could start a sound at night (from ws0). ws1 must be done with S1 first.
