@@ -30,7 +30,8 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
    in code or bundled; no copyrighted audio. Each gets a SignatureID. Publish the list of
    subject IDs and the control ID: the app shell passes them to ws4's planner and ws5's screens.
 3. **StudySoundPlayer:** `.playback` category with `.mixWithOthers`; loops the signature softly;
-   both listening modes; stops cleanly; never ducks or pauses other apps.
+   both listening modes; stops cleanly; clearly audible over music (Ryan, 2026-12-23); never pauses other apps, and lowers
+   them only briefly, if Ryan chooses that (log, D14).
 4. **NightAudioEngine** on AVAudioEngine: pink noise bed, cue player node, level control in dBFS,
    10 ms fades to avoid clicks, mic tap → `micLevels()` with `cuePlaying` set when a cue overlaps.
    Clamp every cue to the current ceiling. `lowerCeiling(byDecibels:)` lowers it at once, including

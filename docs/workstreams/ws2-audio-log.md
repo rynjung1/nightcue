@@ -736,7 +736,8 @@ inside this app. Nothing on the iPhone.
 - "faded, n ms" after a stop is the time until the engine had rendered the fade. What is still in the output's buffer comes on top (C2).
 
 ### Task 7d: headphones only, `isPlaying`, and what 7b left open (to be written after 7c)
-- The level over music, as chosen by Ryan's ears (D14), and the level without music.
+- Clearly audible over music: the level, or the briefly lowered music, as chosen by Ryan's ears (D14), and the level without music.
+- CCR-13: the loop goes on in other headphones.
 - D13, with the wait that 7c shows to be needed, and with a list of the output types that count as headphones: not AirPlay, HDMI or a car.
 - `isPlaying`: also checks that sound is still rendered, and reads the outputs again.
 - Each `play` gets a number, which its `engineHalted` carries; the owner ignores an older one (review 1, audit 3).
@@ -876,11 +877,14 @@ throwaway model: the right one passes, and 11 of 11 planted faults are caught.
   its own after 7b, once it is known which device the earbuds are connected to. Rejected: the phone's speaker, which an automation could
   start in a quiet room.
 
-- **D14. Over music the study sound gets louder; the music isn't lowered** (2026-12-23). Beside Spotify, Ryan couldn't hear S1's pulse at normal
-  volume. Computed: that pulse has about -36 dBA at each ear, and ours at -14 dBFS about -39, as each ear gets half (rule 3). Ryan picks from files at
-  -14, -9, -5 and 0 dBFS, and for studying without music at -26, -20 and -14, in both cases with each ear's half taken off. The iPhone confirms it (7c). Rejected: `.duckOthers`,
-  as iOS decides how far, and it holds as long as our session is active. It is the fallback if 0 dBFS is still too soft. By day only: the
-  night's levels and ceiling don't change.
+- **D14. The study sound must be clearly audible over music** (Ryan, 2026-12-23). Beside Spotify, S1's pulse was inaudible at normal music volume and
+  only faint at volume 1. Computed: that pulse has about -36 dBA at each ear, and ours at -14 dBFS about -39, as each ear gets half (rule 3).
+  Ryan chooses between two ways, both by ear:
+  1. *A louder mix:* files at -14, -9, -5 and 0 dBFS; without music -26, -20 and -14, in both cases with each ear's half taken off.
+  2. *The music briefly lowered while the sound plays.* Ryan allows this; it replaces "never ducks" in the brief, but other apps are still never
+     paused. Heard on the iPhone in S4, once the researcher has shown whether iOS can lower it only briefly.
+  The manager prefers 1 if it is enough, as the music stays as it is. The iPhone confirms the choice (7c). By day only: the night's levels and
+  ceiling don't change.
 
 ### Platform facts (researcher, 2026-12-23)
 *From Apple's documentation:*
@@ -1267,8 +1271,7 @@ a tap, starts noise, and the recording has an engine of its own.
   checks that sound is still rendered and reads the outputs again, for an engine that stops without a notice. Open until the iPhone test: the iPad
   takes the AirPods, and a start during a call. Until then true alone is no proof of studying. Asked for in the text: `start` may wait a short,
   limited time for headphones, with nothing audible; and no promise to refuse a Bluetooth speaker, which can look like headphones by its port type.
-- **Open (2026-12-23):** may the study loop go on after a switch from one pair of headphones to another? See Contract Change Requests. The manager
-  recommends it.
+- **Approved by Ryan (2026-12-23): CCR-13,** the study loop may go on after a switch to other headphones.
 - **Open (2026-12-23):** the level of the study sound, with and without music: files in `levels`, next to the nine sounds (D14).
 - **Agreed (2026-12-23):** first S1's trials, then S1 and its automations are deleted, then S2: tonight if there is time, otherwise the night after.
 - **Closed (2026-12-23):** earbuds put in while the speaker plays: can't happen with D13.
@@ -1283,7 +1286,7 @@ a tap, starts noise, and the recording has an engine of its own.
 
 ## Contract Change Requests
 
-### CCR-13 (proposed 2026-12-23, waits for Ryan): the study loop may go on in other headphones
+### CCR-13 (approved by Ryan 2026-12-23): the study loop may go on in other headphones
 **Seen.** In S1 a switch between two headphones ended the sound for good: route change "new device", 0.3 s later "old device gone" (ws1). That the
 second ones were the AirPods is likely, not shown. Our loop would stop too (D12).
 **Change.** Invariant on sounds that never resume, one exception: *when the output moves from headphones to other headphones, the study loop may go on,
@@ -1292,7 +1295,7 @@ call, an interruption or a services reset, it stays silent for good. `stop()`, a
 ends the wait for good; a new `start` then plays its own loop. It comes back at no more than the level it had, and fades in.* `isPlaying` is false while it is silent. Cues and the hearing check: unchanged.
 **Why.** Otherwise a switch of headphones ends the sound unnoticed, and that subject's signature is hardly heard.
 **Rejected.** Stopping for good, as now: safe, but easily missed. Going on without a break only: iOS may stop the engine at a switch, so it can't be promised.
-**Until it is approved** the loop stops for good and `isPlaying` is false. Built in task 7d; S4 shows first what a switch looks like (case D1).
+**Until it is built** the loop stops for good and `isPlaying` is false. Built in task 7d; S4 shows first what a switch looks like (case D1).
 
 None from ws2 yet. CCR-10 (volume buttons) is ws0's, after S2. Known gap to go with it: `NightAudioError`, `HearingCheckError` and
 `StudySoundPlayer` name no error for a forbidden microphone, for another app playing, or for a study sound refused during a check or a night.
