@@ -11,8 +11,8 @@ Ryan gave the go on 2026-12-23.
 | 2b | CueController: only observed minutes count towards the 5 calm minutes | accepted at 73c0aa8 |
 | 3 | NightPlanner, an ordinary night: who qualifies, minutes, weights, defaults, whose turn it is as the control | accepted at 40433d2 |
 | 4 | NightPlanner: adaptation nights, shared signatures, history with a wrong date | accepted at 3744545 |
-| 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | handed out |
-| 6 | `Tools/replay`: a thin command-line runner around task 5 | proposed |
+| 5 | ReplaySimulator: a logged night through CueController, share of cues in Health-deep sleep | accepted at 48e9cc3 |
+| 6 | `Tools/replay`: a thin command-line runner around task 5 | handed out |
 | 7 | Milestone: edge-case table, final audit, pull request to main | proposed |
 | - | NightTuner | parked: optional, and Ryan has no sleep tracker |
 
@@ -288,6 +288,41 @@ caught. Also new: `aBreakDoesNotChangeWhoseTurnItIs`, which the reviewer of task
 - Known gaps: a replay can't show how the sleeper would have responded to other cues; the doc comment says so. JSON has no NaN, so
   a night with one can't be saved by a plain `JSONEncoder`: it throws. Whoever records nights must handle that (nobody does yet).
 
+### Task 6: `Tools/replay`
+
+**Goal.** `swift run --package-path Tools/replay replay <file>...` shows what the controller would have done on recorded nights.
+
+**Acceptance criteria**
+1. `Tools/replay/` is a Swift package of its own (tools 6.0, macOS 15) that depends only on `../../Packages/Shared`, with an executable `replay`. The
+   text is made by a function that can be tested without files. Its tests are in `Tools/replay/Tests/`, with nights made in code: the
+   privacy check allows no data file outside `Fixtures/nights/`.
+2. For each file, in the order given, standard output has exactly these lines, then an empty line:
+   ```
+   Night 1
+   cues: 10, from 15.0 to 16.5 min after the first estimate
+   stops: stirring 2, routeChanged 1
+   ceiling: lowered by 3.0 dB
+   deep sleep: 3 of 10 cues with a known stage (30%)
+   ```
+   `Night` is followed by the position among the arguments. Without cues: `cues: 0`. Stops are counted by reason, in order of first appearance;
+   without any: `stops: none`. Not lowered: `ceiling: not lowered`. No cue with a known stage: `deep sleep: unverified`. Minutes and
+   decibels have one decimal, the percentage none, always with a point as the decimal sign.
+3. A file that can't be read or decoded gives one line on standard error, `Night 2: not a recorded night`, and the others are still shown. Exit
+   code 0 if all files were shown, 1 if any was not, 2 with a line on how to use it if there are no arguments.
+4. It never prints a path, a date, a clock time, a subject, a sound, an absolute level or the text of a decoding error, and it writes no file.
+5. Doc comments in `Sources/NightcuePolicy/`, from the audit of task 5: `RecordedNight` says that a real night belongs only in
+   `Fixtures/private/`, and that a second start on one evening is a recording of its own, never joined. `ReplaySimulator.run` says that its cues are
+   the controller's decisions, not proof of what sounded.
+6. No force unwraps, no dependency from outside the repo. `swift test` for both packages, strict lint of `Packages`, `App`, `WidgetExtension` and
+   `Tools`, and the import and privacy checks pass.
+
+**Acceptance tests.** No acceptance folder is in reach of this package, so the manager runs the tool on made-up nights and compares output, errors and
+exit codes with criteria 2 to 4. In the package: `everyLoweringCountsInTheFinalCeiling`, which the reviewer of task 5 suggested and which
+the current code should pass.
+**Out of scope.** Options, lists of single cues, other controller settings, CI for `Tools` (asked of ws0).
+**Main risk.** Private data of a real night on screen, from where it is copied into a log.
+**Night edge cases.** None of its own.
+
 ## Decisions
 
 - **D1. The manager decides technical details, safety tightenings and test design, and logs them** (Ryan, 2026-12-23, by the go for
@@ -320,6 +355,8 @@ caught. Also new: `aBreakDoesNotChangeWhoseTurnItIs`, which the reviewer of task
   every night; and cueing nothing, which would waste the night.
 - **D11. Stages that disagree are not deep sleep.** With two trackers, a cue counts as deep only if both say so. Rejected: believing the
   first one, which would depend on the order of the file.
+- **D12. The tool prints times since the first estimate and the lowering, never clock times or levels.** CLAUDE.md rule 8 keeps both of a real
+  night out of logs, and terminal output gets pasted. Rejected: clock times, which are easier to compare with memory.
 
 ## Reviews
 
@@ -408,6 +445,24 @@ NightPlanner may now be used and merged.
 | 2 | low | After a flight across about 12 time zones, nights off can be one too many or too few | Accepted: one night gets the other kind of sound, below the ceiling. An exact count needs the local date in the contract |
 | 3a | low | A subject that sat out because of a shared sound can't be told from one that wasn't studied | Open, owner ws5: the report can compare the day's sessions with the plan |
 | 3b | low | A subject with the adaptation sound would be cued on an adaptation night | Open, owner ws5: that sound is never offered for a subject. ws0 passes the list |
+
+### Task 5: ACCEPTED at 48e9cc3 (2026-12-23), round 1
+- **Verifier**, in the existing build folder: 195 of 195 tests, strict lint, import and privacy checks all exit 0. The sources type-check with
+  warnings as errors.
+- **Reviewer:** PASS. It suggested a test with two lowerings: added with task 6.
+- **Paths:** only owned ones.
+- **Own check:** 400 random nights of 8 hours, saved as JSON and read again, against the controller fed by hand: 68,722 cues, no difference in cues,
+  stops, ceiling or deep sleep counts.
+- **The implementer's reading** (a step with both keys or neither throws) is right.
+
+**Audit of 3744545..48e9cc3:** 0 critical, 0 high, 0 medium, 4 low. No privacy leak.
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | low | Nobody owns recording a real night on the phone | **Not to be built without Ryan's OK**, as it would store new sleep data. Then ws0 settles storage, deletion, backup and values that aren't finite first. The doc comment: task 6 |
+| 2 | low | ws3's brief promises level files that replay can't read | Open, owner ws0, which edits that brief: sent to its manager with task 4. Checked at the milestone |
+| 3 | low | A second start doesn't fit in one recording | Doc comment, task 6 |
+| 4 | low | A replayed cue may never have sounded | Doc comment, task 6 |
 
 ## Needs Ryan
 

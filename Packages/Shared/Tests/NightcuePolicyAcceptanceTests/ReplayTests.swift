@@ -57,6 +57,17 @@ private func tenCues(_ stages: [SleepStageInterval]) -> ReplayResult {
     #expect(result.cues.last?.level.value == -43)
 }
 
+@Test func everyLoweringCountsInTheFinalCeiling() {
+    let steps =
+        calm(from: 0, to: 1_000) + [estimate(1_000, stirring: true)]
+        + calm(from: 1_005, to: 2_000) + [estimate(2_000, stirring: true)]
+        + calm(from: 2_005, to: 2_500)
+    let result = ReplaySimulator.run(
+        RecordedNight(plan: makePlan(), steps: steps, healthStages: []))
+    #expect(result.finalCeiling.value == -46)
+    #expect(result.cues.last?.level.value == -46)
+}
+
 @Test func theFinalCeilingStopsAtSilence() {
     let steps = calm(from: 0, to: 1_000) + [estimate(1_000, stirring: true)]
     let result = ReplaySimulator.run(
