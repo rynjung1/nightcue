@@ -769,6 +769,10 @@ throwaway model: the right one passes, and 11 of 11 planted faults are caught.
   earbuds. The engine may stop by itself then, and the contract forbids a restart by itself. Ryan may decide otherwise; that needs a
   contract change.
 
+- **D13. The study sound plays only through headphones** (Ryan, 2026-12-23). Without them `start` throws and plays nothing. It gets a small task of
+  its own after 7b, once it is known which device the earbuds are connected to. Rejected: the phone's speaker, which an automation could
+  start in a quiet room.
+
 ### Platform facts (researcher, 2026-12-23)
 *From Apple's documentation:*
 - A non-mixable session can't be activated in the background ([cannotInterruptOthers](https://developer.apple.com/documentation/coreaudiotypes/avaudiosession/errorcode/cannotinterruptothers)).
@@ -1072,10 +1076,10 @@ a tap, starts noise, and the recording has an engine of its own.
 
 ## Needs Ryan
 
-- **Open, wanted before the study sound reaches the app:** may the study sound play from the phone's speaker, or only through headphones?
-  Today a start without headphones plays from the speaker, also from an automation in a quiet room. The manager recommends headphones only.
-
-- **Not blocking:** if earbuds are put in while the study sound plays from the speaker, the sound stops until the next start (D12). Is that fine?
+- **Decided by Ryan (2026-12-23): the study sound plays only through headphones** (D13).
+- **Open, before D13 is built:** which device are the earbuds connected to while Ryan studies on the iPad? If it is the iPad, the iPhone has only
+  its speaker, and with D13 the study sound would never start.
+- **Closed (2026-12-23):** earbuds put in while the speaker plays: can't happen with D13.
 
 - **Coming, not blocking:** listen to the nine signature sounds in `nightcue-sounds` on the Desktop, and say which ones to change.
   Especially: does the control sound remind of sig-02, sig-05 or sig-07?
