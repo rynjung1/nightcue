@@ -401,6 +401,18 @@ Written down after the code, not before it as the procedure asks. My mistake.
 
 **Main risk.** A really quiet room is taken for a silent microphone. Only exactly -160 counts, which real input shouldn't give; task 3 looks at it.
 
+#### Plan for task 2c (implementer)
+
+- *Buffers.* `AudioSystem.activateSession` asks for 10 ms before it activates the session, each time. A refusal is remembered, not thrown.
+  The controller compares the real duration and the refusal every second and writes a line at the start and when either changes.
+- *Silence.* The arrival times of each recording also keep since when every level is exactly -160, and whether a louder one came. 10 s of
+  silence is a loss like any other, with `cause=silence` in its line. After any loss or retry, only a level above -160 counts as recovery,
+  not just after a silent one: the criterion says so of retries, and it is the safer reading. At the start of a night silence counts as a
+  working microphone until the 10 s are over.
+- *Tones* use the same rule as the recording's state, so the two can't disagree between two ticks.
+- *What could go wrong:* asking for the buffer again at each retry, every 5 s while the microphone is silent, might disturb the noise on a
+  phone. The simulator can't show that.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
