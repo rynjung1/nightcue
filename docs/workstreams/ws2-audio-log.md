@@ -120,6 +120,28 @@ about 30 s. Both need the iPhone (task 3).
   interruption; one that only mixes isn't noticed (task 2). 5, 6: the file ends without an end line and nothing starts by itself. 9: times are
   seconds since 1970 and lengths use a clock that doesn't jump. 10: nothing is dropped, and writing is tried again. 11, 12: not in S2.
 
+#### Report, round 1 fixes (implementer, 2026-12-23)
+
+1. *Criterion 6.* The app asks for background time at every interruption and at every attempt to restart the recording. Test:
+   `everyAttemptAsksToStayAwake` (an interruption before the first levels; the time runs out and the attempt at the interruption's end fails;
+   a later attempt fails; levels return).
+2. *Criterion 5.* `AudioSystemTests` runs the real `AudioSystem` and noise engine with notifications posted by the test: interruption
+   began, ended, unclear type and no type, media reset, a route notification with the same outputs, and configuration changes of an
+   engine in use, a replaced one, a stopped one and a foreign one. `aStoppedPlayerStaysSilent` tests `NoisePlayer.stop()` on rendered audio.
+   For this, `AudioSystem.noise` can now be read by the tests.
+
+*Ran, on NC-ws2 (Debug):* the Verify command: 28 tests in 3 suites passed, no compiler warnings. 7 planted faults, one after another, each
+with only the suite it targets: caught each time. Privacy, imports and lint: clean. 18 GB or more was free before each run.
+
+*What the new tests don't cover:*
+- The real recording: the microphone tap, `startRecording`, `stopRecording`, and a configuration change of the recording's engine. They need
+  microphone permission. The recording is a stand-in there. The run on 2026-12-23 before round 1, not committed, used the real one.
+- A real change of output, which the simulator can't make: with the real `AudioSystem` only "same outputs" is tested. The change itself is
+  tested with the fake.
+- Notifications sent by iOS itself, and whether the audio is really dead at that moment. The tests post their own.
+- How long `engine.stop()` takes: not measured. The 50 ms is measured on rendered audio only.
+- `beginBackgroundTask` itself: the test shows that the app asks, not that iOS grants the time.
+
 ## Decisions
 
 - **D1. iPhone only overnight, simulator first** (Ryan, 2026-12-23). ws1 has the iPhone during the day. Every task is built and tested on
