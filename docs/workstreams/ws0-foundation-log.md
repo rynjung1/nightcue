@@ -2089,6 +2089,8 @@ Once it is in main: add `Tools` to the strict lint in CLAUDE.md and CI, and `swi
 An `AppIntentsPackage` declaration hid all of S1's intents (shown on the simulator, not yet on the iPhone). In ws0's brief, for task 14.
 **Correction, same day:** without the declaration (build 2) the iPhone still listed nothing. So a listing on the simulator proves nothing for
 the iPhone. New suspect, not confirmed: the `.debug.dylib` of Debug builds; build 3 is a Release build. Task 14 is checked on the iPhone.
+**Build 3 is listed on the iPhone.** It is a Release build and also has no intent in a package; which of the two mattered isn't proven. Until it
+is, task 14 checks the real app's actions on the iPhone with a Release build.
 S2 waits until Ryan confirms that the S1 app and its automations are deleted: its start action is also offered to Siri and Spotlight.
 
 ### From ws1: GoodNotes is used on the iPad (2026-12-23)
