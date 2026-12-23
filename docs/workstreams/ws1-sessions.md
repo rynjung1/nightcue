@@ -27,7 +27,8 @@ Simulator: `NC-ws1`
    - Ignore sessions shorter than 5 minutes: they stay in the store, and are left out when sessions are read for a plan or
      a report. The store has no call to delete one session.
    - Reopening the same app within 2 minutes continues the same session: call `finish` on it again with the new end.
-   - Device locked for 2 minutes ends the running session. The app is still running because the
+   - Device locked for 2 minutes ends the running session, if it is study in an app on this phone. Study on paper (`.paper`) goes on
+     with a locked phone, and ends by Stop or the question after 2 hours. The app is still running because the
      study loop is playing, so it can observe the lock (protected-data notifications; researcher
      confirms this works while backgrounded with audio).
    - Sessions over 2 hours ask for confirmation of the end time.
@@ -35,6 +36,9 @@ Simulator: `NC-ws1`
      session whose end was not observed asks for its end time, whatever its length. Test it, and check it in S1.
    - Subject guess: class schedule slot match, else the last confirmed subject for that app, else none
      (then a one-tap prompt).
+   - **One public function that ws0 calls before it plans a night.** It settles the running session, returns those whose end needs
+     confirming, and returns the usable sessions of the study day: ended, confirmed, at least 5 minutes. ws0 can't tell from the
+     store alone which sessions are running, unconfirmed or too short. Test it with a session whose loop stopped unseen.
 4. **App Intents:** `StartStudySession(app:)` (AudioPlaybackIntent; starts the study loop via
    `StudySoundPlayer`), `StopStudySession`, `ConfirmSubject(session:subject:)`. They run without
    opening the app.
@@ -63,7 +67,7 @@ Simulator: `NC-ws1`
 - On Ryan's iPhone: the store's folder is still marked as left out of backups after a relaunch and after files were made again.
 - On Ryan's iPhone, every file of the real store in the App Group folder, side files too, has the class
   `completeUntilFirstUserAuthentication`, and a save works while the phone is locked. The simulator can't show this: see the
-  probe in `Tests/AppAcceptanceTests/` (in main with pull request 4). Opening the store before the first unlock fails without a crash or lost data.
+  probe in `Tests/AppAcceptanceTests/`. Opening the store before the first unlock fails without a crash or lost data.
 - A test of your own: a widget entry made for an unusual subject name doesn't contain that name while the setting is off, also
   when it was on before.
 - Conformance suites for the four stores pass against the SwiftData implementation.
