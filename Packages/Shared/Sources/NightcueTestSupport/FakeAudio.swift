@@ -43,14 +43,24 @@ public final class FakeStudySoundPlayer: StudySoundPlayer {
     /// The signature that is looping now; nil when stopped.
     public var playing: SignatureID? { state.withLock { $0.playing } }
 
-    /// Makes the next throwing call throw `error` and do nothing else. Calls to this add up.
+    /// Whether a loop is playing now.
+    public var isPlaying: Bool { get async { playing != nil } }
+
+    /// Stops the loop as if it had stopped unseen, for example because the earbuds went out. Not
+    /// recorded as a call.
+    public func stopByItself() {
+        state.withLock { $0.playing = nil }
+    }
+
+    /// Makes the next `start` throw `error`, which leaves nothing playing. Calls to this add up.
     public func failNext(with error: any Error) {
         state.withLock { $0.log.failNext(with: error) }
     }
 
-    /// Starts looping a signature, in place of any other.
+    /// Starts looping a signature, in place of any other. If it throws, nothing is playing.
     public func start(signature: SignatureID, mode: ListeningMode) async throws {
         try state.withLock {
+            $0.playing = nil
             try $0.log.recordThrowing(.start(signature: signature, mode: mode))
             $0.playing = signature
         }

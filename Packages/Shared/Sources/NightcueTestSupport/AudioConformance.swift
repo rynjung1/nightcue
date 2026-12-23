@@ -104,6 +104,11 @@ public protocol StudySoundRig: Sendable {
     /// nothing plays. Look at what is really playing; don't return the last one asked for. Leave out
     /// a loop whose stop has begun; its fade-out may last at most 50 ms.
     func playingSignatures() async -> [SignatureID]
+
+    /// Takes the headphones away, as when earbuds go out, so that the sound would go to the iPhone's
+    /// speaker. Must be a real loss as far as the player can tell. Returns once the player has dealt
+    /// with it. The suite starts nothing after this on the same rig.
+    func unplugHeadphones() async
 }
 
 /// The rig for ``FakeNightAudioEngine`` and a ``FakeHearingCheck`` linked to it.
@@ -159,6 +164,8 @@ public struct FakeStudySoundRig: StudySoundRig {
     public var player: any StudySoundPlayer { fake }
     /// The signature the fake is playing, if any.
     public func playingSignatures() async -> [SignatureID] { fake.playing.map { [$0] } ?? [] }
+    /// Stops the fake's loop without a call.
+    public func unplugHeadphones() async { fake.stopByItself() }
 }
 
 // MARK: Night engine
@@ -1367,6 +1374,15 @@ public enum StudySoundPlayerConformance {
                 rule, "the loops playing \(when)", playing.map(\.rawValue),
                 expected.map(\.rawValue))
         }
+        @Sendable func expectIsPlaying(
+            _ rule: String, _ when: String, _ rig: any StudySoundRig, _ expected: Bool
+        ) async throws {
+            let isPlaying = try await report.run(rule, "isPlaying") { await rig.player.isPlaying }
+            report.expectEqual(rule, "isPlaying \(when)", isPlaying, expected)
+        }
+        @Sendable func unplug(_ rule: String, _ rig: any StudySoundRig) async throws {
+            try await report.run(rule, "unplugHeadphones") { await rig.unplugHeadphones() }
+        }
         func group(
             _ rule: String, _ body: @Sendable (String, any StudySoundRig) async throws -> Void
         ) async {
@@ -1398,6 +1414,29 @@ public enum StudySoundPlayerConformance {
                 try await stop(rule, rig)
                 try await expectPlaying(rule, "after the \(round) stop", rig, [])
             }
+        }
+        await group("player.isPlaying") { rule, rig in
+            try await expectIsPlaying(rule, "on a new player", rig, false)
+            try await expectPlaying(rule, "after asking a new player isPlaying", rig, [])
+            for signature in [sigA, sigB] {
+                let name = signature.rawValue
+                try await start(rule, rig, signature, .alone)
+                try await expectIsPlaying(rule, "after start with \(name)", rig, true)
+                try await expectPlaying(
+                    rule, "after start with \(name) and asking isPlaying", rig, [signature])
+            }
+            try await stop(rule, rig)
+            try await expectIsPlaying(rule, "after stop", rig, false)
+            try await start(rule, rig, sigA, .overMusic)
+            try await expectIsPlaying(rule, "after a start that follows a stop", rig, true)
+            try await unplug(rule, rig)
+            try await expectIsPlaying(rule, "after the headphones went", rig, false)
+        }
+        await group("player.headphones") { rule, rig in
+            try await start(rule, rig, sigA, .alone)
+            try await expectPlaying(rule, "after start", rig, [sigA])
+            try await unplug(rule, rig)
+            try await expectPlaying(rule, "after the headphones went", rig, [])
         }
         return report.violations
     }

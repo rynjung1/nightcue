@@ -89,7 +89,7 @@ public final class FakeStudySessionStore: StudySessionStore {
         /// A call to `begin`.
         case begin(app: StudyApp, mode: ListeningMode, at: Date)
         /// A call to `finish`.
-        case finish(UUID, at: Date)
+        case finish(UUID, at: Date, confirmed: Bool)
         /// A call to `assign`.
         case assign(subject: SubjectID, to: UUID, confirmed: Bool)
         /// A call to `sessions`.
@@ -142,24 +142,26 @@ public final class FakeStudySessionStore: StudySessionStore {
             try $0.log.recordThrowing(.begin(app: app, mode: mode, at: time))
             let session = StudySession(
                 id: UUID(), app: app, subjectID: nil, subjectConfirmed: false, mode: mode,
-                start: time, end: nil)
+                start: time, end: nil, endConfirmed: false)
             $0.sessions.append(session)
             return session
         }
     }
 
-    /// Ends a session, or replaces its end time. Throws `StoreError.notFound` or
-    /// `StoreError.endBeforeStart`.
-    public func finish(_ id: UUID, at time: Date) async throws {
+    /// Ends a session, or replaces its end time and whether that is confirmed. Throws
+    /// `StoreError.notFound` or `StoreError.endBeforeStart`, and then changes nothing.
+    public func finish(_ id: UUID, at time: Date, confirmed: Bool) async throws {
         try state.withLock {
-            try $0.log.recordThrowing(.finish(id, at: time))
+            try $0.log.recordThrowing(.finish(id, at: time, confirmed: confirmed))
             let index = try $0.index(of: id)
             guard time >= $0.sessions[index].start else { throw StoreError.endBeforeStart }
             $0.sessions[index].end = time
+            $0.sessions[index].endConfirmed = confirmed
         }
     }
 
-    /// Sets a session's subject. Throws `StoreError.notFound` if the session is unknown.
+    /// Sets a session's subject and leaves its end alone. Throws `StoreError.notFound` if the session
+    /// is unknown.
     public func assign(subject: SubjectID, to session: UUID, confirmed: Bool) async throws {
         try state.withLock {
             try $0.log.recordThrowing(.assign(subject: subject, to: session, confirmed: confirmed))

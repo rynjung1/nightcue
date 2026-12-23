@@ -308,6 +308,7 @@ private actor StoreWithRules: StudySessionStore {
             $0.app == app && $0.end.map { abs(time.timeIntervalSince($0)) < 120 } ?? false
         }) {
             kept[index].end = nil
+            kept[index].endConfirmed = false
             return kept[index]
         }
         let session = StudySession(
@@ -316,10 +317,11 @@ private actor StoreWithRules: StudySessionStore {
         kept.append(session)
         return session
     }
-    func finish(_ id: UUID, at time: Date) throws {
+    func finish(_ id: UUID, at time: Date, confirmed: Bool) throws {
         let index = try index(of: id)
         guard time >= kept[index].start else { throw StoreError.endBeforeStart }
         kept[index].end = time
+        kept[index].endConfirmed = confirmed
         if time.timeIntervalSince(kept[index].start) < 300 { kept.remove(at: index) }
     }
     func assign(subject: SubjectID, to session: UUID, confirmed: Bool) throws {
@@ -344,11 +346,17 @@ private actor StoreWithRules: StudySessionStore {
 private struct AlteringSessions: StudySessionStore {
     enum Fault: CaseIterable {
         case notEmpty, forgetsMode, finishMovesStart
+        case ignoresAFlagForTheSameEnd, aConfirmedEndStaysConfirmed
+        case aRefusedFinishUnconfirms, assignUnconfirmsTheEnd
         var rule: String {
             switch self {
             case .notEmpty: "session.empty"
             case .forgetsMode: "session.begin"
             case .finishMovesStart: "session.finish"
+            case .ignoresAFlagForTheSameEnd, .aConfirmedEndStaysConfirmed:
+                "session.finishReplaces"
+            case .aRefusedFinishUnconfirms: "session.endBeforeStart"
+            case .assignUnconfirmsTheEnd: "session.assign"
             }
         }
     }
@@ -366,9 +374,23 @@ private struct AlteringSessions: StudySessionStore {
     func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession {
         try await base.begin(app: app, mode: fault == .forgetsMode ? .alone : mode, at: time)
     }
-    func finish(_ id: UUID, at time: Date) async throws { try await base.finish(id, at: time) }
+    func finish(_ id: UUID, at time: Date, confirmed: Bool) async throws {
+        let old = try await stored(id)
+        if fault == .ignoresAFlagForTheSameEnd, old?.end == time { return }
+        if fault == .aRefusedFinishUnconfirms, let old, let end = old.end, time < old.start {
+            try await base.finish(id, at: end, confirmed: false)
+        }
+        let stays = fault == .aConfirmedEndStaysConfirmed && old?.endConfirmed == true
+        try await base.finish(id, at: time, confirmed: confirmed || stays)
+    }
     func assign(subject: SubjectID, to session: UUID, confirmed: Bool) async throws {
         try await base.assign(subject: subject, to: session, confirmed: confirmed)
+        if fault == .assignUnconfirmsTheEnd, let end = try await stored(session)?.end {
+            try await base.finish(session, at: end, confirmed: false)
+        }
+    }
+    private func stored(_ id: UUID) async throws -> StudySession? {
+        try await base.sessions(from: .distantPast, to: .distantFuture).first { $0.id == id }
     }
     func sessions(from: Date, to: Date) async throws -> [StudySession] {
         try await base.sessions(from: from, to: to).map {
@@ -476,6 +498,31 @@ private struct LoopsTwiceRig: StudySoundRig {
         }
         return Array(repeating: playing, count: starts.count)
     }
+    func unplugHeadphones() async { fake.stopByItself() }
+}
+
+/// Stops its loop when asked whether it plays.
+private struct StopsWhenAskedRig: StudySoundRig, StudySoundPlayer {
+    let fake = FakeStudySoundPlayer()
+    var player: any StudySoundPlayer { self }
+    var isPlaying: Bool {
+        get async {
+            let answer = await fake.isPlaying
+            fake.stopByItself()
+            return answer
+        }
+    }
+    func start(signature: SignatureID, mode: ListeningMode) async throws {
+        try await fake.start(signature: signature, mode: mode)
+    }
+    func stop() async { await fake.stop() }
+    func playingSignatures() async -> [SignatureID] { fake.playing.map { [$0] } ?? [] }
+    func unplugHeadphones() async { fake.stopByItself() }
+}
+
+@Test func theStudySuiteCatchesAPlayerThatStopsWhenAsked() async {
+    let found = await StudySoundPlayerConformance.run { StopsWhenAskedRig() }
+    #expect(Set(found.map(\.rule)) == ["player.isPlaying"], "\(found)")
 }
 
 @Test func theStudySuiteCatchesASecondLoopOfTheSameSound() async {
@@ -523,7 +570,9 @@ private struct StubbornPlayerRig: StudySoundRig, StudySoundPlayer {
         try await fake.start(signature: signature, mode: mode)
     }
     func stop() async { await fake.stop() }
+    var isPlaying: Bool { get async { await fake.isPlaying } }
     func playingSignatures() async -> [SignatureID] { fake.playing.map { [$0] } ?? [] }
+    func unplugHeadphones() async { fake.stopByItself() }
 }
 
 private actor Made<Rig: Sendable> {
