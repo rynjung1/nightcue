@@ -14,7 +14,7 @@ iPhone is used only overnight (D1).
 | 2c | S2 app: short audio buffers, a silent microphone counts as lost, and a test that missed a planted fault | **accepted** 2026-12-23, at 32f91d9; audited |
 | 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | ready; waits for Ryan and the iPhone. Instructions: ws2-audio-evening.md |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
-| 5 | Signature sounds: 8 loops and a control sound, with the published IDs | changes requested 2026-12-23 |
+| 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | to do |
 | 7 | Audio session owner and StudySoundPlayer | to do |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
@@ -564,6 +564,17 @@ locked phone. No other way to see the volume was found. Developers report that i
 
 ## Reviews
 
+### Task 5 at 2fc77e8: ACCEPTED (2026-12-23)
+**Evidence.** Verifier: all 22 Features tests passed, 16 of them for audio, no compiler warnings; privacy, imports and lint clean. Reviewer,
+fresh: PASS. All changed files are in owned paths. The implementer measures the loudest 200 ms of all nine at -19.0 dB. The main risk,
+sounds that are unpleasant or too alike, stays open until Ryan has listened; a change is then a small task of its own.
+
+**Audit at 2fc77e8:** 0 critical, 0 high, 0 medium, 1 low.
+
+| # | Severity | Finding | What was done |
+| --- | --- | --- | --- |
+| 1 | low | The control sound is now 2 semitones from sig-07, the only other sound on one repeated pitch | Logged. Owner: manager, with Ryan's answer after listening. If they are alike: another pitch, and the test covers sig-07 too |
+
 ### Task 5 at 719b2e1: CHANGES REQUESTED, round 1 (2026-12-23)
 **Evidence.** Verifier: all 21 Features tests passed, 15 of them for audio, no compiler warnings; privacy, imports and lint clean. Reviewer,
 fresh: PASS, with one point for the manager. All changed files are in owned paths.
@@ -706,7 +717,7 @@ a tap, starts noise, and the recording has an engine of its own.
 ## Needs Ryan
 
 - **Coming, not blocking:** listen to the nine signature sounds in `nightcue-sounds` on the Desktop, and say which ones to change.
-  Especially: does the control sound remind of sig-02, the bowl?
+  Especially: does the control sound remind of sig-02, sig-05 or sig-07?
 
 - **Open (2026-12-23), S2 is ready and waits for this:** an evening of about an hour with the iPhone, then the night. Before that Ryan confirms that the S1 app and its Shortcuts automations are deleted. A
   leftover automation could start a sound at night (from ws0). ws1 must be done with S1 first.
