@@ -1079,6 +1079,21 @@ its Shared job never got a machine. So a failing test on GitHub has not been sho
 failing test to Shared and one to Features, with nothing else wrong, so each job has to fail at its test step. What could go
 wrong: a job never gets a machine, or fails at an earlier step and proves nothing. I read which step failed and its message.
 
+**Report (implementer), code at 35de0df**
+
+1. Every push to main now gets its own concurrency group. `test_task7_ci.py` 9/9 on this Mac, including
+   `test_every_push_to_main_is_checked`. Only `ci.yml` and this log changed, so I ran nothing else here. How two quick pushes
+   to main behave on GitHub has not been seen.
+2. A failing test turns a run red:
+   [run 51214853882](https://github.com/rynjung1/nightcue/actions/runs/51214853882), attempt 4, on draft pull request 3. Both
+   jobs failed at their test step, after every earlier step had passed:
+   - Shared: "Test failsOnPurpose() recorded an issue", 91 tests with 1 issue, exit code 1.
+   - Features: the same message, "TEST FAILED", exit code 65.
+
+   The pull request is closed and its branch deleted. In attempts 1 to 3 GitHub never started at least one of the jobs.
+
+The branch's own run on 35de0df (51214849112) is red only because GitHub started neither job.
+
 ## Decisions
 
 - **D1. iOS 26.5 deployment target** (Ryan). His iPhone runs 26.5.2, and 26.5 is the installed
