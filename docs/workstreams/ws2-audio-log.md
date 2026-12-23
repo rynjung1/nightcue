@@ -13,7 +13,7 @@ iPhone is used only overnight (D1).
 | 2b | S2 app, part 3: test tone at a set time, at 1 a.m. by default, and the volume watch during the night | **accepted** 2026-12-23, with 2c; audited |
 | 2c | S2 app: short audio buffers, a silent microphone counts as lost, and a test that missed a planted fault | **accepted** 2026-12-23, at 32f91d9; audited |
 | 3 | Evening session with Ryan: the limits shown, then the short device test: microphone permission, calls, alarm, restart from the background, volume buttons, earbuds | running since 2026-12-23, afternoon: S2 is on the iPhone as an optimized build of the accepted code, `filesHaveTheDefaultProtection` passed there. The hearing check worked, by Ryan's report: lines 1 to 4, and nothing plays with the microphone denied. Lines 5 to 13 and tests A to F are not done, as no night was started: only "Start the check" was tapped, so the missing file is right (Ryan to ws0). No night before they pass. On hold since 2026-12-23, as Ryan wants to move on; goes on with a two-minute try that shows whether a night starts and is saved. Instructions: ws2-audio-evening.md |
-| 3b | S2 shows on its screen that a night runs and is saved | planned, after 7c3 and before S2 goes on |
+| 3b | S2 shows on its screen that a night runs and is saved | handed out 2026-12-23. S2 goes on only after it |
 | 4 | S2 night and report. The volume result goes to ws0 for CCR-10 | to do |
 | 5 | Signature sounds: 8 loops and a control sound, with the published IDs | **accepted** 2026-12-23, at 2fc77e8; audited. Ryan still listens |
 | 6 | Levels: dBFS and gain, clamping, refusals, a ceiling that only falls, ramps measured on rendered audio | **accepted** 2026-12-23, at 6719a42; audited |
@@ -21,7 +21,7 @@ iPhone is used only overnight (D1).
 | 7b | The real hardware for task 7: AVAudioSession, AVAudioEngine and iOS notices | **accepted** 2026-12-23: code at 3c5caeb, tests at 74c6e12; audited |
 | 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app **accepted** 2026-12-23, at ed3b599; audited |
 | 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | **accepted** 2026-12-23, at 15c16bd; audited |
-| 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | changes requested 2026-12-23, round 2, at b3c6b17. Then the measuring, on an evening that Ryan chooses |
+| 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | to do; needs 7c, and CCR-11 in main. **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
@@ -689,7 +689,7 @@ a night with S2.
 
 **Main risk.** A new engine sounds on the speaker, or after the run is over.
 
-### Task 3b: S2 shows that a night runs and is saved (handed out after 7c3)
+### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
 - The place was right: the app's own storage could be listed, and it had no `Application Support` folder at all. The code writes to `Nights` in there.
@@ -705,6 +705,11 @@ a night with S2.
 2. After a completed check the screen says that no night runs yet, and that "Start the night" begins it. That is the button's new name.
 3. A test on NC-ws2 with the app's real folder and pretend sound: a start leaves a file, and the screen's values come from it. It removes only its own file.
 4. Nothing else changes: noise, tones, limits and file format as accepted at 32f91d9. All tests pass, no warnings.
+
+**Tests:** unit tests for 1 and 2 (rows that grow, a file that stops growing, no file, several nights), and the one in 3.
+**Out of scope:** the sound, the limits, sharing or deleting nights on the screen, S4.
+**Main risk:** reading the file disturbs the writing or the main thread during a night. A night's file has several hundred thousand rows by the
+morning, so don't read all of it each time. Second risk: the screen reports a night as saved from memory although the file is missing.
 
 **Then with Ryan:** one start of two minutes with the phone locked, and the file is read. Only after that the evening test again, with the files read after its first round.
 
@@ -1162,6 +1167,16 @@ channels, and whether 10 ms buffers are granted. The owner together with the rea
 which then doesn't play. A halted engine is freed after one second; a notice that takes longer could still free it from inside.
 
 ## Reviews
+
+### Task 7c3 at 005752f: ACCEPTED (2026-12-23), round 3
+**Evidence.** Verifier: Release build and tests without warnings, 64 passed in each of three runs. Reviewer: PASS, 1 low. Auditor (b3c6b17..005752f):
+0 critical, 0 high, 0 medium, 2 low. Both items of round 2 are fixed.
+
+**Logged, not fixed.** All three concern only the lowered music, end silent with the music given back, and are in an app that gets deleted. Owner: ws2.
+- Way A: if the change of the option takes over 2 s and the engine halts meanwhile, the run ends. If E2 shows "engine halted" right after a slow
+  "duckOthers", it is this, not iOS.
+- No test for headphones that never return after a replaced engine, and none for a refused activation while an engine is replaced. Both are right by reading.
+  If way 2 is ever built into the real app, its criteria include both.
 
 ### Task 7c3 at b3c6b17, round 2: CHANGES REQUESTED (2026-12-23)
 **Evidence.** Verifier: Release build without warnings, 60 tests passed in each of three runs. Reviewer: CHANGES NEEDED, 1 medium, 2 low.
