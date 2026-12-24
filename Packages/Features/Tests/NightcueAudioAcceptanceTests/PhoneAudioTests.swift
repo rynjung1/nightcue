@@ -102,7 +102,7 @@ import Testing
             let silence = Silence()
             released = silence
             _ = try phone.activate(.study)
-            try phone.play { silence.render($0) }
+            try phone.play(1) { silence.render($0) }
             try await waitForCalls(silence)
             phone.halt()
             let calls = silence.calls.load(ordering: .relaxed)
@@ -113,14 +113,14 @@ import Testing
         #expect(released == nil, "the halt lets go of the sound")
         phone.deactivate()
         // It would cancel the next loop.
-        #expect(!notices.withLock { $0.contains(.engineHalted) })
+        #expect(!notices.withLock { $0.contains(.engineHalted(1)) })
     }
 
     @Test func itPlaysAgainAfterAHalt() async throws {
         for _ in 0..<3 {
             let silence = Silence()
             _ = try phone.activate(.study)
-            try phone.play { silence.render($0) }
+            try phone.play(1) { silence.render($0) }
             try await waitForCalls(silence)
             phone.halt()
         }

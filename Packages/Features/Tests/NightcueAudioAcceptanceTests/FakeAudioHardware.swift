@@ -30,6 +30,8 @@ final class FakeAudioHardware: AudioHardware {
         var outputs: Set<AudioOutput> = [FakeAudioHardware.earbuds]
         /// Two if one was started over another.
         var sounds: [Playing] = []
+        /// The number of the engine that was started last.
+        var engine = 0
         var isStalled = false
         /// Whether anything but digital silence was rendered.
         var hasSounded = false
@@ -81,9 +83,10 @@ final class FakeAudioHardware: AudioHardware {
         return Self.rate
     }
 
-    func play(_ render: @escaping Render) throws {
+    func play(_ engine: Int, _ render: @escaping Render) throws {
         note(.play)
         let during = try state.withLock { state in
+            state.engine = engine
             if state.refusesPlay || !state.isActive { throw Refused() }
             state.sounds.append(Playing(render))
             return state.duringPlay
@@ -162,6 +165,12 @@ final class FakeAudioHardware: AudioHardware {
         let handler = state.withLock { $0.handler }
         handler?(notice)
     }
+
+    /// The engine that was started last. Each has a number of its own.
+    var engine: Int { state.withLock { $0.engine } }
+
+    /// The present engine stops by itself, as for a new output.
+    func reportHalt() { send(.engineHalted(engine)) }
 
     /// iOS already uses another output, but its notice is still on the way.
     func changeWithoutNotice(to outputs: AudioOutput...) {

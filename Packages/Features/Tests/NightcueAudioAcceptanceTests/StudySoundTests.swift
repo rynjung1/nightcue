@@ -102,7 +102,7 @@ import Testing
         case .earbudsGone: hardware.change(to: FakeAudioHardware.speaker)
         case .earbudsNew: hardware.change(to: FakeAudioHardware.otherEarbuds)
         case .call: hardware.send(.interruptionBegan)
-        case .engineHalted: hardware.send(.engineHalted)
+        case .engineHalted: hardware.reportHalt()
         case .servicesReset: hardware.send(.servicesReset)
         }
     }
@@ -300,6 +300,34 @@ import Testing
         try await player.start(signature: first, mode: .overMusic)
     }
 
+    /// A refused claim leaves nothing behind that would silence the study sound for good.
+    @Test func aRefusedClaimBlocksNothing() async throws {
+        let claim = try await owner.claim(.night)
+        for _ in 0..<2 {
+            await #expect(throws: (any Error).self) { try await owner.claim(.hearingCheck) }
+        }
+        let cancelled = Task { [owner] in try await owner.claim(.hearingCheck) }
+        cancelled.cancel()
+        await #expect(throws: (any Error).self) { try await cancelled.value }
+        await owner.release(claim)
+        try await player.start(signature: first, mode: .overMusic)
+        #expect(hardware.heard().map(\.signature) == [first])
+    }
+
+    /// iOS may report the end of an engine that was replaced long ago.
+    @Test func aLateNoticeFromAnOldEngineChangesNothing() async throws {
+        try await player.start(signature: first, mode: .overMusic)
+        let old = hardware.engine
+        try await player.start(signature: second, mode: .overMusic)
+        #expect(hardware.engine != old)
+        hardware.send(.engineHalted(old))
+        #expect(await player.isPlaying)
+        #expect(hardware.heard().map(\.signature) == [second])
+        hardware.reportHalt()
+        #expect(await !player.isPlaying)
+        #expect(isSilent)
+    }
+
     /// For example, our own change of category.
     @Test func aNoticeWithoutAChangeChangesNothing() async throws {
         try await player.start(signature: first, mode: .overMusic)
@@ -424,7 +452,7 @@ import Testing
         let start = try await waitingStart()
         #expect(!hardware.hasSounded, "nothing from the speaker")
         hardware.change(to: FakeAudioHardware.earbuds)
-        if haltsTheEngine { hardware.send(.engineHalted) }
+        if haltsTheEngine { hardware.reportHalt() }
         #expect(await start.value)
         #expect(await player.isPlaying)
         #expect(hardware.heard().map(\.signature) == [first])
@@ -548,7 +576,7 @@ import Testing
         for (start, fade) in [(0, 480), (samples.count / 2, 480), (0, 48_000)] {
             _ = try hardware.activate(.study)
             let position = Mutex(0)
-            try hardware.play { output in
+            try hardware.play(1) { output in
                 let first = position.withLock { count in
                     defer { count += output.count }
                     return count

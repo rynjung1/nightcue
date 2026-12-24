@@ -22,7 +22,7 @@ iPhone is used only overnight (D1).
 | 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app **accepted** 2026-12-23, at ed3b599; audited |
 | 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | **accepted** 2026-12-23, at 15c16bd; audited |
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
-| 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (changes requested, round 1), 7d2 and 7d3. **The study sound isn't connected to the app shell before it is accepted** |
+| 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (handed out) and then 7d2. **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -852,6 +852,43 @@ Verifier: Features 114 passed, the audio tests twice more, Shared 222, Release w
   102 in the last), without `PhoneAudio`.
 - 6 planted faults, all caught. "No loss fades any more" got through at first and has a test now.
 - Lint, privacy and import checks: clean. Build files deleted, NC-ws2 off. **Not run:** the app's and the Shared tests again, a Release build, the iPhone.
+
+#### Review of task 7d1 at ee6d0c6 (manager, 2026-12-24): ACCEPTED
+Verifier: Features 122 passed, the audio tests (115) twice more, app 2 passed and 1 for the iPhone only, Shared 222, Release without warnings.
+Reviewer: PASS. Auditor: 0 critical, 0 high, 0 medium, 3 low. "Not connected before the check on the iPhone" stays in force.
+**Our mistake:** the verifier took the disk limit as 15,000,000 KB. Four of its runs started at 14.4 to 14.6 GiB, below the stop. From now on
+instructions name the number: 15,728,640 KB in `df -k`.
+
+| Source | Finding | Decision |
+| --- | --- | --- |
+| audit 1, low | A loudspeaker on USB or on a cable may look like headphones | Known limit, like Bluetooth speakers. Told to ws0, as the contract's text names only Bluetooth |
+| audit 2, low | An old reading of the outputs can cancel a newer start. Ends in silence | 7d3 |
+| audit 3, low | Unsigned subtraction of two clock values | 7d3 |
+| review, low | No test for a refused claim and then a start | Test written, with 7d3 |
+| review A, low | If the owner is freed while a loop plays, the halt may click | Accepted: the app keeps its owner |
+| review B, low | The engine may halt before the last piece of the fade is heard | Listen for a click in the check on the iPhone |
+| review C, low | Sound for a few ms on the speaker, if iOS moves it without a notice | As logged in round 1: listen for it |
+
+### Task 7d3: numbered engines, and starts in order (handed out 2026-12-24; before 7d2, which builds on it)
+**Goal.** No late notice, old reading or older call can end or replace a newer study sound.
+
+**Acceptance criteria**
+1. The owner gives every engine a new number: `play(_ engine: Int, _ render:)`, and the notice is `.engineHalted(Int)`. A notice with an older
+   number changes nothing, also during a wait, and also if the older start is over but not cleaned up yet.
+2. Starts take effect in the order of their calls: the latest one wins, and `isPlaying` is then true. An older one never ends or replaces a later one's loop.
+3. A reading of the outputs that began before the last recorded one is ignored.
+4. An engine whose connection fails is kept for a second like any halted one.
+5. `isPlaying` can't crash, whatever the two clock values are.
+6. A refused or cancelled claim leaves nothing behind that blocks the study sound.
+7. The owner is tested once together with the real `PhoneAudio` on the simulator, through an adapter that reports headphones and turns every sample
+   into 0 behind the gate, so that nothing can be heard: start, a posted loss halts the engine, a new start plays.
+8. Everything from 7d1 still holds. No warnings.
+
+**Acceptance tests:** `aLateNoticeFromAnOldEngineChangesNothing`, `aRefusedClaimBlocksNothing`, and all older ones. 2 to 5 and 7 by unit tests, as they need the
+inside. Written without compiling: the interface of 1 doesn't exist yet.
+**Out of scope:** going on in other headphones (7d2), a start during a call, a second try after a failed activation, spikes other than what they need to compile.
+**Main risk.** The order of 2 is reached by a lock around a call to the hardware, and a notice from inside that call then deadlocks.
+**Decided.** The owner gives the number. Rejected: `play` returns it, as a halt during the start would come before the number is known.
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
