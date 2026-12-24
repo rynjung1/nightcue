@@ -2274,6 +2274,12 @@ The manager ran the script tests in a new clone: all pass, 43 in `test_task17_pr
 | 3 | audit | `git cat-file --batch` isn't covered, though the implementer's plan says every git command is | Left: it gets only object hashes, and a missing object stops the script. This line corrects the plan |
 | 4 | audit | A second sleep without a cue leaves no lights-out time of its own | Accepted, as a second time needs a contract change. In the brief: ws5 is told. Owner ws0, task 10 |
 
+### From ws1: full storage (2026-12-24)
+On the simulator a really full disk never ended the app or lost saved data, but every store call can throw, reading too, and an existing store may not open (ws1's log, its task 9a).
+- **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
+  first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
+- In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
 ### Task 9a: the coordinator starts and ends a night
 **Goal.** An actor `NightCoordinator` that alone calls `beginNight`, and that lets no other sound play around a night. Which sessions count, the plan and several starts are task 9b. The
 running night is task 10.
@@ -2299,6 +2305,37 @@ check, study sound, clock, and whether the microphone is allowed. Rejected: in `
 `startNight(source:ceiling:noiseLevel:)`, `leave()`, `endNight()`, `isNightRunning`, and `NightCoordinatorError` with `.microphoneNotAllowed` and `.studySoundNotAllowed`.
 **Acceptance tests.** `Tests/NightcueNightAcceptanceTests/StartAndEndTests.swift`, 14 tests. Run three times against a throwaway implementation, since deleted: all pass, so they can be met.
 **For ws2, before task 12.** The app needs a way to ask whether the microphone is allowed, and only NightcueAudio may touch the audio system: a public function there. Here it is a closure.
+
+**Plan (implementer).** `NightCoordinator.swift`: an actor that does `prepare`, `startNight`, `leave` and `endNight` one at a time, in the order they came, because an
+actor alone lets a second call in at every `await`. `StudySoundGate.swift`: the gate, an actor of its own, so that a study start never waits for the night. When it closes
+it stops the player, then waits until starts that were on their way have come back and been stopped. Also `Package.swift`, `scripts/check-imports.sh`, the project file, and tests
+in `NightcueNightTests`.
+Beyond the criteria: `startNight` without a `prepare` since the last end or leave throws `NightAudioError.hearingCheckNeeded` and touches nothing. Otherwise a late second tap could start
+a night with the old ceiling, which ARCHITECTURE.md forbids, and without asking for the microphone.
+What could go wrong: a call that never returns blocks the ones behind it, End too. The contract limits how long a study start may wait; for `beginNight` it names no limit.
+
+**Report (implementer), code at 6c24b09.** Files: `Sources/NightcueNight/NightCoordinator.swift` and `StudySoundGate.swift`, `Tests/NightcueNightTests/NightCoordinatorTests.swift`,
+`Package.swift`, `scripts/check-imports.sh`, `Nightcue.xcodeproj/project.pbxproj`, this log.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 250 of 250, on the final code once; the 22 of `NightcueNight` five times more |
+| Replay tests | 7 of 7 |
+| 12 faults planted in a scratch copy, one at a time | 11 caught; the 12th (`prepare` doesn't wait for a study start on its way) after I tightened my test |
+| `test_task1_packages.py` without the simulator test, `test_task2`, `test_task7`, `test_task17` | 14, 4, 11 and 43 pass |
+| `check-imports.sh`, also with two planted imports; `check-privacy.sh`; strict lint; `plutil -lint` on the project | pass; both imports refused |
+
+Not run: the app build, so that the app links the target is only checked as far as `plutil` goes; `test_task6_project.py`; Features; the simulator test of `test_task1`; thread
+sanitizer; Linux; anything with real audio.
+
+Known gaps
+- `endNight` waits for a `beginNight` that is still going. If that never returned, End would never reach the engine.
+- The screen uses the hearing check directly, so nothing here stops one from being started while a night runs. Owner to be named: task 12 or ws5.
+- Nobody reads the night's two streams until task 10, so they fill memory during a night. No real night before that.
+- The initializer takes no clock, although "Where" mentions one: the names for the tests have none, and nothing here needs the time.
+- Night edge cases: 8 (microphone refused before the night) and 6 (nothing sounds after a restart, as a new coordinator is silent) are covered here. The others need the running night:
+  task 10. Microphone revoked during a night: task 10 too.
+- ARCHITECTURE.md and the layout in CLAUDE.md still place the coordinator in the app shell. Those are the manager's files.
 
 ### Task 29: small repairs to the privacy check
 **Acceptance criteria**
