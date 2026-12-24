@@ -2113,6 +2113,37 @@ the 3 s limit pinned (one report within 6 s out of three tries, none before 2.9 
 sounds of 60 s, since the engine must cut or refuse those. `beginNight` may throw any error without the microphone. Rejected: a new contract error now; it
 goes with CCR-10.
 
+**Plan (implementer).** First the fake (noise as a level, a cue's age, the microphone), then the rig's three functions and its comment, then the
+suite: `engine.noiseLevel`, `engine.micAfterInterruption`, `engine.cueEnds`, `engine.microphone`, and two more groups in `engine.noise`.
+Files: `FakeAudio.swift`, `AudioConformance.swift` and my own `ConformanceSuiteTests.swift`, whose correct engine that differs from the fake gets
+cues of 0.5 s, so that no other group depends on a long sound.
+What could go wrong: a group that refuses a correct engine which can't start a night during an interruption, or whose microphone also hears the
+room (that same rig shows both); noise that "plays" at -160, which is silence, so `engine.noiseLevel` asks for more than that.
+
+**Report (implementer), code at 5ac76d7**
+
+Files: `FakeAudio.swift`, `AudioConformance.swift`, `ConformanceSuiteTests.swift`, this log.
+
+| Check | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors` | exit 0, 227/227, twice |
+| `swift test --package-path Tools/replay -Xswiftc -warnings-as-errors` | exit 0, 7/7 |
+| lint with `Tools`, `check-imports.sh`, `check-privacy.sh`, `test_task2_contracts.py` | exit 0 each |
+
+Three more planted faults of mine: noise that returns with a new cue, no noise on the night after a call, and a noise limit that is silence. My
+correct engine that differs from the fake now has cues of 0.5 s and passes every group.
+
+Not run: Features and the app (left to CI), thread sanitizer, anything on an iPhone or with real audio.
+
+Night edge cases touched: a call or alarm (noise off, microphone back), a denied microphone, a cue that doesn't end.
+
+Known gaps
+- Noise asked for at -10 or 0 must be above -160, because that is silence. Criterion 3 says only "it plays, at -30 or below".
+- A night begun during an interruption: what the noise does once that ends is not checked, as the criterion leaves it open. In the fake it
+  stays off for the night.
+- The suite can't see how soon a cue ends before 5.1 s, a microphone whose permission is withdrawn during a night, or an interruption whose end
+  iOS never reports. Those need ws2's own tests, or the device test in its brief.
+
 ### Audit of pull request 11, 5a759cf..96c0fc7 (2026-12-23)
 0 critical, 0 high, 0 medium, 5 low. No privacy finding; nothing in it can play a sound, raise a ceiling or cue after a stop.
 | # | Severity | Finding | What is done |
