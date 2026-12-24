@@ -744,6 +744,8 @@ step of 7d, not before: nothing here compiles in between.
 - **"No call hangs"** (new rule in our brief on ws0's branch, dab158e). Each needs a test of our own:
   1. Task 8: after `cancel()`, a `begin` or `heard()` of the hearing check that is still on its way returns soon.
   2. Task 9: `beginNight` returns or throws within a fixed time, and ends without a night if `endNight` comes while it is going.
+- **Compiler trap** (ws0's report, its log at 5ac73fc, task 10d; not reproduced by us): no parameter gets an async function or closure as its default
+  value. With Swift 6.3.3 a call then jumped to a wrong address. Use an optional with `nil` and write the call out inside. For tasks 8 to 10.
 - **Three more rules for the night engine** (our brief on ws0's branch, 31b4340; we merge them with main). The real engine isn't connected to the
   coordinator before the tests for 1 and 2 pass. All in tasks 9 and 10, each as an acceptance test on our pretend iPhone:
   1. `play`, `lowerCeiling` and `stopCues` return or throw within 1 s, also when a call to iOS stalls. `play` returns when the cue starts.
