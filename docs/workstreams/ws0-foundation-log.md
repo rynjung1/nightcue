@@ -2301,6 +2301,36 @@ Acceptance tests: `LastEndTests.swift` (new) and `whyAnEventStoppedTheCuesIsSave
 40 seconds; over 110 more, 50 of them on a full processor, had no hang. The verifier repeats them 100 times. If you see one, name the test that is stuck.
 Rejected: ending the night at the next estimate after 12 hours, as a night without a microphone gives none; and a coordinator that opens again after the deletion, as it remembers the last sleep.
 
+**Plan (implementer).**
+- **12 hours:** each night has its own task that waits, and then calls `endNight` if that night isn't over. Between that look and the end there is no `await`, so it can't hit a later night. The task lets go of itself
+  first: it would otherwise cancel itself, and the engine would be told to end by a cancelled task.
+- **Event:** the worker compares the record before and after, and saves before the engine is told to stop.
+- **`close()`:** closes the saver and gives up a start first, both without an `await`, then goes the way of `endNight`. Everything that opens a gate again asks first whether the coordinator is closed. A `prepare` or
+  start that was on its way throws `.closed` too.
+What could go wrong: a `prepare` that has opened a gate just before `close()`, a save that lands after it, and the memory of the last sleep, which is saved within a start's turn: `close()` waits for that turn.
+
+**Report (implementer), code at 459551d.** All four items are done. Files: `NightCoordinator.swift`, `RunningNight.swift`, `RecordSaver.swift`; `RunningNightUnitTests.swift`, `NightCoordinatorTests.swift`; this log.
+- The default of `wait` is the function `NightCoordinator.sleep`, with the reason in a comment. I didn't try a closure, so I haven't seen that crash myself.
+- A wait that fails by itself, without being cancelled, doesn't end the night: it says nothing about the time. The default fails only when cancelled.
+- A `prepare` or a start that is on its way when the coordinator is closed throws `.closed`, not `CancellationError`.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 397 of 397 |
+| The 169 tests of `NightcueNight`, a hundred times more, each run with a limit of 60 seconds | all pass, no hang |
+| Replay tests | 7 of 7 |
+| 25 faults planted in a scratch copy, one at a time, with a limit from outside | 22 caught at first. One of the 3 missed was a needless precaution of mine, now gone. After a new test and a longer one, all 24 that are left |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+No test helper was left running. The faults of 10a and 10b weren't planted again. Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real store, and
+a real wait of 12 hours: that the continuous clock goes on in a locked phone all night is for the device runbook.
+
+Known gaps
+- If Start Night is opened at the very moment the 12 hours are over, the end can come after it and close Start Night again. The user opens it once more.
+- If the store or the memory of the last sleep hangs for good, `close()` never returns. "Delete everything" then has to say that it isn't done.
+- Of 10b: a killed app loses up to about a minute, but no longer why an event stopped the cues.
+
 ### Task 10b, round 1: ACCEPTED at 5b2158e (2026-12-24)
 Verifier: 382/382, the night's 154 tests thirty times, ten times on a full processor and in another time zone, no data race, 7/7, scripts and lint pass. Audit of 1d6cb28..5b2158e: 0 critical, 0 high, 2 medium, 3 low.
 Reviewer: all items pass but one narrow case of item 9.
