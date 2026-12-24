@@ -1708,6 +1708,33 @@ Tests: `StudyIntentsAcceptanceTests` and `SetupGuideAcceptanceTests`, changed; t
 - **The look at Shortcuts,** Release: all eight listed; one start and one stop with the app not running before; and a start whose access throws an error with a made-up subject and path in it (added by the manager), to read the text iOS shows.
 - **What could go wrong:** a pair mixed up while copying. Your `eachActionIsForItsOwnApp` covers it.
 
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `StudyIntents.swift`, `SetupGuide.swift`, `StudyIntentsTests.swift` (6 tests), `SetupGuideTests.swift` (3 tests); `StudyAppChoice.swift` deleted; this log. `SessionWatchTests.swift` went in on its own before (1555e44).
+
+*Commands* (d78599c, on NC-ws1, one at a time; lowest free space 18,279,908 KB)
+- Sessions tests only: exit 0, 123 unit and 106 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 235 tests: these 229 and 6 placeholders.
+- The suites of the actions, the setup guide and the watch with `-test-iterations 30`: exit 0, 420 unit and 420 acceptance tests passed. The tracker's other suites weren't repeated: the tracker didn't change.
+- `RealSleepTests` and `SessionWatchTests` under load, before part B: 22 and 100 times, all passed (load about 41 on 10 cores).
+- `xcodebuild test -scheme Nightcue`: exit 0, 4 tests ran, 2 skipped (need an iPhone). The metadata of the built app holds the eight actions, no parameter and no enum.
+- `swift format lint`: clean. `check-privacy.sh`: 75 files, `check-imports.sh`: 53 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- `swift test` for Packages/Shared and Tools/replay: not run, nothing there changed.
+
+*The look at Shortcuts* (NC-ws1, iOS 26.5, Release, the throwaway app with the real module and store and a silent player)
+- All eight actions are listed in the search of a new automation, without an `AppShortcutsProvider`.
+- Start Google Docs Session and Stop Google Docs Session, run with the play button of the editor: no question, with the app not running before. The first recorded a session, the second ended it. So both got the access registered in the app's `init`.
+- Start Quizlet Session with an access that throws an error with a made-up subject and path: iOS shows "The study session couldn't be started. Open Nightcue to check." in a dialog and above the action, and nothing of the error beneath. No session was recorded.
+
+*Night edge cases:* as in the first report. An error can now be seen on the screen, and its text names no subject.
+
+*Known gaps*
+- Until the app registers an access, running an action in a build of Nightcue should end the app. An access that throws, as ws0 plans, is enough.
+- An automation that runs by itself wasn't shown: only the play button was used. How iOS shows the error of an automation, and on a locked phone, was not seen.
+- If the name of one of the eight types is ever changed, what Ryan has set up should stop working. A test holds the names.
+
+*Not verified:* everything on the iPhone, real sound, controls and widgets. The text of a failed stop was not seen on the screen.
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
