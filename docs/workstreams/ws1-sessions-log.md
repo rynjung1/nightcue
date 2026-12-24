@@ -20,7 +20,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5a | Session tracker without the lock: start, continue, stop, 2-hour limit, unobserved end, settling at Start Night | accepted at fda56a6 and audited |
 | 5c | Session tracker: Ryan's answers (the end, the subject), and the fixes from the audit of 5a | accepted at 9e94dd7 and audited |
 | 5b | Session tracker: it calls `check()` itself; small repairs; with the real store | accepted at 5a14051 and audited |
-| 5e | Session tracker: a damaged session blocks nothing but its own time | handed out 2026-12-24 |
+| 5e | Session tracker: a damaged session blocks nothing but its own time | accepted at 17898f8 and audited |
 | 5d | Session tracker: the lock rule (takes in what was task 4) | proposed; waits for S1 trial 5 |
 | 6 | App Intents: start, stop, confirm subject | proposed |
 | 7 | Widget and Control Center control, without subject names | proposed |
@@ -28,7 +28,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); the second waits for 5b to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24); 5e goes alone too; the last waits for 5d to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -1572,6 +1572,18 @@ Verifier: Shared 413, Features 215, Nightcue 2 (2 need an iPhone), 90 tests of t
 - No guess from the last choice while a damaged session is less than a week old, also after Ryan has chosen again, unless that choice is in the last 3 hours. Then only class times and choosing by hand give a sound.
 - After a new start of the app, a GoodNotes or paper session is still left out of `overview` if the damaged one is in the same 3 hours before the range.
 - `overview` reads the store up to 15 times with damage, `start` 14 times. Without damage both read it twice, as before. The time wasn't measured again.
+
+### Task 5e: ACCEPTED at 17898f8, round 2 (2026-12-24)
+- Verifier: Features 219, Nightcue 2 (2 need an iPhone), 94 tests of the tracker 20 times, all passed; Shared 413 at b9b85cd, unchanged since; lint, privacy and imports exit 0; no compiler warnings. No second reviewer: the manager read the changed lines and the auditor both fixes.
+  Paths: only the module, its tests and this log. Right to leave out the 3-hour step in `start`, `stop` and `settle`: they read those hours strictly.
+- Most likely way it is still wrong: an error that isn't damage, such as a phone short of memory, makes an older week disappear for one call. The next call reads it again.
+
+### Audit of task 5e, origin/main...17898f8 (2026-12-24)
+0 critical, 0 high, 0 medium, 1 low. Privacy: no finding. The medium finding of round 1 is fixed. Only this log changed after 17898f8.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | If the date is set back past the end of the study day while a session runs, today's `overview` doesn't show it, as it starts after the range | logged, owner ws1: a sentence in the documentation with the next change of the tracker. The sound still ends after 2 hours, and `settle()` still ends the session |
 
 ## Needs Ryan
 
