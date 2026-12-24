@@ -22,9 +22,11 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5b | Session tracker: it calls `check()` itself; small repairs; with the real store | accepted at 5a14051 and audited |
 | 5e | Session tracker: a damaged session blocks nothing but its own time | accepted at 17898f8 and audited |
 | 5d | Session tracker: the lock rule (takes in what was task 4) | proposed; waits for S1 trial 5 |
-| 6 | App Intents: start, stop, confirm subject | proposed |
+| 5f | Session tracker: small repairs | proposed; goes with 5d |
+| 6a | App Intents: start and stop; wording of the setup guide | handed out 2026-12-24 |
+| 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
-| 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6 |
+| 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
@@ -1152,6 +1154,39 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 
 *Not verified:* anything on the iPhone, its timing included (9b); the real player.
 
+### Task 6a: the actions Start and Stop (handed out 2026-12-24)
+
+**Goal.** Opening or closing a study app can start or stop a session through Shortcuts, without opening Nightcue.
+**Acceptance criteria**
+1. `public struct TrackerAccess: Sendable`, made with `@Sendable () async throws -> SessionTracker`. It is the only way from an intent to the tracker. The app registers it in its `init` with `AppDependencyManager.shared.add(dependency:)`, synchronously (ws0's decision, 2026-12-24).
+   Each run asks for the tracker once and keeps it no longer than the run. No intent opens a store or makes a tracker.
+2. `StartStudySession` (`AudioPlaybackIntent`) and `StopStudySession` (`AppIntent`), public, each with `init()`, `init(app: StudyAppChoice)` and `run(with: TrackerAccess) async throws`. `perform()` only gets the dependency, calls `run` and returns `.result()`: no dialog, no value.
+3. Start calls `start(app:mode: .overMusic)`; Stop calls `stop(app:)` with its app. Both need the app: the parameter isn't optional and has no default, and it is in the parameter summary.
+4. `StudyAppChoice`, an `AppEnum` with `app: StudyApp`: GoodNotes, Google Docs, Quizlet, paper. Not the flashcards inside Nightcue.
+5. Titles are the two constants of `SetupGuide`. `supportedModes` is `.background`, `authenticationPolicy` is `.alwaysAllowed`, both written out. Both are discoverable.
+6. Any failure is thrown as `StudyIntentError`, whose text is general: no subject, no path, and nothing of the error beneath, also not in its description. A start without headphones or without a subject is no failure.
+7. No `AppIntentsPackage` (task 1b), no `AppShortcutsProvider`, no donation, no `IndexedEntity`, no print or log. No subject anywhere in this task.
+8. `SetupGuide`: in each automation the last but one step chooses the app in the action, also for Stop, and the last taps the blue checkmark. "Make sure Is Opened has a checkmark." `airPodsCondition: String` says who needs the AirPods steps; `unfinishedAutomation: String` says to delete one that shows "No actions".
+
+**Tests.** `StudyIntentsAcceptanceTests` (7), `SetupGuideAcceptanceTests` (2 new, 1 replaced), `aDamagedSessionOfTheLastHoursStopsOnlyABlindStop`. Type-checked against a stand-in of the new types, not run.
+**Yours to test.** `perform()` with a registered `TrackerAccess`, if `@Dependency` can be read in a test; if it can't, say so in the report. Not with a missing dependency: developers report that this ends the process.
+**To look at on NC-ws1,** as in task 8, with a throwaway app in the scratch folder: both actions are listed in Shortcuts, and the words for choosing the app. Correct the guide to what is on the screen.
+**Out of scope.** Confirming a subject (6b), widget and control (7), registering in the app (ws0), the iPhone.
+**Main risk.** The actions are complete in the built app but iOS doesn't list them, as in task 1b.
+**Audit:** yes, it starts sound and writes data.
+
+**Sources** (researcher and ws0, 2026-12-24; Apple's pages unless marked)
+- Register as early as possible, in the app's `init` (creating-your-first-app-intent). `supportedModes` replaces `openAppWhenRun` in iOS 26. The default policy is `.alwaysAllowed`. About 30 s in the background (longrunningintent).
+- `AudioPlaybackIntent` runs in the app's process from a widget button (adding-interactivity-to-widgets-and-live-activities). For a control nothing is said. Choosing the process needs iOS 27.
+- Shortcuts runs are donated by the system itself. So the app chosen may appear in suggestions; it names no subject.
+- Forum only, no Apple answer: a protocol type as dependency isn't found (762113); on the iOS 26.5 simulator an `AppEnum` from a package is lost in widget and control buttons (827414). Task 7 must test that.
+- **Only the iPhone can show it, before Ryan relies on the actions:** app force-quit and phone locked, Release build, several runs: does the app's `init` come before `perform()`, does the store open, does the sound start; which process a control uses; what an automation does when no app was chosen. Task 9b.
+
+### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
+1. An end that was noted, whose row is damaged before the save, no longer makes every start throw until the app is started again. The tracker has to tell a damaged row from full storage (ws0's review of pull request 25).
+2. The documentation of `overview` says that a session after the range, as when the date was set back, isn't shown (audit of 5e).
+- Decided, not done: comparing a stored start with the one in the content. It would show damaged start bytes that still give a date, but decodes every row at every read. The sentence that they "can't be told from good ones" holds only if the content is damaged too.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
@@ -1247,6 +1282,10 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
   written again when the setting is turned off, and goes with "delete everything" (task 7). If an intent has to write from the extension (tasks 6 and 7): ask ws0 first.
   Rejected: staying in the App Group with background tasks around each write, which only lowers the risk.
   The brief says so since 2026-12-23.
+
+- **D13. The actions always start in the mode `overMusic`** (2026-12-24). Ryan wants the study sound to be heard over music, and an action can't know whether music plays. Rejected: a choice in Shortcuts, which Ryan would have to set for each automation and which would often be wrong;
+  asking the audio session, which only ws2 may touch.
+- **D14. No `AppShortcutsProvider`** (2026-12-24). It would offer the actions in Siri and Spotlight without any setup, which nothing here needs. S1's build 3 had one, so 6a checks on the simulator, and 9b on the iPhone, that the actions are listed without it. If not, it comes back, without any subject.
 
 ## Reviews
 

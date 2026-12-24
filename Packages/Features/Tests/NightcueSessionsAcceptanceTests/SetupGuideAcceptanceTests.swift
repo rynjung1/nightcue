@@ -38,11 +38,28 @@ import Testing
         }
     }
 
-    @Test func aStartAutomationSaysWhichAppToChoose() throws {
-        for one in SetupGuide.automations where one.action == .start {
+    /// Both actions need to know the app. Then one tap saves it all.
+    @Test func everyAutomationEndsWithTheAppAndTheCheckmark() throws {
+        for one in SetupGuide.automations {
             let app = try #require(names[one.app])
-            #expect(try #require(one.steps.last).contains(app), "\(one.id)")
+            let last = one.steps.suffix(2)
+            try #require(last.count == 2)
+            #expect(last.first?.contains(app) == true, "\(one.id)")
+            #expect(last.first?.contains("checkmark") == false, "\(one.id)")
+            #expect(last.last?.contains("blue checkmark") == true, "\(one.id)")
         }
+    }
+
+    /// "Is Opened" has its checkmark from the start, so nobody should tap it away.
+    @Test func isOpenedIsOnlyLookedAt() {
+        for one in SetupGuide.automations where one.trigger == .opened {
+            #expect(one.steps.contains("Make sure Is Opened has a checkmark."), "\(one.id)")
+        }
+    }
+
+    @Test func whatGoesBesideTheStepsIsDataToo() {
+        #expect(SetupGuide.airPodsCondition.contains("AirPods"))
+        #expect(SetupGuide.unfinishedAutomation.contains("No actions"))
     }
 
     @Test func theAirPodsStepsAreForTheIPad() {

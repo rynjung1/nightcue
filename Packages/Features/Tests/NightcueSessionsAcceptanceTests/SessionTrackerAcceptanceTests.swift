@@ -792,6 +792,20 @@ private actor SlowPlayer: StudySoundPlayer {
         }
     }
 
+    /// Which session to end can't be known then. One that is running is known, and ends.
+    @Test func aDamagedSessionOfTheLastHoursStopsOnlyABlindStop() async throws {
+        let left = Rig.openSession(.googleDocs, start: nine - 30 * minute)
+        let blind = Rig(open: [left], damaged: nine - hour)
+        await #expect(throws: (any Error).self) { try await blind.tracker.stop(app: nil) }
+
+        let rig = Rig()
+        try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        try await rig.run(10 * minute)
+        try await rig.tracker.stop(app: .googleDocs)
+        #expect(rig.player.playing == nil)
+        #expect(try await rig.all().first?.end == nine + 10 * minute)
+    }
+
     /// The study day begins at four, in the middle of a session. The screen must not say that nothing
     /// is running while the loop plays.
     @Test func aRunningSessionFromBeforeTheRangeIsNeverLeftOut() async throws {
