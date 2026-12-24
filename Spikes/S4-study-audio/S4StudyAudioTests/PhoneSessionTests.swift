@@ -13,7 +13,7 @@ import Testing
 
     private func playSilence() async throws {
         let counter = Counter()
-        try phone.play { output in
+        try phone.play(0) { output in
             output.update(repeating: 0)
             counter.calls.add(1, ordering: .relaxed)
         }

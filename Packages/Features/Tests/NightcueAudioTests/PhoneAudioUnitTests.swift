@@ -14,7 +14,7 @@ import Testing
     private final class Notices: Sendable {
         private let all = Mutex<[AudioNotice]>([])
         func add(_ notice: AudioNotice) { all.withLock { $0.append(notice) } }
-        var halts: Int { all.withLock { $0.filter { $0 == .engineHalted }.count } }
+        var halts: Int { all.withLock { $0.filter { $0 == .engineHalted(7) }.count } }
     }
 
     init() {
@@ -24,7 +24,7 @@ import Testing
 
     private func playSilence(on phone: PhoneAudio) throws {
         _ = try phone.activate(.study)
-        try phone.play { $0.update(repeating: 0) }
+        try phone.play(7) { $0.update(repeating: 0) }
     }
 
     private func reportChange(of engine: AVAudioEngine?) {
@@ -123,7 +123,95 @@ import Testing
     }
 
     @Test func withoutASessionNothingPlays() {
-        #expect(throws: PhoneAudioError.self) { try phone.play { $0.update(repeating: 0) } }
+        #expect(throws: PhoneAudioError.self) { try phone.play(7) { $0.update(repeating: 0) } }
         #expect(phone.engine == nil)
     }
+
+    /// iOS may already be reporting on an engine that never got its sound.
+    @Test func anEngineThatIsNotConnectedIsKeptForAMoment() async throws {
+        let kept = WeakEngine()
+        let phone = PhoneAudio(notifications: center) { _, engine, _, _ in
+            kept.engine = engine
+            throw PhoneAudioError.noOutput
+        }
+        try autoreleasepool {
+            #expect(throws: PhoneAudioError.self) { try playSilence(on: phone) }
+        }
+        #expect(kept.engine != nil, "kept until a notice is surely over")
+        #expect(phone.engine == nil)
+        phone.deactivate()
+        for _ in 0..<100 where kept.engine != nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(kept.engine == nil, "but not forever")
+    }
+
+    /// `@unchecked Sendable`: only the test's own calls touch it, one after another.
+    private final class WeakEngine: @unchecked Sendable { weak var engine: AVAudioEngine? }
+
+    enum Loss: CaseIterable { case headphonesGone, engineHalted, call }
+
+    /// The owner on the real session and engine.
+    @Test(arguments: Loss.allCases) func theOwnerPlaysOnThePhone(loss: Loss) async throws {
+        let muted = MutedPhone(phone)
+        let player = StudyLoop(owner: AudioOwner(hardware: muted))
+        let sound = SignatureID(rawValue: "sig-01")
+        try await player.start(signature: sound, mode: .overMusic)
+        #expect(await player.isPlaying)
+        #expect(muted.hasSounded)
+        let engine = try #require(phone.engine)
+        #expect(engine.isRunning)
+
+        switch loss {
+        case .headphonesGone:
+            muted.present.withLock { $0 = [AudioOutput(type: "Speaker", id: "speaker")] }
+            center.post(name: AVAudioSession.routeChangeNotification, object: nil)
+        case .engineHalted: reportChange(of: engine)
+        case .call:
+            let type = AVAudioSession.InterruptionType.began.rawValue
+            center.post(
+                name: AVAudioSession.interruptionNotification, object: nil,
+                userInfo: [AVAudioSessionInterruptionTypeKey: type])
+        }
+        #expect(await !player.isPlaying)
+        for _ in 0..<100 where phone.engine != nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(phone.engine == nil && !engine.isRunning)
+
+        muted.present.withLock { $0 = [MutedPhone.headphones] }
+        muted.forget()
+        try await player.start(signature: sound, mode: .overMusic)
+        #expect(await player.isPlaying)
+        #expect(muted.hasSounded)
+        #expect(phone.engine !== engine)
+        await player.stop()
+        #expect(phone.engine == nil)
+    }
+}
+
+/// The real session and engine, which report headphones. What the owner lets out is noted and then made
+/// silent, so nothing can be heard.
+private final class MutedPhone: AudioHardware {
+    static let headphones = AudioOutput(type: "Headphones", id: "headphones")
+    let present = Mutex<Set<AudioOutput>>([headphones])
+    private let phone: PhoneAudio
+    private let sounded = Atomic(false)
+
+    init(_ phone: PhoneAudio) { self.phone = phone }
+
+    /// Whether the owner let out anything but digital silence.
+    var hasSounded: Bool { sounded.load(ordering: .acquiring) }
+    func forget() { sounded.store(false, ordering: .releasing) }
+
+    func observe(_ handler: @escaping @Sendable (AudioNotice) -> Void) { phone.observe(handler) }
+    func outputs() -> Set<AudioOutput> { present.withLock { $0 } }
+    func activate(_ use: AudioUse) throws -> Double { try phone.activate(use) }
+    func play(
+        _ engine: Int, _ render: @escaping @Sendable (UnsafeMutableBufferPointer<Float>) -> Void
+    ) throws {
+        try phone.play(engine) { [self] output in
+            render(output)
+            if output.contains(where: { $0 != 0 }) { sounded.store(true, ordering: .releasing) }
+            output.update(repeating: 0)
+        }
+    }
+    func halt() { phone.halt() }
+    func deactivate() { phone.deactivate() }
 }

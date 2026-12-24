@@ -37,9 +37,13 @@ final class SoundGate: Sendable {
 
     /// Whether the engine has asked for the sound in the last so many seconds.
     func wasRendered(within seconds: Double) -> Bool {
-        // Read before the clock, so it can't be later.
-        let last = lastRequest.load(ordering: .acquiring)
-        return last > 0 && Double(Self.now() - last) / 1e9 <= seconds
+        Self.isRecent(lastRequest.load(ordering: .acquiring), at: Self.now(), within: seconds)
+    }
+
+    /// `last` is 0 if there was no request. One that seems to come after `now` counts as just made.
+    static func isRecent(_ last: UInt64, at now: UInt64, within seconds: Double) -> Bool {
+        guard last > 0 else { return false }
+        return last >= now || Double(now - last) / 1e9 <= seconds
     }
 
     func render(into output: UnsafeMutableBufferPointer<Float>) {

@@ -58,7 +58,9 @@ private final class BenchHardware: AudioHardware, MusicSession {
         }
         return state.withLock { $0.rate }
     }
-    func play(_ render: @escaping @Sendable (UnsafeMutableBufferPointer<Float>) -> Void) throws {
+    func play(
+        _ engine: Int, _ render: @escaping @Sendable (UnsafeMutableBufferPointer<Float>) -> Void
+    ) throws {
         let fails = state.withLock { state in
             state.calls += 1
             state.plays += 1
@@ -278,7 +280,7 @@ struct ProbeTests {
         case .others: hardware.move(to: [AudioOutput(type: "Headphones", id: "hidden-3")])
         case .nothing: hardware.move(to: [])
         case .call: hardware.send(.interruptionBegan)
-        case .engine: hardware.send(.engineHalted)
+        case .engine: hardware.send(.engineHalted(0))
         case .services: hardware.send(.servicesReset)
         }
     }
@@ -437,7 +439,7 @@ struct ProbeTests {
     @Test func aHaltInTheWaitBringsANewEngineForTheNewRate() async throws {
         try await start()
         hardware.state.withLock { $0.rate = 24_000 }
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         await settle()
         clock.advance(by: 0.2)
         probe.tick()
@@ -462,7 +464,7 @@ struct ProbeTests {
         let halt: @Sendable () -> Void = { [hardware, rates] in
             rates.during { _ = isLetGo.wait(timeout: .now() + 60) }
             hardware.state.withLock { $0.rate = 24_000 }
-            hardware.send(.engineHalted)
+            hardware.send(.engineHalted(0))
         }
         if !isReady { rates.during(halt) }
         try await start()
@@ -506,7 +508,7 @@ struct ProbeTests {
         probe.tick()
         #expect(peak(hardware.render) == 0)
         hardware.state.withLock { $0.rate = 24_000 }
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         await waitForNewEngine()
         #expect(plays == 2)
         try await waitUntil { rates.all == [48_000, 24_000] }
@@ -527,7 +529,7 @@ struct ProbeTests {
             $0.failedActivations = 1
             $0.failedPlays = 1
         }
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         for _ in 0..<3 { await waitForNewEngine() }
         #expect(plays == 3)
         for number in [1, 2] {
@@ -550,7 +552,7 @@ struct ProbeTests {
         hardware.state.withLock {
             if activates { $0.failedPlays = 100 } else { $0.failedActivations = 100 }
         }
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         for _ in 0..<8 { await waitForNewEngine() }
         #expect(hardware.isOff)
         #expect(hardware.state.withLock { $0.failedPlays + $0.failedActivations } == 95)
@@ -561,7 +563,7 @@ struct ProbeTests {
         async throws
     {
         try await start()
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         if stops { await probe.stop() } else { hardware.send(.interruptionBegan) }
         await waitForNewEngine()
         #expect(hardware.isOff && plays == 1)
@@ -573,7 +575,7 @@ struct ProbeTests {
     @Test func noSoundForAnOldEngineDoesNotEndTheRun() async throws {
         hardware.move(to: [BenchHardware.earbuds])
         rates.during { [hardware] in
-            hardware.send(.engineHalted)
+            hardware.send(.engineHalted(0))
             throw NoSound()
         }
         try await start()
@@ -596,7 +598,7 @@ struct ProbeTests {
     @Test func aHaltOfAnEarlierRunDoesNotCount() async throws {
         try await start()
         hardware.state.withLock {
-            $0.duringActivation = { [hardware] in hardware.send(.engineHalted) }
+            $0.duringActivation = { [hardware] in hardware.send(.engineHalted(0)) }
         }
         try await start()
         for _ in 0..<2 { await waitForNewEngine() }
@@ -610,11 +612,11 @@ struct ProbeTests {
     @Test(arguments: [Mode.sound, .silence]) func theSixthHaltEndsTheRun(mode: Mode) async throws {
         try await start(mode)
         for halt in 1...5 {
-            hardware.send(.engineHalted)
+            hardware.send(.engineHalted(0))
             await waitForNewEngine()
             #expect(plays == 1 + halt)
         }
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         await settle()
         #expect(hardware.isOff)
         hardware.move(to: [BenchHardware.earbuds])
@@ -626,7 +628,7 @@ struct ProbeTests {
     @Test func noNewEngineAfter15Seconds() async throws {
         try await start()
         clock.advance(to: 15)
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         await settle()
         #expect(hardware.isOff && hardware.state.withLock { $0.plays } == 1)
     }
@@ -634,7 +636,7 @@ struct ProbeTests {
     @Test func aHaltAfterTheSoundWasOnEndsTheRun() async throws {
         hardware.move(to: [BenchHardware.earbuds])
         try await startHeard()
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         await settle()
         #expect(hardware.isOff && hardware.state.withLock { $0.plays } == 1)
     }
@@ -646,7 +648,7 @@ struct ProbeTests {
             $0.outputs = [BenchHardware.earbuds]
             $0.duringActivation = { [hardware] in hardware.send(.interruptionBegan) }
         }
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         await waitForNewEngine()
         #expect(hardware.isOff && hardware.state.withLock { $0.plays } == 1)
     }
@@ -748,7 +750,7 @@ struct ProbeTests {
         hardware.move(to: [BenchHardware.earbuds])
         try await start()
         clock.advance(by: 0.4)
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         await waitForNewEngine()
         try await waitUntil { probe.isSoundReady }
         await settle()
@@ -756,7 +758,7 @@ struct ProbeTests {
         probe.tick()
         #expect(peak(hardware.render) == 0)
         // A second halt still finds the run silent.
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         await waitForNewEngine()
         #expect(plays == 3)
         clock.advance(by: 0.51)
@@ -773,7 +775,7 @@ struct ProbeTests {
         hardware.move(to: [BenchHardware.speaker])
         await settle()
         #expect(hardware.render != nil)
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         await settle()
         #expect(hardware.isOff)
         #expect(rows.all.filter { $0.contains("END") }.count == 1)
@@ -785,7 +787,7 @@ struct ProbeTests {
     func whileANewEngineIsDue(meanwhile: Meanwhile) async throws {
         try await start()
         clock.advance(to: 14.9)
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         switch meanwhile {
         case .start: try await start()
         case .reset: hardware.send(.servicesReset)
@@ -886,7 +888,7 @@ struct ProbeTests {
                 probe.tick()
             case .call: hardware.send(.interruptionBegan)
             case .reset: hardware.send(.servicesReset)
-            case .halt: hardware.send(.engineHalted)
+            case .halt: hardware.send(.engineHalted(0))
             case .start: try await start(.silence)
             }
             await settle()
@@ -1028,7 +1030,7 @@ struct ProbeTests {
         probe.tick()
         if at == .justAfter {
             clock.advance(by: 0.4)
-            hardware.send(.engineHalted)
+            hardware.send(.engineHalted(0))
         }
         probe.tick()
         #expect(peak(hardware.render) == 0)
@@ -1054,7 +1056,7 @@ struct ProbeTests {
         try await endPass()
         if at == .justAfter {
             clock.advance(by: 1.9)
-            hardware.send(.engineHalted)
+            hardware.send(.engineHalted(0))
         }
         await waitForNewEngine()
         try await waitUntil { probe.isSoundReady }
@@ -1073,7 +1075,7 @@ struct ProbeTests {
                 $0.duringChange = nil
                 $0.afterPlay = nil
             }
-            hardware.send(.engineHalted)
+            hardware.send(.engineHalted(0))
         }
         hardware.state.withLock {
             $0.rate = 24_000
@@ -1140,7 +1142,7 @@ struct ProbeTests {
         probe.tick()
         #expect(peak(hardware.render) == 0, "the halt may still come")
         hardware.state.withLock { $0.rate = 24_000 }
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         await waitForNewEngine()
         try await waitUntil { probe.isSoundReady }
         clock.advance(by: 0.51)
@@ -1164,7 +1166,7 @@ struct ProbeTests {
         probe.tick()
         hardware.move(to: [BenchHardware.earbuds])
         hardware.state.withLock { $0.rate = 24_000 }
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         await waitForNewEngine()
         #expect(hardware.outputs() == [BenchHardware.speaker], "gone once more")
         // Over 2 s after the first change, but not after the second.
@@ -1184,7 +1186,7 @@ struct ProbeTests {
         try await startPass(.lowerB)
         try await endPass()
         clock.advance(by: 1.9)
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         hardware.state.withLock {
             $0.duringActivation = { [hardware] in hardware.move(to: [BenchHardware.speaker]) }
         }
@@ -1215,7 +1217,7 @@ struct ProbeTests {
                     defer { left -= 1 }
                     return left > 0
                 }
-                if isDue { hardware.send(.engineHalted) }
+                if isDue { hardware.send(.engineHalted(0)) }
             }
         }
         probe.tick()
@@ -1235,7 +1237,7 @@ struct ProbeTests {
         try await start(way)
         await waitForSteadyHeadphones()
         probe.tick()
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         let calls = hardware.state.withLock { $0.calls }
         _ = hardware.newLog()
         let stopping = Mutex<Task<Void, Never>?>(nil)
@@ -1266,10 +1268,10 @@ struct ProbeTests {
         await waitForSteadyHeadphones()
         probe.tick()
         let before = plays
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         for _ in 0..<5 {
             await waitForNewEngine()
-            hardware.send(.engineHalted)
+            hardware.send(.engineHalted(0))
         }
         await waitForNewEngine()
         #expect(plays == before + 5)
@@ -1281,7 +1283,7 @@ struct ProbeTests {
         try await startPass(way)
         try await endPass()
         clock.advance(by: 2.1)
-        hardware.send(.engineHalted)
+        hardware.send(.engineHalted(0))
         await settle()
         #expect(hardware.isOff && !hardware.isMusicLow)
     }

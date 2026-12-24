@@ -274,7 +274,7 @@ final class Probe: Sendable {
     private func startEngine(_ id: Int, _ voice: Voice) throws {
         // On record from before the start, because it may halt during that.
         state.withLock { if $0.run?.id == id { $0.run?.hasEngine = true } }
-        try hardware.play { voice.render(into: $0) }
+        try hardware.play(0) { voice.render(into: $0) }
         let time = now()
         state.withLock { if $0.run?.id == id { $0.run?.engineSince = time } }
     }

@@ -22,6 +22,7 @@ final class PhoneAudio: AudioHardware {
     /// `@unchecked Sendable`: the calls that change an engine come one at a time, from the owner's queue.
     /// Notices only compare which engine it is.
     private struct Player: @unchecked Sendable {
+        let number: Int
         let engine: AVAudioEngine
         let source: AVAudioSourceNode
     }
@@ -39,13 +40,27 @@ final class PhoneAudio: AudioHardware {
         var player: Player?
     }
 
+    /// Connects a sound to an engine. Tests put one in its place that fails.
+    typealias Connect =
+        @Sendable (
+            _ render: @escaping @Sendable (UnsafeMutableBufferPointer<Float>) -> Void,
+            _ engine: AVAudioEngine, _ sampleRate: Double, _ channels: AVAudioChannelCount
+        ) throws -> AVAudioSourceNode
+
     private let state = Mutex(State())
+    private let connect: Connect
     private let notifications: NotificationCenter
     private let observers = Mutex<[Observer]>([])
     private let retired = DispatchQueue(label: "nightcue.audio.retired", qos: .utility)
 
-    init(notifications: NotificationCenter = .default) {
+    init(
+        notifications: NotificationCenter = .default,
+        connect: @escaping Connect = {
+            try PhoneAudio.connect($0, to: $1, sampleRate: $2, channels: $3)
+        }
+    ) {
         self.notifications = notifications
+        self.connect = connect
         // Without a queue, a notice runs on the thread that posts it, before the post returns.
         observe(AVAudioSession.routeChangeNotification) { _, _ in .outputsMayHaveChanged }
         observe(AVAudioSession.mediaServicesWereLostNotification) { _, _ in .servicesReset }
@@ -58,10 +73,10 @@ final class PhoneAudio: AudioHardware {
         }
         observe(.AVAudioEngineConfigurationChange) { phone, notification in
             // A late one from an engine that was halted must not end the next sound.
-            guard let engine = notification.object as? AVAudioEngine, engine === phone.engine else {
-                return nil
-            }
-            return .engineHalted
+            guard let engine = notification.object as? AVAudioEngine,
+                let player = phone.state.withLock({ $0.player }), engine === player.engine
+            else { return nil }
+            return .engineHalted(player.number)
         }
     }
 
@@ -110,13 +125,20 @@ final class PhoneAudio: AudioHardware {
         return rate
     }
 
-    func play(_ render: @escaping @Sendable (UnsafeMutableBufferPointer<Float>) -> Void) throws {
+    func play(
+        _ number: Int, _ render: @escaping @Sendable (UnsafeMutableBufferPointer<Float>) -> Void
+    ) throws {
         halt()
         guard let rate = state.withLock({ $0.sampleRate }) else { throw PhoneAudioError.noOutput }
         let engine = AVAudioEngine()
         let channels = engine.outputNode.outputFormat(forBus: 0).channelCount
-        let source = try Self.connect(render, to: engine, sampleRate: rate, channels: channels)
-        let player = Player(engine: engine, source: source)
+        let source: AVAudioSourceNode
+        do { source = try connect(render, engine, rate, channels) } catch {
+            // It has an output already, so iOS may be reporting on it too.
+            retire(engine)
+            throw error
+        }
+        let player = Player(number: number, engine: engine, source: source)
         // Before the start, so that a halt during it is reported.
         state.withLock { $0.player = player }
         do {
@@ -137,9 +159,14 @@ final class PhoneAudio: AudioHardware {
         player.engine.stop()
         // Lets go of `render`, here and not on the audio thread.
         player.engine.detach(player.source)
-        // A configuration notice may still be running and hold the engine. Were ours not the last reference,
-        // the engine would be freed inside its own notice, which can deadlock (AVAudioEngine.h).
-        let engine = Retired(engine: player.engine)
+        retire(player.engine)
+    }
+
+    /// Lets go of an engine a little later. A configuration notice may still be running and hold it. Were ours
+    /// not the last reference, the engine would be freed inside its own notice, which can deadlock
+    /// (AVAudioEngine.h).
+    private func retire(_ engine: AVAudioEngine) {
+        let engine = Retired(engine: engine)
         retired.asyncAfter(deadline: .now() + Self.retirement) { withExtendedLifetime(engine) {} }
     }
 

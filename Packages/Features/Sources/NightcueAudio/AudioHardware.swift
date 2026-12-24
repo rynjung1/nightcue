@@ -21,13 +21,13 @@ enum AudioUse: Sendable {
 }
 
 /// What the phone reports about its audio.
-enum AudioNotice: Sendable {
+enum AudioNotice: Equatable, Sendable {
     /// The outputs may still be the same.
     case outputsMayHaveChanged
     case interruptionBegan
     case interruptionEnded
-    /// The engine stopped by itself.
-    case engineHalted
+    /// The engine with this number stopped by itself.
+    case engineHalted(Int)
     case servicesReset
 }
 
@@ -40,8 +40,11 @@ protocol AudioHardware: Sendable {
     func outputs() -> Set<AudioOutput>
     /// Sets up the session and activates it. Returns the sample rate of the output.
     func activate(_ use: AudioUse) throws -> Double
-    /// Starts an engine that plays one sound. `render` is called on the audio thread.
-    func play(_ render: @escaping @Sendable (UnsafeMutableBufferPointer<Float>) -> Void) throws
+    /// Starts an engine that plays one sound. The caller gives every engine a number of its own, with which
+    /// its halt is reported. `render` is called on the audio thread.
+    func play(
+        _ engine: Int, _ render: @escaping @Sendable (UnsafeMutableBufferPointer<Float>) -> Void
+    ) throws
     /// Stops the engine and lets go of `render`. Fine if nothing plays.
     func halt()
     func deactivate()

@@ -52,7 +52,8 @@ final class AudioOwner: Sendable {
 
     /// What a start remembers from the moment it was called.
     private struct Ticket {
-        /// The number of the start. A newer one ends the wait for headphones.
+        /// The number of the start, in the order of the calls. A newer one ends the wait for headphones, and
+        /// an older one that has its turn later isn't heard.
         let number: Int
         /// How many stops there were, and how many losses. One more of either, and the start must not be
         /// heard. While it waits for headphones it has nothing to lose yet.
@@ -67,6 +68,8 @@ final class AudioOwner: Sendable {
         var ticket: Ticket
         /// Whether it waits for headphones, behind a closed gate.
         var isWaiting: Bool
+        /// The number of its present engine. Nil until it has one.
+        var engine: Int?
         /// Nil while the sound is still being made.
         var gate: SoundGate?
         /// The headphones it plays in. Nil until the gate opens.
@@ -89,12 +92,20 @@ final class AudioOwner: Sendable {
         var sound: Sound?
         /// Grows with every call of a start.
         var starts = 0
+        /// The newest start that has had its turn on `queue`.
+        var newestTurn = 0
+        /// Grows with every engine, and is its number.
+        var engines = 0
         /// Grows with every stop, claim, call and services reset.
         var stops = 0
-        /// Grows whenever headphones go or an engine halts.
+        /// Grows whenever headphones go or the engine of the present sound halts.
         var losses = 0
         /// The outputs as last seen by a start or a notice.
         var outputs: Set<AudioOutput> = []
+        /// Grows with every reading of the outputs that begins, and is its number.
+        var readings = 0
+        /// The reading that `outputs` comes from.
+        var lastReading = 0
 
         /// `hasSounded` is false until the gate opens. Such a start gives way to a claim, whichever was
         /// called first: a check or a night must not wait behind it.
@@ -111,14 +122,23 @@ final class AudioOwner: Sendable {
                     sound.ticket, isWaiting: sound.isWaiting, hasSounded: sound.outputs != nil)
         }
 
+        /// Called before the outputs are read, for the number of the reading.
+        mutating func beginReading() -> Int {
+            readings += 1
+            return readings
+        }
+
         mutating func loseSound() {
             sound?.isLost = true
             sound?.gate?.stop()
         }
 
         /// Takes note of the outputs, whether a notice or a start has read them: iOS moves the sound before
-        /// it says so. Returns whether the sound was lost by it.
-        mutating func see(_ new: Set<AudioOutput>) -> Bool {
+        /// it says so. A reading that began before the last one on record may be outdated, and changes nothing.
+        /// Returns whether the sound was lost by it.
+        mutating func see(_ new: Set<AudioOutput>, reading: Int) -> Bool {
+            guard reading > lastReading else { return false }
+            lastReading = reading
             let own = isSoundOver ? nil : sound?.outputs
             if AudioOwner.isLoss(from: outputs.union(own ?? []), to: new) { losses += 1 }
             outputs = new
@@ -154,9 +174,10 @@ final class AudioOwner: Sendable {
     // MARK: Who has the audio
 
     /// Takes the audio for a hearing check or a night, and ends the study sound first. Throws if either
-    /// has it already.
+    /// has it already, or if the task is cancelled before the audio is handed over.
     func claim(_ use: AudioUse) async throws -> AudioClaim {
         guard use != .study else { throw AudioRefusal.inUse }
+        try Task.checkCancellation()
         announceClaim()
         return try await takeAnnouncedClaim(use)
     }
@@ -169,7 +190,7 @@ final class AudioOwner: Sendable {
 
     /// The second half. Apart only so that a test can call a start in between.
     func takeAnnouncedClaim(_ use: AudioUse) async throws -> AudioClaim {
-        try await run {
+        let claim = try await run {
             let claim: AudioClaim? = self.state.withLock { state in
                 state.claimsOnTheWay -= 1
                 guard state.claim == nil else { return nil }
@@ -182,6 +203,12 @@ final class AudioOwner: Sendable {
             self.end()
             return claim
         }
+        // Whoever cancelled may never look at the claim, and it would block the study sound for good.
+        if Task.isCancelled {
+            await release(claim)
+            throw CancellationError()
+        }
+        return claim
     }
 
     /// Gives the audio back. Starts nothing. Does nothing if the claim is no longer in force.
@@ -199,9 +226,14 @@ final class AudioOwner: Sendable {
     func startStudy(_ signature: SignatureID, level: DBFS) async throws {
         let ticket = takeTicket()
         try await run {
+            // Calls at the same moment may get here in another order.
+            let isOvertaken = self.state.withLock { state in
+                defer { state.newestTurn = max(state.newestTurn, ticket.number) }
+                return ticket.number < state.newestTurn
+            }
             guard self.state.withLock({ $0.claim == nil }) else { throw AudioRefusal.inUse }
             let isOver = self.state.withLock {
-                $0.isOver(ticket, isWaiting: ticket.mustWait, hasSounded: false)
+                isOvertaken || $0.isOver(ticket, isWaiting: ticket.mustWait, hasSounded: false)
             }
             guard !isOver else {
                 // A loop that was started later may play by now. It stays.
@@ -245,13 +277,20 @@ final class AudioOwner: Sendable {
     }
 
     private func takeTicket() -> Ticket {
+        // Before the look, which may take a moment, so that the order is that of the calls.
+        let (number, stops, reading) = state.withLock { state in
+            state.starts += 1
+            return (state.starts, state.stops, state.beginReading())
+        }
         let outputs = hardware.outputs()
         let (ticket, isLost) = state.withLock { state in
-            // Counted after the look: what was gone before the call is no loss for this start.
-            let isLost = state.see(outputs)
-            state.starts += 1
+            // Counted after the look: what was gone before the call is no loss for this start. But a newer
+            // look may have found already that its headphones are gone.
+            let isLost = state.see(outputs, reading: reading)
+            let isGone = Self.isLoss(from: outputs, to: state.outputs)
             let ticket = Ticket(
-                number: state.starts, stops: state.stops, losses: state.losses, outputs: outputs)
+                number: number, stops: stops, losses: isGone ? state.losses - 1 : state.losses,
+                outputs: outputs)
             return (ticket, isLost)
         }
         if isLost { queue.async { [self] in endIfOver() } }
@@ -292,13 +331,17 @@ final class AudioOwner: Sendable {
         guard let made else { throw AudioRefusal.unknownSound }
         let gate = SoundGate(
             try SoundRenderer(samples: made.values, sampleRate: rate, level: level, loops: true))
-        state.withLock {
-            $0.sound?.gate = gate
-            $0.sound?.needsEngine = false
+        // The number is on record before the start, because the engine may halt during it.
+        let engine = state.withLock { state in
+            state.engines += 1
+            state.sound?.engine = state.engines
+            state.sound?.gate = gate
+            state.sound?.needsEngine = false
+            return state.engines
         }
         // From here on a stop also finds the gate, so nothing that comes after this check is heard.
         try checkSound()
-        do { try hardware.play { gate.render(into: $0) } } catch {
+        do { try hardware.play(engine) { gate.render(into: $0) } } catch {
             // The outputs may just be changing, so while it waits it tries again.
             let isWaiting = state.withLock { state in
                 guard state.sound?.isWaiting == true else { return false }
@@ -388,11 +431,14 @@ final class AudioOwner: Sendable {
         }
     }
 
-    /// Reads the outputs and takes note of them.
+    /// Reads the outputs and takes note of them. Returns those on record then, which may be newer.
     private func look() -> Set<AudioOutput> {
+        let reading = state.withLock { $0.beginReading() }
         let outputs = hardware.outputs()
-        _ = state.withLock { $0.see(outputs) }
-        return outputs
+        return state.withLock { state in
+            _ = state.see(outputs, reading: reading)
+            return state.outputs
+        }
     }
 
     private func checkSound() throws {
@@ -421,22 +467,30 @@ final class AudioOwner: Sendable {
                 $0.sound?.hasLostItsEngine = true
                 $0.loseSound()
             }
-        case .engineHalted:
-            let isWaiting = state.withLock { state in
-                // iOS may halt it for the headphones that are awaited. `queue` starts a new one.
-                if state.sound?.isWaiting == true, !state.isSoundOver {
+        case .engineHalted(let engine):
+            let isLost = state.withLock { state in
+                // Late news of an engine that was replaced or let go.
+                guard let sound = state.sound, sound.engine == engine else { return false }
+                if state.isSoundOver {
+                    // No loss for the start that comes next. There is only no fade to wait for.
+                    state.sound?.hasLostItsEngine = true
+                    return false
+                }
+                if sound.isWaiting {
+                    // iOS may halt it for the headphones that are awaited. `queue` starts a new one.
                     state.sound?.needsEngine = true
-                    return true
+                    return false
                 }
                 state.losses += 1
                 state.sound?.hasLostItsEngine = true
                 state.loseSound()
-                return false
+                return true
             }
-            if isWaiting { return }
+            guard isLost else { return }
         case .outputsMayHaveChanged:
+            let reading = state.withLock { $0.beginReading() }
             let outputs = hardware.outputs()
-            guard state.withLock({ $0.see(outputs) }) else { return }
+            guard state.withLock({ $0.see(outputs, reading: reading) }) else { return }
         }
         queue.async { [self] in endIfOver() }
     }
