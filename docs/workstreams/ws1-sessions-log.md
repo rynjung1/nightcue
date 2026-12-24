@@ -14,7 +14,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee and audited |
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
 | 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318 and audited |
-| 3c | Store: no date and no id in the system log, also when an insert is refused | handed out 2026-12-23 |
+| 3c | Store: no date and no id in the system log, also when an insert is refused | round 1 reviewed at 9badb09: two changes to tests |
 | 2b | Store, part 2: StudySessionStore | spec written; CCR-11 to 13 are in main at 6b17629. Handed out after 3c, once main is merged in |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
@@ -936,6 +936,13 @@ Night edge cases: 6 and 10 are handled for subjects as far as a simulator can sh
 | 2 | low, not proven | If a full phone made Core Data end the app while the history is deleted, it would end at every launch | ws1, task 9: also open an existing store with full storage, and delete everything there |
 | 3 | low | The trimming has no time limit if another process holds the store | ws1, task 3c: the comment. Tasks 6 and 7: nothing outside the app's own process opens the store (D8) |
 | 4 | low | Two new tests prove less than they seem to | ws1, task 3c, criterion 5 |
+
+### Task 3c, round 1 at 9badb09: CHANGES REQUESTED (2026-12-24)
+Verifier: 83 of 83 tests, the Sessions tests 10 more times without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings, no "SQLite bind" line. Reviewer: no fault in the code of the app; two points about tests, both agreed after reading.
+1. Criterion 5, `openingWhileAnotherOpeningSavesLosesNothing` (StoreTests.swift): each round saves the same values, so a lost save is put back by the next round and stays unseen. And if an opening throws, the loop never ends.
+   Save something new in every round, check that all of it is there, and end the loop on an error too, so that the test fails with that error.
+2. Criterion 6: no test shows that `erase` waits and then succeeds. Start `erase` while a second connection is open, close it after about 100 ms, expect success and no files. `erasingWaitsUntilSQLiteHasClosedTheFile` stays, for the refusal.
+Everything else is accepted: reading whole rows (criterion 2) with the times measured, and the cause of the SQLite warning (criterion 6).
 
 ## Needs Ryan
 
