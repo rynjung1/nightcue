@@ -2306,6 +2306,7 @@ reports that it wasn't found (forum thread 762113); a global variable, as an int
 
 ### Pull request 29 (ws1, task 6a: the actions for Shortcuts), checked at f6dcea2 (2026-12-24)
 Review PASS, 1 medium that breaks no criterion, 4 low; audit 0 critical, 0 high, 0 medium, 2 low. No contract change. CI: still to pass before the merge.
+CI failed once on an old test, `aDamagedStoreThrowsAndIsNotReplaced`: the damaged file had changed. Probably the store that was let go still wrote to it, as SQLite closes a little later; not proven. ws1 finds out whether it is the test or the opening. No merge before that.
 - A run that never returns blocks every later start and stop (review 1, medium), and a start that is held up can begin hours later (audit 2): ws1, one task, **before ws0 registers a real access in task 14**. Nothing registers one now, so it can't happen.
 - The study player's `start` and `stop()` get time limits: added to ws2's brief.
 - A plain `AppIntent` may run in the widget extension (review 2, audit 1): ws1's task 7, before any Stop button. The extension never registers a real access.
