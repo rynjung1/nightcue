@@ -4,13 +4,14 @@ import NightcueTestSupport
 import Testing
 
 // Task 5c: the suites for SleepSignalSource and SleepHistoryProvider must pass the fakes and catch each planted
-// fault.
+// fault. Task 25 adds a silent microphone: without permission, iOS delivers silence and no error.
 
 // MARK: Sleep estimates
 
 private enum SignalFault: CaseIterable {
     case none, neverAnswers, isMoreThanCertain, hasANegativeChance, hasANaNChance,
-        putsOnsetInTheFuture
+        putsOnsetInTheFuture, trustsSilence, trustsALittleSilence, fallsAsleepInSilence,
+        neverHearsAnything
 
     var rule: String? {
         switch self {
@@ -18,16 +19,32 @@ private enum SignalFault: CaseIterable {
         case .neverAnswers: "signal.answers"
         case .isMoreThanCertain, .hasANegativeChance, .hasANaNChance: "signal.pDeep"
         case .putsOnsetInTheFuture: "signal.onset"
+        case .trustsSilence, .trustsALittleSilence, .fallsAsleepInSilence: "signal.silence"
+        case .neverHearsAnything: "signal.hears"
         }
     }
 
-    /// Finds onset 20 minutes after the first sample. Without a fault it is a correct source.
+    /// Finds onset 20 minutes after the first sample that isn't digital silence, and reports no signal after 10 s
+    /// of silence. Without a fault it is a correct source.
     func source() -> FakeSleepSignalSource {
         let first = FirstTime()
+        let silence = FirstTime()
         return FakeSleepSignalSource { sample in
             if self == .neverAnswers { return nil }
-            let onset = first.of(sample.time) + 1_200
-            let isKnown = sample.time >= onset || self == .putsOnsetInTheFuture
+            let isSilent = sample.rms.value <= -160
+            if !isSilent { silence.forget() }
+            let silentFor = isSilent ? sample.time.timeIntervalSince(silence.of(sample.time)) : 0
+            let patience: Double =
+                switch self {
+                case .trustsSilence: .infinity
+                case .trustsALittleSilence: 45
+                default: 10
+                }
+            let heard =
+                isSilent && self != .fallsAsleepInSilence ? first.value : first.of(sample.time)
+            let onset = (heard ?? .distantFuture) + 1_200
+            let isKnown =
+                heard != nil && (sample.time >= onset || self == .putsOnsetInTheFuture)
             let chance: Double =
                 switch self {
                 case .isMoreThanCertain: 1.1
@@ -37,7 +54,8 @@ private enum SignalFault: CaseIterable {
                 }
             return SleepEstimate(
                 time: sample.time, sleepOnset: isKnown ? onset : nil, pDeep: chance,
-                stirring: false, signalOK: true)
+                stirring: false,
+                signalOK: silentFor <= patience && self != .neverHearsAnything)
         }
     }
 }
@@ -46,6 +64,8 @@ private enum SignalFault: CaseIterable {
 private final class FirstTime: @unchecked Sendable {
     private let lock = NSLock()
     private var first: Date?
+    var value: Date? { lock.withLock { first } }
+    func forget() { lock.withLock { first = nil } }
     func of(_ time: Date) -> Date {
         lock.withLock {
             let value = first ?? time
