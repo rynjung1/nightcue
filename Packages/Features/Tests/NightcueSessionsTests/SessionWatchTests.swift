@@ -99,6 +99,19 @@ private struct Rig {
     func today() async throws -> [StudySession] {
         try await sessions.sessions(from: nine, to: .distantFuture)
     }
+    /// Waits for what a check does. Nobody sleeping doesn't say that: it is so from the waking on.
+    func untilSilent() async throws {
+        while player.playing != nil {
+            try Task.checkCancellation()
+            try await Task.sleep(for: .milliseconds(1))
+        }
+    }
+    func untilEnded() async throws {
+        while try await today().contains(where: { $0.end == nil }) {
+            try Task.checkCancellation()
+            try await Task.sleep(for: .milliseconds(1))
+        }
+    }
 }
 
 @Suite(.timeLimit(.minutes(1))) struct SessionWatchTests {
@@ -117,6 +130,7 @@ private struct Rig {
         try await rig.sleep.until(1)
         rig.clock.advance(by: SessionRules.limit)
         await rig.sleep.wake()
+        try await rig.untilSilent()
         try await rig.sleep.until(0)
         #expect(rig.player.playing == nil)
     }
@@ -131,6 +145,7 @@ private struct Rig {
         #expect(try await rig.today().first?.end == nil)
         try await rig.sleep.until(1)
         await rig.sleep.wake()
+        try await rig.untilEnded()
         try await rig.sleep.until(0)
         #expect(try await rig.today().first?.end == nine)
     }
@@ -146,6 +161,7 @@ private struct Rig {
         }
         try await rig.sleep.until(1)
         await rig.sleep.wake()
+        try await rig.untilEnded()
         try await rig.sleep.until(0)
         #expect(try await rig.today().first?.end == nine + 600)
         #expect(rig.player.calls.isEmpty)
@@ -207,6 +223,7 @@ private struct Rig {
         #expect(rig.player.playing != nil)
         rig.clock.advance(by: 1)
         await rig.sleep.wake()
+        try await rig.untilSilent()
         try await rig.sleep.until(0)
         #expect(rig.player.playing == nil)
     }
