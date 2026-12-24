@@ -726,6 +726,12 @@ step of 7d, not before: nothing here compiles in between.
 - Tests of our own: a longer sound is cut at 5 s; a short one plays only once; `micLevels()` streams stay open after a `beginNight` that was
   refused without the microphone.
 
+**Added by ws0:** main at 15164b5 holds the new suites and rig (its tasks 19 and 25). We merge it after 7d1, not during it.
+- Task 8 can be accepted on them, so the older notes that it can't are out of date.
+- Tasks 9 and 10 can be built on them, but **not accepted before ws0's task 26**: the suite doesn't notice an engine that misses a change of output
+  during a call and then plays cues from the speaker. Task 10 gets its own acceptance test for that.
+- `beginNight` stops a hearing check that is still running (new in our brief with ws0's next pull request).
+
 ### On the iPhone with Ryan, first part (night of 2026-12-23 to 24)
 **S2, the two-minute try of task 3b: passed.** Saved for 127 s without a gap, ended by the button. The file was seen growing while the iPhone was
 locked. Ryan: noise and screen as described. Lines 5 to 13 and the tests of the evening are still open, so still no night.
