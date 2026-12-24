@@ -1121,6 +1121,37 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 - **What could go wrong:** the main risk. My tests put sessions on both sides of the edges of the steps.
 - No contract change and no file outside my paths needed.
 
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `SessionTracker.swift`, `SessionRecord.swift`, `SessionRules.swift` (a comment); `SessionTrackerTests.swift`, `SessionWatchTests.swift`, `TrackerDayTests.swift`; this log. No code was changed after the first test run: it is that of f8c8678, which includes main at 693381e.
+
+*Commands* (f8c8678, on NC-ws1, one at a time; lowest free space 16,693,660 KB)
+- `xcodebuild test -scheme Features-Package`, Sessions tests only: exit 0, 115 unit and 94 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 215 tests: these 209, and one placeholder in each of six other bundles.
+- The three unit suites (tracker, watch, day) and eight acceptance suites (start, end, settle, answers, repairs, watch, with the store, damaged session) with `-test-iterations 30`: exit 0, 1,290 unit and 1,410 acceptance tests passed. `RealSleepTests` wasn't repeated, as it takes 15 s: it passed in the two runs above.
+- `xcodebuild test -scheme Nightcue`: exit 0, 4 tests ran, 2 skipped as they need an iPhone.
+- `swift format lint --strict --recursive Packages App WidgetExtension Tools`: clean. `check-privacy.sh`: 73 files, no violations. `check-imports.sh`: 51 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- `swift test` for Packages/Shared and Tools/replay: not run. I changed nothing there, but the merge brought in changes to Packages/Shared.
+- Time of a `start`: the table in the plan. About a year of sessions: 0.21 s with 13 reads, 0.036 s now, 0.23 s with one damaged. On the Mac, once each, before the last two additions, which don't touch the reading.
+
+*Night edge cases* (the auditor's list), what changed since 5b
+- 6 (iOS ends the app): nothing starts by itself. What is only in memory is lost, as before.
+- 7 (locked): not tested on an iPhone. If the store can't be read at all, the strict read throws, and `settle` still stops the sound.
+- 9 (time zone, clock): the 3 hours and the weeks are counted in seconds, so a day of 23 or 25 hours changes nothing.
+- 10 (full disk): an answer without a real time is no longer kept, so it can't block later saves. `settle` saves every end it can.
+- 12 (several subjects in one day): tested with the tracker, each with its own sound and minutes.
+- 1, 2, 3, 4, 5, 8, 11: nothing changed.
+
+*Known gaps*
+- A session with both its start and its content damaged still makes every read throw, so also every start and Start Night. Start bytes that are damaged but still give a date can't be told from good ones.
+- A damaged session of the last 3 hours makes `start`, `stop` and `settle` throw until it is older; that is criterion 1.
+- If a session is damaged after its end was noted but before that end was saved, the end stays noted and later starts throw until the app is started again. Not tested.
+- An open session from more than 12 weeks ago gets no end.
+- While something is damaged, every start reads the store up to 14 times.
+- Those of 5b stay.
+
+*Not verified:* anything on the iPhone, its timing included (9b); the real player.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
