@@ -227,8 +227,14 @@ final class FakeAudioHardware: AudioHardware {
         return output
     }
 
-    /// What is heard now, in half a second: each signature with its gain.
+    /// What is heard now, in half a second: each signature with its gain. A sound that begins or ends just
+    /// then can't be recognised, so one that isn't known gets a second look.
     func heard() -> [Heard] {
+        let heard = listen()
+        return heard.contains { $0.isUnknown } ? listen() : heard
+    }
+
+    private func listen() -> [Heard] {
         renderEach(frames: Int(0.5 * Self.rate)).compactMap { first, output in
             // Leave out the soft start.
             let output = Array(output.dropFirst(1_000))
@@ -245,6 +251,9 @@ struct Heard {
     let gain: Double
     /// Whether the gain was the same all the time.
     let isSteady: Bool
+
+    private static let unknown = SignatureID(rawValue: "unknown")
+    var isUnknown: Bool { signature == Self.unknown }
 
     /// Made once, because that takes a while.
     private static let sounds: [(id: SignatureID, samples: [Float])] =
@@ -267,7 +276,7 @@ struct Heard {
             if error < best?.error ?? 0.01 { best = (error, id, samples, position) }
         }
         guard let best else {
-            return Heard(signature: SignatureID(rawValue: "unknown"), gain: 0, isSteady: false)
+            return Heard(signature: unknown, gain: 0, isSteady: false)
         }
         let count = best.samples.count
         let start = ((best.position - (output.count - end.count)) % count + count) % count

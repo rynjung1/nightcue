@@ -624,6 +624,8 @@ import Testing
         case .newStart: try await player.start(signature: second, mode: .overMusic)
         }
         #expect(ContinuousClock.now - begin < .seconds(1.5), "not only after the wait")
+        // The old loop may still fade out in the other earbuds. After that, nothing.
+        try await Task.sleep(for: .milliseconds(200))
         hardware.forgetSounds()
         try await Task.sleep(for: .seconds(2.3))
         if end == .newStart {

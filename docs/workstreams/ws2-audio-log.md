@@ -993,7 +993,13 @@ opening of the gate and the first rendered sound, the loop ends for good. Whethe
 
 #### Review of task 7d2 at 91fe9d4 (manager, 2026-12-24): CHANGES REQUESTED, round 1
 Reviewer: changes needed (2 medium, 2 low). Auditor: 0 critical, 0 high, 2 medium, 2 low, no privacy finding. No way found for sound to reach the phone's
-speaker, or for the loop to come back after something ended it. Verifier: see the acceptance, which gets a full run of its own.
+speaker, or for the loop to come back after something ended it.
+**Verifier: 3 of 4 audio runs had one failure each**, the other 146 tests passed. S4 64, app 2 and 1 for the iPhone only, Shared 228, Release without
+warnings. Two runaway test processes of another session used about 3 cores meanwhile.
+- `aLoopThatWaitsForOtherHeadphonesCanBeEnded`, once `.servicesReset`, once `.call`: "sounded". Probably my test: it listened from the notice on, while
+  the 10 ms fade may still come. Now it waits 0.2 s first.
+- `followsTheContract`, once: "unknown" 1.2 s after a switch. Probably my pretend iPhone, which listened just as the loop came in. Now it looks again.
+- Not proven. The implementer repeats both, also on a busy Mac. If either fails again, it counts as a fault of the code until shown otherwise.
 
 **To fix**
 1. *Criterion 6* (review 1, audit 1). A claim cancelled before its turn has already silenced the loop, but nothing cleans up: engine and session run on,
