@@ -25,7 +25,9 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 19 | Conformance suites: noise level, noise off and microphone back after an interruption (the fake too), a night without subjects, a silent microphone, sounds of 5 s | next, before ws2, ws3 or ws4 has a module accepted |
 | 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | proposed |
 | 21 | A fake hearing check whose time the test controls (a stall broke CI on pull request 7) | accepted, pull request 8 |
-| 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | next, after pull request 8 |
+| 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | accepted at 417444c |
+| 23 | CCR-13: the study loop in other headphones, and three findings of task 22's review | accepted at 07f1196 (round 2) |
+| 24 | `Tools` in strict lint, and the replay tests in CI | accepted at dc4cd56 |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -1926,6 +1928,162 @@ one-off pushes were all refused again. CI on this commit had not run when this w
   40 zeros of a deletion; `_printChanges` and `.print()`.
 - After the merge: update the main folder, start a workstream with `ws.sh`, then look once at `git config core.hooksPath`.
 
+### Task 22: CCR-11 and CCR-12
+**Goal.** The two changes at the end of this log, in the contracts, the fakes and the suites. Ryan approved both. CCR-13 is not part of it.
+
+**Acceptance criteria**
+1. docs/CONTRACTS.md, `Study.swift` and `Protocols.swift` say what CCR-11 and CCR-12 say, doc comments included, with the rule that a session counts
+   for a plan or a report only with an `end` and `endConfirmed`. `test_task2_contracts.py` passes. Nothing else in NightcueCore changes.
+2. `StudySession.init` takes `endConfirmed` last, false by default. `finish(_:at:confirmed:)` has no default.
+3. `FakeStudySessionStore` follows CCR-12, and `Call.finish` has `confirmed:`. The session suite checks the flag after `begin`, after `finish` both ways,
+   after a second `finish` both ways, after `assign`, and after a refused `finish`.
+4. `FakeStudySoundPlayer` has `isPlaying` and `stopByItself()`, which is not recorded as a call. A `start` that throws leaves nothing playing.
+5. `StudySoundRig` gets `func unplugHeadphones() async`. The suite gets two rules. `player.isPlaying`: false on a new player, true after `start`, false after
+   `stop` and after the headphones went. `player.headphones`: nothing plays after they went. That `start` throws without headphones is ws2's
+   own test: the suite can't ask it of the fake.
+6. All Shared tests pass with warnings as errors; lint, imports and privacy pass. Features and the app build: CI shows it.
+
+**Acceptance tests.** In `FakesTests.swift` (three new), and ten new planted faults: six in `StoreConformanceTests.swift`, four in `AudioConformanceTests.swift`.
+**Out of scope.** What ws1 and ws2 do with it. An error type for a start without headphones (CCR-10). CCR-13.
+
+**Plan (implementer).** First `Study.swift`, `Protocols.swift` and CONTRACTS.md with the same words, then the two fakes, then the two suites.
+Files: those, `FakeStores.swift`, `FakeAudio.swift`, `StoreConformance.swift`, `AudioConformance.swift`, and my own `ConformanceSuiteTests.swift`.
+The session suite also finishes a session again with the same end and only another flag, because that is what happens when Ryan confirms an
+estimate. The `player.isPlaying` rule also looks at the loops after asking, because asking must not start or stop anything.
+What could go wrong: a suite that refuses a correct store with study rules (my `StoreWithRules` shows that), or a check in the wrong rule, so
+that a planted fault is reported under another name.
+
+**Report (implementer), code at 7916460**
+
+Files: `Study.swift`, `Protocols.swift`, CONTRACTS.md; `FakeStores.swift`, `FakeAudio.swift`, `StoreConformance.swift`, `AudioConformance.swift`;
+`ConformanceSuiteTests.swift` (four more planted store faults and one planted player fault); this log.
+
+| Check | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors` | exit 0, 97/97, twice |
+| `swift format lint --strict --recursive Packages App WidgetExtension` | exit 0 |
+| `scripts/check-imports.sh`, `scripts/check-privacy.sh` | exit 0, exit 0 |
+| `test_task2_contracts.py` | 4/4 |
+
+Not run: Features and the app (no build turn, left to CI), thread sanitizer, anything on an iPhone.
+
+Wording to check: `start` now also says that if it throws, nothing is playing, including a loop that played before. CCR-11 says only that
+`isPlaying` is false then; the sentence comes from criterion 4.
+
+Known gaps of the player suite, for ws2's own tests: `isPlaying` during a start that is still going or a change of loop, after a start that
+threw, and after a call, another app, a restart of the audio system or an engine that stops without notice. The fake starts at once, so it
+never shows the first of these. Of the night edge cases, this touches only earbuds out, and only for the study sound.
+
+**Review of task 22 (417444c): ACCEPTED in round 1.** Reviewer: PASS, 6 low. Verifier: 97/97 three times with warnings as errors, lint, imports,
+privacy and contracts script pass. The audit comes with task 23, before the pull request.
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | The rig's comment doesn't say that headphones are connected on a new rig | Task 23 |
+| 2 | low | No test notices if the initializer drops `endConfirmed` | Task 23, `InitializerTests` |
+| 3 | low | The planner suite's sessions don't count under the new rule | Task 23, `PlanConformance` |
+| 4 | low | "If this throws, nothing is playing" goes further than CCR-11's words | Kept: the safer reading, as `HearingCheck.begin` has it. Ryan is told before the merge |
+| 5 | low | `isPlaying` must be true once `start` returns; a player that asks the engine may say false at first | ws2, task 7d: `start` returns once the loop plays. The suite stays |
+| 6 | low | ws2's player and rig don't compile until they have the new members | ws2, when it merges main |
+
+### Task 23: CCR-13, the study loop in other headphones
+**Goal.** CCR-13 in the contracts, the fake and the suite, and findings 1 to 3 above.
+
+**Approved text** (ws2's log, confirmed by Ryan): *when the output moves from headphones to other headphones, the study loop may go on, or start again
+within 2 s. It is silent in between, and nothing is heard from the phone's speaker. If no headphones are there by then, or after a call, an
+interruption or a services reset, it stays silent for good. `stop()`, a new `start`, a hearing check or a night that begins while it waits ends the
+wait for good; a new `start` then plays its own loop. It comes back at no more than the level it had, and fades in.* `isPlaying` is false while it is
+silent. Cues, noise and the hearing check: unchanged.
+
+**Acceptance criteria**
+1. CONTRACTS.md has this as the one exception to invariant 8, and `StudySoundPlayer`'s comment, in both files, says the same. Nothing else changes.
+2. `FakeStudySoundPlayer` gets `switchHeadphones()` (the loop falls silent and waits) and `resumeInOtherHeadphones()` (it plays again if it still
+   waits). Neither is recorded as a call. `stop()`, any `start` and `stopByItself()` end the wait.
+3. `StudySoundRig` gets `func switchHeadphones() async`: the output moves to other headphones, and it returns once the player has noticed. Its comment says
+   that a new rig has headphones connected.
+4. New rule `player.otherHeadphones`. After a switch, coming back and staying silent are both allowed. Only the old loop may be heard, once;
+   `isPlaying` agrees with what plays; and a loop that is silent after 2 s, plus 0.5 s of margin, stays silent. After a switch followed by `stop()` or
+   by `unplugHeadphones()` nothing plays again. After a switch followed by a `start`, only the new loop plays.
+5. The suite counts time as task 21 does, so a stalled computer breaks no correct player. `isPlaying` and `playingSignatures()` are two calls, so a
+   loop that comes back between them is no violation: look again before reporting. Your own test, with set time, plants a loop that comes back after 3 s.
+   Independent cases may run at the same time; the suite's run for the real player stays below 10 s.
+6. `InitializerTests` passes `endConfirmed: true` and checks it. In `PlanConformance`, sessions with an end have it confirmed.
+7. All Shared tests pass with warnings as errors; lint, imports, privacy and the contracts script pass.
+
+**Acceptance tests.** Two in `FakesTests.swift`; in `AudioConformanceTests.swift` four planted faults, and a correct player with both allowed behaviours.
+**Not testable here, for ws2's own tests:** the level and the fade, the speaker staying silent, and a hearing check or a night ending the wait.
+**Out of scope.** The night engine and the hearing check. CI for `Tools` (next task).
+
+**Plan (implementer).** The text first, as invariant 8's exception and as the comment on `StudySoundPlayer`; then the fake, the rig and the rule.
+Files: CONTRACTS.md, `Protocols.swift` (comment only), `FakeAudio.swift`, `AudioConformance.swift`, `PlanConformance.swift`, and my own
+`ConformanceSuiteTests.swift` and `InitializerTests.swift`. The rule looks every 0.1 s for 4.5 s and counts each round as 0.1 s, however long
+it really took: a stall costs a correct player nothing, because the count never runs ahead of the clock. Its four cases run at the same time.
+In set time each rig has its own clock, or the cases would move each other's time.
+What could go wrong: a fault that is missed because the count runs behind the clock (set time shows it), a disagreement that is only the moment
+between two calls (a second look, 0.1 s later), and four rigs at once sharing one real audio session (I'll say so in the suite's comment).
+
+**Report (implementer), code at f4fa574**
+
+Files: CONTRACTS.md, `Protocols.swift` (only the comment on `StudySoundPlayer`); `FakeAudio.swift`, `AudioConformance.swift`,
+`PlanConformance.swift`; `ConformanceSuiteTests.swift`, `InitializerTests.swift`; this log.
+
+| Check | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors` | exit 0, 216/216, twice |
+| Player suite tests with two real 10 s stalls of the test process, four runs | 6/6 each time, all 8 stalls confirmed |
+| The suite's run for a correct player, two at once in the full run | 6.5 s |
+| lint, `check-imports.sh`, `check-privacy.sh` | exit 0 each |
+| `test_task2_contracts.py` | 4/4 |
+
+In set time: a loop that is back after 0.1 or 2 s, between the two calls, or two rounds after a stall passes; one that is back after 3 or 4 s, or
+twice, is caught. As a trial I counted by the clock instead of by rounds: the stall case then failed, so that test does its work.
+
+Not run: Features and the app (no build turn, left to CI), thread sanitizer, anything on an iPhone or with real audio.
+
+Known gaps
+- The four cases run at the same time, so four rigs exist at once. If ws2's rigs share one real audio session, one can disturb another. The
+  comment on `run` says they must not. If ws2 can't do that, the cases have to run one after the other, which takes over 10 s.
+- A disagreement between `isPlaying` and the loops that lasts under 0.1 s is not reported, and nothing is watched after 4.5 s.
+- On a slow machine the count runs behind the clock, so a loop that comes back a little late can be missed there. Set time has no such gap.
+- A call or a services reset during the wait: the suite can't cause one. ws2's own tests, with the ones the task names.
+
+**Review of task 23, round 1 (a406b5d): CHANGES REQUESTED.** Reviewer: PASS, 4 low. The contract text equals the approved text.
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | The second look can make the suite forget a forbidden loop | Round 2 |
+| 2 | low | "Once" is only checked as "not two at the same time" | Round 2: one return at most |
+| 3 | low | ws2's rig makes the samples again at every look; the suite could take over 10 s with it (estimated) | ws2, task 7d: keep the samples per signature |
+| 4 | low | ws2's rig calls a loop with a longer fade-in, or one that goes on in the middle, unknown | Round 2 clarifies the comment; ws2 adapts its rig in task 7d |
+
+**Report, round 2 (implementer), code at c28e224.** Files: `AudioConformance.swift`, `ConformanceSuiteTests.swift`, this log.
+1. Every look now checks the loops. For `isPlaying`, the second look is simply the next round: only a disagreement at two looks in a row is reported.
+2. The loop may go from silent to playing once. A second return is reported as "a loop to come back only once".
+3. The comment on `playingSignatures()` says that a loop that is fading in counts, under its own name.
+
+Two new planted faults in set time: a loop that returns at 0.2 s, stops and returns at 0.6 s, and one heard at a single look after `stop()`. With
+the old suite both tests fail; now both pass. Shared tests with warnings as errors: 218/218, twice. Player suite tests with two real 10 s stalls:
+8/8 in both runs, all 4 stalls confirmed. A correct player takes 7.0 s in the full run. Lint, imports and privacy: exit 0. Contracts script: exit 0.
+Not run: as in round 1. New gap: a disagreement that begins at the very last look is not reported.
+
+**Round 2 (07f1196): ACCEPTED.** Verifier on round 1: 216/216 three times, all checks pass; round 2 changes only the suite and its tests, and the
+final check runs on the pull request's last commit. Known and accepted: a disagreement of `isPlaying` shorter than 0.1 s, or at the last look.
+
+### Task 24: `Tools` in lint and CI
+**Goal.** CI lints, builds and tests `Tools/replay`, so that a change to the shared code can't break it, or its privacy test, unseen.
+**Acceptance criteria**
+1. `.github/workflows/ci.yml` runs both changed commands from CLAUDE.md's Verify section in the job "Shared package and scripts": strict lint with
+   `Tools`, and the replay tests with warnings as errors. Nothing else in it changes, and its comments stay true.
+2. `test_task7_ci.py` passes, and so do both commands here.
+**Rejected.** A job of its own: it would wait for a third machine. **Out of scope.** The privacy check's gaps (task 20).
+
+**ACCEPTED at dc4cd56, round 1.** Two lines changed; `test_task7_ci.py` 11/11. That it works on GitHub is shown by the pull request's CI.
+
+**Plan (implementer).** Two changes in `ci.yml`: `Tools` in the lint step, and a step for the replay tests right after the shared tests. What could go
+wrong: the package builds the shared code a second time, in a folder of its own, which costs CI some time.
+
+**Report (implementer), code at 3a7d53d.** Files: `ci.yml` and this log. Strict lint with `Tools`: exit 0. `swift test --package-path
+Tools/replay -Xswiftc -warnings-as-errors`, in a new build folder: exit 0, 7/7. `test_task7_ci.py`: 11/11. Import and privacy checks: exit 0.
+Not run: the workflow on GitHub, which runs only for a pull request or on main, so its time there is unknown.
+
 ### Audit of the brief corrections at c72397a (2026-12-23)
 0 critical, 0 high, 1 medium, 8 low, all repaired in the texts: what the record of two sleeps in one study day holds (medium); button titles of
 notifications; rule 11 and a test for CarPlay; `.userEnded` with a silent microphone; two stop reasons in one estimate; no false reason for
@@ -2012,6 +2170,39 @@ Auditor: 0 critical, 0 high, 0 medium, 3 low, all to task 19 (owner ws0): (1) th
 counting of a stall: assert that a hanging call is reported after 3 to 6 s; (3) on an overloaded machine the sleep suite's 20 s limit can
 end before its own 10 s of patience, a false alarm: raise the outer limit. **No real engine is accepted on these suites before task 19.**
 
+### Audit of main as merged, 5a759cf (2026-12-23)
+0 critical, 0 high, 0 medium, 6 low. The merge changed no code. Nothing can leak, exceed the ceiling, or cue after a stop.
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | A real night saved under another file name could be committed unseen | ws0, task 20, before the first real night is recorded |
+| 2 | low | No task says who tests that ws3's nights can be read by the replay | ws4, when ws3 delivers the first; ws4 adds the row |
+| 3 | low | An estimate that arrives out of order makes the seconds since the last cue count twice, so the ceiling may not be lowered | ws4, next task: count only beyond the latest time seen, with a test that doesn't share the formula |
+| 4 | low | A second sleep in one study day can name a subject as tonight's control though it was cued that morning | ws0, task 10: then the merged record has no control. Test with sleeps at 05:00 and 22:00. Rejected: planning again without it, as the planner has no input for that |
+| 5 | low | CI doesn't cover `Tools/replay` | ws0, task 24 |
+| 6 | low | ws4's log calls five brief items missing that are on main | ws4 updates its log; ws0's own list, under "From ws4: pull request 7 is ready", is done too |
+
+### Pull request 7 (ws4): MERGED (2026-12-23)
+As 5a759cf, a merge commit, under D53: audit of c5ad1ee 0 critical and 0 high, only log lines after it, CI passed on 05222fb. Main holds ws4's code as
+tested, plus pull request 9's documents. Main as merged is audited next.
+
+### D55: how "delete everything" works, and one `plan.night` per night (2026-12-23, from ws1's audit of its task 3)
+- **Deleting (task 15).** The app shell writes a mark of its own first and removes it last. In between it stops any study sound or night, lets go of
+  `NightcueStores` and every store it got from it, calls `NightcueStores.erase(folder:)`, and deletes what lies outside the store: the widget's
+  file, the setting for names, and the app shell's own small files. If the mark is there at a start, the deletion is finished before anything
+  else is read. It is only reported as done once the mark is gone. Tests: killed after each step; `stillOpen` changes nothing and is reported.
+  Rejected: four `deleteAll()` calls, since a kill between two of them leaves nights or scores without a trace; and `erase` alone, since its mark
+  covers only the store.
+- **`plan.night` (tasks 9 and 10).** Worked out once when the night starts, saved with the night, and never worked out again for it, also after a
+  restart of the app or a change of time zone. Otherwise the store holds two records of one night. Test: a time zone change during the night.
+
+### For the app shell: a deletion that was cut short (2026-12-23, from ws1)
+When `NightcueStores.wasCleanUpDueAtOpening` is true, the app shell saves that before anything else, also when the opening is in the background, and
+keeps it until Ryan has been told that the deletion may not have happened. The next opening says false. Owner: ws0, tasks 9 and 15.
+
+### Pull request 9: MERGED (2026-12-23)
+As fc0d4a0, a merge commit, under D53: documents only, audited at 0a24a15 (0 critical, 0 high), only log lines and main after that, CI passed on
+4b5d33e. Main is identical to that commit, so main as merged is covered. CI on main also passed at e047cd0.
+
 ### Pull request 8: MERGED (2026-12-23)
 As e047cd0, a merge commit, under D53: review passed, audit 0 critical and 0 high, CI passed on 76beee1. Main's code equals that commit and its
 documents equal pull request 6, both audited, so main as merged is covered.
@@ -2089,6 +2280,36 @@ ws4 reproduced both: its task 8. **It must be in main before the app plays a fir
 
 ### From ws4: checks for `Tools/replay` (2026-12-23)
 Once it is in main: add `Tools` to the strict lint in CLAUDE.md and CI, and `swift test --package-path Tools/replay` to CI. Owner: ws0.
+
+### From ws2: S4 is accepted, and how the study sound mixes (2026-12-23)
+S4 (005752f) waits for an evening Ryan chooses; its signed build then gets a turn of its own. Ryan heard every test level clearly over music,
+so the plan is a normal mix that doesn't lower the music. S4 has to confirm it on the iPhone. No contract change.
+
+### D54: the store lies in the app's private folder (2026-12-23, proposed by ws1)
+`NightcueStores(folder:)` gets a folder of its own in the app's Application Support, not in the App Group. Only the app opens the store (ws1's D8), so
+nothing is lost, and the widget extension can't reach study or sleep data at all. iOS can end an app suspended while it holds a file lock in a
+shared folder (0xdead10cc, Apple, cited by ws1); whether the private folder avoids that is checked in ws1's task 9. Unchanged: default file protection, and
+no backups (D46). No data has to move: no real store exists yet.
+The App Group keeps the widget's small file and the setting for names. The file is left out of backups, holds a name only while the setting allows
+it, is rewritten when the setting is turned off, and goes with "delete everything".
+If ws1's tasks 6 or 7 show an intent that must write from the extension, this is decided again.
+Rejected: staying in the App Group with background tasks around each write, which lowers the risk but keeps it.
+**No erasing after a failed opening.** A healthy store can fail to open before the first unlock. So no screen, and no code in the app shell, offers or
+starts erasing because opening failed: it says so and tries again later. `NightcueStores.erase(folder:)` serves only an explicit "delete everything".
+Owners: ws0 (app shell, delete-all action, brief of ws0 item on SwiftData in the App Group, ws5's brief), ws1 (its own brief).
+
+### From ws2: S2's night is put off (2026-12-23)
+By Ryan's report the evening test worked, but the iPhone holds no file of any night, though S2 writes one at each start. So the limits aren't
+confirmed. Ryan moves on for now; no new date. Until S2's night has a result: no real night with cues, and CCR-10 waits. The cause, by Ryan's
+answer: only the evening check was started, never the night, as the two buttons are easy to mix up. No sign of a fault in writing the file. ws2's task 3b makes that clear on the screen, tests the real folder, and reads the file
+of a two-minute start on the iPhone before Ryan is asked for another evening. Anything new on the iPhone needs Ryan's OK and is deleted before S2's night.
+
+### From ws4: pull request 7 is ready, and what the next brief update takes along (2026-12-23)
+Its head 05222fb only adds log lines to c5ad1ee (audit there: 0 critical, 0 high, 0 medium, 4 low, all logged by ws4). No contract file is
+touched and it merges cleanly with pull request 9. It goes in under D53 when CI passes at 05222fb. Then: audit main, `Tools` in lint and CI.
+Still missing from the briefs, owner ws0, next brief update: 365 nights; repeated stops recorded once; ws3's fixtures with estimates (compare
+with ws3's task on synthetic nights first); ws5's two lines; in ws4's brief the limit "within 60 s, or one interval if longer, of observed
+time since the cue". The details are in ws4's log.
 
 ### From ws2: what the study sound waits for (2026-12-23)
 ws2 may own `Spikes/S4-study-audio/`, for the two iPhone cases of CCR-11. ws0 connects no study sound to the app shell before ws2's task 7d
@@ -2200,9 +2421,11 @@ fakes. At most two pairs at once for now: this Mac has about 25 GB free, and wor
 - **Open, not urgent (2026-12-23):** public commits carry Ryan's email address. GitHub's no-reply address can replace it from now on.
 - **Told (2026-12-23):** if Ryan turns on subject names, iOS can also show them on their Mac or Apple Watch. Off by default.
 - **Approved (2026-12-23): CCR-11 and CCR-12**, below. ws0 builds them as task 22, right after pull request 8.
-- **CCR-13: approved according to ws2's manager (2026-12-23), to be confirmed by Ryan to ws0** before it goes into the contracts. The study
-  loop may go on when the output moves to other headphones (text in ws2's log). ws0 asked for two
-  additions: what ends its 2 seconds of waiting (`stop()`, a new `start`, a hearing check, a night), and never louder than before, with a fade.
+- **CCR-13: approved by Ryan to ws0 directly (2026-12-23).** The daytime study loop may go on, or start again within 2 s, when the output moves
+  from headphones to other headphones. It fades in, never louder than before, and nothing is heard from the phone's speaker. `stop()`, a new
+  `start`, a hearing check or a night ends the wait for good; so do a call, an interruption and a services reset. `isPlaying` is false while
+  it is silent. Night sounds and the hearing check still never come back by themselves. Full text: ws2's log. ws0 builds it as task 23, right
+  after task 22 and in the same pull request. Rejected: adding it to task 22, which is already being built.
 - **For a public version, later (Ryan):** perhaps a way to mark a Bluetooth device as a speaker, as iOS can't always tell one from headphones.
 - **Coming:** CCR-10, the volume buttons, after spike S2.
 

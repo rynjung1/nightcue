@@ -308,6 +308,7 @@ private actor StoreWithRules: StudySessionStore {
             $0.app == app && $0.end.map { abs(time.timeIntervalSince($0)) < 120 } ?? false
         }) {
             kept[index].end = nil
+            kept[index].endConfirmed = false
             return kept[index]
         }
         let session = StudySession(
@@ -316,10 +317,11 @@ private actor StoreWithRules: StudySessionStore {
         kept.append(session)
         return session
     }
-    func finish(_ id: UUID, at time: Date) throws {
+    func finish(_ id: UUID, at time: Date, confirmed: Bool) throws {
         let index = try index(of: id)
         guard time >= kept[index].start else { throw StoreError.endBeforeStart }
         kept[index].end = time
+        kept[index].endConfirmed = confirmed
         if time.timeIntervalSince(kept[index].start) < 300 { kept.remove(at: index) }
     }
     func assign(subject: SubjectID, to session: UUID, confirmed: Bool) throws {
@@ -344,11 +346,17 @@ private actor StoreWithRules: StudySessionStore {
 private struct AlteringSessions: StudySessionStore {
     enum Fault: CaseIterable {
         case notEmpty, forgetsMode, finishMovesStart
+        case ignoresAFlagForTheSameEnd, aConfirmedEndStaysConfirmed
+        case aRefusedFinishUnconfirms, assignUnconfirmsTheEnd
         var rule: String {
             switch self {
             case .notEmpty: "session.empty"
             case .forgetsMode: "session.begin"
             case .finishMovesStart: "session.finish"
+            case .ignoresAFlagForTheSameEnd, .aConfirmedEndStaysConfirmed:
+                "session.finishReplaces"
+            case .aRefusedFinishUnconfirms: "session.endBeforeStart"
+            case .assignUnconfirmsTheEnd: "session.assign"
             }
         }
     }
@@ -366,9 +374,23 @@ private struct AlteringSessions: StudySessionStore {
     func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession {
         try await base.begin(app: app, mode: fault == .forgetsMode ? .alone : mode, at: time)
     }
-    func finish(_ id: UUID, at time: Date) async throws { try await base.finish(id, at: time) }
+    func finish(_ id: UUID, at time: Date, confirmed: Bool) async throws {
+        let old = try await stored(id)
+        if fault == .ignoresAFlagForTheSameEnd, old?.end == time { return }
+        if fault == .aRefusedFinishUnconfirms, let old, let end = old.end, time < old.start {
+            try await base.finish(id, at: end, confirmed: false)
+        }
+        let stays = fault == .aConfirmedEndStaysConfirmed && old?.endConfirmed == true
+        try await base.finish(id, at: time, confirmed: confirmed || stays)
+    }
     func assign(subject: SubjectID, to session: UUID, confirmed: Bool) async throws {
         try await base.assign(subject: subject, to: session, confirmed: confirmed)
+        if fault == .assignUnconfirmsTheEnd, let end = try await stored(session)?.end {
+            try await base.finish(session, at: end, confirmed: false)
+        }
+    }
+    private func stored(_ id: UUID) async throws -> StudySession? {
+        try await base.sessions(from: .distantPast, to: .distantFuture).first { $0.id == id }
     }
     func sessions(from: Date, to: Date) async throws -> [StudySession] {
         try await base.sessions(from: from, to: to).map {
@@ -476,11 +498,158 @@ private struct LoopsTwiceRig: StudySoundRig {
         }
         return Array(repeating: playing, count: starts.count)
     }
+    func unplugHeadphones() async { fake.stopByItself() }
+    func switchHeadphones() async { fake.switchHeadphones() }
+}
+
+/// Stops its loop when asked whether it plays.
+private struct StopsWhenAskedRig: StudySoundRig, StudySoundPlayer {
+    let fake = FakeStudySoundPlayer()
+    var player: any StudySoundPlayer { self }
+    var isPlaying: Bool {
+        get async {
+            let answer = await fake.isPlaying
+            fake.stopByItself()
+            return answer
+        }
+    }
+    func start(signature: SignatureID, mode: ListeningMode) async throws {
+        try await fake.start(signature: signature, mode: mode)
+    }
+    func stop() async { await fake.stop() }
+    func playingSignatures() async -> [SignatureID] { fake.playing.map { [$0] } ?? [] }
+    func unplugHeadphones() async { fake.stopByItself() }
+    func switchHeadphones() async { fake.switchHeadphones() }
+}
+
+@Test func theStudySuiteCatchesAPlayerThatStopsWhenAsked() async {
+    let found = await StudySoundPlayerConformance.run { StopsWhenAskedRig() }
+    #expect(found.map(\.rule).contains("player.isPlaying"), "\(found)")
 }
 
 @Test func theStudySuiteCatchesASecondLoopOfTheSameSound() async {
     let found = await StudySoundPlayerConformance.run { LoopsTwiceRig() }
     #expect(found.map(\.rule).contains("player.start"), "\(found)")
+}
+
+/// The loop that the suite plays before it switches the headphones.
+private let firstLoop = SignatureID(rawValue: "sig-01")
+
+/// Deals with other headphones in a set time of its own, so that nothing depends on the machine.
+private struct HeadphonesRig: StudySoundRig, StudySoundPlayer {
+    enum Return {
+        /// This long after the switch.
+        case after(Duration)
+        /// While the suite asks `isPlaying`, so after it has looked at the loops.
+        case betweenTwoCalls
+        /// In time by its own clock, but the process stands still for 10 s just before. It gets its
+        /// turn two rounds later.
+        case afterAStall
+        /// At once, but as two loops.
+        case twice
+        /// Within 2 s, and again after it fell silent once more.
+        case again
+        /// Not at all, but after `stop()` the old loop is heard at a single look.
+        case forAMomentAfterStop
+    }
+    private struct State {
+        var switched: ContinuousClock.Instant?
+        var rounds = 0
+    }
+    let comesBack: Return
+    let fake = FakeStudySoundPlayer()
+    let time = SetTime()
+    private let state = Locked(State())
+
+    init(_ comesBack: Return) { self.comesBack = comesBack }
+
+    var player: any StudySoundPlayer { self }
+    var forSuite: SuiteTime {
+        SuiteTime(now: { time.now }, wait: { await wait($0) })
+    }
+    private func wait(_ duration: Duration) async {
+        time.advance(by: duration)
+        let (switched, rounds) = state.withLock {
+            if $0.switched != nil { $0.rounds += 1 }
+            return ($0.switched, $0.rounds)
+        }
+        guard let switched else { return }
+        switch comesBack {
+        case .after(let delay):
+            if time.now - switched >= delay { fake.resumeInOtherHeadphones() }
+        case .afterAStall:
+            if rounds == 19 { time.advance(by: .seconds(10)) }
+            if rounds == 21 { fake.resumeInOtherHeadphones() }
+        case .again where fake.calls == [.start(signature: firstLoop, mode: .alone)]:
+            if rounds == 4 { fake.switchHeadphones() }
+            if rounds == 2 || rounds == 6 { fake.resumeInOtherHeadphones() }
+        case .betweenTwoCalls, .twice, .again, .forAMomentAfterStop: break
+        }
+        await Task.yield()
+    }
+
+    func start(signature: SignatureID, mode: ListeningMode) async throws {
+        try await fake.start(signature: signature, mode: mode)
+    }
+    func stop() async { await fake.stop() }
+    var isPlaying: Bool {
+        get async {
+            if case .betweenTwoCalls = comesBack { fake.resumeInOtherHeadphones() }
+            return await fake.isPlaying
+        }
+    }
+    func playingSignatures() async -> [SignatureID] {
+        if case .forAMomentAfterStop = comesBack, fake.calls.last == .stop,
+            state.withLock({ $0.rounds == 5 })
+        {
+            return [firstLoop]
+        }
+        guard let playing = fake.playing else { return [] }
+        if case .twice = comesBack, state.withLock({ $0.switched != nil }) {
+            return [playing, playing]
+        }
+        return [playing]
+    }
+    func unplugHeadphones() async { fake.stopByItself() }
+    func switchHeadphones() async {
+        state.withLock { $0.switched = time.now }
+        fake.switchHeadphones()
+        if case .twice = comesBack { fake.resumeInOtherHeadphones() }
+    }
+}
+
+private func violations(_ comesBack: HeadphonesRig.Return) async -> [Violation] {
+    await StudySoundPlayerConformance.run {
+        let rig = HeadphonesRig(comesBack)
+        return (rig: rig, time: rig.forSuite)
+    }
+}
+
+@Test func aLoopMayComeBackWithinTwoSeconds() async {
+    #expect(await violations(.after(.milliseconds(100))) == [])
+    #expect(await violations(.after(.seconds(2))) == [])
+    #expect(await violations(.betweenTwoCalls) == [])
+    #expect(await violations(.afterAStall) == [])
+}
+
+@Test func aLoopThatComesBackLateOrTwiceIsCaught() async {
+    for comesBack in [HeadphonesRig.Return.after(.seconds(3)), .after(.seconds(4)), .twice] {
+        let found = await violations(comesBack)
+        #expect(!found.isEmpty, "\(comesBack)")
+        #expect(found.allSatisfy { $0.rule == "player.otherHeadphones" }, "\(found)")
+    }
+}
+
+@Test func aLoopThatComesBackAgainIsCaught() async {
+    let found = await violations(.again)
+    #expect(found.map(\.rule) == ["player.otherHeadphones"], "\(found)")
+    #expect(found.first?.detail.contains("only once") == true, "\(found)")
+}
+
+@Test func aLoopHeardAtASingleLookAfterStopIsCaught() async {
+    let found = await violations(.forAMomentAfterStop)
+    #expect(found.map(\.rule) == ["player.otherHeadphones"], "\(found)")
+    #expect(found.first?.detail.contains("and stop, after 0.5 s") == true, "\(found)")
 }
 
 // MARK: Making and cleaning up
@@ -523,7 +692,10 @@ private struct StubbornPlayerRig: StudySoundRig, StudySoundPlayer {
         try await fake.start(signature: signature, mode: mode)
     }
     func stop() async { await fake.stop() }
+    var isPlaying: Bool { get async { await fake.isPlaying } }
     func playingSignatures() async -> [SignatureID] { fake.playing.map { [$0] } ?? [] }
+    func unplugHeadphones() async { fake.stopByItself() }
+    func switchHeadphones() async { fake.switchHeadphones() }
 }
 
 private actor Made<Rig: Sendable> {

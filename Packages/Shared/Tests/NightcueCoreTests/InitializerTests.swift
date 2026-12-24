@@ -26,7 +26,7 @@ private func date(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970:
     let sessionID = UUID()
     let session = StudySession(
         id: sessionID, app: .quizlet, subjectID: id, subjectConfirmed: true, mode: .alone,
-        start: date(1), end: date(2))
+        start: date(1), end: date(2), endConfirmed: true)
     #expect(session.id == sessionID)
     #expect(session.app == .quizlet)
     #expect(session.subjectID == id)
@@ -34,6 +34,7 @@ private func date(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970:
     #expect(session.mode == .alone)
     #expect(session.start == date(1))
     #expect(session.end == date(2))
+    #expect(session.endConfirmed)
 
     let score = SelfCheckScore(subjectID: id, date: date(3), score: 0.7)
     #expect(score.subjectID == id)

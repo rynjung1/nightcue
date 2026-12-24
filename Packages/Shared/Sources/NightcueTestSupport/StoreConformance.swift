@@ -120,20 +120,22 @@ public enum StudySessionStoreConformance {
         }
         /// Begins a session and finishes it 30 minutes later.
         @Sendable func add(
-            _ rule: String, _ store: any StudySessionStore, _ app: StudyApp, at start: Date
+            _ rule: String, _ store: any StudySessionStore, _ app: StudyApp, at start: Date,
+            confirmed: Bool = true
         ) async throws -> StudySession {
             let session = try await report.run(rule, "begin") {
                 try await store.begin(app: app, mode: .alone, at: start)
             }
-            try await finish(rule, store, session, after: 30)
+            try await finish(rule, store, session, after: 30, confirmed: confirmed)
             return session
         }
         @Sendable func finish(
             _ rule: String, _ store: any StudySessionStore, _ session: StudySession,
-            after minutes: Double
+            after minutes: Double, confirmed: Bool = true
         ) async throws {
             try await report.run(rule, "finish") {
-                try await store.finish(session.id, at: session.start + minutes * minute)
+                try await store.finish(
+                    session.id, at: session.start + minutes * minute, confirmed: confirmed)
             }
         }
 
@@ -156,6 +158,8 @@ public enum StudySessionStoreConformance {
                 report.expectEqual(rule, "the new session's start", session.start, start)
                 report.expectEqual(rule, "the new session's end", session.end, nil)
                 report.expectEqual(
+                    rule, "the new session's endConfirmed", session.endConfirmed, false)
+                report.expectEqual(
                     rule, "the new session's subjectConfirmed", session.subjectConfirmed, false)
                 report.expect(
                     rule, "the new session's id", ids.insert(session.id).inserted, "a new id",
@@ -169,10 +173,12 @@ public enum StudySessionStoreConformance {
             let rule = "session.finish"
             var expected = try await add(rule, store, .quizlet, at: base)
             expected.end = base + 30 * minute
+            expected.endConfirmed = true
             report.expectEqual(
                 rule, "sessions after finish", try await all(rule, store), [expected])
 
-            // The usual order: the subject is known before the session ends.
+            // The usual order: the subject is known before the session ends. The subject is confirmed
+            // and the end is not, so a store that mixes them up is caught.
             let second = try await report.run(rule, "begin") {
                 try await store.begin(app: .goodNotes, mode: .overMusic, at: base + hour)
             }
@@ -180,23 +186,28 @@ public enum StudySessionStoreConformance {
             try await report.run(rule, "assign") {
                 try await store.assign(subject: subject, to: second.id, confirmed: true)
             }
-            try await finish(rule, store, second, after: 40.5)
+            try await finish(rule, store, second, after: 40.5, confirmed: false)
             var changed = second
             changed.subjectID = subject
             changed.subjectConfirmed = true
             changed.end = base + hour + 40.5 * minute
+            changed.endConfirmed = false
             report.expectEqual(
                 rule, "a session after begin, assign and finish",
                 try await all(rule, store).first { $0.id == second.id }, changed)
         }
         await report.group("session.finishReplaces", make) { store in
             let rule = "session.finishReplaces"
-            let session = try await add(rule, store, .quizlet, at: base)
-            for minutes in [20.0, 45] {
-                try await finish(rule, store, session, after: minutes)
+            let session = try await add(rule, store, .quizlet, at: base, confirmed: false)
+            // The last one is the user confirming an estimate: only the flag changes.
+            for (minutes, confirmed) in [(20.0, true), (45, false), (45, true)] {
+                try await finish(rule, store, session, after: minutes, confirmed: confirmed)
+                let what = "after finishing again at \(minutes) min, confirmed: \(confirmed)"
+                let sessions = try await all(rule, store)
                 report.expectEqual(
-                    rule, "end times after finishing again at \(minutes) min",
-                    try await all(rule, store).map(\.end), [base + minutes * minute])
+                    rule, "end times \(what)", sessions.map(\.end), [base + minutes * minute])
+                report.expectEqual(
+                    rule, "endConfirmed \(what)", sessions.map(\.endConfirmed), [confirmed])
             }
         }
         await report.group("session.endBeforeStart", make) { store in
@@ -204,40 +215,53 @@ public enum StudySessionStoreConformance {
             let session = try await report.run(rule, "begin") {
                 try await store.begin(app: .paper, mode: .alone, at: base)
             }
-            for end in [nil, base + 30 * minute] {
-                if end != nil { try await finish(rule, store, session, after: 30) }
+            let halfAnHour = base + 30 * minute
+            for (end, confirmed) in [(nil, false), (halfAnHour, false), (halfAnHour, true)] {
+                if end != nil {
+                    try await finish(rule, store, session, after: 30, confirmed: confirmed)
+                }
                 try await report.refuse(
                     rule, "finish before the start", StoreError.endBeforeStart
                 ) {
-                    try await store.finish(session.id, at: base - 10 * minute)
+                    try await store.finish(
+                        session.id, at: base - 10 * minute, confirmed: !confirmed)
                 }
+                let sessions = try await all(rule, store)
                 report.expectEqual(
-                    rule, "end times after the refused finish",
-                    try await all(rule, store).map(\.end), [end])
+                    rule, "end times after the refused finish", sessions.map(\.end), [end])
+                report.expectEqual(
+                    rule, "endConfirmed after the refused finish", sessions.map(\.endConfirmed),
+                    [confirmed])
             }
         }
         await report.group("session.assign", make) { store in
             let rule = "session.assign"
-            let first = try await add(rule, store, .goodNotes, at: base)
-            let second = try await add(rule, store, .quizlet, at: base + hour)
-            let (guess, answer) = (UUID(), UUID())
-            for (subject, confirmed) in [(guess, false), (answer, true)] {
+            let first = try await add(rule, store, .goodNotes, at: base, confirmed: false)
+            let second = try await add(rule, store, .quizlet, at: base + hour, confirmed: true)
+            // Each flag for the subject on each flag for the end, on one session and then the other.
+            for (session, confirmed) in [
+                (first, false), (first, true), (second, false), (second, true),
+            ] {
+                let subject = UUID()
+                let before = try await all(rule, store)
                 try await report.run(rule, "assign") {
-                    try await store.assign(subject: subject, to: first.id, confirmed: confirmed)
+                    try await store.assign(subject: subject, to: session.id, confirmed: confirmed)
                 }
                 let sessions = try await all(rule, store)
-                let changed = sessions.first { $0.id == first.id }
-                let what = "after assign(confirmed: \(confirmed))"
+                let changed = sessions.first { $0.id == session.id }
+                let endConfirmed = session.id == second.id
+                let what =
+                    "after assign(confirmed: \(confirmed)), with endConfirmed \(endConfirmed)"
                 report.expectEqual(rule, "subject \(what)", changed?.subjectID, subject)
                 report.expectEqual(
                     rule, "subjectConfirmed \(what)", changed?.subjectConfirmed, confirmed)
                 report.expectEqual(
-                    rule, "end \(what)", changed?.end, base + 30 * minute)
-                let other = sessions.first { $0.id == second.id }
-                report.expect(
-                    rule, "the other session \(what)",
-                    other.map { $0.subjectID != subject && !$0.subjectConfirmed } ?? false,
-                    "no change", got: other as Any)
+                    rule, "end \(what)", changed?.end, session.start + 30 * minute)
+                report.expectEqual(
+                    rule, "endConfirmed \(what)", changed?.endConfirmed, endConfirmed)
+                report.expectEqual(
+                    rule, "the other session \(what)", sessions.filter { $0.id != session.id },
+                    before.filter { $0.id != session.id })
             }
         }
         await report.group("session.unknownID", make) { store in
@@ -245,7 +269,7 @@ public enum StudySessionStoreConformance {
             _ = try await add(rule, store, .goodNotes, at: base)
             let before = try await all(rule, store)
             try await report.refuse(rule, "finish, unknown id", StoreError.notFound) {
-                try await store.finish(UUID(), at: base + hour)
+                try await store.finish(UUID(), at: base + hour, confirmed: true)
             }
             try await report.refuse(rule, "assign, unknown id", StoreError.notFound) {
                 try await store.assign(subject: UUID(), to: UUID(), confirmed: true)

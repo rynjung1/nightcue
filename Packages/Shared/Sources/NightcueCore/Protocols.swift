@@ -30,13 +30,14 @@ public protocol SubjectStore: Sendable {
 
 /// Stores study sessions.
 public protocol StudySessionStore: Sendable {
-    /// Starts a session and returns it.
+    /// Starts a session and returns it. Its `endConfirmed` is false.
     func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession
-    /// Ends a session. If it has already ended, replaces its end time. Throws `StoreError.notFound`
-    /// if the session is unknown. Throws `StoreError.endBeforeStart`, and changes nothing, if
-    /// `time` is before the session's start.
-    func finish(_ id: UUID, at time: Date) async throws
-    /// Sets a session's subject. `confirmed` is false for a guess.
+    /// Ends a session. `confirmed` becomes its `endConfirmed`: true if the end was observed or the
+    /// user gave it, false if it is an estimate. If the session has already ended, replaces its end
+    /// time and the flag. Throws `StoreError.notFound` if the session is unknown. Throws
+    /// `StoreError.endBeforeStart`, and changes neither, if `time` is before the session's start.
+    func finish(_ id: UUID, at time: Date, confirmed: Bool) async throws
+    /// Sets a session's subject. `confirmed` is false for a guess. Leaves `endConfirmed` alone.
     /// Throws `StoreError.notFound` if the session is unknown.
     func assign(subject: SubjectID, to session: UUID, confirmed: Bool) async throws
     /// Returns the sessions that start in the range, oldest first. Includes `from`, excludes `to`.
@@ -68,11 +69,32 @@ public protocol SelfCheckStore: Sendable {
 // MARK: Audio (implemented by NightcueAudio, ws2)
 
 /// Plays a subject's signature while the user studies.
+///
+/// When the output moves from headphones to other headphones, the loop may go on, or start again
+/// within 2 s. It is silent in between, `isPlaying` is false while it is, and nothing is heard from
+/// the phone's speaker. If no headphones are there by then, or after a call, an interruption or a
+/// services reset, it stays silent for good. `stop()`, a new `start`, a hearing check or a night
+/// that begins while it waits ends the wait for good; a new `start` then plays its own loop. It
+/// comes back at no more than the level it had, and fades in.
 public protocol StudySoundPlayer: Sendable {
-    /// Starts looping a signature, in place of any that is already looping.
+    /// Starts looping a signature, in place of any that is already looping. The study sound plays
+    /// only through headphones: without them this throws, and nothing can be heard. It may first
+    /// wait a short, limited time for headphones to connect, in silence. A Bluetooth speaker can
+    /// look the same to iOS as Bluetooth headphones, so refusing one is not promised. If this
+    /// throws, nothing is playing, including a loop that was playing before.
     func start(signature: SignatureID, mode: ListeningMode) async throws
     /// Stops the loop.
     func stop() async
+    /// Whether a loop started by `start` is being played now. False before the first start, while a
+    /// start is still going or one loop replaces another, after `stop()`, after a `start` that
+    /// threw, and as soon as the loop has stopped by itself: earbuds out, a call, another app
+    /// interrupting ours, the audio system starting again, or the engine stopping without notice.
+    /// Music that plays alongside leaves it true. Asking never starts or stops anything.
+    ///
+    /// When in doubt, false. True is not proof that the user hears the sound until two cases have
+    /// been measured on the iPhone: AirPods that the iPad takes over, and a start during a call.
+    /// Until then, don't count a session's end as observed because of this alone.
+    var isPlaying: Bool { get async }
 }
 
 /// Plays the night's pink noise and cues, and measures microphone levels.

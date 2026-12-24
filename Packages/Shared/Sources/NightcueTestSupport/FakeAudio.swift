@@ -30,6 +30,13 @@ public final class FakeStudySoundPlayer: StudySoundPlayer {
     private struct State: Sendable {
         var log = CallLog<Call>()
         var playing: SignatureID?
+        /// The loop that fell silent and may come back in other headphones.
+        var waiting: SignatureID?
+
+        mutating func silence() {
+            playing = nil
+            waiting = nil
+        }
     }
 
     private let state = Locked(State())
@@ -43,14 +50,43 @@ public final class FakeStudySoundPlayer: StudySoundPlayer {
     /// The signature that is looping now; nil when stopped.
     public var playing: SignatureID? { state.withLock { $0.playing } }
 
-    /// Makes the next throwing call throw `error` and do nothing else. Calls to this add up.
+    /// Whether a loop is playing now.
+    public var isPlaying: Bool { get async { playing != nil } }
+
+    /// Stops the loop as if it had stopped unseen, for example because the earbuds went out. It
+    /// doesn't come back, also if it was waiting for other headphones. Not recorded as a call.
+    public func stopByItself() {
+        state.withLock { $0.silence() }
+    }
+
+    /// Acts as if the output moved to other headphones: the loop falls silent and waits for
+    /// ``resumeInOtherHeadphones()``. Not recorded as a call.
+    public func switchHeadphones() {
+        state.withLock {
+            $0.waiting = $0.playing ?? $0.waiting
+            $0.playing = nil
+        }
+    }
+
+    /// Plays the loop again if it still waits after ``switchHeadphones()``. A call to `stop()`, any
+    /// `start` and ``stopByItself()`` end the wait. Not recorded as a call.
+    public func resumeInOtherHeadphones() {
+        state.withLock {
+            guard let waiting = $0.waiting else { return }
+            $0.playing = waiting
+            $0.waiting = nil
+        }
+    }
+
+    /// Makes the next `start` throw `error`, which leaves nothing playing. Calls to this add up.
     public func failNext(with error: any Error) {
         state.withLock { $0.log.failNext(with: error) }
     }
 
-    /// Starts looping a signature, in place of any other.
+    /// Starts looping a signature, in place of any other. If it throws, nothing is playing.
     public func start(signature: SignatureID, mode: ListeningMode) async throws {
         try state.withLock {
+            $0.silence()
             try $0.log.recordThrowing(.start(signature: signature, mode: mode))
             $0.playing = signature
         }
@@ -60,7 +96,7 @@ public final class FakeStudySoundPlayer: StudySoundPlayer {
     public func stop() async {
         state.withLock {
             $0.log.record(.stop)
-            $0.playing = nil
+            $0.silence()
         }
     }
 }

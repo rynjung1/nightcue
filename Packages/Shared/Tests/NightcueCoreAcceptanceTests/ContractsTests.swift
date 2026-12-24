@@ -163,7 +163,7 @@ private struct Sessions: StudySessionStore {
     func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession {
         session
     }
-    func finish(_ id: UUID, at time: Date) async throws {}
+    func finish(_ id: UUID, at time: Date, confirmed: Bool) async throws {}
     func assign(subject: SubjectID, to session: UUID, confirmed: Bool) async throws {}
     func sessions(from: Date, to: Date) async throws -> [StudySession] { [] }
     func deleteAll() async throws {}
@@ -182,6 +182,7 @@ private struct SelfChecks: SelfCheckStore {
 }
 
 private struct Player: StudySoundPlayer {
+    var isPlaying: Bool { get async { false } }
     func start(signature: SignatureID, mode: ListeningMode) async throws {}
     func stop() async {}
 }

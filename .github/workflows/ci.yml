@@ -35,13 +35,15 @@ jobs:
       - name: Show versions
         run: xcodebuild -version && swift --version
       - name: Lint
-        run: swift format lint --strict --recursive Packages App WidgetExtension
+        run: swift format lint --strict --recursive Packages App WidgetExtension Tools
       - name: Module imports
         run: scripts/check-imports.sh
       - name: Privacy
         run: scripts/check-privacy.sh
       - name: Shared tests, with warnings as errors
         run: swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors
+      - name: Replay tests, with warnings as errors
+        run: swift test --package-path Tools/replay -Xswiftc -warnings-as-errors
       - name: Contracts match the document
         run: python3 Tests/AppAcceptanceTests/Scripts/test_task2_contracts.py -v
       - name: CI and start script

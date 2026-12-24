@@ -59,11 +59,19 @@ private func subjectSuiteCatches(_ fault: BrokenSubjects.Fault) async {
     #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
 }
 
+/// The sessions whose end a fault marks as confirmed.
+private actor Flags {
+    private(set) var ids: Set<UUID> = []
+    func set(_ id: UUID) { ids.insert(id) }
+}
+
 private struct BrokenSessions: StudySessionStore {
     enum Fault: CaseIterable {
         case includesEnd, excludesStart, newestFirst, finishesOnce, ignoresUnknown
         case allowsEndBeforeStart, neverConfirms, ignoresDeleteAll
         case dropsFractionsOfSeconds, finishErasesTheSubject
+        case beginsConfirmed, neverConfirmsTheEnd, alwaysConfirmsTheEnd, keepsTheFirstFlag
+        case assignConfirmsTheEnd, aRefusedFinishConfirms
         var rule: String {
             switch self {
             case .includesEnd, .excludesStart: "session.range"
@@ -73,18 +81,25 @@ private struct BrokenSessions: StudySessionStore {
             case .allowsEndBeforeStart: "session.endBeforeStart"
             case .neverConfirms: "session.assign"
             case .ignoresDeleteAll: "session.deleteAll"
-            case .dropsFractionsOfSeconds: "session.begin"
-            case .finishErasesTheSubject: "session.finish"
+            case .dropsFractionsOfSeconds, .beginsConfirmed: "session.begin"
+            case .finishErasesTheSubject, .neverConfirmsTheEnd, .alwaysConfirmsTheEnd:
+                "session.finish"
+            case .keepsTheFirstFlag: "session.finishReplaces"
+            case .assignConfirmsTheEnd: "session.assign"
+            case .aRefusedFinishConfirms: "session.endBeforeStart"
             }
         }
     }
     let fault: Fault
     let base = FakeStudySessionStore()
+    let flags = Flags()
 
     func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession {
-        try await base.begin(app: app, mode: mode, at: time)
+        var session = try await base.begin(app: app, mode: mode, at: time)
+        session.endConfirmed = fault == .beginsConfirmed
+        return session
     }
-    func finish(_ id: UUID, at time: Date) async throws {
+    func finish(_ id: UUID, at time: Date, confirmed: Bool) async throws {
         let known = try await base.sessions(from: .distantPast, to: .distantFuture)
         if fault == .finishesOnce, known.contains(where: { $0.id == id && $0.end != nil }) {
             return
@@ -93,7 +108,18 @@ private struct BrokenSessions: StudySessionStore {
             if fault == .finishErasesTheSubject, known.contains(where: { $0.id == id }) {
                 try await base.assign(subject: UUID(), to: id, confirmed: false)
             }
-            try await base.finish(id, at: time)
+            let old = known.first { $0.id == id }
+            if fault == .aRefusedFinishConfirms, let old, time < old.start {
+                await flags.set(id)
+            }
+            let flag =
+                switch fault {
+                case .neverConfirmsTheEnd: false
+                case .alwaysConfirmsTheEnd: true
+                case .keepsTheFirstFlag where old?.end != nil: old?.endConfirmed ?? confirmed
+                default: confirmed
+                }
+            try await base.finish(id, at: time, confirmed: flag)
         } catch StoreError.notFound where fault == .ignoresUnknown {
         } catch StoreError.endBeforeStart where fault == .allowsEndBeforeStart {}
     }
@@ -102,11 +128,16 @@ private struct BrokenSessions: StudySessionStore {
             try await base.assign(
                 subject: subject, to: session, confirmed: confirmed && fault != .neverConfirms)
         } catch StoreError.notFound where fault == .ignoresUnknown {}
+        if fault == .assignConfirmsTheEnd, confirmed { await flags.set(session) }
     }
     func sessions(from: Date, to: Date) async throws -> [StudySession] {
-        let found = try await base.sessions(
+        var found = try await base.sessions(
             from: fault == .excludesStart ? from.addingTimeInterval(0.001) : from,
             to: fault == .includesEnd ? to.addingTimeInterval(0.001) : to)
+        let flagged = await flags.ids
+        for index in found.indices where flagged.contains(found[index].id) {
+            found[index].endConfirmed = true
+        }
         if fault == .dropsFractionsOfSeconds {
             return found.map {
                 var session = $0

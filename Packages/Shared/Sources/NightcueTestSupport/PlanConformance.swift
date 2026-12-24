@@ -137,7 +137,8 @@ private struct MadeUpDay: Sendable {
                     allSubjects.indices.contains($0) ? allSubjects[$0].id : deletedSubject
                 },
                 subjectConfirmed: index.isMultiple(of: 2), mode: index == 1 ? .overMusic : .alone,
-                start: start, end: session.minutes.map { start + $0 * 60 })
+                start: start, end: session.minutes.map { start + $0 * 60 },
+                endConfirmed: session.minutes != nil)
         }
     }
 

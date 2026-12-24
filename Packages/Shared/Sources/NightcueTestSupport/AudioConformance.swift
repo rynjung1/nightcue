@@ -95,15 +95,26 @@ public protocol AudioConformanceRig: Sendable {
 /// A study sound player on a test bench, for ``StudySoundPlayerConformance``.
 ///
 /// The sounds `sig-01` and `sig-02` must exist, and last at least 60 seconds or loop. A new rig plays
-/// nothing.
+/// nothing and has headphones connected.
 public protocol StudySoundRig: Sendable {
     /// The player under test.
     var player: any StudySoundPlayer { get }
 
     /// Returns the signature of every loop at the output now: twice if it loops twice, and none if
     /// nothing plays. Look at what is really playing; don't return the last one asked for. Leave out
-    /// a loop whose stop has begun; its fade-out may last at most 50 ms.
+    /// a loop whose stop has begun; its fade-out may last at most 50 ms. A loop that is fading in counts,
+    /// under its own name.
     func playingSignatures() async -> [SignatureID]
+
+    /// Takes the headphones away, as when earbuds go out, so that the sound would go to the iPhone's
+    /// speaker. Must be a real loss as far as the player can tell. Returns once the player has dealt
+    /// with it, also if its loop was waiting for other headphones. The suite starts nothing after this
+    /// on the same rig.
+    func unplugHeadphones() async
+
+    /// Moves the output from the headphones to other headphones, which stay connected. Returns once the
+    /// player has noticed; don't wait for the loop to come back.
+    func switchHeadphones() async
 }
 
 /// The rig for ``FakeNightAudioEngine`` and a ``FakeHearingCheck`` linked to it.
@@ -159,6 +170,10 @@ public struct FakeStudySoundRig: StudySoundRig {
     public var player: any StudySoundPlayer { fake }
     /// The signature the fake is playing, if any.
     public func playingSignatures() async -> [SignatureID] { fake.playing.map { [$0] } ?? [] }
+    /// Stops the fake's loop without a call.
+    public func unplugHeadphones() async { fake.stopByItself() }
+    /// Silences the fake's loop, which then stays silent, as the contract allows.
+    public func switchHeadphones() async { fake.switchHeadphones() }
 }
 
 // MARK: Night engine
@@ -1340,9 +1355,17 @@ public enum HearingCheckConformance {
 public enum StudySoundPlayerConformance {
     /// Returns every rule the player breaks; empty if it conforms.
     ///
-    /// - Parameter make: Returns a new rig each time it is called.
+    /// - Parameter make: Returns a new rig each time it is called. Up to four rigs are in use at the
+    ///   same time, so they must not disturb each other.
     public static func run(
         _ make: @escaping @Sendable () async throws -> any StudySoundRig
+    ) async -> [Violation] {
+        await run { (rig: try await make(), time: .real) }
+    }
+
+    /// Runs the suite with a time for each rig, which that rig must share.
+    static func run(
+        _ make: @escaping @Sendable () async throws -> (rig: any StudySoundRig, time: SuiteTime)
     ) async -> [Violation] {
         let report = Report()
 
@@ -1367,19 +1390,82 @@ public enum StudySoundPlayerConformance {
                 rule, "the loops playing \(when)", playing.map(\.rawValue),
                 expected.map(\.rawValue))
         }
-        func group(
-            _ rule: String, _ body: @Sendable (String, any StudySoundRig) async throws -> Void
+        @Sendable func expectIsPlaying(
+            _ rule: String, _ when: String, _ rig: any StudySoundRig, _ expected: Bool
+        ) async throws {
+            let isPlaying = try await report.run(rule, "isPlaying") { await rig.player.isPlaying }
+            report.expectEqual(rule, "isPlaying \(when)", isPlaying, expected)
+        }
+        @Sendable func unplug(_ rule: String, _ rig: any StudySoundRig) async throws {
+            try await report.run(rule, "unplugHeadphones") { await rig.unplugHeadphones() }
+        }
+        /// Watches the loops for 4.5 s and reports the first thing that is wrong. `allowed` lists what
+        /// may play. A loop may come back once, and what is silent 2.5 s from now must stay silent.
+        ///
+        /// Each round counts as 0.1 s, however long it took. So the count never runs ahead of the
+        /// clock, and after a time in which the whole process stood still a player gets its time.
+        @Sendable func watch(
+            _ rule: String, _ when: String, _ rig: any StudySoundRig, _ time: SuiteTime,
+            allowed: [[SignatureID]]
+        ) async throws {
+            var wasSilent = false
+            var hasComeBack = false
+            var isOver = false
+            var disagreed = false
+            for tenths in 0...45 {
+                if tenths > 0 { await time.wait(.milliseconds(100)) }
+                let loops = try await report.run(rule, "playingSignatures") {
+                    await rig.playingSignatures()
+                }
+                let isPlaying = try await report.run(rule, "isPlaying") {
+                    await rig.player.isPlaying
+                }
+                let moment = "\(when), after \(Double(tenths) / 10) s"
+                func fail(_ expected: String) {
+                    report.fail(
+                        rule,
+                        "the loops playing \(moment): expected \(expected), "
+                            + "but got \(loops.map(\.rawValue))")
+                }
+
+                // Every look counts here, also one that finds a loop for a moment only.
+                guard allowed.contains(loops) else {
+                    return fail(allowed.map { "\($0.map(\.rawValue))" }.joined(separator: " or "))
+                }
+                if !loops.isEmpty, wasSilent {
+                    if isOver { return fail("lasting silence") }
+                    if hasComeBack { return fail("a loop to come back only once") }
+                    hasComeBack = true
+                }
+                wasSilent = loops.isEmpty
+                if tenths >= 25, loops.isEmpty { isOver = true }
+
+                // The loop may have come back between the two calls, so only a disagreement that is
+                // still there at the next look counts.
+                let disagrees = isPlaying == loops.isEmpty
+                if disagrees, disagreed {
+                    return report.fail(
+                        rule,
+                        "isPlaying \(moment): got \(isPlaying) while \(loops.map(\.rawValue)) played"
+                    )
+                }
+                disagreed = disagrees
+            }
+        }
+        @Sendable func group(
+            _ rule: String,
+            _ body: @escaping @Sendable (String, any StudySoundRig, SuiteTime) async throws -> Void
         ) async {
-            await report.group(rule, make) { rig in
+            await report.group(rule, make) { rig, time in
                 try await cleaningUp {
-                    try await body(rule, rig)
+                    try await body(rule, rig, time)
                 } with: {
                     _ = try? await stop(rule, rig)
                 }
             }
         }
 
-        await group("player.start") { rule, rig in
+        await group("player.start") { rule, rig, _ in
             // The last one starts the signature that is already looping.
             for (signature, mode) in [
                 (sigA, ListeningMode.overMusic), (sigB, .alone), (sigB, .alone),
@@ -1389,7 +1475,7 @@ public enum StudySoundPlayerConformance {
                     rule, "after start with \(signature.rawValue), \(mode)", rig, [signature])
             }
         }
-        await group("player.stop") { rule, rig in
+        await group("player.stop") { rule, rig, _ in
             // Stopping when nothing plays must be harmless.
             try await stop(rule, rig)
             for round in ["first", "second"] {
@@ -1397,6 +1483,57 @@ public enum StudySoundPlayerConformance {
                 try await expectPlaying(rule, "after the \(round) start", rig, [sigA])
                 try await stop(rule, rig)
                 try await expectPlaying(rule, "after the \(round) stop", rig, [])
+            }
+        }
+        await group("player.isPlaying") { rule, rig, _ in
+            try await expectIsPlaying(rule, "on a new player", rig, false)
+            try await expectPlaying(rule, "after asking a new player isPlaying", rig, [])
+            for signature in [sigA, sigB] {
+                let name = signature.rawValue
+                try await start(rule, rig, signature, .alone)
+                try await expectIsPlaying(rule, "after start with \(name)", rig, true)
+                try await expectPlaying(
+                    rule, "after start with \(name) and asking isPlaying", rig, [signature])
+            }
+            try await stop(rule, rig)
+            try await expectIsPlaying(rule, "after stop", rig, false)
+            try await start(rule, rig, sigA, .overMusic)
+            try await expectIsPlaying(rule, "after a start that follows a stop", rig, true)
+            try await unplug(rule, rig)
+            try await expectIsPlaying(rule, "after the headphones went", rig, false)
+        }
+        await group("player.headphones") { rule, rig, _ in
+            try await start(rule, rig, sigA, .alone)
+            try await expectPlaying(rule, "after start", rig, [sigA])
+            try await unplug(rule, rig)
+            try await expectPlaying(rule, "after the headphones went", rig, [])
+        }
+
+        /// What happens right after a switch of headphones, and what may play then.
+        typealias Next = @Sendable (String, any StudySoundRig) async throws -> Void
+        let cases: [(when: String, next: Next, allowed: [[SignatureID]])] = [
+            ("after a switch of headphones", { _, _ in }, [[], [sigA]]),
+            ("after a switch of headphones and stop", { try await stop($0, $1) }, [[]]),
+            ("after a switch and then no headphones", { try await unplug($0, $1) }, [[]]),
+            (
+                "after a switch of headphones and a new start",
+                { try await start($0, $1, sigB, .alone) }, [[sigB]]
+            ),
+        ]
+        // At the same time, because each one takes 4.5 s.
+        await withTaskGroup { tasks in
+            for (when, next, allowed) in cases {
+                tasks.addTask {
+                    await group("player.otherHeadphones") { rule, rig, time in
+                        try await start(rule, rig, sigA, .alone)
+                        try await expectPlaying(rule, "after start", rig, [sigA])
+                        try await report.run(rule, "switchHeadphones") {
+                            await rig.switchHeadphones()
+                        }
+                        try await next(rule, rig)
+                        try await watch(rule, when, rig, time, allowed: allowed)
+                    }
+                }
             }
         }
         return report.violations
