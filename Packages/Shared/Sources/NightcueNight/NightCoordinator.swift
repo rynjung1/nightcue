@@ -54,13 +54,15 @@ public actor NightCoordinator {
     ///   - hearingCheck: The real check. Everyone else must use ``hearingCheck`` of the coordinator instead.
     ///   - studySound: The real player. Everyone else must use ``studySound`` of the coordinator instead.
     ///   - microphoneIsAllowed: Whether the app may use the microphone now. It must not ask the user.
+    ///   - now: The time by which a level grows old. It must also run while the phone sleeps.
     public init(
         engine: any NightAudioEngine, hearingCheck: any HearingCheck,
         studySound: any StudySoundPlayer,
-        microphoneIsAllowed: @escaping @Sendable () async -> Bool
+        microphoneIsAllowed: @escaping @Sendable () async -> Bool,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
     ) {
         self.engine = engine
-        checkGate = HearingCheckGate(check: hearingCheck)
+        checkGate = HearingCheckGate(check: hearingCheck, now: now)
         studyGate = StudySoundGate(player: studySound)
         self.microphoneIsAllowed = microphoneIsAllowed
     }
@@ -93,16 +95,17 @@ public actor NightCoordinator {
 
     /// Starts the night at the level and on the source of the last completed ``hearingCheck`` since
     /// ``prepare()``. Cancels a check that still runs, and stops the study sound. A level counts for one
-    /// start only, also if that fails.
+    /// start only, also if that fails, and for 30 minutes.
     ///
-    /// - Throws `NightAudioError.alreadyRunning`, and leaves the night alone, if one runs.
+    /// - Throws `NightAudioError.alreadyRunning`, and leaves the night alone, if one runs. This comes before
+    ///   every other error.
+    /// - Throws `CancellationError` if ``leave()`` or ``endNight()`` was called, or the task cancelled, after
+    ///   this call and before the night had begun. If it came early enough, the engine isn't started at all.
     /// - Throws `NightAudioError.hearingCheckNeeded`, and does nothing, without such a level.
-    /// - Throws `CancellationError` if ``leave()`` or ``endNight()`` was called, or the task cancelled,
-    ///   before the night had begun.
-    /// - Otherwise throws what the engine throws.
+    /// - Otherwise throws what the engine throws. That can be the first or the third error too.
     ///
-    /// After any error but the first, no night runs. If Start Night was open it stays open, unless it was
-    /// left or ended, and the check can be repeated.
+    /// Unless a night was already running, none runs after an error. If Start Night was open it stays open,
+    /// unless it was left or ended, and the check can be repeated.
     ///
     /// - Parameter noiseLevel: The level of the pink noise.
     public func startNight(noiseLevel: DBFS) async throws {
@@ -111,16 +114,18 @@ public actor NightCoordinator {
 
         await turns.take()
         defer { turns.pass() }
+        // First, even for a start that was given up: its caller must not think that no night runs.
+        if phase == .running { throw NightAudioError.alreadyRunning }
         if isGivenUp() { throw CancellationError() }
-        switch phase {
-        case .running: throw NightAudioError.alreadyRunning
-        case .idle: throw NightAudioError.hearingCheckNeeded
-        case .prepared: break
-        }
-        guard let check = await checkGate.closeForNight() else {
+        guard phase == .prepared, let check = await checkGate.closeForNight() else {
             throw NightAudioError.hearingCheckNeeded
         }
         await studyGate.close()
+        // Again, with no `await` until the engine is called: nothing may sound after someone went back.
+        if isGivenUp() {
+            await checkGate.open()
+            throw CancellationError()
+        }
 
         var failure: (any Error)?
         streams = (engine.events(), engine.micLevels())
