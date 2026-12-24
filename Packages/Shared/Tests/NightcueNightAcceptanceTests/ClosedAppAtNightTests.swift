@@ -111,6 +111,10 @@ extension DayBench {
         await new.expectStudySound(false, "not opened yet")
         await new.coordinator.appWasOpened()
         await new.expectStudySound(true, "opened")
+        // Also if iOS closes the app once more that morning.
+        #expect(new.openNight == nil)
+        #expect(new.setting.withLock { $0.sleep?.start } == evening, "the sleep is remembered")
+        await newApp(after: new, at: evening + 8 * hour).expectStudySound(true, "opened before")
 
         try await new.startAfterACheck()
         await new.expectStudySound(false, "the next night")

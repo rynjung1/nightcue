@@ -2313,6 +2313,22 @@ Review PASS, 1 medium that breaks no criterion, 4 low; audit 0 critical, 0 high,
 - Old action names (review 5): corrected on our branch.
 - `TrackerAccess` for task 14: one, in a constant, as two don't wait for each other; the tracker is fetched inside the closure each time.
 
+### Task 12d, round 1 at 27d4ffe: CHANGES REQUESTED, 4 items (2026-12-24)
+Review: 1 medium, 2 low. Audit: 0 critical, 0 high, 0 medium, 3 low.
+**The changes**
+1. A read of the memory that hangs, asked for by an end, holds up `endNight()`, `leave()`, `close()` and the next night (review 1, medium; criterion 5). Only a write that is on its way may be waited for. A start and `close()` give up a read for an end, and the new night's mark is written. Test it with a load that is
+   never released: `endNight()`, `leave()` and `close()` return; a night that starts after it is marked, ends, and gives its time back. `closingStopsAnEndThatStillReads` releases the load too early to show it.
+2. `close()` never allows the study sound, also not for a moment: today a start that waits for the memory is let through just before the gate closes (audit 1; criterion 4). `aMemoryThatHangsHoldsUpNoClosing` also checks that the player was never asked.
+3. A start whose memory has just answered doesn't play after a `stop()` that came meanwhile (review 2). It completes your own addition.
+4. `appWasOpened()` also clears the mark, if no night runs and Start Night isn't open. My criterion 3 was unclear: opening the app once in the morning has to be enough, also if iOS closes the app again. If it can't be written, this app allows the sound all the same.
+   `openingTheAppAllowsItUnlessANightRuns` checks it.
+
+**Logged**
+- A study start that waits for a memory that hangs holds up the tracker's later calls (review 3, audit 2): covered by ws1's task 6c, in which the tracker waits at most 5 seconds for its player, and the gate is that player.
+- After `prepare()` has ended a night and Start Night then doesn't open, the mark stays, and a new app is careful for up to 12 hours (report): accepted, and opening the app now clears it.
+- A clock set forward by hand allows the sound too early (report): accepted, as the time that passed while the app was closed can only be told by that clock.
+- `docs/ARCHITECTURE.md` now names the new time in the sleep file (audit 3).
+
 ### Task 12d: no study sound at night in an app that was started again (2026-12-24)
 **Goal.** iOS can end the app during a night, and an automation can start it again at 03:00. The study loop must not play beside someone who sleeps. Found by ws1's audit of 6a, medium. Confirmed with the real store and tracker: today the loop plays. Nothing gives an action a real tracker yet, so it can't
 happen before task 14, which waits for this.
