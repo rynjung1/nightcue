@@ -2245,6 +2245,13 @@ ws3's own criteria.
 **Acceptance tests.** `AudioConformanceTests.swift`: 1 planted fault, 1 test.
 Run on the old code: the planted fault goes unreported, the rig's test already passes.
 
+**Plan (implementer).** Three lines at the end of that group in `AudioConformance.swift`: play at -45 under a ceiling of -40 and hear it at -45. What could
+go wrong: nothing that I see for a correct engine, as `engine.routeBlocks` already asks for the same after a change during a night.
+
+**Report (implementer), code at 9b749fa.** Files: `AudioConformance.swift`, this log. The planted fault is now caught, and
+`theFakeRigFeedsOnlyACapturingEngine` passes. Shared tests with warnings as errors: 228/228, twice. Replay: 7/7. Lint with `Tools`, imports, privacy and
+contracts script: exit 0 each. Not run: Features and the app (left to CI), thread sanitizer, anything on an iPhone or with real audio. No new known gaps.
+
 ### Pull request 15: MERGED (2026-12-24)
 CI passed on 139002e, merged as 78d91b6. Main is identical to the audited commit, so it needs no new audit.
 
