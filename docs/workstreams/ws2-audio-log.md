@@ -23,7 +23,7 @@ iPhone is used only overnight (D1).
 | 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | **accepted** 2026-12-23, at 15c16bd; audited |
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
-| 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | handed out 2026-12-24. **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
+| 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1240,6 +1240,20 @@ Release, checks). Auditor: 0 critical, 0 high, 1 medium, 2 low, no privacy findi
 The other packages and the app, as nothing outside S4 changed.
 **Known gaps:** if S4 is suspended, `look()` doesn't run, so the 10 minutes only end the sound while the app runs. While it plays, iOS should keep it
 running, which the check on the iPhone shows. An output whose id changes with its type would get a new number.
+
+#### Review of task 7e at 60e6a26 (manager, 2026-12-24): ACCEPTED
+Verifier: all green. S4 23 three times, Features 163, Release, checks, no warnings. The Release build on NC-ws2 writes "[unlocked]" at launch and after 60 s.
+Reviewer: all six points met; its changes are only for the session sheet, and are made. Auditor: 0 critical, 0 high, 0 medium, 2 low, no privacy finding.
+
+| Source | Finding | Decision |
+| --- | --- | --- |
+| reviewer 1, medium | No step starts the sound from Shortcuts, though the session decides about it | Sheet: two automations, with S4 open before and closed |
+| reviewer 2, medium; audit 1 | The lock check at the beginning may fail only because nothing plays | Sheet: while it plays |
+| reviewer 3 and 4, low | When "locked" counts; the AirPods out of the ears | Sheet: 30 s; three tries |
+| audit 1, low | "10 s after the lock" can come late | Logged; how to read it is in the sheet |
+| reviewer 5, audit 2, low | The 10-minute stop needs `isPlaying` to be true | Logged. Only a backstop: Ryan presses Stop after each step, and S4 is deleted the same evening |
+
+**Next:** the check on the iPhone, at a time that Ryan chooses. Until then nothing connects the study sound to the app shell or to Shortcuts.
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
