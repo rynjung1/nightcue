@@ -38,7 +38,8 @@ public struct StartStudySession: AudioPlaybackIntent {
     @Parameter(title: "Study App")
     public var app: StudyAppChoice
 
-    @Dependency private var access: TrackerAccess
+    /// What the app has registered. A test sets it, as iOS only fills it in when it runs the action.
+    @Dependency var access: TrackerAccess
 
     /// For iOS, which sets the app before it runs the action.
     public init() {}
@@ -84,7 +85,8 @@ public struct StopStudySession: AppIntent {
     @Parameter(title: "Study App")
     public var app: StudyAppChoice
 
-    @Dependency private var access: TrackerAccess
+    /// What the app has registered. A test sets it, as iOS only fills it in when it runs the action.
+    @Dependency var access: TrackerAccess
 
     /// For iOS, which sets the app before it runs the action.
     public init() {}

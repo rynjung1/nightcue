@@ -1,10 +1,11 @@
 import AppIntents
 import Foundation
 import NightcueCore
-import NightcueSessions
 import NightcueTestSupport
 import Synchronization
 import Testing
+
+@testable import NightcueSessions
 
 private struct Refused: Error {}
 private let nine = Date(timeIntervalSince1970: 1_700_000_000)
@@ -40,19 +41,24 @@ private struct Weak {
 }
 
 @Suite(.timeLimit(.minutes(1))) struct StudyIntentsTests {
-    /// As iOS runs them: the access comes from what the app has registered. The only test that
-    /// registers one, as it stays for the whole run of the tests.
-    @Test func theActionsFindTheRegisteredAccess() async throws {
+    /// What iOS calls. It fills in a registered access only when it runs an action itself; read in a
+    /// test, that ends the process. So the access is set here.
+    @Test func performDoesTheRun() async throws {
         let rig = Rig()
         let tracker = rig.tracker()
         let access = TrackerAccess { tracker }
-        AppDependencyManager.shared.add(dependency: access)
-        _ = try await StartStudySession(app: .googleDocs).perform()
+        let start = StartStudySession(app: .googleDocs)
+        start.access = access
+        _ = try await start.perform()
         #expect(rig.player.playing == math.signatureID)
-        rig.clock.advance(by: 600)
-        _ = try await StopStudySession(app: .googleDocs).perform()
+        rig.clock.advance(by: 30)
+        let stop = StopStudySession(app: .googleDocs)
+        stop.access = access
+        _ = try await stop.perform()
         #expect(rig.player.playing == nil)
-        #expect(try await rig.today().map(\.end) == [nine + 600])
+        #expect(try await rig.today().map(\.end) == [nine + 30])
+        stop.access = TrackerAccess { throw Refused() }
+        await #expect(throws: StudyIntentError.notStopped) { _ = try await stop.perform() }
     }
 
     /// The store refuses, not only its opening.

@@ -4,8 +4,8 @@ import NightcueCore
 /// screen may say that something is set up.
 ///
 /// The automations are for iOS 26 only; Apple describes another way for iOS 27. The steps were seen
-/// in Shortcuts on the iOS 26.5 simulator, and a part of them on Ryan's iPhone. Choosing the app in
-/// the action, and the steps for the AirPods, were not seen on any device yet.
+/// in Shortcuts on the iOS 26.5 simulator, and a part of them on Ryan's iPhone. The steps for the
+/// AirPods were not seen on any device yet.
 public enum SetupGuide {
     /// The name of the action that starts a session. The intent must use this very text.
     public static let startActionTitle = "Start Study Session"
