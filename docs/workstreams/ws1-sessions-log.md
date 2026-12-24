@@ -695,6 +695,19 @@ From the audit of task 3b, finding 1, and small points of its review.
 **Out of scope.** Every rule about sessions; which of them count for a plan (task 4).
 **Main risk.** An estimated end that comes back as a confirmed one, so that guessed minutes count.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** new `SessionRecord.swift`; `StoreFile.swift` (the list of models; `StoreError` passes as it is), `NightcueStores.swift` (`sessions`), `RecordTests`, `StoreTests`.
+- **Record:** `id` and `start` as bytes, for finding, and the whole `StudySession` in the block of data. As with nights, all rows are read and only those in the range are decoded.
+- **Changes** run inside one write: find, decode, change, encode. `finish` sets the end and `endConfirmed` together from its two arguments, and refuses with `guard time >= start`, which refuses an end that isn't a
+  number too. A start that isn't a number counts as its stand-in, or such a session could never end. `assign` touches only the subject and its flag.
+- **Own tests:** a session from fixed bytes; a store made with the three models of today; 100 sessions changed by two openings at once; odd starts; a broken session outside the range; an estimated end stays estimated
+  after `assign`, and after a refused `finish`.
+- **Criterion 7:** first the longer test on today's code, to see whether `erase` is refused. Only then the rollback.
+- **Criterion 6,** scratch copy: three ways to fail a lookup through the real `save` and `finish`: the table is gone; the table answers with an error while SQLite steps through it; the pages on the disk are damaged. For
+  each kind, with made-up values, and both logs searched for text, number and hex.
+- **What could go wrong:** the change of format of an existing store when a model is added; a failed lookup that ends the process, so that nothing after it is tried.
+- No contract change and no file outside my paths needed.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
