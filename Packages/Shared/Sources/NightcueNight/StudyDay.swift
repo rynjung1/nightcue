@@ -6,7 +6,8 @@ struct StudyDay {
     let start: Date
     /// 04:00 of the next day, which belongs to that one. The day lasts 23 or 25 hours when the clocks change.
     let end: Date
-    /// 18:00 of the day it begins on: the one date that stands for this night.
+    /// The one date that stands for this night: 18:00 of the day it begins on, or what an earlier sleep of the
+    /// day has, which after a flight can be another time.
     let night: Date
 
     /// The study day that `time` lies in.
@@ -23,6 +24,26 @@ struct StudyDay {
         start = at(4, day)
         end = at(4, move(day, by: 1))
         night = at(18, day)
+    }
+
+    /// The study day whose sessions a sleep is planned from: the one it was first planned from, if that is
+    /// remembered. The sleep's `night` can't always tell, as it may come from a nap in another time zone.
+    ///
+    /// Otherwise it is the day around `night`. After a flight that isn't 18:00 any more, and the day keeps the
+    /// hours of the place that `night` is from: an hour off if the clocks changed there that night.
+    init(of sleep: SleepStart, calendar: Calendar) {
+        night = sleep.night
+        let here = StudyDay(containing: sleep.night, calendar: calendar)
+        if let dayStart = sleep.dayStart, let dayEnd = sleep.dayEnd, dayStart < dayEnd {
+            start = dayStart
+            end = dayEnd
+        } else if here.night == sleep.night {
+            start = here.start
+            end = here.end
+        } else {
+            start = sleep.night - 14 * 3_600
+            end = sleep.night + 10 * 3_600
+        }
     }
 
     /// Whether `time` lies in this day. False if it isn't a number.

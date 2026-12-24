@@ -6,11 +6,17 @@ public struct SleepStart: Codable, Equatable, Sendable {
     public var night: Date
     /// When its first night started.
     public var start: Date
+    /// Start and end of the study day whose sessions it is planned from. Without both, they follow from `night`.
+    public var dayStart: Date?
+    /// The end that belongs to ``dayStart``.
+    public var dayEnd: Date?
 
     /// Creates a sleep from its parts.
-    public init(night: Date, start: Date) {
+    public init(night: Date, start: Date, dayStart: Date? = nil, dayEnd: Date? = nil) {
         self.night = night
         self.start = start
+        self.dayStart = dayStart
+        self.dayEnd = dayEnd
     }
 }
 

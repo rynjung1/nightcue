@@ -65,7 +65,7 @@ so it is tested on the simulator.
    Sensing's `SleepSignalSource`, feeds each `SleepEstimate` and every `AudioEvent` into
    CueController, and executes its `CueAction`s on the audio engine.
    The NightSummary is saved at the start and again as the night goes on, so a night that iOS kills is not lost.
-   A small file outside the store keeps when the last sleep was first started (`SleepStart`), so that a later start can continue it.
+   A small file outside the store keeps when the last sleep was first started and which study day it belongs to (`SleepStart`), so that a later start can continue it.
    It is left out of backups, has the default file protection, and goes with "Delete everything".
 5. Morning: Sensing reads Health sleep stages (if a tracker such as Apple Watch wrote them);
    the final NightSummary is saved; NightTuner adjusts tomorrow's window; UI shows the report.

@@ -3,8 +3,11 @@ import NightcueCore
 
 /// What a start gives the night: its plan, and the record that goes on.
 struct Tonight {
+    /// When the night starts.
+    let lightsOut: Date
+    /// With the cue time that is left for this night.
     let plan: NightPlan
-    let record: NightSummary
+    let record: NightRecord
 
     /// Plans from the data as it is now, at every start: the same data gives the same plan.
     ///
@@ -17,29 +20,17 @@ struct Tonight {
         var plan = planner.plan(
             night: reading.sleep.night, sessions: reading.sessions, subjects: reading.subjects,
             history: reading.history, ceiling: ceiling)
-        plan.maxCueTime = Self.cueTimeLeft(
-            of: plan.maxCueTime, limit: cueTimeLimit, record: reading.record)
-
-        var record =
-            reading.record
-            ?? NightSummary(
-                plan: plan, lightsOut: reading.time, sleepOnset: nil, cues: [], stops: [],
-                healthStages: [])
-        // The night goes on, so its earlier end is none.
-        record.stops.removeAll { $0 == .userEnded }
-
-        self.plan = plan
-        self.record = record
-    }
-
-    /// What is left of the cue time after the cues that this night's record already has.
-    private static func cueTimeLeft(
-        of planned: TimeInterval, limit: TimeInterval, record: NightSummary?
-    ) -> TimeInterval {
-        let used = record.map { Double($0.cues.count) * $0.plan.cueInterval } ?? 0
         // In doubt none: `>=` is false for a value that is no number.
-        guard limit >= 0, used >= 0 else { return 0 }
-        let allowed = planned <= limit ? planned : limit
-        return max(allowed - used, 0)
+        let limit = cueTimeLimit >= 0 ? cueTimeLimit : 0
+        plan.maxCueTime = plan.maxCueTime <= limit ? max(plan.maxCueTime, 0) : limit
+        lightsOut = reading.time
+        record = NightRecord(
+            continuing: reading.record, plan: plan, subjects: reading.subjects,
+            sleepStart: reading.sleep.start, time: reading.time)
+
+        // What the cues that this record already has have left.
+        let used = reading.record.map { Double($0.cues.count) * $0.plan.cueInterval } ?? 0
+        plan.maxCueTime = used >= 0 ? max(plan.maxCueTime - used, 0) : 0
+        self.plan = plan
     }
 }

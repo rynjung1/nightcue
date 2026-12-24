@@ -25,6 +25,25 @@ struct Setting: Sendable {
     var zone = "America/Toronto"
     var sleep: SleepStart?
     var memoryFails = false
+    var estimates: [Date: SleepEstimate] = [:]
+    var controller: (@Sendable (NightPlan) -> any CueControlling)?
+    var saveFailures = 0
+    /// How many estimates and events the controller was given.
+    var handled = 0
+}
+
+/// Tells the test when the controller was asked.
+private struct Watched: CueControlling {
+    var base: any CueControlling
+    let handled: @Sendable () -> Void
+    mutating func handle(_ estimate: SleepEstimate) -> [CueAction] {
+        defer { handled() }
+        return base.handle(estimate)
+    }
+    mutating func handle(_ event: AudioEvent) -> [CueAction] {
+        defer { handled() }
+        return base.handle(event)
+    }
 }
 
 final class DayBench: Sendable {
@@ -37,23 +56,44 @@ final class DayBench: Sendable {
     let planner: FakeNightPlanner
     let coordinator: NightCoordinator
 
-    init(_ now: Date, nights saved: [NightSummary] = [], plannedCueTime: TimeInterval = 1_800) {
+    init(
+        _ now: Date, nights saved: [NightSummary] = [], plannedCueTime: TimeInterval = 1_800,
+        planner real: (any NightPlanning)? = nil, holdPlay: Hold? = nil,
+        holdAfterPlay: Hold? = nil, holdSave: Hold? = nil,
+        wait: (@Sendable (Duration) async throws -> Void)? = nil
+    ) {
         clock = FakeClock(now: now)
         nights = FakeNightLogStore(nights: saved)
         planner = FakeNightPlanner(plan: samplePlan(night: now, maxCueTime: plannedCueTime))
         let bench = Weak()
+        let begin = ContinuousClock.now
         coordinator = NightCoordinator(
-            engine: engine, hearingCheck: FakeHearingCheck(levelWhenHeard: ceiling, engine: engine),
+            engine: SlowEngine(base: engine, hold: holdPlay, holdAfter: holdAfterPlay),
+            hearingCheck: FakeHearingCheck(levelWhenHeard: ceiling, engine: engine),
             studySound: player, microphoneIsAllowed: { true },
             studyData: StudyData(
                 settle: { try await bench.value?.settle() },
                 usableSessions: { try await bench.value?.sessions(from: $0, to: $1) ?? [] },
-                subjects: subjects, nights: nights),
-            planner: planner,
+                subjects: subjects,
+                nights: SlowStore(base: nights, hold: holdSave) {
+                    try bench.value?.beforeSaving()
+                }),
+            planner: real ?? planner,
             maxCueTime: { bench.value?.setting.withLock { $0.maxCueTime } ?? 0 }, clock: clock,
             sleepMemory: SleepMemory(
                 load: { try bench.value?.loadSleep() }, save: { try bench.value?.saveSleep($0) }),
-            calendar: { bench.value?.calendar ?? Calendar(identifier: .gregorian) })
+            sleepSignal: FakeSleepSignalSource { sample in
+                bench.value?.setting.withLock { $0.estimates[sample.time] }
+            },
+            makeController: { plan in
+                Watched(
+                    base: bench.value?.setting.withLock { $0.controller }?(plan)
+                        ?? FakeCueController(plan: plan),
+                    handled: { bench.value?.setting.withLock { $0.handled += 1 } })
+            },
+            calendar: { bench.value?.calendar ?? Calendar(identifier: .gregorian) },
+            now: { [clock] in begin + .seconds(clock.now.timeIntervalSince(now)) },
+            wait: wait)
         bench.set(self)
     }
 
@@ -80,6 +120,15 @@ final class DayBench: Sendable {
             $0.steps.append("read")
             $0.ranges.append(from...to)
             return $0.sessions
+        }
+    }
+
+    private func beforeSaving() throws {
+        try setting.withLock {
+            guard $0.saveFailures == 0 else {
+                $0.saveFailures -= 1
+                throw Unreadable()
+            }
         }
     }
 
@@ -350,7 +399,9 @@ private final class FailingBench: Sendable {
                 nights: FailingNights { try fail("nights") }),
             planner: planner, maxCueTime: { 1_800 },
             clock: FakeClock(now: Date(timeIntervalSince1970: 1_750_000_000)),
-            sleepMemory: SleepMemory(load: { nil }, save: { _ in }))
+            sleepMemory: SleepMemory(load: { nil }, save: { _ in }),
+            sleepSignal: FakeSleepSignalSource(script: []),
+            makeController: { FakeCueController(plan: $0) })
     }
 }
 
@@ -373,4 +424,42 @@ private struct FailingNights: NightLogStore {
         return []
     }
     func deleteAll() async throws {}
+}
+
+/// The fake store, whose `save` can fail or be held halfway.
+private struct SlowStore: NightLogStore {
+    let base: FakeNightLogStore
+    let hold: Hold?
+    let beforeSaving: @Sendable () throws -> Void
+    func save(_ summary: NightSummary) async throws {
+        try beforeSaving()
+        await hold?.wait()
+        try await base.save(summary)
+    }
+    func nights(last count: Int) async throws -> [NightSummary] {
+        try await base.nights(last: count)
+    }
+    func deleteAll() async throws { try await base.deleteAll() }
+}
+
+/// The fake engine, whose `play` can be held before it sounds, or after.
+private struct SlowEngine: NightAudioEngine {
+    let base: FakeNightAudioEngine
+    let hold: Hold?
+    let holdAfter: Hold?
+    func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws {
+        try await base.beginNight(source: source, noiseLevel: noiseLevel, ceiling: ceiling)
+    }
+    func play(signature: SignatureID, level: DBFS) async throws {
+        await hold?.wait()
+        try await base.play(signature: signature, level: level)
+        await holdAfter?.wait()
+    }
+    func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS {
+        try await base.lowerCeiling(byDecibels: decibels)
+    }
+    func stopCues() async { await base.stopCues() }
+    func endNight() async { await base.endNight() }
+    func events() -> AsyncStream<AudioEvent> { base.events() }
+    func micLevels() -> AsyncStream<MicLevelSample> { base.micLevels() }
 }

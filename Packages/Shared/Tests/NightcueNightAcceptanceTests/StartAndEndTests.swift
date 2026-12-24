@@ -46,6 +46,8 @@ private final class Bench: Sendable {
             planner: FakeNightPlanner(plan: silentPlan), maxCueTime: { 1_800 },
             clock: FakeClock(now: Date(timeIntervalSince1970: 1_750_000_000)),
             sleepMemory: SleepMemory(load: { nil }, save: { _ in }),
+            sleepSignal: FakeSleepSignalSource(script: []),
+            makeController: { FakeCueController(plan: $0) },
             now: { time.now })
     }
 
@@ -111,7 +113,7 @@ private actor Steps {
 }
 
 /// Stops a call halfway until the test lets it go on.
-private actor Hold {
+actor Hold {
     private var arrived = false
     private var isOpen: Bool
     private var waiting: [CheckedContinuation<Void, Never>] = []

@@ -36,6 +36,8 @@ private struct Night: Sendable {
                 subjects: FakeSubjectStore(), nights: FakeNightLogStore()),
             planner: planner, maxCueTime: { 1_800 }, clock: clock,
             sleepMemory: SleepMemory(load: { nil }, save: { _ in }),
+            sleepSignal: FakeSleepSignalSource(script: []),
+            makeController: { FakeCueController(plan: $0) },
             calendar: { sampleCalendar(zone) },
             now: { [time] in time.now })
     }
@@ -695,4 +697,14 @@ func aStudyDayWhereMidnightIsSkipped(_ day: Int, _ hour: Int, _ first: Int) asyn
     let expected = try at(first, 4)...at(first + 1, 4)
     #expect(await night.data.days == [expected, expected])
     #expect(try await night.coordinator.plan?.night == at(first, 18))
+}
+
+/// After closing, everything is being deleted: a refused call must not touch the study data any more.
+@Test func nothingIsReadOrSettledAfterClosing() async throws {
+    let night = Night()
+    await night.coordinator.close()
+    await #expect(throws: NightCoordinatorError.closed) { try await night.coordinator.prepare() }
+    await #expect(throws: NightCoordinatorError.closed) { try await night.start() }
+    #expect(await night.data.settled == 0)
+    #expect(await night.data.days.isEmpty)
 }
