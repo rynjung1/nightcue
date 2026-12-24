@@ -1534,6 +1534,19 @@ Auditor, origin/main...5233989: 0 critical, 0 high, 1 medium, 4 low; no privacy 
 | 1 | low, suspected | At the 2-hour limit the sound stops before the end is saved. With the sound off iOS may suspend the app in between, and if it then ends the app, the session ends at its start, not confirmed | ws1, task 9b: loop playing, phone locked, limit reached, app ended, then read the end. If it is lost: a short background task around that one save, which the manager then allows. Safe side: the sound is off and Ryan is asked |
 | 2 | low | An answer whose time isn't a number passes as possible while it waits | 5e, criterion 4 |
 
+### Task 5e, round 1 at b9b85cd: CHANGES REQUESTED (2026-12-24)
+Verifier: Shared 413, Features 215, Nightcue 2 (2 need an iPhone), 90 tests of the tracker 20 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all seven criteria, 5 low. Auditor, origin/main...b9b85cd: 0 critical, 0 high, 1 medium, 0 low; no privacy finding. Two items for this round:
+1. **`overview` never leaves out the running session** (audit, medium; review, low). With damage in the week before the range, a session that began before it disappears while its loop plays. The tracker adds the one it knows. When it reads in steps, the first step is 3 hours, so that a GoodNotes or paper session after a new
+   start of the app is found too. Test: `aRunningSessionFromBeforeTheRangeIsNeverLeftOut`.
+2. **No last-confirmed guess from before a week that can't be read** (review, low). Else a subject from weeks ago is played and counted, as the choice since then is in the damaged week. A class time still gives a guess. Test: `noGuessIsMadeFromBeforeADamagedWeek`. The manager's sentence "never counted wrongly" was wrong without this.
+
+| Other finding | What is done |
+| --- | --- |
+| A session whose end is noted and whose row is damaged before the save blocks every start until the app is started again (review, low) | logged, owner ws1: needs damage within seconds of the save. Full storage looks the same to the tracker, so no simple fix |
+| With damage in the last 3 hours `settle` leaves an open session of these hours open (review, low) | the implementer's reading is right: such a session counts for no plan, and the next start or Start Night ends it |
+| Damaged start bytes that still give a date can hide a session (review, low) | logged: comparing with the content would decode every row at every read |
+| A damaged session inside the study day stops Start Night until the next study day (audit, for the log) | told ws0, for what the screen says; safe, as nothing plays |
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
@@ -1602,6 +1615,7 @@ settling call ends it, and so does a silent one in an app. "Started" doesn't cou
 
 ## Open with ws0
 
+- **For the log, from ws0 (2026-12-24):** the 2-hour limit on a locked iPhone with the real player is ws0's task 14. Until it is shown, Ryan uses the study sound only for tests. ws0 keeps one tracker while the app runs.
 - **For ws0's composition root, from task 5a (2026-12-24):** only one `SessionTracker` in the app. Start Night calls `settle()`: if it throws, the sound is off all the same; it must not stop the night. It isn't called again (corrected 2026-12-24): the tracker saves the ends that are left with its next call. Between `settle()`
   and the hearing check only ws0's action refuses a new study sound. "Delete everything": refuse new starts, `settle()`, go on if it throws, let go of the tracker, then `erase(folder:)`.
 - **Agreed with ws0 (2026-12-24, its briefs at dab158e):** the tracker's player is ws0's `studySound`, which refuses each start from the moment Start Night opens until the night is over. Such a start is recorded and silent. If the day's sessions can't be

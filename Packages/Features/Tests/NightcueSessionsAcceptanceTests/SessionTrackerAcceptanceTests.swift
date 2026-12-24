@@ -792,6 +792,45 @@ private actor SlowPlayer: StudySoundPlayer {
         }
     }
 
+    /// The study day begins at four, in the middle of a session. The screen must not say that nothing
+    /// is running while the loop plays.
+    @Test func aRunningSessionFromBeforeTheRangeIsNeverLeftOut() async throws {
+        let damaged = nine - 3 * 24 * hour
+        let rig = Rig(damaged: damaged)
+        let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        try await rig.tracker.confirm(subject: rig.math.id, for: session.id)
+        try await rig.run(30 * minute)
+        #expect(rig.player.playing != nil)
+        let day = try await rig.tracker.overview(from: nine + 10 * minute, to: nine + 24 * hour)
+        #expect(day.running?.id == session.id && day.needsEnd.isEmpty)
+
+        // On the iPad, and iOS has ended the app meanwhile: only the store knows of it.
+        let notes = Rig.openSession(.goodNotes, start: nine - 20 * minute)
+        let relaunched = Rig(open: [notes], damaged: damaged)
+        let after = try await relaunched.tracker.overview(
+            from: nine - 10 * minute, to: nine + 24 * hour)
+        #expect(after.running?.id == notes.id && after.needsEnd.isEmpty)
+    }
+
+    /// The choice that counts may lie in the week that can't be read. Silence is better than the
+    /// sound of a subject from before.
+    @Test func noGuessIsMadeFromBeforeADamagedWeek() async throws {
+        for (days, guesses) in [(3.0, false), (30, true)] {
+            let other = Subject(
+                id: UUID(), name: "Other", signatureID: SignatureID(rawValue: "sig-b"),
+                studyApps: [], schedule: [])
+            let before = StudySession(
+                id: UUID(), app: .googleDocs, subjectID: other.id, subjectConfirmed: true,
+                mode: .alone, start: nine - 21 * 24 * hour, end: nine - 21 * 24 * hour + hour,
+                endConfirmed: true)
+            let rig = Rig(open: [before], damaged: nine - days * 24 * hour)
+            try await rig.subjects.save(other)
+            let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            #expect(session.subjectID == (guesses ? rig.math.id : nil), "\(days)")
+            #expect(rig.player.playing == (guesses ? rig.math.signatureID : nil), "\(days)")
+        }
+    }
+
     /// Never left out in silence: a plan or a report would be wrong without anyone knowing.
     @Test func aDamagedSessionInTheRangeIsThrown() async throws {
         let rig = Rig(damaged: nine - 30 * 24 * hour)
