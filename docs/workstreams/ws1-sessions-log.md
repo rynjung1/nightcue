@@ -904,6 +904,37 @@ the store is logged, as with every error.
 - **What could go wrong:** a session begun in the store whose subject can't be saved (it is ended at its start by the next call); a `player.start` that never returns would hold up every later call, also `settle` (the contract says its wait is short).
 - No contract change and no file outside my paths needed.
 
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* new `SessionTracker.swift` and `SessionTrackerTests.swift` (18 tests); `Turns.run` in `CleanUp.swift` now returns a value; this log. The manager agreed to the five readings in the plan. `overview` says that it can wait for a start.
+
+*Found by my own test and corrected:* if a new session's guess couldn't be saved and the app was opened again within 2 minutes, the session went on without a subject, so without sound. A continued session without a
+subject now gets a guess too. If saving that guess fails, the session keeps the end it had.
+
+*Commands* (NC-ws1, one at a time; lowest free space 18,405,132 KB)
+- `xcodebuild test -scheme Features-Package`, Sessions tests only: first run exit 65, 1 of my tests failed (the flaw above), all acceptance tests passed. After the correction exit 0: 90 unit and 67 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 158 tests (90 + 67 + 1).
+- The tracker's tests with `-test-iterations 30`: exit 0, 540 unit and 600 acceptance tests passed (18 and 20, 30 times).
+- `xcodebuild test -scheme Nightcue`: exit 0, 4 tests.
+- `swift format lint --strict --recursive Packages App WidgetExtension Tools`: clean. `check-privacy.sh`: 61 files, no violations. `check-imports.sh`: 39 files, no violations. `test_task17_privacy.py`: 43 tests OK.
+- `swift test` for Packages/Shared and Tools/replay: not run, nothing there changed.
+
+*Night edge cases* (the auditor's list), as far as the tracker meets them
+- 1, 2, 3 (call, another app, earbuds): the loop is found silent, the end stays open. Tested with the fake only.
+- 6 (iOS ends the app): nothing starts by itself. The open session ends at its start, not confirmed, at the next start, stop or `settle`; for paper and GoodNotes a stop within 2 hours still counts.
+- 7 (locked): the lock itself is 5b. 9 (time zone): lengths use absolute times; a clock that is set is tested.
+- 10 (full disk): an end is kept in memory and tried again at each call. **A start on a full disk fails, so that session isn't recorded and has no sound.** That follows from criterion 7.
+- 4, 5, 8, 11, 12: nothing in the tracker depends on them.
+
+*Known gaps*
+- **The 2-hour limit works only while something calls `check()`.** Whoever calls it in the app must not stop while a loop plays. `check()` throws if the store does, and has to be called again all the same.
+- An end that isn't saved yet is lost if the app is ended. The session then counts as open and ends at its start, not confirmed.
+- After a clock that was set back *and* a relaunch, a session that ended at the 2-hour limit could be continued within 2 minutes, as only the running app knows its real age.
+- A `start` after `settle` plays: refusing it at night is ws0's action, as the brief says.
+- A `player.start` that never returns would hold up every later call, also `settle`.
+
+*Not verified:* the real player, the real store together with the tracker, and the iPhone. All tests use the fakes.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.

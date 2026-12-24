@@ -123,6 +123,9 @@ public actor SessionTracker {
 
     /// Sorts the sessions of a range. It only reads: it neither ends a session nor stops a sound.
     ///
+    /// It waits its turn like every call, so it can wait for a start, and that for headphones. Show
+    /// a screen without waiting for it.
+    ///
     /// - Parameters:
     ///   - from: The beginning of the range, included.
     ///   - to: The end of the range, excluded.
@@ -140,6 +143,7 @@ public actor SessionTracker {
         let subjects = try await subjects.all()
 
         var session: StudySession
+        var isNew = false
         var wasWatched = true
         if let last = SessionRules.sessionToContinue(app: app, at: look.time, in: earlier),
             !isOver(last.id, at: look.uptime)
@@ -153,8 +157,15 @@ public actor SessionTracker {
             session.end = nil
             session.endConfirmed = false
         } else {
-            session = try await begin(
-                app: app, mode: mode, at: look.time, subjects: subjects, earlier: earlier)
+            session = try await sessions.begin(app: app, mode: mode, at: look.time)
+            isNew = true
+        }
+        // Also for a continued one that has none: a guess may work now, or couldn't be saved before.
+        if session.subjectID == nil,
+            let guess = SubjectGuess.subject(
+                for: app, at: look.time, subjects: subjects, sessions: earlier, calendar: calendar)
+        {
+            try await assign(guess, to: &session, isNew: isNew)
         }
         if known[session.id] == nil {
             let used = max(0, look.time.timeIntervalSince(session.start))
@@ -336,26 +347,21 @@ public actor SessionTracker {
         try await sessions.sessions(from: .distantPast, to: .distantFuture)
     }
 
-    /// Begins a session with the subject that is guessed, if there is one.
-    private func begin(
-        app: StudyApp, mode: ListeningMode, at time: Date, subjects: [Subject],
-        earlier: [StudySession]
-    ) async throws -> StudySession {
-        var session = try await sessions.begin(app: app, mode: mode, at: time)
-        guard
-            let guess = SubjectGuess.subject(
-                for: app, at: time, subjects: subjects, sessions: earlier, calendar: calendar)
-        else { return session }
+    /// Saves a guess. If that fails the start fails, so the session must not stay open: a new one
+    /// ends at its start, and one that was continued has its old end in the store.
+    private func assign(
+        _ guess: SubjectID, to session: inout StudySession, isNew: Bool
+    ) async throws {
         do {
             try await sessions.assign(subject: guess, to: session.id, confirmed: false)
         } catch {
-            // The start fails, so the session must not stay open.
-            note(End(id: session.id, time: session.start, isConfirmed: false))
+            if isNew {
+                note(End(id: session.id, time: session.start, isConfirmed: false))
+            }
             throw error
         }
         session.subjectID = guess
         session.subjectConfirmed = false
-        return session
     }
 }
 

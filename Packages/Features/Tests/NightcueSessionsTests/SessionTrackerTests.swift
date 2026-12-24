@@ -311,6 +311,30 @@ private final class Rig: Sendable {
         }
     }
 
+    /// It has no subject yet, and goes on after a relaunch.
+    @Test func aContinuedSessionGetsAGuessAndKeepsItsEndIfThatFails() async throws {
+        let last = StudySession(
+            id: UUID(), app: .quizlet, subjectID: nil, subjectConfirmed: false, mode: .alone,
+            start: nine - 600, end: nine - 60, endConfirmed: true)
+        let rig = Rig([last])
+        // The sessions, the subjects, the end that is no longer confirmed, and then the guess.
+        await rig.refusal.refuse(4)
+        await #expect(throws: Refused.self) {
+            try await rig.tracker.start(app: .quizlet, mode: .alone)
+        }
+        #expect(await rig.refusal.calls == ["sessions", "subjects", "finish", "assign"])
+        await rig.refusal.refuse(nil)
+        try await rig.tracker.check()
+        func stored() async throws -> StudySession? {
+            try await rig.sessions.sessions(from: nine - 600, to: nine).first
+        }
+        #expect(try await stored()?.end == nine - 60)
+        let again = try await rig.tracker.start(app: .quizlet, mode: .alone)
+        #expect(again.id == last.id && again.subjectID == math.id)
+        #expect(rig.player.playing == math.signatureID)
+        #expect(try await stored()?.subjectID == math.id)
+    }
+
     @Test func anEndThatWasRefusedKeepsItsTime() async throws {
         let rig = Rig()
         try await rig.tracker.start(app: .googleDocs, mode: .alone)
