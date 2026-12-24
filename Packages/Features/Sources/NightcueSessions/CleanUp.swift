@@ -43,13 +43,15 @@ func isInUse(_ path: String) -> Bool {
 actor Turns {
     private var last: Task<Void, Never>?
 
-    func run(_ work: @escaping @Sendable () async throws -> Void) async throws {
+    func run<Value: Sendable>(
+        _ work: @escaping @Sendable () async throws -> Value
+    ) async throws -> Value {
         let previous = last
         let turn = Task {
             await previous?.value
-            try await work()
+            return try await work()
         }
         last = Task { _ = await turn.result }
-        try await turn.value
+        return try await turn.value
     }
 }
