@@ -25,6 +25,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5f | Session tracker: small repairs | proposed; goes with 5d |
 | 3d | Store: "Delete everything" works on a full phone too | handed out 2026-12-24 |
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
+| 6c | A start that hangs or comes late never keeps the sound on or the limit off | proposed; after 3d, before ws0's task 14 |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
@@ -1254,6 +1255,21 @@ Criteria, agreed with ws0 (2026-12-24):
 - **Out of scope.** `deleteAll()` of one store, which also needs its mark; the iPhone (9b); ws0's own mark and sleep file.
 - **Main risk.** The look whether the store is still in use, `isInUse`, runs without a main file now: it must neither make an empty one nor take the rest for a store in use. And two callers at once: a new store that another opening has just made must never be taken for a rest.
 - **Audit:** yes, it deletes data.
+
+### Task 6c: a start that hangs or comes late (not handed out; after 3d)
+From ws0's review and audit of pull request 29 (2026-12-24): one medium, one low. **A condition for ws0's task 14.** Criteria, tests follow with the task:
+1. The tracker waits at most 5 s for `player.start`, and 2 s for `player.stop`. After that the session goes on as a silent one, and the tracker is free for the next call: `stop`, `check()` with the 2-hour limit, and `settle()`.
+2. A start of the player that comes back after that is silenced at once, unless a newer start has taken its place: that one's loop goes on.
+3. A stop silences the sound within a few seconds, also while a start hangs. After a start and then a stop the loop is off. No stop is ever dropped.
+4. An action waits at most 30 s for the tracker, counted from when it arrived, on a clock that goes on while the phone sleeps. A start whose turn comes later plays nothing, records nothing and fails; the next action isn't held up by it. A tracker that arrives late is let go.
+5. Tests with a closure and with a player that never return, and with ones that return late.
+- Rejected: a stop that goes round the tracker straight to the player, as start and stop could then change places. Rejected: relying on ws2's own limits (5 s and 1 s) alone.
+- **Main risk.** A late start that is silenced takes the loop of a newer one with it.
+- Accepted, not changed (ws0 agrees): a second stop succeeds while the end of the first isn't saved yet. The end stays noted, and the next call tries again.
+
+### Task 7, a question before any Stop button (from ws0, 2026-12-24)
+In which process does a plain `AppIntent` run from a widget or a control? If it is the extension, no access is registered there and the loop plays on. Apple's text names `AudioPlaybackIntent` as running in the app from a widget, and says nothing for controls. The likely answer is to make the stops `AudioPlaybackIntent` too; it needs a source or
+the iPhone. The extension never registers an access that gives a tracker.
 
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
