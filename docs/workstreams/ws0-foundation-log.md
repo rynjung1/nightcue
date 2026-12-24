@@ -45,7 +45,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 10d | The built-in timer must not be a function value | accepted at b819efb (round 1) |
 | 11 | A night that can't be saved | accepted at 24491e6 (round 1) |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
-| 12a | Extra time at a night's end, and the file that remembers the last sleep | sent 2026-12-24 |
+| 12a | Extra time at a night's end, and the file that remembers the last sleep | round 2: the backup mark comes first |
 | 12b | Composition root: the real store and tracker with the coordinator, "Delete everything"; no fakes in Release | waits for ws1's task 5b on main |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
@@ -2288,6 +2288,21 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 12a, round 1 at e88a393: one change, from the audit (2026-12-24)
+Verifier: 430/430, the night's 202 tests forty times, ten times on a full processor and each on its own three times, no data race, 7/7, scripts and lint pass.
+Reviewer PASS on both items, 4 low. Audit of 3757a37..e88a393: 0 critical, 0 high, 1 medium, 2 low.
+**To change: the sleep file's folder is marked as left out of backups before anything is written** (audit 1, medium, privacy). My criterion said "after each save", and the code does that: but a mark that fails leaves the time of a sleep to the next
+iCloud backup. Now `save` makes the folder, marks it, and only then writes; if the mark fails it throws and writes nothing. The folder is the file's own, and the comment says so. The file itself needs no mark. Tests: `theFolderIsLeftOutOfBackups` and
+`theMarkComesBeforeTheFile` in place of `theFileIsLeftOutOfBackups`. Both fail at e88a393.
+Rejected: marking the folder once in the app shell, as whoever makes the memory could forget it.
+Not to change, logged with owners:
+- Extra time isn't given back if the engine, the store or the turn hangs (review 1): in 12b the app shell gives it back itself when iOS says that it runs out, and a later call then does nothing.
+- "Delete everything" deletes the whole folder, so a file left by a write that was cut short goes too (review 3, audit 1): 12b, with a test.
+- The save after a call or an alarm gets no extra time, though the sound is off then as well (audit 2, low, not shown): task 16 checks it on a locked iPhone. If that save is lost, the coordinator asks there too.
+- A cue that comes back after the end is saved without extra time (review 4, low): left as it is, as ws2's `play` has to return within a second and do nothing after `endNight`.
+- The folder's mark and the file's protection on a real iPhone: 12b adds them to the tests that run there.
+- Missing test (review): `close()` while an end waits for its save: 12b, with "Delete everything".
 
 ### Task 12a: extra time at a night's end, and the last sleep's file
 Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.

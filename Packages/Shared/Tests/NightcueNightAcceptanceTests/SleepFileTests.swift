@@ -72,17 +72,35 @@ private func sleep(_ seconds: Double) -> SleepStart {
 }
 
 #if canImport(Darwin)
-/// A file that is replaced loses the mark, so it has to be there after each save.
-@Test func theFileIsLeftOutOfBackups() async throws {
+/// The folder is marked, and with it everything in it: also a file that is being written.
+private func isLeftOutOfBackups(_ folder: URL) throws -> Bool {
+    // A new URL each time, as a URL remembers the values it has read.
+    let fresh = URL(filePath: folder.path)
+    return try fresh.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+        ?? false
+}
+
+@Test func theFolderIsLeftOutOfBackups() async throws {
     let folder = Folder()
-    for number in 0..<3 {
+    let inside = folder.file.deletingLastPathComponent()
+    // It may be there already, without the mark.
+    try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+    for number in 0..<2 {
         try await SleepMemory(file: folder.file).save(sleep(Double(number)))
-        // A new URL each time, as a URL remembers the values it has read.
-        var fresh = URL(filePath: folder.file.path)
-        fresh.removeAllCachedResourceValues()
-        #expect(
-            try fresh.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
-                == true)
+        #expect(try isLeftOutOfBackups(inside))
     }
+    #expect(try !isLeftOutOfBackups(folder.url), "only its own folder")
+}
+
+/// The other way round, a mark that fails would leave the time of a sleep to the next backup.
+@Test func theMarkComesBeforeTheFile() async throws {
+    let folder = Folder()
+    // A folder in the file's place, so that it can't be written.
+    try FileManager.default.createDirectory(
+        at: folder.file.appending(path: "more"), withIntermediateDirectories: true)
+    await #expect(throws: (any Error).self) {
+        try await SleepMemory(file: folder.file).save(sleep(0))
+    }
+    #expect(try isLeftOutOfBackups(folder.file.deletingLastPathComponent()))
 }
 #endif
