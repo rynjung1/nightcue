@@ -719,6 +719,33 @@ step of 7d, not before: nothing here compiles in between.
 - *Microphone denied:* `beginNight` throws and starts nothing. A night begun during a call may start without noise, or throw.
 - *Noise:* at most -30 dBFS, and off after an interruption until the next night. Both are already in the brief.
 
+**Added by ws0 (its task 19 is accepted at 1f0ddfc, not in main yet):**
+- `cuePlaying` is false again once a cue has ended by itself. No tail, for example for Bluetooth's delay. If S2 shows that one is needed: ask ws0.
+- While a call waits for a short fade, the rig may let up to 50 ms of audio time pass. Sounds last 0.5 to 5 s. `passAudioTime` moves the
+  microphone's clock too. Noise at -160 counts as silence.
+- Tests of our own: a longer sound is cut at 5 s; a short one plays only once; `micLevels()` streams stay open after a `beginNight` that was
+  refused without the microphone.
+
+### On the iPhone with Ryan, first part (night of 2026-12-23 to 24)
+**S2, the two-minute try of task 3b: passed.** Saved for 127 s without a gap, ended by the button. The file was seen growing while the iPhone was
+locked. Ryan: noise and screen as described. Lines 5 to 13 and the tests of the evening are still open, so still no night.
+
+**S4 at 005752f, AirPods, Spotify at Ryan's normal volume:**
+
+| Case | Result | Source |
+| --- | --- | --- |
+| E1 | -14 and -9 not audible, **-5 clearly audible**. Music unchanged, "I think". Distortion: not answered. 0 not tried | Ryan; the record shows the levels |
+| C1 | Goes on when songs are skipped in Spotify. No engine change in the record. Apple Music not tried | Ryan and record |
+| C2 | **Only partly.** Ryan: goes on while locked. But the run lasted 43 s, with under 3 s between the notices "locked" and "unlocked", so not twice a minute | Record |
+| Buffer | 10 ms with the app open. Locked: not measured | Record |
+| A1 to A4 | **Not done.** Ryan said that all works, but the record has no run after block 1 | Record |
+| B1 to B3 | Not done, nobody could call | |
+
+**D14, settled for now:** a normal mix at -5 dBFS over music, music untouched; neither way of lowering it is needed, so E2 and E3 are dropped.
+This replaces the plan of -14, which came from listening to files. To confirm: no distortion at -5.
+**Still open before 7d's wait for headphones and `isPlaying` are settled:** C2, A1 to A4, B1 to B3. Until then `isPlaying` stays unproven for ws1.
+S4 stays on the iPhone for that; no automation exists. It is deleted before any night with S2.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
