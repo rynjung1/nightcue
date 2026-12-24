@@ -31,13 +31,15 @@ script enforces it.
    minimal, shows tonight's plan in one line, End Night button).
 5. **Morning report** with Swift Charts: minutes per subject this week; which nights each subject
    was cued, taken from the cues that played, not from the plan (a studied subject that is in neither `cued` nor `uncuedControl` shows as
-   not cued, without a reason, and never as not studied);
+   not cued, without a reason, and never as not studied). A cue has only a sound: match it with that night's `plan.cued` first, then with
+   today's subjects, as a sound may since belong to another subject;
    cues delivered and stops; share of cues in Health-deep sleep, or "unverified" if no
    tracker data; a quick self-check entry (practice-problem score per subject) for cued vs uncued,
    saved through `SelfCheckStore` as a 0 to 1 share correct, dated to the start of the local day.
    A second entry for the same subject that day replaces the first.
 6. **Settings:** default sound source, max cue time (≤ 30 min; cues × `cueInterval`), delete all data
-   (one action from the app shell, after a confirmation; it says so if something could not be deleted).
+   (one action from the app shell, after a confirmation; it says so if something could not be deleted). This is the only place that offers
+   erasing. If the data can't be opened, say so and offer to try again, never to erase: before the first unlock a healthy store fails too.
 7. **Failures in plain words:** microphone not allowed (Start Night is refused, with the way to Settings); storage full; a night
    that ended unexpectedly ("Nightcue stopped during the night", without a time: the summary has none; the sign is that the last stop isn't `.userEnded` and the app shell says no night is running); more than 8 subjects, so that two share a sound. The Start Night
    screen asks not to change the volume after the hearing check, and to plug in the phone.

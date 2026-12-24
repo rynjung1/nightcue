@@ -71,7 +71,7 @@ private struct BrokenSessions: StudySessionStore {
         case allowsEndBeforeStart, neverConfirms, ignoresDeleteAll
         case dropsFractionsOfSeconds, finishErasesTheSubject
         case beginsConfirmed, neverConfirmsTheEnd, alwaysConfirmsTheEnd, keepsTheFirstFlag
-        case assignConfirmsTheEnd, aRefusedFinishConfirms
+        case assignConfirmsTheEnd, aRefusedFinishConfirms, allowsAnEndThatIsNoNumber
         var rule: String {
             switch self {
             case .includesEnd, .excludesStart: "session.range"
@@ -86,7 +86,7 @@ private struct BrokenSessions: StudySessionStore {
                 "session.finish"
             case .keepsTheFirstFlag: "session.finishReplaces"
             case .assignConfirmsTheEnd: "session.assign"
-            case .aRefusedFinishConfirms: "session.endBeforeStart"
+            case .aRefusedFinishConfirms, .allowsAnEndThatIsNoNumber: "session.endBeforeStart"
             }
         }
     }
@@ -100,6 +100,7 @@ private struct BrokenSessions: StudySessionStore {
         return session
     }
     func finish(_ id: UUID, at time: Date, confirmed: Bool) async throws {
+        if fault == .allowsAnEndThatIsNoNumber, time.timeIntervalSince1970.isNaN { return }
         let known = try await base.sessions(from: .distantPast, to: .distantFuture)
         if fault == .finishesOnce, known.contains(where: { $0.id == id && $0.end != nil }) {
             return

@@ -36,6 +36,7 @@ private enum EngineFault: CaseIterable {
     case noiseStaysMutedAfterACall, cuePlayingStaysTrue, refusedRestartChangesTheNoise
     case refusedMicrophoneClosesStreams
     case missesARouteChangeDuringACall, noiseRisesAfterACue, noiseIsNotLimitedOnASpeaker
+    case missesAChangeDuringACallBeforeTheNight, microphoneStaysOffAfterAChangeDuringACall
 
     var rule: String {
         switch self {
@@ -59,7 +60,8 @@ private enum EngineFault: CaseIterable {
             "engine.noise"
         case .noiseIsNotLimited, .noiseIsLouderThanAsked, .noiseIsNotLimitedOnASpeaker:
             "engine.noiseLevel"
-        case .microphoneStaysOffAfterAnInterruption: "engine.micAfterInterruption"
+        case .microphoneStaysOffAfterAnInterruption, .microphoneStaysOffAfterAChangeDuringACall:
+            "engine.micAfterInterruption"
         case .startsWithoutMicrophone, .playsNoiseWithoutMicrophone: "engine.microphone"
         case .cueNeverEnds, .cueEndsTooLate, .cueComesBack, .noiseEndsWithTheCue,
             .noiseRisesAfterACue:
@@ -71,7 +73,8 @@ private enum EngineFault: CaseIterable {
         case .reportsBeforeStopping: "engine.stopBeforeReport"
         case .playsAfterRouteChange, .missesARouteChangeDuringACall: "engine.routeBlocks"
         case .playsDuringInterruption, .resumesAfterAnInterruption: "engine.interruptionBlocks"
-        case .startsWithAStaleCheck: "engine.hearingCheckNeeded"
+        case .startsWithAStaleCheck, .missesAChangeDuringACallBeforeTheNight:
+            "engine.hearingCheckNeeded"
         case .sharesOneStream: "engine.independentStreams"
         case .neverFinishesStreams: "engine.streamsFinish"
         case .sendsInfiniteSilence, .sendsSamplesAboveZero: "engine.micLevelRange"
@@ -198,6 +201,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
     private var noise: Double?
     private var hadACall = false
     private var isInterrupted = false
+    private var changedDuringACall = false
     private var lastCue: SoundingSound?
     private var cueAge = 0.0
 
@@ -256,6 +260,10 @@ private actor BrokenEngineRig: AudioConformanceRig {
 
     func changeOutputDevice() async {
         if fault == .missesARouteChangeDuringACall, isInterrupted { return }
+        if fault == .missesAChangeDuringACallBeforeTheNight, isInterrupted, base.ceiling == nil {
+            return
+        }
+        if isInterrupted { changedDuringACall = true }
         let isReconnect = routeChanged && !hadACall && base.ceiling != nil
         routeChanged = true
         if fault != .reportsBeforeStopping { sounding = nil }
@@ -282,6 +290,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
 
     func feedMicrophone(_ input: MicrophoneInput) async {
         if fault == .microphoneStaysOffAfterAnInterruption, hadACall { return }
+        if fault == .microphoneStaysOffAfterAChangeDuringACall, changedDuringACall { return }
         let value: Double =
             switch input {
             case .silence: fault == .sendsInfiniteSilence ? -.infinity : -160
