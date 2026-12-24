@@ -18,9 +18,12 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/check-privacy.sh"
 AUDIO = "Packages/Features/Sources/NightcueAudio/Engine.swift"
-# In two halves, so that this file doesn't contain anything that looks like a team ID.
+# In two halves, here and below, so that this file doesn't contain anything that the check refuses.
 TEAM = "A1B2C" + "3D4E5"
 LETTERS = "QWERT" + "ZUIOP"
+IPHONE = "00008110-" + "001A2B3C4D5E6F70"
+DEVICE = "1B2C3D4E-5F60-" + "4A7B-8C9D-0E1F2A3B4C5D"
+NIGHT = '{"lightsOut": %s, "cues": [], "stops": [], "health' + 'Stages": []}\n'
 
 CLEAN = {
     AUDIO: "import AVFAudio\nlet file = try AVAudioFile(forReading: url)\n",
@@ -140,7 +143,7 @@ ALLOWED = [
 ]
 
 
-class Privacy(unittest.TestCase):
+class Repo(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -166,6 +169,8 @@ class Privacy(unittest.TestCase):
         self.assertIn(f"{path}:{line}", output)
         return output
 
+
+class Privacy(Repo):
     def test_this_repo_is_clean(self):
         result = self.check(ROOT)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -302,6 +307,215 @@ class Privacy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as empty:
             self.assertEqual(self.check(empty).returncode, 2)
             self.assertEqual(self.check(pathlib.Path(empty) / "missing").returncode, 2)
+
+
+class NightData(Repo):
+    """Task 20: a real night must not get in under another name, in text, or as another kind of file."""
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", self.root, *args], check=True, capture_output=True)
+
+    def commit_all(self):
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "work")
+
+    def test_only_known_kinds_of_files_pass(self):
+        for path in [
+            "docs/night.txt", "night.log", "Spikes/S3/levels", "Spikes/S3/night.plist.bak", "App/night.webarchive",
+            "Packages/Shared/Tests/NightcueCoreTests/night.txt", "App/upload.c", "App/upload.m", "App/upload.mm",
+            "App/upload.h", "App/upload.cpp", "App/upload.js", "docs/screen.heic", ".gitmodules",
+        ]:  # fmt: skip
+            with self.subTest(path):
+                target = self.write(path, "a\n")
+                self.assertCaught(path, 1)
+                target.unlink()
+
+    def test_the_kinds_this_project_uses_pass(self):
+        for path in [
+            "README.md", "LICENSE", ".gitignore", ".gitattributes", ".swift-format", ".github/workflows/ci.yml",
+            "scripts/ws.sh", "scripts/hooks/pre-push", "Tests/Scripts/test_a.py", "Config/Base.xcconfig",
+            "App/Info.plist", "App/PrivacyInfo.xcprivacy", "App/Nightcue.entitlements", "App/Text.xcstrings",
+            "Nightcue.xcodeproj/project.pbxproj", "Nightcue.xcodeproj/xcshareddata/xcschemes/Nightcue.xcscheme",
+            "Nightcue.xcodeproj/project.xcworkspace/contents.xcworkspacedata",
+        ]:  # fmt: skip
+            self.write(path, "a\n")
+        (self.root / "App/Assets.xcassets").mkdir(parents=True)
+        (self.root / "App/Assets.xcassets/icon.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0\xff")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_bytes_that_are_no_text_are_refused(self):
+        for path in ["docs/night.md", "App/Info.plist", "Fixtures/nights/calm.json"]:
+            for data in [b"bplist00\0\1\2", b"\x1f\x8b\x08\xff\xfe"]:
+                with self.subTest(path, data=data):
+                    target = self.write(path, "")
+                    target.write_bytes(data)
+                    self.assertCaught(path, 1)
+                    target.unlink()
+
+    def test_a_saved_night_is_caught_in_any_text(self):
+        for path in ["docs/log.md", "App/Night.swift", "Spikes/S3/App.swift", "scripts/ws.sh"]:
+            for key in ["healthStages", "pDeep", "cuePlaying"]:
+                for text in [f'{{"{key}": 1}}', f'{{"{key}" : 1}}', f'let a = "{{\\"{key}\\":1}}"']:
+                    with self.subTest(path, text=text):
+                        target = self.write(path, "\n" + text + "\n")
+                        self.assertCaught(path, 2)
+                        target.unlink()
+
+    def test_made_up_nights_in_tests_and_the_names_alone_pass(self):
+        for path in [
+            "Packages/Shared/Tests/NightcueCoreTests/Some.swift", "Tests/AppAcceptanceTests/Some.swift",
+            "Tools/replay/Tests/ReplayReportTests/Some.swift",
+        ]:  # fmt: skip
+            self.write(path, 'let night = #"{"p' + 'Deep": 0.5}"#\n')
+        self.write("docs/log.md", 'A saved night has `pDeep` and "healthStages".\n')
+        self.write("App/Night.swift", "let estimate = SleepEstimate(pDeep: 0.5)\n")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_night_from_2026_or_later_is_no_made_up_night(self):
+        # Core saves a time as seconds since 2001, which passes 788,918,400 as 2026 begins (UTC).
+        path = "Fixtures/nights/calm.json"
+        for time in ["788918400", "820000000.25", "8.2e8", "1798000000", '"2026-12-24T23:10:00Z"', '"2031-01-01"']:
+            with self.subTest(time):
+                self.write(path, "\n" + NIGHT % time)
+                self.assertCaught(path, 2)
+        for time in ["700000000", "788918399.5", '"2023-03-09T23:10:00Z"']:
+            with self.subTest(time):
+                self.write(path, "\n" + NIGHT % time)
+                self.assertEqual(self.check().returncode, 0)
+
+    def test_an_iphones_identifier_is_caught_and_never_printed(self):
+        for path in ["docs/log.md", "scripts/run.sh", "Packages/Shared/Tests/NightcueCoreTests/Some.swift"]:
+            for text in [IPHONE, IPHONE.lower()]:
+                with self.subTest(path):
+                    target = self.write(path, f"\nid={text}\n")
+                    self.assertNotIn(text, self.assertCaught(path, 2))
+                    target.unlink()
+
+    def test_an_identifier_joined_to_a_word_is_caught_and_never_printed(self):
+        for word in ["udid", "device", "0"]:
+            with self.subTest(word):
+                target = self.write("docs/log.md", f"\n{word}{IPHONE}\n")
+                self.assertNotIn(IPHONE, self.assertCaught("docs/log.md", 2))
+                target.unlink()
+                # The bytes break a second rule, whose message names the file.
+                target = self.write(f"docs/{word}{IPHONE}.md", "\1\n")
+                result = self.check()
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn(IPHONE, result.stdout + result.stderr)
+                target.unlink()
+
+    def test_an_identifier_in_a_commit_message_is_caught_and_never_printed(self):
+        self.commit_all()
+        self.git(
+            "-c", "user.name=t", "-c", "user.email=t@example.com",
+            "commit", "-q", "--allow-empty", "-m", f"ran on device{IPHONE}",
+        )  # fmt: skip
+        result = self.check("--commit", "HEAD", str(self.root))
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertNotIn(IPHONE, output)
+
+    def test_a_saved_night_is_caught_in_other_forms(self):
+        for key in ["healthStages", "pDeep", "cuePlaying"]:
+            for path, text in [
+                ("Spikes/S3/night.plist", f"<key>{key}</key>"), ("docs/log.md", f"<key>{key}</key>"),
+                ("docs/log.md", f"{{'{key}': 1}}"),
+            ]:  # fmt: skip
+                with self.subTest(path, text=text):
+                    target = self.write(path, "\n" + text + "\n")
+                    self.assertCaught(path, 2)
+                    target.unlink()
+
+    def test_a_late_date_in_a_made_up_nights_name_is_refused(self):
+        for name in ["2026-12-24", "night-20261224", "2027_01_02"]:
+            with self.subTest(name):
+                path = f"Fixtures/nights/{name}.json"
+                target = self.write(path, NIGHT % "700000000")
+                self.assertCaught(path, 1)
+                target.unlink()
+        self.write("Fixtures/nights/2023-03-09.json", NIGHT % "700000000")
+        self.assertEqual(self.check().returncode, 0)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read everything")
+    def test_a_tracked_file_that_cannot_be_read_is_no_pass(self):
+        self.write("docs/log.md", "a\n")
+        self.commit_all()
+        folder = self.root / "docs"
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o755)
+        self.assertEqual(self.check().returncode, 2)
+
+    def test_a_uuid_is_caught_and_never_printed(self):
+        # The command line tools can name an iPhone this way.
+        for path in ["docs/log.md", "Spikes/S1/App.swift", "scripts/run.sh", "App/Night.swift", "App/Info.plist"]:
+            for text in [DEVICE, DEVICE.lower(), f"device{DEVICE}"]:
+                with self.subTest(path):
+                    target = self.write(path, f"\n// {text}\n")
+                    self.assertNotIn(text, self.assertCaught(path, 2))
+                    target.unlink()
+        target = self.write(f"docs/{DEVICE}.md", "a\n")
+        result = self.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn(DEVICE, result.stdout + result.stderr)
+        target.unlink()
+        self.commit_all()
+        self.git(
+            "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", f"on {DEVICE}"
+        )
+        result = self.check("--commit", "HEAD", str(self.root))
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn(DEVICE, result.stdout + result.stderr)
+
+    def test_made_up_uuids_pass_in_tests_and_made_up_nights(self):
+        self.write("Packages/Shared/Tests/NightcueCoreTests/Some.swift", f'let id = "{DEVICE}"\n')
+        self.write("Fixtures/nights/calm.json", f'{{"subjectID": "{DEVICE}"}}\n')
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_finders_files_are_ignored_but_refused_by_force(self):
+        shutil.copy(ROOT / ".gitignore", self.root / ".gitignore")
+        self.write("docs/.DS_Store", "a\n")
+        self.commit_all()
+        self.assertEqual(self.check().returncode, 0)
+        self.git("add", "-f", "docs/.DS_Store")
+        self.assertCaught("docs/.DS_Store", 1)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read everything")
+    def test_a_warning_from_git_is_no_pass_and_is_masked(self):
+        self.commit_all()
+        folder = self.root / f"docs/device{IPHONE}"
+        folder.mkdir(parents=True)
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o755)
+        result = self.check()
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn(IPHONE, result.stdout + result.stderr)
+
+    def test_another_repo_inside_this_one_is_refused(self):
+        self.commit_all()
+        head = subprocess.run(
+            ["git", "-C", self.root, "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+        ).stdout.strip()
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{head},vendor/thing")
+        self.assertIn("vendor/thing", self.assertCaught("vendor/thing", 1))
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "link")
+        result = self.check("--commit", "HEAD", str(self.root))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("vendor/thing", result.stdout + result.stderr)
+
+    def test_a_commit_is_checked_the_same_way(self):
+        self.write("docs/night.txt", "a\n")
+        self.write("docs/log.md", '{"p' + 'Deep": 1}\n')
+        self.write("Fixtures/nights/calm.json", NIGHT % "820000000")
+        self.commit_all()
+        result = self.check("--commit", "HEAD", str(self.root))
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        for path in ["docs/night.txt", "docs/log.md", "Fixtures/nights/calm.json"]:
+            self.assertIn(f"{path}:1", output)
 
 
 class BeforeEachPush(unittest.TestCase):

@@ -104,7 +104,8 @@ public final class FakeStudySoundPlayer: StudySoundPlayer {
 /// A ``NightAudioEngine`` that makes no sound and is its own test probe.
 ///
 /// Read ``played``, ``soundingLevel`` and ``ceiling`` to see what a sleeper would have heard. Use
-/// `send(_:)` to act as the audio system. A cue sounds until another replaces it or cues stop.
+/// `send(_:)` to act as the audio system. A cue sounds for 5 s of audio time, or until another replaces
+/// it or cues stop. Audio time passes only in ``passAudioTime(_:)``.
 public final class FakeNightAudioEngine: NightAudioEngine {
     /// A call the engine received.
     public enum Call: Equatable, Sendable {
@@ -138,9 +139,24 @@ public final class FakeNightAudioEngine: NightAudioEngine {
         }
     }
 
+    /// What `beginNight` throws after ``denyMicrophone()``.
+    public struct MicrophoneDenied: Error, Equatable, Sendable {
+        /// Creates the error.
+        public init() {}
+    }
+
+    /// How long a cue sounds, in seconds of audio time.
+    private static let cueLength = 5.0
+    /// The noise is never louder than this, whatever `beginNight` is given.
+    private static let loudestNoise = DBFS(value: -30)
+
     private struct Night: Sendable {
         var ceiling: DBFS
+        /// Nil once anything has stopped the noise: it stays off for the rest of the night.
+        var noiseLevel: DBFS?
         var sounding: SoundingSound?
+        /// How long the sounding cue has played, in seconds of audio time.
+        var cueAge = 0.0
         var soundingLevel: DBFS? { sounding?.level }
         var routeChanged = false
     }
@@ -153,6 +169,7 @@ public final class FakeNightAudioEngine: NightAudioEngine {
         var interrupted = false
         /// Whether the output has changed since the last completed hearing check.
         var checkNeeded = false
+        var microphoneDenied = false
         /// How many events so far would have cancelled a running hearing check.
         var cancellingEvents = 0
         var eventStreams: [AsyncStream<AudioEvent>.Continuation] = []
@@ -176,10 +193,16 @@ public final class FakeNightAudioEngine: NightAudioEngine {
     /// The cue sounding now; nil if there is none.
     public var sounding: SoundingSound? { state.withLock { $0.night?.sounding } }
 
-    /// Whether the pink noise is playing: during a night, until the output changes.
-    public var isNoisePlaying: Bool {
-        state.withLock { $0.night.map { !$0.routeChanged } ?? false }
-    }
+    /// The level of the pink noise, at most -30 dBFS; nil if none plays. It plays from `beginNight` until
+    /// the output changes, an interruption begins or the night ends, and then stays off until the next
+    /// `beginNight`. A night begun during an interruption has none.
+    public var noiseLevel: DBFS? { state.withLock { $0.night?.noiseLevel } }
+
+    /// Whether the pink noise is playing.
+    public var isNoisePlaying: Bool { noiseLevel != nil }
+
+    /// Whether a real engine would hear the microphone now: during a night, except in an interruption.
+    var isCapturing: Bool { state.withLock { $0.night != nil && !$0.interrupted } }
 
     /// The current ceiling; nil if no night is in progress.
     public var ceiling: DBFS? { state.withLock { $0.night?.ceiling } }
@@ -201,11 +224,13 @@ public final class FakeNightAudioEngine: NightAudioEngine {
             switch event {
             case .routeChanged:
                 $0.night?.sounding = nil
+                $0.night?.noiseLevel = nil
                 $0.night?.routeChanged = true
                 $0.checkNeeded = true
                 $0.cancellingEvents += 1
             case .interruptionBegan:
                 $0.night?.sounding = nil
+                $0.night?.noiseLevel = nil
                 $0.interrupted = true
                 $0.cancellingEvents += 1
             case .interruptionEnded:
@@ -222,7 +247,23 @@ public final class FakeNightAudioEngine: NightAudioEngine {
         }
     }
 
-    /// Starts a night. Throws `.alreadyRunning`, `.hearingCheckNeeded` or `.invalidLevel`.
+    /// Lets audio time pass: a cue that has sounded for 5 s ends. Not recorded as a call.
+    public func passAudioTime(_ seconds: Double) {
+        state.withLock {
+            guard seconds > 0, $0.night?.sounding != nil else { return }
+            $0.night?.cueAge += seconds
+            if let age = $0.night?.cueAge, age >= Self.cueLength { $0.night?.sounding = nil }
+        }
+    }
+
+    /// Takes the microphone away for good: from now on, `beginNight` throws ``MicrophoneDenied`` where it
+    /// would have started a night. Not recorded as a call.
+    public func denyMicrophone() {
+        state.withLock { $0.microphoneDenied = true }
+    }
+
+    /// Starts a night. Throws `.alreadyRunning`, `.hearingCheckNeeded` or `.invalidLevel`, and
+    /// ``MicrophoneDenied`` if none of them applies and the microphone was denied.
     public func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws {
         try state.withLock {
             do {
@@ -236,8 +277,10 @@ public final class FakeNightAudioEngine: NightAudioEngine {
             }
             guard $0.night == nil else { throw NightAudioError.alreadyRunning }
             guard !$0.checkNeeded else { throw NightAudioError.hearingCheckNeeded }
-            _ = try Self.checked(noiseLevel)
-            $0.night = Night(ceiling: try Self.checked(ceiling))
+            let noise = min(try Self.checked(noiseLevel), Self.loudestNoise)
+            let ceiling = try Self.checked(ceiling)
+            guard !$0.microphoneDenied else { throw MicrophoneDenied() }
+            $0.night = Night(ceiling: ceiling, noiseLevel: $0.interrupted ? nil : noise)
         }
     }
 
@@ -249,6 +292,7 @@ public final class FakeNightAudioEngine: NightAudioEngine {
             guard !$0.interrupted, !night.routeChanged else { throw NightAudioError.cuesBlocked }
             let clamped = min(try Self.checked(level), night.ceiling)
             night.sounding = SoundingSound(signature: signature, level: clamped)
+            night.cueAge = 0
             $0.night = night
             $0.played.append(PlayedCue(signature: signature, level: clamped))
         }

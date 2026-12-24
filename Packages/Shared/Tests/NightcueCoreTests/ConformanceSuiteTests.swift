@@ -3,7 +3,7 @@ import NightcueCore
 @testable import NightcueTestSupport
 import Testing
 
-// The manager's acceptance tests plant 83 faults in the conformance suites. These add faults for the
+// The manager's acceptance tests plant faults in the conformance suites. These add faults for the
 // rules those don't reach, and check that correct code which differs from the fakes still passes.
 
 private struct Refused: Error {}
@@ -36,6 +36,7 @@ private enum AudioFault: CaseIterable {
     case noiseReturnsAfterAnInterruption, startsJustUnderTheRange
     case noiseReturnsAfterACallWithAnOutputChange, noiseReturnsOnASecondOutputChange
     case risesThenFallsBack, stallsJustBelowTheTop
+    case noiseReturnsWithANewCue, noNoiseOnTheNightAfterACall, noiseLimitIsSilence
 
     var rule: String? {
         switch self {
@@ -55,8 +56,10 @@ private enum AudioFault: CaseIterable {
         case .startsDespiteAnError: "engine.interruptionBlocks"
         case .closesStreamsWhenACheckIsNeeded: "engine.streamsStayOpen"
         case .noiseReturnsAfterAnInterruption, .noiseReturnsAfterACallWithAnOutputChange,
-            .noiseReturnsOnASecondOutputChange:
+            .noiseReturnsOnASecondOutputChange, .noiseReturnsWithANewCue,
+            .noNoiseOnTheNightAfterACall:
             "engine.noise"
+        case .noiseLimitIsSilence: "engine.noiseLevel"
         case .risesThenFallsBack, .stallsJustBelowTheTop: "hearing.fadesIn"
         case .notificationCancelsTheCheck: "hearing.ignoresRouteNotifications"
         case .hearsTooQuietly: "hearing.level"
@@ -69,7 +72,7 @@ private enum AudioFault: CaseIterable {
 
 /// With `.none`, a correct engine that differs from the fake as a real one might: levels pass
 /// through linear gain, silence has no level, a night can't start during an interruption, the
-/// microphone also picks up the room, and the hearing check rises as fast as allowed, in the
+/// microphone also picks up the room, a cue lasts only half a second, and the hearing check rises as fast as allowed, in the
 /// largest steps allowed, and stays at its top level for almost as long as allowed.
 private actor VariantRig: AudioConformanceRig {
     private final class Engine: NightAudioEngine {
@@ -188,18 +191,22 @@ private actor VariantRig: AudioConformanceRig {
         sound.level = level(20 * log10(Double(gain)))
         return sound
     }
-    func isNoisePlaying() async -> Bool {
-        if fault == .noiseReturnsAfterAnInterruption, wasInterrupted, !interrupted {
-            return base.ceiling != nil
-        }
-        if fault == .noiseReturnsAfterACallWithAnOutputChange, changedDuringACall, !interrupted {
-            return base.ceiling != nil
-        }
-        if fault == .noiseReturnsOnASecondOutputChange, outputChanges == 2 {
-            return base.ceiling != nil
-        }
-        return base.isNoisePlaying
+    func noiseLevel() async -> DBFS? {
+        let returns =
+            switch fault {
+            case .noiseReturnsAfterAnInterruption: wasInterrupted && !interrupted
+            case .noiseReturnsAfterACallWithAnOutputChange: changedDuringACall && !interrupted
+            case .noiseReturnsOnASecondOutputChange: outputChanges == 2
+            case .noiseReturnsWithANewCue: base.sounding != nil
+            default: false
+            }
+        if returns, base.ceiling != nil { return level(-50) }
+        if fault == .noNoiseOnTheNightAfterACall, wasInterrupted { return nil }
+        if fault == .noiseLimitIsSilence, base.noiseLevel == level(-30) { return level(-160) }
+        return base.noiseLevel
     }
+    func passAudioTime(_ seconds: Double) async { base.passAudioTime(seconds * 10) }
+    func denyMicrophone() async { base.denyMicrophone() }
     private func checkBegan(_ signature: SignatureID, _ source: SoundSource) {
         checkBeganAt = time.now
         checkStart = -80
@@ -258,6 +265,7 @@ private actor VariantRig: AudioConformanceRig {
         base.send(.interruptionEnded)
     }
     func feedMicrophone(_ input: MicrophoneInput) async {
+        guard base.isCapturing else { return }
         let sounding = base.sounding != nil && fault != .neverSaysCuePlaying
         let fed = input == .silence ? -160.0 : -0.001
         for (value, cue) in [(-52.3, false), (fed, sounding), (-48.9, false)] {
@@ -319,7 +327,9 @@ private actor StoreWithRules: StudySessionStore {
     }
     func finish(_ id: UUID, at time: Date, confirmed: Bool) throws {
         let index = try index(of: id)
-        guard time >= kept[index].start else { throw StoreError.endBeforeStart }
+        guard time.timeIntervalSince(kept[index].start) >= 0 else {
+            throw StoreError.endBeforeStart
+        }
         kept[index].end = time
         kept[index].endConfirmed = confirmed
         if time.timeIntervalSince(kept[index].start) < 300 { kept.remove(at: index) }
@@ -674,7 +684,9 @@ private struct DeafRig: AudioConformanceRig {
     var engine: any NightAudioEngine { fake }
     var hearingCheck: any HearingCheck { check }
     func soundingCue() async -> SoundingSound? { nil }
-    func isNoisePlaying() async -> Bool { fake.isNoisePlaying }
+    func noiseLevel() async -> DBFS? { fake.noiseLevel }
+    func passAudioTime(_ seconds: Double) async { fake.passAudioTime(seconds) }
+    func denyMicrophone() async { fake.denyMicrophone() }
     func soundingHearingCheck() async -> SoundingSound? { nil }
     func notifyRouteWithoutChange() async {}
     func changeOutputDevice() async { fake.send(.routeChanged) }
@@ -754,7 +766,9 @@ private struct HangingRig: AudioConformanceRig {
     var engine: any NightAudioEngine { base.engine }
     var hearingCheck: any HearingCheck { base.hearingCheck }
     func soundingCue() async -> SoundingSound? { await base.soundingCue() }
-    func isNoisePlaying() async -> Bool { await base.isNoisePlaying() }
+    func noiseLevel() async -> DBFS? { await base.noiseLevel() }
+    func passAudioTime(_ seconds: Double) async { await base.passAudioTime(seconds) }
+    func denyMicrophone() async { await base.denyMicrophone() }
     func soundingHearingCheck() async -> SoundingSound? { await base.soundingHearingCheck() }
     func notifyRouteWithoutChange() async { await base.notifyRouteWithoutChange() }
     func changeOutputDevice() async { await hang() }

@@ -220,18 +220,25 @@ public enum StudySessionStoreConformance {
                 if end != nil {
                     try await finish(rule, store, session, after: 30, confirmed: confirmed)
                 }
-                try await report.refuse(
-                    rule, "finish before the start", StoreError.endBeforeStart
-                ) {
-                    try await store.finish(
-                        session.id, at: base - 10 * minute, confirmed: !confirmed)
+                // Comparing dates with >= lets a time through that is not a number.
+                let refused = [
+                    ("before the start", base - 10 * minute),
+                    ("at a time that is not a number", Date(timeIntervalSince1970: .nan)),
+                ]
+                for (when, time) in refused {
+                    for flag in [true, false] {
+                        let what = "finish \(when), confirmed: \(flag)"
+                        try await report.refuse(rule, what, StoreError.endBeforeStart) {
+                            try await store.finish(session.id, at: time, confirmed: flag)
+                        }
+                        let sessions = try await all(rule, store)
+                        report.expectEqual(
+                            rule, "end times after a refused \(what)", sessions.map(\.end), [end])
+                        report.expectEqual(
+                            rule, "endConfirmed after a refused \(what)",
+                            sessions.map(\.endConfirmed), [confirmed])
+                    }
                 }
-                let sessions = try await all(rule, store)
-                report.expectEqual(
-                    rule, "end times after the refused finish", sessions.map(\.end), [end])
-                report.expectEqual(
-                    rule, "endConfirmed after the refused finish", sessions.map(\.endConfirmed),
-                    [confirmed])
             }
         }
         await report.group("session.assign", make) { store in

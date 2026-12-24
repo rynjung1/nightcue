@@ -63,7 +63,11 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
 - **Study sound:** `StudySoundPlayer.start` throws and plays nothing while a hearing check or a night is running, and starting a check
   or a night stops the study loop.
 - **One cue ends by itself:** each `play` sounds the signature once, for at most 5 s. It never loops; only the study sound does.
-  The engine suite now asks for sounds of 60 s or loops: ws0 changes that (task 19) before your engine task.
+- **What the engine suite can't see,** so it needs your own test or the device test: a longer sound is cut at 5 s; a short one plays only once; the
+  permission is withdrawn during a night; an interruption whose end is never reported; `micLevels()` streams stay open after a start without
+  the microphone; the noise stays off after a call in which the night began.
+- **`cuePlaying`** is false again as soon as a cue has ended. No tail, for example for Bluetooth's delay; if S2 shows that one is needed, ask ws0.
+- **Starting a night** stops a hearing check that is still running, as it does the study loop.
 - **After an interruption:** the microphone starts again and levels arrive. The noise stays off (invariant 8). If the restart fails, try
   again; no levels arrive meanwhile, so Sensing reports a lost signal. iOS may never report the end: also try when other signs show
   that the audio is free, and when a hearing check begins, so that a call never blocks checks until the app starts again. Report `.interruptionEnded` only once the audio session is active and the microphone runs again. Handle `AVAudioEngineConfigurationChange` too.

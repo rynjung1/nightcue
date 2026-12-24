@@ -112,7 +112,7 @@ private struct MadeUpDay: Sendable {
     let sessions: [StudySession]
     let history: [NightSummary]
     let ceiling: DBFS
-    let subjects = allSubjects
+    let subjects: [Subject]
     let night = evening
 
     func names(_ ids: Set<SubjectID>) -> [String] {
@@ -123,9 +123,11 @@ private struct MadeUpDay: Sendable {
     /// minutes, nil if the session is still running.
     init(
         _ name: String, _ studied: [(subject: Int?, minutes: Double?)],
-        history: [NightSummary] = recentNights, ceiling: Double = -40
+        subjects: [Subject] = allSubjects, history: [NightSummary] = recentNights,
+        ceiling: Double = -40
     ) {
         self.name = name
+        self.subjects = subjects
         self.history = history
         self.ceiling = DBFS(value: ceiling)
         // The sessions begin an hour apart, from 9:00.
@@ -155,6 +157,9 @@ private struct MadeUpDay: Sendable {
             "a day with sessions that have no subject, or a deleted one",
             [(nil, 45), (0, 30), (9, 50), (1, 40)]),
         MadeUpDay("a day with only a session that has no subject", [(nil, 45)]),
+        MadeUpDay("a day without any subjects", [], subjects: []),
+        // The past nights cued it.
+        MadeUpDay("a day with study, but its only subject was deleted", [(0, 45)], subjects: []),
         MadeUpDay("a day with very short and unfinished study", [(0, 0), (1, 1), (2, nil)]),
         MadeUpDay("the first night ever", [(0, 45), (1, 30)], history: []),
         MadeUpDay("a night after two weeks off", [(0, 45), (1, 30)], history: oldNights),

@@ -4,7 +4,7 @@ import NightcueTestSupport
 import Testing
 
 // Task 5b: the suite for NightPlanning must pass correct planners and catch each planted fault. FakeNightPlanner
-// returns a fixed plan whatever it is given, so it is not expected to pass.
+// returns a fixed plan whatever it is given, so it is not expected to pass. Task 25 adds days without any subjects.
 
 /// The simplest correct planner: cues every subject studied, by minutes, and leaves the last one out as
 /// the control if there are several.
@@ -46,14 +46,15 @@ private enum PlanFault: CaseIterable {
     case raisesTheCeiling, usesAnotherNight, weightsDontAddUp, hasANegativeWeight, hasANaNWeight
     case cuesASubjectNotStudied, usesTheWrongSound, cuesItsOwnControl, controlWasNotStudied
     case cuesOnAnAdaptationNight, hasNoInterval, hasNoCap, differsFromCallToCall
+    case cuesTheLastDeletedSubject, inventsASubject
 
     var rule: String {
         switch self {
         case .raisesTheCeiling: "plan.ceiling"
         case .usesAnotherNight: "plan.night"
         case .weightsDontAddUp, .hasANegativeWeight, .hasANaNWeight: "plan.weights"
-        case .cuesASubjectNotStudied: "plan.studied"
-        case .usesTheWrongSound: "plan.signature"
+        case .cuesASubjectNotStudied, .inventsASubject: "plan.studied"
+        case .usesTheWrongSound, .cuesTheLastDeletedSubject: "plan.signature"
         case .cuesItsOwnControl, .controlWasNotStudied: "plan.control"
         case .cuesOnAnAdaptationNight: "plan.adaptation"
         case .hasNoInterval, .hasNoCap: "plan.limits"
@@ -77,6 +78,10 @@ private final class Calls: @unchecked Sendable {
 private struct BrokenPlanner: NightPlanning {
     let fault: PlanFault
     let calls = Calls()
+
+    private static func cue(_ id: SubjectID) -> SubjectWeight {
+        SubjectWeight(subjectID: id, signatureID: SignatureID(rawValue: "sig-00"), weight: 1)
+    }
 
     func plan(
         night: Date, sessions: [StudySession], subjects: [Subject], history: [NightSummary],
@@ -114,6 +119,15 @@ private struct BrokenPlanner: NightPlanning {
         case .hasNoInterval: plan.cueInterval = 0
         case .hasNoCap: plan.maxCueTime = .infinity
         case .differsFromCallToCall: plan.cueInterval += Double(calls.next())
+        // Both go wrong only when there are no subjects at all.
+        case .cuesTheLastDeletedSubject:
+            if subjects.isEmpty, let id = sessions.compactMap(\.subjectID).first {
+                (plan.cued, plan.isAdaptationNight) = ([Self.cue(id)], false)
+            }
+        case .inventsASubject:
+            if subjects.isEmpty, sessions.isEmpty {
+                (plan.cued, plan.isAdaptationNight) = ([Self.cue(UUID())], false)
+            }
         }
         return plan
     }

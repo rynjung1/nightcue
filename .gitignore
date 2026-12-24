@@ -2,6 +2,9 @@
 .claude/worktrees/
 .claude/settings.local.json
 
+# Finder
+.DS_Store
+
 # Xcode / SwiftPM
 DerivedData/
 .build/

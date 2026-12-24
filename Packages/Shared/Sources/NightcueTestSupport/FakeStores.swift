@@ -154,7 +154,10 @@ public final class FakeStudySessionStore: StudySessionStore {
         try state.withLock {
             try $0.log.recordThrowing(.finish(id, at: time, confirmed: confirmed))
             let index = try $0.index(of: id)
-            guard time >= $0.sessions[index].start else { throw StoreError.endBeforeStart }
+            // `time >= start` would let a time through that is not a number.
+            guard time.timeIntervalSince($0.sessions[index].start) >= 0 else {
+                throw StoreError.endBeforeStart
+            }
             $0.sessions[index].end = time
             $0.sessions[index].endConfirmed = confirmed
         }

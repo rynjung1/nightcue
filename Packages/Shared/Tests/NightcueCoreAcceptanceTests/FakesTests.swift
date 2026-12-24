@@ -81,6 +81,11 @@ private func estimate(_ seconds: TimeInterval, stirring: Bool = false) -> SleepE
     await #expect(throws: StoreError.endBeforeStart) {
         try await store.finish(late.id, at: at(99), confirmed: true)
     }
+    // Comparing dates with >= lets this through: an end that is no number is not after the start.
+    await #expect(throws: StoreError.endBeforeStart) {
+        try await store.finish(late.id, at: at(.nan), confirmed: true)
+    }
+    #expect(try await store.sessions(from: at(100), to: at(101)).first?.end == at(150))
     await #expect(throws: StoreError.notFound) {
         try await store.finish(UUID(), at: at(1), confirmed: true)
     }
@@ -311,6 +316,55 @@ private func estimate(_ seconds: TimeInterval, stirring: Bool = false) -> SleepE
     #expect(engine.soundingLevel == nil)
     await engine.endNight()
     #expect(engine.ceiling == nil)
+}
+
+@Test func theFakesNoiseIsLimitedAndNeverComesBackByItself() async throws {
+    let engine = FakeNightAudioEngine()
+    #expect(engine.noiseLevel == nil)
+    for (asked, expected) in [(-50.0, -50.0), (-30, -30), (-10, -30), (0, -30)] {
+        try await engine.beginNight(
+            source: .earbuds, noiseLevel: level(asked), ceiling: level(-40))
+        #expect(engine.noiseLevel == level(expected))
+        await engine.endNight()
+        #expect(engine.noiseLevel == nil)
+    }
+    try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
+    engine.send(.interruptionBegan)
+    #expect(engine.noiseLevel == nil)
+    engine.send(.interruptionEnded)
+    #expect(engine.noiseLevel == nil)
+    try await engine.play(signature: SignatureID(rawValue: "sig-01"), level: level(-45))
+    #expect(engine.noiseLevel == nil)
+}
+
+@Test func theFakesCueEndsAfterFiveSeconds() async throws {
+    let engine = FakeNightAudioEngine()
+    let signature = SignatureID(rawValue: "sig-01")
+    try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
+    try await engine.play(signature: signature, level: level(-45))
+    engine.passAudioTime(4)
+    #expect(engine.sounding != nil)
+    // A new cue has its own five seconds.
+    try await engine.play(signature: signature, level: level(-45))
+    engine.passAudioTime(4)
+    #expect(engine.sounding != nil)
+    engine.passAudioTime(1)
+    #expect(engine.sounding == nil)
+    #expect(engine.noiseLevel == level(-50))
+    engine.passAudioTime(60)
+    #expect(engine.sounding == nil)
+}
+
+@Test func theFakeStartsNoNightWithoutTheMicrophone() async throws {
+    let engine = FakeNightAudioEngine()
+    engine.denyMicrophone()
+    await #expect(throws: FakeNightAudioEngine.MicrophoneDenied.self) {
+        try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
+    }
+    #expect(engine.noiseLevel == nil)
+    await #expect(throws: NightAudioError.notRunning) {
+        try await engine.play(signature: SignatureID(rawValue: "sig-01"), level: level(-45))
+    }
 }
 
 @Test func engineRefusesBadLevelsAndBadTiming() async throws {
