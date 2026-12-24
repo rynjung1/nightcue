@@ -30,7 +30,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 24 | `Tools` in strict lint, and the replay tests in CI | accepted at dc4cd56 |
 | 25 | Sleep suite: a silent microphone, and its outer limit; planner suite: a night without subjects | accepted at b8ad72a (round 1), before ws3's or ws4's module is accepted |
 | 26 | What the audit of pull request 12 found: a change of output during a call, noise later in the night and on a speaker, recovery after silence | accepted at 7482d28 (round 1), before ws2's engine is accepted |
-| 27 | A change of output during a call before the night, the microphone after a change during a call, and a session's end that is no number | next, before ws2's engine is accepted |
+| 27 | A change of output during a call before the night, the microphone after a change during a call, and a session's end that is no number | accepted at 139002e (round 1) |
+| 28 | An engine that starts the night but refuses every cue, and a test for the example rig | next, before ws2's engine is accepted |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -2232,6 +2233,32 @@ keeps its caution in the contract, and tasks 9 and 14 rely on neither until ws2 
 Verifier: 227/227 three times, 7/7 replay, lint, imports, privacy and contracts pass. Reviewer PASS, 5 low: a test limit of one minute that is tight on a slow
 machine, no check that a source recovers after silence, and two outdated comments go to task 26; `estimates()` has 3 s of its own, which is fine; `pDeep` in silence is in
 ws3's own criteria.
+
+### Task 28: an engine that starts the night but refuses every cue
+**Goal.** Findings 5 and 6 of task 27. No contract change.
+
+**Acceptance criteria**
+1. `engine.hearingCheckNeeded`, the group with a change of output during a call before the night: after the new check and `beginNight`, a cue plays and is heard at its level.
+2. `theFakeRigFeedsOnlyACapturingEngine` passes: nothing before the night, during an interruption, or after the night.
+3. All Shared and replay tests pass with warnings as errors; lint, imports, privacy and the contracts script pass.
+
+**Acceptance tests.** `AudioConformanceTests.swift`: 1 planted fault, 1 test.
+Run on the old code: the planted fault goes unreported, the rig's test already passes.
+
+### Pull request 15: MERGED (2026-12-24)
+CI passed on 139002e, merged as 78d91b6. Main is identical to the audited commit, so it needs no new audit.
+
+### Task 27: ACCEPTED at 139002e, round 1; audit of pull request 15, 4dc9567..139002e (2026-12-24)
+Verifier: 227/227 three times, 7/7 replay, lint, imports, privacy and contracts pass.
+Reviewer PASS on criteria 1 to 5, 2 low. Auditor: 0 critical, 0 high, 0 medium, 4 low, no privacy leak.
+| # | From | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | audit | ws0's brief gave each half of the decision on a second plan under only one of the two cases | Fixed in the brief: both halves hold for both. Before task 9 |
+| 2 | audit | README's list of what is kept lacks the settings and whether the phone was locked last night | Fixed in README.md |
+| 3 | audit | The suite refuses an end that is no number, but the contract only says "before the start". An end at plus infinity is accepted | Both go with the next change request, for Ryan: "or is not a finite time". Owner ws0. Rejected: a request only for this, as the real store already refuses NaN and real ends come from the clock |
+| 4 | audit | ws1's brief on main still puts the store in the App Group | Already right on ws1's branch, and comes with its pull request. Nobody else builds the store |
+| 5 | review | An engine that remembers a change from before a new check would start the night and refuse every cue. Safe, but the night is lost | Owner ws0: `play` and `expectSounding` at the end of the new group, before ws2's engine is accepted |
+| 6 | review | No test checks that the example rig sends no samples while nothing captures | With 5 |
 
 ### Pull request 14: MERGED (2026-12-24)
 CI passed on 7482d28, merged with a merge commit. Main holds exactly the audited contents: 7482d28, plus the two documents as audited in pull request 13. No new audit needed.

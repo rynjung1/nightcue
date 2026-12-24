@@ -74,13 +74,14 @@ Simulator: `NC-ws0`
    - **The same sleep:** a start within 12 hours of that sleep's first start, however it ended, also after 04:00. It uses the sessions of the
      study day in which the sleep began, and continues its record, with its first lights-out time and onset; Sensing and CueController get the
      new start. It keeps the plan if a cue was already played and no usable session was added since the plan was made, and otherwise
-     plans again. The new plan replaces the saved one only once it has played a cue.
+     plans again.
    - **Another sleep in the same study day:** a start later than that. It plans again. As the store keeps one record for each `night`, the record
-     takes the new plan, lights-out time and onset, and keeps the earlier cues and stops. It never loses them. If the new plan's `uncuedControl`
-     was already cued in that record, it becomes nil.
+     takes the new plan, lights-out time and onset, and keeps the earlier cues and stops. It never loses them.
+   - In both, a new plan replaces the saved one only once it has played a cue, and its `uncuedControl` becomes nil if that subject was already
+     cued in the record.
    - Both take the new ceiling, get only the cue time that is left, and remove an earlier `.userEnded`.
    - Test 05:00, 22:00, 03:00 and 04:30: two sleeps, one record, and the cue time counted once for all four. Test a nap at 12:30 with cues, study, and
-     23:00: the afternoon's subjects are in the plan. A nap that used all the cue time leaves the evening silent, as intended.
+     23:00: the afternoon's subjects are in the plan, and its control wasn't cued at noon. A nap that used all the cue time leaves the evening silent, as intended.
 8. `docs/DEVICE-RUNBOOK.md`: how Ryan runs a real night and what to check in the morning.
 
 ## Out of scope
