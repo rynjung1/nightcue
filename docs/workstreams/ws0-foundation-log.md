@@ -41,11 +41,10 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 9f | A nap and a flight on the same day | accepted at ba95161 (round 1) |
 | 10a | The running night | accepted at 1d6cb28 (round 1) |
 | 10b | The record is saved, and small points of 10a | accepted at 5b2158e (round 1) |
-| 10c | The end after 12 hours, and closing the coordinator | accepted at 8d22e89 (round 1), but merged only with 10d |
-| 10d | The built-in timer must not be a function value | sent 2026-12-24, before pull request 21 is merged |
-| 11 | A night that can't be saved | next, tests written |
+| 10c | The end after 12 hours, and closing the coordinator | accepted at 8d22e89 (round 1), merged with 10d |
+| 10d | The built-in timer must not be a function value | accepted at b819efb (round 1) |
+| 11 | A night that can't be saved | accepted at 24491e6 (round 1) |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
-| 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer; the extension hosts ws1's widget and control | waits for ws1 |
@@ -2288,6 +2287,92 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 11, round 1: ACCEPTED at 24491e6 (2026-12-24)
+Verifier: 413/413, the night's 185 tests forty times, ten times on a full processor and each on its own three times, no data race, 7/7, scripts and lint pass. Reviewer PASS on all items, 4 low.
+Audit of df830ef..24491e6: 0 critical, 0 high, 0 medium, 2 low, no privacy finding.
+- Agreed during the task: `nightTimeLimit = 10` for a whole made-up night in CueConformance.swift, or a hang would show only after a minute.
+- **Once the sound is off, iOS may stop the app before the last save or a retry (audit 2, low, not shown):** task 12 asks iOS for background time around the end of a night and the first retry, after the researcher has checked how; task 16 shows
+  on a locked iPhone that the end is saved.
+- **The noise can go on after 12 hours if `prepare` hangs in the microphone check (review 2, audit 1, low):** the cues stop, and the user's own end still reaches the engine at once. Task 12: that closure only reads the permission and never asks or waits.
+  Rejected: a second flag and an end outside the turn, for a call that can't hang.
+- A cancelled retry can hold the stores for a moment after `close()` (review 1, low): the delete action's retries in task 12 cover it, and its test includes a save on its way.
+- `nights(last:)` can miss one cue if a save asked for later ends before the reading does (review 4, low). No screen reads during that moment, and the next reading is right: left as it is.
+- A `wait` that throws by itself ends the retries (review 3, low). Only a test's can: left as it is.
+- After `close()`, `nights(last:)` still reads the store: the delete action in task 12 lets go of the screens first.
+
+### Pull request 22 merged as 16186ce (2026-12-24)
+CI passed on the rerun; the first run failed on time limits. Audit of main as merged: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. The merge adds nothing to the two audited sides.
+- **One study session or subject that can't be decoded, however old, refuses every Start Night and every study start** (audit 1, low), as the tracker reads all sessions: ws1, task 5b or later, reads no further back than it needs. What the
+  screen offers for damaged data that is needed waits for Ryan, together with the night record. Until then new stored fields stay optional, for sessions and subjects too.
+- The player's `stop()` during a night must touch nothing of the night: now a rule in ws2's brief. The real player isn't connected before ws2 has shown it on main.
+- Task 12: as long as the tracker isn't there yet, `usableSessions` throws. An empty list would look like a day without study.
+- Main's own CI runs for 2ad985c and 2446119 show as failed: one job got no machine each time. The same commits passed in their pull requests.
+
+### Task 11: a night that can't be saved
+Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, for item 5 `ConformanceReport.swift`, your part of this log.
+1. **After a night, a record that couldn't be saved is tried again by itself**, a minute after each try, through `wait` (without one, the continuous clock). It ends once everything is saved, when the next night begins, and with `close()`. The wait
+   is cancelled then: one that goes on would keep the stores open, and everything couldn't be deleted. Leaving Start Night with something unsaved counts as "after a night" too. During a night nothing changes.
+2. **`nights(last:)` on the coordinator:** the latest nights, oldest first, at most that many, with an unsaved record in place of the store's. It throws what the store throws, and never returns an empty list instead.
+   **`unsavedNights: Set<Date>`:** the `plan.night` of each record that isn't saved yet, so that the report can say so.
+3. **The end after 12 hours touches only its own night.** If Start Night was opened in that moment, it stays open: no `endNight()` on the engine, no closed check, no study sound allowed.
+4. **Comments only:** `endNight`, `leave` and `startNight` say what `close()` changes about them, and `prepare` and `startNight` that `.closed` comes if `close()` was early enough. `close()` says that work the engine still holds
+   can keep the stores open for a moment after it returns.
+5. **`Report.makeTimeLimit` in NightcueTestSupport goes from 10 to 60 seconds.** On GitHub's machine three of ws1's store suites failed with "making the implementation to test: it took over 10.0 s". Tests on fakes took over a minute in
+   the same run, so the machine stood still. The limit is only there to end a hang. The limit of 3 seconds for a single call stays.
+Acceptance tests: `FullPhoneTests` (6), `theLastEndLeavesANewStartNightOpen`, and stronger checks in `closingSilencesEverything` and `whyAnEventStoppedTheCuesIsSavedAtOnce`. The second also hung now and then when it ran alone (3 of 200): the
+call began while the cue was still on its way. Repaired, 600 of 600.
+Nine faults planted in a throwaway solution: all caught. It passes 404/404, each night test alone, and the thread sanitizer.
+Rejected: trying again only at the next start, as the app may be closed before that and the night would be lost; and more checks for `.closed`, as they cover only instants in which nothing goes wrong.
+Not in this task: a saved night that can't be decoded. Ryan decides what Start Night offers then.
+
+**Plan (implementer).** The saver tries again itself: its `endNight()`, called when a night stops, begins that; `beginNight()`, `close()` and the last record saved, by whichever try, cancel the wait. So it also covers a cue that
+comes back from the engine after the end, and a night that was ended by opening Start Night. Leaving needs nothing of its own, as the tries go on while Start Night is open. The waiting moves into a small `NightTimer`, which the night's
+end and the saver share. The end after 12 hours stops its night at once, then queues, and goes on only if that night is still the one here. Because it no longer tells the engine before its turn, a start that hangs while it saves the sleep
+memory would keep the noise on: only then it still tells the engine at once.
+
+**Report (implementer), code at ace57ca.** All five items are done. Files: `NightCoordinator.swift`, `RecordSaver.swift`, `RunningNight.swift`, new `NightTimer.swift`; `ConformanceReport.swift` and, as agreed with the
+manager, one line of `CueConformance.swift`; `RunningNightUnitTests.swift`; this log.
+- The tries begin when a night stops, so also if opening Start Night ended it, and go on while Start Night is open. A cue that comes back from the engine after the end and can't be saved begins them again.
+- The minute counts from the store's answer. If the wait itself fails without being cancelled, the tries end, or there would be one after the other.
+- `unsavedNights` also names a record while it is being saved, so for a moment after each end.
+- The end after 12 hours stops the cues at once, and the noise in its turn. Only if a start hangs while it saves the sleep memory is the engine told before that.
+- With 60 seconds for a whole cue night, my `cueSuiteJudges(.blocks)` ran into its own limit of a minute. So a cue night keeps 10 seconds, as `nightTimeLimit`, and making something gets 60.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 413 of 413 |
+| The 185 tests of `NightcueNight` together, twenty times more | all pass, no hang |
+| Each night test once on its own, with a limit of 60 seconds | 184 pass, before the last test was added; that one passes alone too |
+| Replay tests | 7 of 7 |
+| 22 faults planted in a scratch copy, one at a time, with a limit from outside | 5 missed at first; with three new tests and a longer one all 22 are caught |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass, before the last test and a changed comment |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+No test helper was left running. Not run: the thread sanitizer, `test_task1_packages.py`, the app build, `test_task6_project.py` and Features (left to CI), Linux, a store that is really full, ws1's real store, real audio.
+
+Known gaps
+- iOS may stop the app soon after the sound is off. Then nothing is tried again in the background, and if iOS closes the app, the unsaved part of the night is lost. The coordinator can't prevent that; the report can show `unsavedNights`.
+- If `prepare` hangs before it has ended the night, the end after 12 hours stops the cues, but the noise goes on until `prepare` answers. Until now the engine was told at once.
+- After `close()`, `nights(last:)` still reads the store. Whoever deletes everything must not ask meanwhile.
+
+### Pull request 22 (ws1: store, session rules, tracker), checked at 65ac873 (2026-12-24)
+Reviewer PASS, 4 low. Audit of 2ad985c..65ac873: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. None blocks the merge, as nothing in the app uses the module yet.
+- A GoodNotes session whose loop was lost is shown as needing an end while Ryan still studies (audit, low): ws1, task 5b.
+- Minutes can count twice when an end is put after the next session's start (review 1, low): the rule is now in ws5's brief. ws1 may also refuse it in `confirmEnd`.
+  An unknown subject id, and a session still running at Start Night, are in ws5's brief too.
+- An answered end can become unconfirmed after a relaunch: the comment should say so. Two leftovers in ws1's log, one of them on `settle()` after the night (review 2 to 4, low): ws1, task 5b.
+- Missing test (review): the real tracker on the real store with the coordinator's `studySound`, start, stop, `prepare()`, plan, also with a store that refuses to save: ws0, task 12.
+- Still to hold: no study loop in the app before ws1's 5b, and the real player isn't connected before ws2 shows on main that its `stop()` changes nothing during a night.
+
+### Pull request 21 merged as 2446119 (2026-12-24)
+Tasks 9e to 10d. Main is identical to the audited commit b819efb, so the audit covers it. CI passed.
+
+### Task 10d, round 1: ACCEPTED at b819efb (2026-12-24)
+Verifier: 397/397, the night's 169 tests thirty times and each on its own three times, 7/7, scripts and lint pass. Audit of 8d22e89..b819efb: no findings, all items PASS.
+With the added lines that crash the old timer (8d22e89: 5 of 5 runs, 52 tests on their own), the new form passes ten runs, each test on its own, and the thread sanitizer.
+- The compiler's exact fault stays unknown, and tests run only in Debug. **Before the first real night, a Release build on the iPhone must show that the wait lasts and ends the night:** task 16.
+- `SuiteTime.real` in the audio suites holds an async closure and is the default of a parameter. Test support only, and it has not crashed: left as it is. Look there first if a suite crashes at a wrong address.
 
 ### Task 10d: the built-in timer must not be a function value
 Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log. **Pull request 21 isn't merged without it.**

@@ -67,6 +67,8 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
   night, other sound never raises ours; what else to do follows from the short device test.
 - **Study sound:** `StudySoundPlayer.start` throws and plays nothing while a hearing check or a night is running, and starting a check
   or a night stops the study loop.
+- **`StudySoundPlayer.stop()` during a night or a hearing check** changes neither the engine nor the audio session: ws1's tracker can call it then, for example when an app automation fires at night.
+  Test it: noise, cues and microphone go on.
 - **One cue ends by itself:** each `play` sounds the signature once, for at most 5 s. It never loops; only the study sound does.
 - **What the engine suite can't see,** so it needs your own test or the device test: a longer sound is cut at 5 s; a short one plays only once; the
   permission is withdrawn during a night; an interruption whose end is never reported; `micLevels()` streams stay open after a start without

@@ -50,6 +50,7 @@ final class DayBench: Sendable {
     let setting = Mutex(Setting())
     let clock: FakeClock
     let engine = FakeNightAudioEngine()
+    let check: FakeHearingCheck
     let player = FakeStudySoundPlayer()
     let subjects = FakeSubjectStore(subjects: [math])
     let nights: FakeNightLogStore
@@ -60,17 +61,21 @@ final class DayBench: Sendable {
         _ now: Date, nights saved: [NightSummary] = [], plannedCueTime: TimeInterval = 1_800,
         planner real: (any NightPlanning)? = nil, holdPlay: Hold? = nil,
         holdAfterPlay: Hold? = nil, holdSave: Hold? = nil,
-        wait: (@Sendable (Duration) async throws -> Void)? = nil
+        holdMicrophone: Hold? = nil, wait: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
         clock = FakeClock(now: now)
         nights = FakeNightLogStore(nights: saved)
         planner = FakeNightPlanner(plan: samplePlan(night: now, maxCueTime: plannedCueTime))
+        check = FakeHearingCheck(levelWhenHeard: ceiling, engine: engine)
         let bench = Weak()
         let begin = ContinuousClock.now
         coordinator = NightCoordinator(
             engine: SlowEngine(base: engine, hold: holdPlay, holdAfter: holdAfterPlay),
-            hearingCheck: FakeHearingCheck(levelWhenHeard: ceiling, engine: engine),
-            studySound: player, microphoneIsAllowed: { true },
+            hearingCheck: check, studySound: player,
+            microphoneIsAllowed: {
+                await holdMicrophone?.wait()
+                return true
+            },
             studyData: StudyData(
                 settle: { try await bench.value?.settle() },
                 usableSessions: { try await bench.value?.sessions(from: $0, to: $1) ?? [] },
