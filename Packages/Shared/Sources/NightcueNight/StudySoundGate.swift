@@ -1,23 +1,36 @@
 import NightcueCore
 
-/// The only way to the study sound for the rest of the app. It can be closed around a night.
+/// The only way to the study sound for the rest of the app. It can be closed around a night. In a new start of
+/// the app it is careful: iOS may have closed the app during a night, and someone may still be asleep.
 actor StudySoundGate: StudySoundPlayer {
     private let player: any StudySoundPlayer
+    private let noNightIsOpen: @Sendable () async -> Bool
     private var isOpen = true
+    /// Whether an earlier start of the app may have left a night open.
+    private var isCareful = true
+    /// Starts that wait until the memory has said whether a night is open.
+    private var waitingForMemory: [CheckedContinuation<Bool, Never>] = []
     /// Starts that the player has not answered yet.
     private var pending = 0
     private var waitingForStarts: [CheckedContinuation<Void, Never>] = []
 
-    init(player: any StudySoundPlayer) {
+    /// - Parameter noNightIsOpen: Asks the memory. It is called before a loop starts, and may take its time.
+    init(player: any StudySoundPlayer, noNightIsOpen: @escaping @Sendable () async -> Bool) {
         self.player = player
+        self.noNightIsOpen = noNightIsOpen
     }
 
     var isPlaying: Bool { get async { await player.isPlaying } }
 
     /// Starts a loop. Throws ``NightCoordinatorError/studySoundNotAllowed``, with nothing playing, while
-    /// the gate is closed or if it closed before the loop had started.
+    /// the gate is closed, if it closed before the loop had started, or if someone may be asleep since an
+    /// earlier start of the app.
     func start(signature: SignatureID, mode: ListeningMode) async throws {
         guard isOpen else { throw NightCoordinatorError.studySoundNotAllowed }
+        // Not on its way yet: nothing may wait for a memory that hangs.
+        guard await isAllowedByMemory(), isOpen else {
+            throw NightCoordinatorError.studySoundNotAllowed
+        }
         pending += 1
         defer { startIsOver() }
         do {
@@ -31,7 +44,9 @@ actor StudySoundGate: StudySoundPlayer {
         }
     }
 
+    /// Stops the loop. A start that still waits for the memory is refused, or it would play after this.
     func stop() async {
+        answerThoseWaiting(false)
         await player.stop()
     }
 
@@ -39,6 +54,7 @@ actor StudySoundGate: StudySoundPlayer {
     /// is still on its way.
     func close() async {
         isOpen = false
+        answerThoseWaiting(false)
         // Always, not only if something plays: a loop that waits for other headphones looks silent.
         await player.stop()
         if pending > 0 {
@@ -49,6 +65,28 @@ actor StudySoundGate: StudySoundPlayer {
     /// Allows starts again. Starts nothing.
     func open() {
         isOpen = true
+    }
+
+    /// The user is awake, or was at the last start of a night. So the memory isn't asked any more.
+    func trust() {
+        isCareful = false
+        answerThoseWaiting(true)
+    }
+
+    private func isAllowedByMemory() async -> Bool {
+        guard isCareful else { return true }
+        if waitingForMemory.isEmpty {
+            // Its own task, so that a start can be answered without it.
+            Task {
+                if await noNightIsOpen() { trust() } else { answerThoseWaiting(false) }
+            }
+        }
+        return await withCheckedContinuation { waitingForMemory.append($0) }
+    }
+
+    private func answerThoseWaiting(_ isAllowed: Bool) {
+        for waiter in waitingForMemory { waiter.resume(returning: isAllowed) }
+        waitingForMemory = []
     }
 
     private func startIsOver() {

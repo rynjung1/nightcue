@@ -22,7 +22,8 @@ public enum NightCoordinatorError: Error, Equatable, Sendable {
 /// done one after the other, in the order they came.
 public actor NightCoordinator {
     /// After this long a night ends by itself.
-    private static let longestNight = Duration.seconds(12 * 3_600)
+    private static let longestNight = Duration.seconds(longestNightInSeconds)
+    private static let longestNightInSeconds: TimeInterval = 12 * 3_600
 
     private enum Phase {
         /// No night, and the study sound is allowed.
@@ -35,7 +36,8 @@ public actor NightCoordinator {
 
     /// The study sound for every other module. Its `start` throws
     /// ``NightCoordinatorError/studySoundNotAllowed`` from ``prepare()`` until the night has ended or
-    /// Start Night is left.
+    /// Start Night is left. In a new coordinator it also throws that if an earlier one was gone before its night
+    /// was ended, until 12 hours after that night's start, and while nobody can tell: see ``appWasOpened()``.
     public nonisolated var studySound: any StudySoundPlayer { studyGate }
 
     /// The hearing check for every other module. Its `begin` throws
@@ -52,7 +54,6 @@ public actor NightCoordinator {
     private let clock: any NightcueClock
     private let calendar: @Sendable () -> Calendar
 
-    private let sleepMemory: SleepMemory
     private let sleepSignal: any SleepSignalSource
     private let makeController: @Sendable (NightPlan) -> any CueControlling
 
@@ -70,8 +71,7 @@ public actor NightCoordinator {
     private var lastEnd: Task<Void, Never>?
     private let timer: NightTimer
     private let extraTime: (@Sendable () -> @Sendable () -> Void)?
-    /// The last sleep that a night was started for, as far as it is known here.
-    private var sleep: SleepStart?
+    private let sleepKeeper: SleepKeeper
 
     private var phase = Phase.idle
     /// `beginNight` was called and hasn't answered yet.
@@ -96,7 +96,8 @@ public actor NightCoordinator {
     ///   - maxCueTime: The user's setting for the cue time of a night, in seconds. It can only lower the
     ///     plan's own.
     ///   - clock: Tells which day it is.
-    ///   - sleepMemory: Where the last sleep is remembered, so that a later start can continue it.
+    ///   - sleepMemory: Where the last sleep is remembered, so that a later start can continue it, and whether
+    ///     its night is still open.
     ///   - sleepSignal: Makes sleep estimates from the night's microphone levels.
     ///   - makeController: Makes the controller of one night, from its plan with the cue time that is left.
     ///   - calendar: Asked each time, so that a new time zone counts.
@@ -127,7 +128,15 @@ public actor NightCoordinator {
     ) {
         self.engine = engine
         checkGate = HearingCheckGate(check: hearingCheck, now: now)
-        studyGate = StudySoundGate(player: studySound)
+        studyGate = StudySoundGate(player: studySound) {
+            do {
+                guard let start = try await sleepMemory.load()?.openNight else { return true }
+                // False for a start in the future too, and for one that is no number.
+                return clock.now.timeIntervalSince(start) >= Self.longestNightInSeconds
+            } catch {
+                return false
+            }
+        }
         self.microphoneIsAllowed = microphoneIsAllowed
         self.studyData = studyData
         timer = NightTimer(wait: wait)
@@ -135,7 +144,7 @@ public actor NightCoordinator {
         self.planner = planner
         self.maxCueTime = maxCueTime
         self.clock = clock
-        self.sleepMemory = sleepMemory
+        sleepKeeper = SleepKeeper(memory: sleepMemory)
         self.sleepSignal = sleepSignal
         self.makeController = makeController
         self.calendar = calendar
@@ -275,18 +284,30 @@ public actor NightCoordinator {
             throw failure
         }
         run(tonight, events: events, levels: levels)
-        sleep = reading.sleep
         phase = .running
+        var sleep = reading.sleep
+        sleep.openNight = reading.time
+        sleepKeeper.begin(sleep, isolation: self)
         isRemembering = true
-        try? await sleepMemory.save(reading.sleep)
+        // This app knows its own nights.
+        await studyGate.trust()
+        await sleepKeeper.finish(isolation: self)
         isRemembering = false
     }
 
     /// Leaves Start Night without a night: cancels the check and allows the study sound, but starts
     /// nothing. A start that is still going is given up, and the engine is told at once if it is already
     /// starting. Does nothing once the night runs. After ``close()`` the study sound stays refused.
+    ///
+    /// Also allows the study sound if an earlier start of the app left a night open. Returns once that is
+    /// remembered or couldn't be. Nothing else waits for that.
     public func leave() async {
         dismissals += 1
+        await leaveInTurn()
+        await sleepKeeper.finish(isolation: self)
+    }
+
+    private func leaveInTurn() async {
         let isBeginning = isBeginning
         async let atOnce: Void = Self.end(engine, if: isBeginning)
         await turns.take()
@@ -295,6 +316,7 @@ public actor NightCoordinator {
         await atOnce
         guard phase != .running else { return }
         await closeStartNight()
+        await rememberTheEnd()
     }
 
     /// Ends the night, and Start Night if it is open. No cue is asked for after this call. What
@@ -302,9 +324,9 @@ public actor NightCoordinator {
     /// engine, even if no night runs, and doesn't wait for another call to do so. Then the study sound is
     /// allowed again, but not started. A night ends by itself 12 hours after its start.
     ///
-    /// Returns once the record was saved or couldn't be, as iOS may stop the app when the sound is off. Nothing
-    /// else waits for that: another start, for example, needn't. What couldn't be saved is kept, and tried again
-    /// every minute until it is saved or the next night begins.
+    /// Returns once the record was saved and the end remembered, or couldn't be, as iOS may stop the app when
+    /// the sound is off. Nothing else waits for that, except the end of a next start. A record that couldn't be
+    /// saved is kept, and tried again every minute until it is saved or the next night begins.
     ///
     /// After ``close()`` nothing is saved, and the study sound stays refused.
     public func endNight() async {
@@ -315,7 +337,16 @@ public actor NightCoordinator {
         stopNight()
         await endInTurn()
         await saver.finish(isolation: self)
+        await sleepKeeper.finish(isolation: self)
         giveBack?()
+    }
+
+    /// The user has opened the app, so they are awake: allows the study sound if an earlier start of the app
+    /// left a night open. Call it when the app comes to the screen, and never when iOS starts it for an action.
+    /// Changes nothing while Start Night is open, while a night runs, or after ``close()``.
+    public func appWasOpened() async {
+        guard phase == .idle, !isClosed else { return }
+        await studyGate.trust()
     }
 
     /// Closes the coordinator for good, before everything is deleted. Ends the night without saving it, stops
@@ -326,11 +357,13 @@ public actor NightCoordinator {
     public func close() async {
         isClosed = true
         saver.close()
+        sleepKeeper.close()
         dismissals += 1
         stopNight()
         await endInTurn()
         await studyGate.close()
         await saver.finish(isolation: self)
+        await sleepKeeper.finish(isolation: self)
     }
 
     private func endInTurn() async {
@@ -343,6 +376,7 @@ public actor NightCoordinator {
         await atOnce
         await endOnEngine()
         await closeStartNight()
+        await rememberTheEnd()
     }
 
     private static func end(_ engine: any NightAudioEngine, if isNeeded: Bool) async {
@@ -372,6 +406,13 @@ public actor NightCoordinator {
         await checkGate.close()
         phase = .idle
         if !isClosed { await studyGate.open() }
+    }
+
+    /// No night is open any more: it was ended or left, or its 12 hours are over. Doesn't wait until that is
+    /// written.
+    private func rememberTheEnd() async {
+        sleepKeeper.end(isolation: self)
+        await studyGate.trust()
     }
 
     // MARK: The running night
@@ -409,6 +450,7 @@ public actor NightCoordinator {
         if isRemembering { await engine.endNight() }
         await endInTurn(only: night)
         await saver.finish(isolation: self)
+        await sleepKeeper.finish(isolation: self)
         giveBack?()
     }
 
@@ -419,15 +461,16 @@ public actor NightCoordinator {
         guard self.night === night else { return }
         await endOnEngine()
         await closeStartNight()
+        await rememberTheEnd()
     }
 
     // MARK: The study data
 
     private func readStudyData() async throws -> StudyData.Reading {
-        if sleep == nil { sleep = try? await sleepMemory.load() }
+        await sleepKeeper.read(isolation: self)
         // The planner works out from a year of nights whose turn it is to stay uncued.
         let history = try await saver.nights(last: 365, isolation: self)
         return try await studyData.read(
-            at: clock.now, calendar: calendar(), remembered: sleep, history: history)
+            at: clock.now, calendar: calendar(), remembered: sleepKeeper.sleep, history: history)
     }
 }
