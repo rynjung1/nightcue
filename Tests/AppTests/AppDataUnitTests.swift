@@ -9,7 +9,8 @@ import Testing
 
 @testable import Nightcue
 
-// What the acceptance tests of AppData don't reach: a deletion while something hangs or fails. The store is the real one.
+// What the acceptance tests of AppData don't reach: a deletion while something hangs or fails. The store is the real
+// one.
 
 private let ceiling = DBFS(value: -40)
 private let sigA = SignatureID(rawValue: "sig-01")
@@ -67,6 +68,7 @@ private final class Bench {
     let clock = FakeClock(now: evening)
     let engine = FakeNightAudioEngine()
     let player = FakeStudySoundPlayer()
+    let parts: NightParts
     let data: AppData
 
     init(playerGate: Gate? = nil) {
@@ -74,24 +76,23 @@ private final class Bench {
         if let playerGate { sound = SlowPlayer(base: player, gate: playerGate) }
         let begin = ContinuousClock.now
         let clock = clock
-        data = AppData(
-            folder: folder,
-            parts: NightParts(
-                engine: engine,
-                hearingCheck: FakeHearingCheck(levelWhenHeard: ceiling, engine: engine),
-                studySound: sound, microphoneIsAllowed: { true },
-                planner: FakeNightPlanner(
-                    plan: NightPlan(
-                        night: evening, cued: [], uncuedControl: nil, isAdaptationNight: false,
-                        controlSignature: sigA, cueWindow: 900...10_800, cueInterval: 10,
-                        maxCueTime: 1_800, ceiling: ceiling)),
-                maxCueTime: { 1_800 },
-                sleepSignal: FakeSleepSignalSource {
-                    SleepEstimate(
-                        time: $0.time, sleepOnset: nil, pDeep: 0, stirring: false, signalOK: true)
-                },
-                makeController: { _ in FakeCueController(script: []) }, clock: clock,
-                uptime: { begin + .seconds(clock.now.timeIntervalSince(evening)) }))
+        parts = NightParts(
+            engine: engine,
+            hearingCheck: FakeHearingCheck(levelWhenHeard: ceiling, engine: engine),
+            studySound: sound, microphoneIsAllowed: { true },
+            planner: FakeNightPlanner(
+                plan: NightPlan(
+                    night: evening, cued: [], uncuedControl: nil, isAdaptationNight: false,
+                    controlSignature: sigA, cueWindow: 900...10_800, cueInterval: 10,
+                    maxCueTime: 1_800, ceiling: ceiling)),
+            maxCueTime: { 1_800 },
+            sleepSignal: FakeSleepSignalSource {
+                SleepEstimate(
+                    time: $0.time, sleepOnset: nil, pDeep: 0, stirring: false, signalOK: true)
+            },
+            makeController: { _ in FakeCueController(script: []) }, clock: clock,
+            uptime: { begin + .seconds(clock.now.timeIntervalSince(evening)) })
+        data = AppData(folder: folder, parts: parts)
     }
     deinit { try? FileManager.default.removeItem(at: folder) }
 
@@ -275,7 +276,8 @@ private final class Bench {
         try await bench.expectEmpty()
     }
 
-    /// A full phone can refuse the mark. A folder in its place does the same here.
+    /// Something in the mark's place keeps it from being written, and `erase` can still write its own. That isn't a
+    /// full phone: there `erase` fails too, and nothing is deleted.
     @Test(.timeLimit(.minutes(1))) func withoutItsMarkTheDeletionGoesOn() async throws {
         let bench = Bench()
         _ = try await bench.saveASubject()
@@ -343,7 +345,7 @@ private final class Bench {
     @Test(.timeLimit(.minutes(1))) func aCoordinatorWithoutItsTrackerRefusesTheNight() async throws
     {
         let bench = Bench()
-        var last: AppData? = AppData(folder: bench.folder, parts: await bench.data.parts)
+        var last: AppData? = AppData(folder: bench.folder, parts: bench.parts)
         let coordinator = try #require(try await last?.coordinator())
         try await coordinator.prepare()
         await coordinator.leave()

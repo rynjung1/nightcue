@@ -26,10 +26,13 @@ struct AppFiles: Sendable {
         try sync()
     }
 
+    /// Returns once the mark is gone from the disk, and everything that was removed before it.
     func removeMark() throws {
         // Else the files could be back without the mark if the power goes now.
         try sync()
         try remove(mark)
+        // Else the mark could come back, and the next opening would delete what was saved since.
+        try sync()
     }
 
     /// Removes the whole folder of the sleep file.

@@ -23,7 +23,7 @@ actor AppData {
     }
 
     private let files: AppFiles
-    let parts: NightParts
+    private let parts: NightParts
     private var opened: Opened?
     /// Whether a deletion began and isn't finished. The mark on the disk says so too, unless it couldn't be written.
     private var isDeletionDue = false
