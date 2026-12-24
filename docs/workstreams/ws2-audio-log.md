@@ -730,7 +730,12 @@ step of 7d, not before: nothing here compiles in between.
 - Task 8 can be accepted on them, so the older notes that it can't are out of date.
 - Tasks 9 and 10 can be built on them, but **not accepted before ws0's task 26**: the suite doesn't notice an engine that misses a change of output
   during a call and then plays cues from the speaker. Task 10 gets its own acceptance test for that.
-- `beginNight` stops a hearing check that is still running (new in our brief with ws0's next pull request).
+- `beginNight` stops a hearing check that is still running (in our brief on main).
+- **Later:** task 26 is in main at 4dc9567, with our updated brief. We merge that one after 7d1. Tasks 9 and 10 now wait for ws0's **task 27**:
+  1. The output changes during a call before the night: `beginNight` throws `.hearingCheckNeeded`.
+  2. It changes during a call at night: microphone levels come back after the call. Also in the short device test (task 11).
+- The rig's `feedMicrophone` feeds samples in where the hardware would, so that none arrive while the engine doesn't capture. No test sees that:
+  the reviewer of the rig gets it as a point to check.
 
 ### On the iPhone with Ryan, first part (night of 2026-12-23 to 24)
 **S2, the two-minute try of task 3b: passed.** Saved for 127 s without a gap, ended by the button. The file was seen growing while the iPhone was
