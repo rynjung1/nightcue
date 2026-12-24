@@ -744,6 +744,9 @@ step of 7d, not before: nothing here compiles in between.
 - **"No call hangs"** (new rule in our brief on ws0's branch, dab158e). Each needs a test of our own:
   1. Task 8: after `cancel()`, a `begin` or `heard()` of the hearing check that is still on its way returns soon.
   2. Task 9: `beginNight` returns or throws within a fixed time, and ends without a night if `endNight` comes while it is going.
+- **`stop()` during a check or a night** (asked by ws1, 2026-12-24: its tracker calls it whenever a session ends) changes neither engine nor session.
+  `AudioOwner` does that already; `stopsLeaveACheckOrANightAlone` checks it on the pretend iPhone, run with task 7e. Tasks 8 and 9 repeat it with the
+  real hearing check and night engine: a stop, a refused start and a cancelled start of the study sound while they run.
 - **Compiler trap** (ws0's report, its log at 5ac73fc, task 10d; not reproduced by us): no parameter gets an async function or closure as its default
   value. With Swift 6.3.3 a call then jumped to a wrong address. Use an optional with `nil` and write the call out inside. For tasks 8 to 10.
 - **Three more rules for the night engine** (our brief on ws0's branch, 31b4340; we merge them with main). The real engine isn't connected to the

@@ -378,6 +378,42 @@ import Testing
         #expect(hardware.heard().map(\.signature) == [first])
     }
 
+    /// ws1's tracker stops the study sound whenever a session ends, also in the middle of a night. Neither
+    /// that nor a refused or cancelled start may touch the engine or the session.
+    @Test(arguments: [AudioUse.hearingCheck, .night], [false, true])
+    func stopsLeaveACheckOrANightAlone(use: AudioUse, playedBefore: Bool) async throws {
+        if playedBefore { try await player.start(signature: first, mode: .overMusic) }
+        _ = try await owner.claim(use)
+        let sound = try #require(
+            SignatureCatalog.samples(for: second, sampleRate: FakeAudioHardware.rate))
+        let position = Mutex(0)
+        _ = try hardware.activate(use)
+        try hardware.play(1_000) { output in
+            let first = position.withLock { count in
+                defer { count += output.count }
+                return count
+            }
+            for frame in output.indices { output[frame] = sound[(first + frame) % sound.count] }
+        }
+        let calls = hardware.calls
+        await player.stop()
+        await #expect(throws: (any Error).self) {
+            try await player.start(signature: first, mode: .overMusic)
+        }
+        let start = Task { [player, first] in
+            try await player.start(signature: first, mode: .overMusic)
+        }
+        start.cancel()
+        await #expect(throws: (any Error).self) { try await start.value }
+        await player.stop()
+        #expect(await !player.isPlaying)
+        // Longer than a clean-up that comes late.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(hardware.calls == calls)
+        #expect(hardware.isActive)
+        #expect(hardware.heard().map(\.signature) == [second])
+    }
+
     @Test func manyCallsAtOnceEndInOrder() async throws {
         for _ in 0..<20 {
             await withTaskGroup(of: Void.self) { group in
