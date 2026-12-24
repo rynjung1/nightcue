@@ -5,94 +5,22 @@
 	};
 	objectVersion = 77;
 	objects = {
-		54A000000000000000000060 /* AudioHardware.swift */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.swift;
-			path = AudioHardware.swift;
-			sourceTree = "<group>";
-		};
-		54A000000000000000000070 /* AudioHardware.swift in Sources */ = {
-			isa = PBXBuildFile;
-			fileRef = 54A000000000000000000060 /* AudioHardware.swift */;
-		};
-		54A000000000000000000061 /* Levels.swift */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.swift;
-			path = Levels.swift;
-			sourceTree = "<group>";
-		};
-		54A000000000000000000071 /* Levels.swift in Sources */ = {
-			isa = PBXBuildFile;
-			fileRef = 54A000000000000000000061 /* Levels.swift */;
-		};
-		54A000000000000000000062 /* PhoneAudio.swift */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.swift;
-			path = PhoneAudio.swift;
-			sourceTree = "<group>";
-		};
-		54A000000000000000000072 /* PhoneAudio.swift in Sources */ = {
-			isa = PBXBuildFile;
-			fileRef = 54A000000000000000000062 /* PhoneAudio.swift */;
-		};
-		54A000000000000000000063 /* SignatureCatalog.swift */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.swift;
-			path = SignatureCatalog.swift;
-			sourceTree = "<group>";
-		};
-		54A000000000000000000073 /* SignatureCatalog.swift in Sources */ = {
-			isa = PBXBuildFile;
-			fileRef = 54A000000000000000000063 /* SignatureCatalog.swift */;
-		};
-		54A000000000000000000064 /* SignatureRecipes.swift */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.swift;
-			path = SignatureRecipes.swift;
-			sourceTree = "<group>";
-		};
-		54A000000000000000000074 /* SignatureRecipes.swift in Sources */ = {
-			isa = PBXBuildFile;
-			fileRef = 54A000000000000000000064 /* SignatureRecipes.swift */;
-		};
-		54A000000000000000000065 /* SignatureSynth.swift */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.swift;
-			path = SignatureSynth.swift;
-			sourceTree = "<group>";
-		};
-		54A000000000000000000075 /* SignatureSynth.swift in Sources */ = {
-			isa = PBXBuildFile;
-			fileRef = 54A000000000000000000065 /* SignatureSynth.swift */;
-		};
-		54A000000000000000000066 /* SoundRenderer.swift */ = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.swift;
-			path = SoundRenderer.swift;
-			sourceTree = "<group>";
-		};
-		54A000000000000000000076 /* SoundRenderer.swift in Sources */ = {
-			isa = PBXBuildFile;
-			fileRef = 54A000000000000000000066 /* SoundRenderer.swift */;
-		};
-		54A000000000000000000080 /* NightcueAudio, by reference */ = {
-			isa = PBXGroup;
-			children = (
-				54A000000000000000000060 /* AudioHardware.swift */,
-				54A000000000000000000061 /* Levels.swift */,
-				54A000000000000000000062 /* PhoneAudio.swift */,
-				54A000000000000000000063 /* SignatureCatalog.swift */,
-				54A000000000000000000064 /* SignatureRecipes.swift */,
-				54A000000000000000000065 /* SignatureSynth.swift */,
-				54A000000000000000000066 /* SoundRenderer.swift */,
-			);
-			name = "NightcueAudio, by reference";
-			path = ../../Packages/Features/Sources/NightcueAudio;
-			sourceTree = "<group>";
-		};
 		54A000000000000000000081 /* XCLocalSwiftPackageReference "../../Packages/Shared" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../../Packages/Shared;
+		};
+		54A000000000000000000084 /* XCLocalSwiftPackageReference "../../Packages/Features" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../../Packages/Features;
+		};
+		54A000000000000000000085 /* NightcueAudio */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 54A000000000000000000084 /* XCLocalSwiftPackageReference "../../Packages/Features" */;
+			productName = NightcueAudio;
+		};
+		54A000000000000000000086 /* NightcueAudio in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = 54A000000000000000000085 /* NightcueAudio */;
 		};
 		54A000000000000000000082 /* NightcueCore */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -157,7 +85,6 @@
 			children = (
 				54A000000000000000000005 /* S4StudyAudio */,
 				54A000000000000000000006 /* S4StudyAudioTests */,
-				54A000000000000000000080 /* NightcueAudio, by reference */,
 				54A000000000000000000003 /* Base.xcconfig */,
 				54A000000000000000000007 /* Products */,
 			);
@@ -181,6 +108,7 @@
 			name = S4StudyAudio;
 			packageProductDependencies = (
 				54A000000000000000000082 /* NightcueCore */,
+				54A000000000000000000085 /* NightcueAudio */,
 			);
 			productName = S4StudyAudio;
 			productReference = 54A000000000000000000001 /* S4StudyAudio.app */;
@@ -213,13 +141,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				54A000000000000000000070 /* AudioHardware.swift in Sources */,
-				54A000000000000000000071 /* Levels.swift in Sources */,
-				54A000000000000000000072 /* PhoneAudio.swift in Sources */,
-				54A000000000000000000073 /* SignatureCatalog.swift in Sources */,
-				54A000000000000000000074 /* SignatureRecipes.swift in Sources */,
-				54A000000000000000000075 /* SignatureSynth.swift in Sources */,
-				54A000000000000000000076 /* SoundRenderer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -228,6 +149,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				54A000000000000000000083 /* NightcueCore in Frameworks */,
+				54A000000000000000000086 /* NightcueAudio in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -294,6 +216,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				54A000000000000000000081 /* XCLocalSwiftPackageReference "../../Packages/Shared" */,
+				54A000000000000000000084 /* XCLocalSwiftPackageReference "../../Packages/Features" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 54A000000000000000000007 /* Products */;

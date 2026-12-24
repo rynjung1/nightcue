@@ -1,4 +1,5 @@
 import AVFoundation
+import NightcueAudio
 import NightcueCore
 import SwiftUI
 
@@ -14,26 +15,24 @@ struct S4StudyAudioApp: App {
 
 /// The parts, put together once.
 @MainActor enum S4 {
-    static let levels = [-14, -9, -5, 0]
-    static let levelKey = "level"
+    /// The one that the app will use, as it is.
+    static let player = AudioServices.shared.studySound
+    static let sounds = SignatureCatalog.subjects + [SignatureCatalog.control]
+    static let soundKey = "sound"
+    static let modeKey = "mode"
 
     static let record = Record(
         file: .applicationSupportDirectory.appending(path: "S4/record.txt"))
 
     static let probe = Probe(
-        hardware: PhoneAudio(), session: PhoneSession(), now: clock(),
+        player: player, now: clock(),
         grants: {
             let session = AVAudioSession.sharedInstance()
             let buffer = (session.ioBufferDuration * 1000).formatted(
                 .number.precision(.fractionLength(1)))
             return ", buffer \(buffer) ms, \(Int(session.sampleRate)) Hz"
         },
-        record: { time, text in
-            // In order, unlike a task for each.
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { record.add(time, text, phone: phoneState) }
-            }
-        })
+        record: { record.add($0, $1, phone: phoneState) })
 
     static func prepare() {
         let probe = probe
@@ -46,6 +45,12 @@ struct S4StudyAudioApp: App {
             _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) {
                 _ in
                 probe.note(text)
+            }
+        }
+        Task {
+            while true {
+                await probe.look()
+                try? await Task.sleep(for: .seconds(Probe.lookInterval))
             }
         }
     }
@@ -66,16 +71,25 @@ struct S4StudyAudioApp: App {
         return { Double(mach_continuous_time()) * seconds }
     }
 
-    static func start(_ mode: Mode, from origin: String) async throws {
-        keepAwake()
-        // Refuses nothing: an unknown value counts as the softest.
-        let stored = UserDefaults.standard.integer(forKey: levelKey)
-        let isStored = UserDefaults.standard.object(forKey: levelKey) != nil
-        let level = isStored && levels.contains(stored) ? stored : -14
-        try await probe.start(mode, level: DBFS(value: Double(level)), from: origin)
+    /// What is chosen on the screen, also for Shortcuts.
+    private static var choice: (sound: SignatureID, mode: ListeningMode) {
+        let defaults = UserDefaults.standard
+        let sound = sounds.first { $0.rawValue == defaults.string(forKey: soundKey) } ?? sounds[0]
+        let mode = defaults.string(forKey: modeKey).flatMap(ListeningMode.init) ?? .overMusic
+        return (sound, mode)
     }
 
-    /// Long enough for the last sample, also if nothing plays and the phone gets locked.
+    static func start(from origin: String) async throws {
+        try await probe.start(choice.sound, choice.mode, from: origin)
+    }
+
+    static func startLater() {
+        keepAwake()
+        probe.startLater(choice.sound, choice.mode, from: "the button, 15 s later")
+    }
+
+    /// Until the start in 15 s has had its 3 s for headphones. Nothing plays until then, so iOS would suspend
+    /// the app once the phone is locked.
     private static func keepAwake() {
         let app = UIApplication.shared
         var task = UIBackgroundTaskIdentifier.invalid
@@ -85,7 +99,7 @@ struct S4StudyAudioApp: App {
         }
         task = app.beginBackgroundTask { finish() }
         Task {
-            try? await Task.sleep(for: .seconds(Probe.patience + 2))
+            try? await Task.sleep(for: .seconds(Probe.delay + 5))
             finish()
         }
     }
