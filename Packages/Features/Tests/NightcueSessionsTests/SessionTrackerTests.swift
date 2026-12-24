@@ -231,6 +231,18 @@ private final class Rig: Sendable {
         }
     }
 
+    /// The clock was set by less than what makes a stop uncertain, but the end would be too late.
+    @Test func aConfirmedEndIsUnderTwoHoursOnTheWallToo() async throws {
+        for (watched, isConfirmed) in [(7_155.0, true), (7_170, false)] {
+            let rig = Rig()
+            try await rig.tracker.start(app: .paper, mode: .alone)
+            rig.clock.advance(by: 30)
+            for _ in 0..<Int(watched / 15) { try await rig.check(after: 15) }
+            try await rig.tracker.stop(app: .paper)
+            #expect(try await rig.only().endConfirmed == isConfirmed)
+        }
+    }
+
     // MARK: Starting again
 
     @Test func aSecondStartWithoutAStopGoesOn() async throws {
@@ -300,6 +312,10 @@ private final class Rig: Sendable {
                 // Only what the start had not even read may still be open.
                 let open = try await rig.today().filter { $0.end == nil }
                 #expect(open.isEmpty, "\(number) \(call)")
+                if continues {
+                    let docs = try await rig.only()
+                    #expect(docs.end == nine + 300 && docs.endConfirmed, "\(number) \(call)")
+                }
                 try await rig.tracker.settle()
                 let all = try await rig.sessions.sessions(from: .distantPast, to: .distantFuture)
                 #expect(all.allSatisfy { $0.end != nil }, "\(number) \(call)")
@@ -317,18 +333,18 @@ private final class Rig: Sendable {
             id: UUID(), app: .quizlet, subjectID: nil, subjectConfirmed: false, mode: .alone,
             start: nine - 600, end: nine - 60, endConfirmed: true)
         let rig = Rig([last])
-        // The sessions, the subjects, the end that is no longer confirmed, and then the guess.
-        await rig.refusal.refuse(4)
+        await rig.refusal.refuse(3)
         await #expect(throws: Refused.self) {
             try await rig.tracker.start(app: .quizlet, mode: .alone)
         }
-        #expect(await rig.refusal.calls == ["sessions", "subjects", "finish", "assign"])
+        #expect(await rig.refusal.calls == ["sessions", "subjects", "assign"])
         await rig.refusal.refuse(nil)
         try await rig.tracker.check()
         func stored() async throws -> StudySession? {
             try await rig.sessions.sessions(from: nine - 600, to: nine).first
         }
         #expect(try await stored()?.end == nine - 60)
+        #expect(try await stored()?.endConfirmed == true)
         let again = try await rig.tracker.start(app: .quizlet, mode: .alone)
         #expect(again.id == last.id && again.subjectID == math.id)
         #expect(rig.player.playing == math.signatureID)
@@ -358,6 +374,152 @@ private final class Rig: Sendable {
         #expect(rig.player.playing == nil)
         try await rig.tracker.start(app: .quizlet, mode: .alone)
         #expect(try await rig.today().map(\.app) == [.quizlet])
+    }
+
+    @Test func settlingTriesEveryOpenSession() async throws {
+        // Three to end: the running one and two from before. Call 1 reads the sessions.
+        for refused in 1...4 {
+            let rig = Rig()
+            try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            for minutes in [10.0, 20] {
+                _ = try await rig.sessions.begin(
+                    app: .paper, mode: .alone, at: nine - minutes * 60)
+            }
+            await rig.refusal.refuse(refused)
+            await #expect(throws: Refused.self) { try await rig.tracker.settle() }
+            let all = try await rig.sessions.sessions(from: .distantPast, to: .distantFuture)
+            let open = all.filter { $0.end == nil }.count
+            #expect(open == (refused == 1 ? 2 : 1), "\(refused)")
+            #expect(rig.player.playing == nil)
+        }
+    }
+
+    // MARK: Answers
+
+    @Test func anAnsweredSessionIsNotContinued() async throws {
+        for isRunning in [true, false] {
+            let rig = Rig()
+            let first = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            try await rig.watch(minutes: 10)
+            if !isRunning { try await rig.tracker.stop(app: nil) }
+            try await rig.tracker.confirmEnd(of: first.id, at: rig.clock.now)
+            rig.pass(30)
+            let next = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            #expect(next.id != first.id)
+            let stored = try await rig.today().first { $0.id == first.id }
+            #expect(stored?.end == nine + 600 && stored?.endConfirmed == true)
+        }
+    }
+
+    @Test func anImpossibleEndChangesNothing() async throws {
+        let notANumber = Date(timeIntervalSinceReferenceDate: .nan)
+        for time in [nine - 1, notANumber] {
+            // Running, ended, and ended while the store refuses.
+            for state in 0..<3 {
+                let rig = Rig()
+                let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+                try await rig.watch(minutes: 10)
+                if state == 1 { try await rig.tracker.stop(app: nil) }
+                if state == 2 {
+                    await rig.refusal.refuse(1)
+                    try? await rig.tracker.stop(app: nil)
+                    await rig.refusal.refuse(1)
+                }
+                await #expect(throws: StoreError.endBeforeStart, "\(state)") {
+                    try await rig.tracker.confirmEnd(of: session.id, at: time)
+                }
+                #expect((rig.player.playing != nil) == (state == 0))
+                await rig.refusal.refuse(nil)
+                await #expect(throws: StoreError.notFound) {
+                    try await rig.tracker.confirmEnd(of: UUID(), at: nine)
+                }
+                if state == 0 { try await rig.tracker.stop(app: nil) }
+                try await rig.tracker.check()
+                let stored = try await rig.only()
+                #expect(stored.end == nine + 600 && stored.endConfirmed, "\(state)")
+            }
+        }
+    }
+
+    /// The store can't say whether it is possible, so it is tried later, and must not get stuck.
+    @Test func anAnswerThatTurnsOutImpossibleHoldsUpNothing() async throws {
+        let rig = Rig()
+        let old = try await rig.sessions.begin(app: .paper, mode: .alone, at: nine)
+        await rig.refusal.refuse(1)
+        await #expect(throws: Refused.self) {
+            try await rig.tracker.confirmEnd(of: old.id, at: nine - 1)
+        }
+        await rig.refusal.refuse(nil)
+        try await rig.tracker.check()
+        try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        #expect(rig.player.playing != nil)
+    }
+
+    private static let other = Subject(
+        id: UUID(), name: "Other", signatureID: SignatureID(rawValue: "sig-b"), studyApps: [],
+        schedule: [])
+
+    /// A question answered in bed must not start a sound, whatever is answered.
+    @Test func noChoiceBringsBackASoundThatIsOver() async throws {
+        for state in ["lost", "just silent", "over", "silent and over", "answered", "settled"] {
+            for chosen in [math, Self.other] {
+                let rig = Rig()
+                try await rig.subjects.save(Self.other)
+                if state == "silent and over" { rig.player.failNext(with: Refused()) }
+                let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+                try await rig.watch(minutes: 5)
+                switch state {
+                case "lost":
+                    rig.player.stopByItself()
+                    try await rig.watch(minutes: 1)
+                case "just silent": rig.player.switchHeadphones()
+                case "answered": try await rig.tracker.confirmEnd(of: session.id, at: nine + 60)
+                case "settled": try await rig.tracker.settle()
+                default: rig.pass(7_200 - 300)
+                }
+                try await rig.tracker.confirm(subject: chosen.id, for: session.id)
+                // The old loop may come back in other headphones, but only for its own subject.
+                rig.player.resumeInOtherHeadphones()
+                let mayPlay = state == "just silent" && chosen.id == math.id
+                #expect((rig.player.playing != nil) == mayPlay, "\(state) \(chosen.name)")
+                let stored = try await rig.only()
+                #expect(stored.subjectID == chosen.id && stored.subjectConfirmed)
+            }
+        }
+    }
+
+    /// No headphones at the start, so the choice is the second chance, in the mode of this start.
+    @Test func aSilentSessionGetsItsSoundAndACertainEnd() async throws {
+        let rig = Rig()
+        rig.player.failNext(with: Refused())
+        let session = try await rig.tracker.start(app: .googleDocs, mode: .overMusic)
+        try await rig.watch(minutes: 2)
+        rig.player.failNext(with: Refused())
+        try await rig.tracker.confirm(subject: math.id, for: session.id)
+        #expect(rig.player.playing == nil)
+        let overview = try await rig.tracker.overview(from: nine, to: nine + 3_600)
+        #expect(overview.running?.id == session.id)
+        try await rig.tracker.confirm(subject: math.id, for: session.id)
+        #expect(rig.player.calls.last == .start(signature: math.signatureID, mode: .overMusic))
+        try await rig.watch(minutes: 5)
+        try await rig.tracker.stop(app: .googleDocs)
+        let stored = try await rig.only()
+        #expect(stored.end == nine + 420 && stored.endConfirmed)
+    }
+
+    @Test func aChoiceThatCannotBeSavedChangesNothing() async throws {
+        for refused in 1...2 {
+            let rig = Rig()
+            try await rig.subjects.save(Self.other)
+            let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            let calls = rig.player.calls
+            await rig.refusal.refuse(refused)
+            await #expect(throws: Refused.self) {
+                try await rig.tracker.confirm(subject: Self.other.id, for: session.id)
+            }
+            #expect(rig.player.calls == calls)
+            #expect(try await rig.only().subjectID == math.id)
+        }
     }
 
     // MARK: Order
@@ -391,9 +553,12 @@ private final class Rig: Sendable {
                 }
             }
         }
-        // Whatever the order was, at most the last one is open, and only that one has a sound.
+        // Whatever the order was, at most the last one is open, and it plays if and only if a
+        // session is running. A continued one still has its old end in the store.
         let open = try await rig.today().filter { $0.end == nil }
-        #expect(open.count <= 1)
+        let running = try await rig.tracker.overview(from: nine, to: nine + 1).running
+        #expect(open.isEmpty || open.map(\.id) == [running?.id])
+        #expect((rig.player.playing != nil) == (running != nil))
         try await rig.tracker.settle()
         #expect(rig.player.playing == nil)
         #expect(try await rig.today().allSatisfy { $0.end != nil })

@@ -57,6 +57,9 @@ public struct NightcueStores: Sendable {
     /// failed: that also happens to a healthy store, for example before the first unlock after a
     /// restart, or when the phone is full.
     ///
+    /// A ``SessionTracker`` holds the stores, and may be playing a sound. So call its
+    /// ``SessionTracker/settle()`` first, go on if that throws, let go of the tracker, and then erase.
+    ///
     /// If it is cut short, the next opening finishes it before it opens the store. It does nothing
     /// if there is no store in the folder, and leaves files alone that aren't the store's.
     ///

@@ -7,6 +7,10 @@ import NightcueCore
 /// a loop playing. Such an end is kept in memory, and the next ``check()``, ``stop(app:)``,
 /// ``settle()`` or ``start(app:mode:)`` saves it.
 ///
+/// Whatever Ryan says about the end or the subject of a session goes through ``confirmEnd(of:at:)``
+/// and ``confirm(subject:for:)``, never straight to the store: the tracker may still hold an end of
+/// its own, and would replace the answer with it.
+///
 /// Make only one for each store and player. Its calls run one after the other, also while the player
 /// waits for headphones.
 public actor SessionTracker {
@@ -20,7 +24,9 @@ public actor SessionTracker {
 
     /// The session that this start of the app has begun or continued.
     private struct Running {
-        let session: StudySession
+        var session: StudySession
+        /// How it was started this time. The store keeps how it was started first.
+        let mode: ListeningMode
         /// Whether its sound started. Without it nothing keeps the app awake to see a lock.
         var hasLoop = false
         /// Whether all of it was watched before this part, if it was continued.
@@ -39,8 +45,15 @@ public actor SessionTracker {
     /// An end that the store may not have yet.
     private struct End {
         let id: UUID
+        /// When the session started; nil if only the store knows.
+        let start: Date?
         let time: Date
         let isConfirmed: Bool
+
+        /// For a session that nobody saw going on.
+        static func atStart(of session: StudySession) -> End {
+            End(id: session.id, start: session.start, time: session.start, isConfirmed: false)
+        }
     }
 
     /// One moment, on both clocks, and whether the loop was playing.
@@ -60,6 +73,8 @@ public actor SessionTracker {
 
     private var running: Running?
     private var unsaved: [End] = []
+    /// The sessions that Ryan gave the end of. None of them is continued.
+    private var answered: Set<UUID> = []
     /// What only this start of the app knows of its sessions: when each first started, on the clock
     /// that nobody can set, and whether all of it was watched.
     private var known: [UUID: (start: ContinuousClock.Instant, wasWatched: Bool)] = [:]
@@ -116,9 +131,28 @@ public actor SessionTracker {
         try await turns.run { try await self.checkNow() }
     }
 
-    /// Stops the loop and ends every open session, none of them confirmed. For Start Night.
+    /// Stops the loop and ends every open session, none of them confirmed. For Start Night. It tries
+    /// each one, and then throws the first error; the sound is off in any case.
     public func settle() async throws {
         try await turns.run { try await self.settleNow() }
+    }
+
+    /// Saves the end that Ryan gave. Nobody gives an end while they go on, so if the session is
+    /// running it is over, and its sound stops.
+    ///
+    /// Throws `StoreError.endBeforeStart` or `StoreError.notFound`, and then changes nothing. After
+    /// any other error the answer is kept, and the next call saves it.
+    public func confirmEnd(of session: UUID, at time: Date) async throws {
+        try await turns.run { try await self.confirmEndNow(of: session, at: time) }
+    }
+
+    /// Saves the subject that Ryan chose, and plays its sound if the session is running.
+    ///
+    /// A loop that has stopped by itself doesn't come back. Without headphones nothing plays, and that
+    /// is no error. Throws `StoreError.notFound` for a subject or session that doesn't exist. If it
+    /// throws, nothing has changed.
+    public func confirm(subject: SubjectID, for session: UUID) async throws {
+        try await turns.run { try await self.confirmNow(subject: subject, for: session) }
     }
 
     /// Sorts the sessions of a range. It only reads: it neither ends a session nor stops a sound.
@@ -139,41 +173,45 @@ public actor SessionTracker {
         let look = await lookNow()
         await endRunning(look, isStop: false)
         try await saveEnds()
-        let earlier = try await endLeftovers()
+        var earlier = try await allSessions()
+        noteLeftovers(in: &earlier)
+        try await saveEnds()
         let subjects = try await subjects.all()
 
         var session: StudySession
         var isNew = false
         var wasWatched = true
         if let last = SessionRules.sessionToContinue(app: app, at: look.time, in: earlier),
-            !isOver(last.id, at: look.uptime)
+            !isOver(last.id, at: look.uptime), !answered.contains(last.id)
         {
             session = last
             wasWatched = last.endConfirmed || known[last.id]?.wasWatched == true
-            // If the app ended now, the old end must not pass for the real one.
-            if last.endConfirmed, let end = last.end {
-                try await sessions.finish(last.id, at: end, confirmed: false)
-            }
-            session.end = nil
-            session.endConfirmed = false
         } else {
             session = try await sessions.begin(app: app, mode: mode, at: look.time)
             isNew = true
         }
-        // Also for a continued one that has none: a guess may work now, or couldn't be saved before.
-        if session.subjectID == nil,
+        // Also for a continued one, if its subject was deleted or never known.
+        if !subjects.contains(where: { $0.id == session.subjectID }),
             let guess = SubjectGuess.subject(
                 for: app, at: look.time, subjects: subjects, sessions: earlier, calendar: calendar)
         {
             try await assign(guess, to: &session, isNew: isNew)
         }
+        // If the app ended now, the old end must not pass for the real one. This is the last thing that
+        // can fail, as a start that fails must leave a confirmed end alone.
+        if session.endConfirmed, let end = session.end {
+            try await sessions.finish(session.id, at: end, confirmed: false)
+        }
+        session.end = nil
+        session.endConfirmed = false
         if known[session.id] == nil {
             let used = max(0, look.time.timeIntervalSince(session.start))
             known[session.id] = (look.uptime - .seconds(used), wasWatched)
         }
 
         var new = Running(
-            session: session, wasWatched: wasWatched, seen: look.time, checked: look.uptime)
+            session: session, mode: mode, wasWatched: wasWatched, seen: look.time,
+            checked: look.uptime)
         if let subject = subjects.first(where: { $0.id == session.subjectID }) {
             // Without headphones it throws, and then nothing is playing.
             new.hasLoop =
@@ -199,7 +237,8 @@ public actor SessionTracker {
         let now = clock.now
         let age = now.timeIntervalSince(last.start)
         let isConfirmed = last.app.isAwayFromPhone && (0..<SessionRules.limit).contains(age)
-        note(End(id: last.id, time: isConfirmed ? now : last.start, isConfirmed: isConfirmed))
+        let end = isConfirmed ? now : last.start
+        note(End(id: last.id, start: last.start, time: end, isConfirmed: isConfirmed))
         try await saveEnds()
     }
 
@@ -217,13 +256,85 @@ public actor SessionTracker {
 
     private func settleNow() async throws {
         await endRunning(await lookNow(), isStop: false)
-        try await saveEnds()
-        _ = try await endLeftovers()
+        var firstError: (any Error)?
+        do {
+            var all = try await allSessions()
+            noteLeftovers(in: &all)
+        } catch {
+            firstError = error
+        }
+        do { try await saveEnds() } catch { firstError = firstError ?? error }
+        if let firstError { throw firstError }
+    }
+
+    private func confirmEndNow(of id: UUID, at time: Date) async throws {
+        let isRunning = running?.session.id == id
+        let start =
+            isRunning ? running?.session.start : unsaved.first { $0.id == id }.flatMap(\.start)
+        // Not `time < start`, which a time that isn't a number passes.
+        if let start, !(time.timeIntervalSince(start) >= 0) { throw StoreError.endBeforeStart }
+        let answer = End(id: id, start: start, time: time, isConfirmed: true)
+        if isRunning {
+            running = nil
+            answered.insert(id)
+            note(answer)
+            await player.stop()
+            return try await saveEnds()
+        }
+        do {
+            try await sessions.finish(id, at: time, confirmed: true)
+        } catch let error as StoreError {
+            throw error
+        } catch {
+            answered.insert(id)
+            note(answer)
+            throw error
+        }
+        answered.insert(id)
+        unsaved.removeAll { $0.id == id }
+        // The answer is saved. If another end can't be, that is for the next call to say.
+        try? await saveEnds()
+    }
+
+    private func confirmNow(subject id: SubjectID, for session: UUID) async throws {
+        guard let subject = try await subjects.all().first(where: { $0.id == id }) else {
+            throw StoreError.notFound
+        }
+        try await sessions.assign(subject: id, to: session, confirmed: true)
+        // The subject is saved. An end that can't be saved now is for the next call to say.
+        try? await saveEnds()
+        guard running?.session.id == session else { return }
+
+        let look = await lookNow()
+        if isOver(session, at: look.uptime) {
+            await endRunning(look, isStop: false)
+            try? await saveEnds()
+            return
+        }
+        observe(look)
+        guard var now = running else { return }
+        let isOther = now.session.subjectID != id
+        now.session.subjectID = id
+        now.session.subjectConfirmed = true
+        if !now.hasLoop || (isOther && look.isPlaying) {
+            let isPlaying =
+                (try? await player.start(signature: subject.signatureID, mode: now.mode)) != nil
+            now.hasLoop = now.hasLoop || isPlaying
+        } else if isOther {
+            // The old loop may only be changing headphones, and would come back.
+            await player.stop()
+        }
+        running = now
     }
 
     private func overviewNow(from: Date, to: Date) async throws -> SessionOverview {
         let look = await lookNow()
         var all = try await sessions.sessions(from: .distantPast, to: to)
+        for end in unsaved {
+            guard let index = all.firstIndex(where: { $0.id == end.id }) else { continue }
+            all[index].end = end.time
+            all[index].endConfirmed = end.isConfirmed
+        }
         var (playing, silent): (UUID?, Set<UUID>) = (nil, [])
         if let running {
             let id = running.session.id
@@ -277,12 +388,12 @@ public actor SessionTracker {
     private func endRunning(_ look: Look, isStop: Bool) async {
         observe(look)
         if let running {
-            let id = running.session.id
+            let (id, start) = (running.session.id, running.session.start)
             known[id]?.wasWatched = running.isWatched
             let isConfirmed = isStop && isEndCertain(running, look)
             // With a clock that was set back, the time may be before the start.
-            let time = max(isConfirmed ? look.time : running.seen, running.session.start)
-            note(End(id: id, time: time, isConfirmed: isConfirmed))
+            let time = max(isConfirmed ? look.time : running.seen, start)
+            note(End(id: id, start: start, time: time, isConfirmed: isConfirmed))
             self.running = nil
         }
         await player.stop()
@@ -297,9 +408,9 @@ public actor SessionTracker {
         // If the clock on the wall was set meanwhile, its time is no end for this start.
         let age = Duration.seconds(look.time.timeIntervalSince(session.start))
         let used = look.uptime - start
-        guard age >= .zero, max(age, used) - min(age, used) <= Self.longestGap else {
-            return false
-        }
+        guard age >= .zero, age < .seconds(SessionRules.limit),
+            max(age, used) - min(age, used) <= Self.longestGap
+        else { return false }
         return session.app.isAwayFromPhone || (running.isWatched && look.isPlaying)
     }
 
@@ -317,6 +428,8 @@ public actor SessionTracker {
                 try await sessions.finish(end.id, at: end.time, confirmed: end.isConfirmed)
             } catch StoreError.notFound {
                 // Deleted meanwhile, so there is nothing left to end.
+            } catch StoreError.endBeforeStart {
+                // An answer that couldn't be checked when it was given. It will never be accepted.
             } catch {
                 firstError = firstError ?? error
                 continue
@@ -326,19 +439,17 @@ public actor SessionTracker {
         if let firstError { throw firstError }
     }
 
-    /// Ends the open sessions in the store, which are from before this start of the app. Nobody saw
-    /// how they went on, so each ends at its start.
+    /// Notes an end for each open session in the store, unless it has one already. They are from
+    /// before this start of the app and nobody saw how they went on, so each ends at its start.
     ///
-    /// - Returns: All sessions, as they are after that.
-    private func endLeftovers() async throws -> [StudySession] {
-        var all = try await allSessions()
+    /// - Parameter all: The sessions; gets the ends too.
+    private func noteLeftovers(in all: inout [StudySession]) {
         for index in all.indices where all[index].end == nil {
             let session = all[index]
-            note(End(id: session.id, time: session.start, isConfirmed: false))
+            guard !unsaved.contains(where: { $0.id == session.id }) else { continue }
+            note(.atStart(of: session))
             all[index].end = session.start
         }
-        try await saveEnds()
-        return all
     }
 
     // MARK: The store
@@ -356,7 +467,7 @@ public actor SessionTracker {
             try await sessions.assign(subject: guess, to: session.id, confirmed: false)
         } catch {
             if isNew {
-                note(End(id: session.id, time: session.start, isConfirmed: false))
+                note(.atStart(of: session))
             }
             throw error
         }
