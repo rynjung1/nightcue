@@ -1,25 +1,38 @@
+import Accelerate
 import Foundation
 import NightcueCore
 import Synchronization
 
 @testable import NightcueAudio
 
-/// A pretend iPhone. It renders only when a test asks, and notes every call.
+/// A pretend iPhone with earbuds in. It notes every call. Like a real one it renders all the time, in small
+/// pieces and on a thread of its own, and a test may render more.
 final class FakeAudioHardware: AudioHardware {
     static let rate = 48_000.0
     static let speaker = AudioOutput(type: "Speaker", id: "speaker")
     static let earbuds = AudioOutput(type: "BluetoothA2DPOutput", id: "earbuds")
+    static let otherEarbuds = AudioOutput(type: "BluetoothA2DPOutput", id: "other earbuds")
 
     enum Call: Equatable { case activate(AudioUse), play, halt, deactivate }
     struct Refused: Error {}
     typealias Render = @Sendable (UnsafeMutableBufferPointer<Float>) -> Void
 
+    /// A sound that was started, and how many of its frames were rendered.
+    private final class Playing: Sendable {
+        let render: Render
+        let frames = Mutex(0)
+        init(_ render: @escaping Render) { self.render = render }
+    }
+
     private struct State {
         var calls: [Call] = []
         var mainThreadCalls = 0
-        var outputs: Set<AudioOutput> = [FakeAudioHardware.speaker]
-        /// The sound and how many of its frames were rendered. Two if one was started over another.
-        var sounds: [(render: Render, frames: Int)] = []
+        var outputs: Set<AudioOutput> = [FakeAudioHardware.earbuds]
+        /// Two if one was started over another.
+        var sounds: [Playing] = []
+        var isStalled = false
+        /// Whether anything but digital silence was rendered.
+        var hasSounded = false
         var isActive = false
         var haltedAt: ContinuousClock.Instant?
         var refusesActivation = false
@@ -33,6 +46,18 @@ final class FakeAudioHardware: AudioHardware {
     private let state = Mutex(State())
     /// One at a time, as on the audio thread.
     private let rendering = Mutex(())
+
+    init() {
+        let audioThread = Thread { [weak self] in
+            while self?.renderByItself() != nil { Thread.sleep(forTimeInterval: 0.005) }
+        }
+        audioThread.qualityOfService = .userInteractive
+        audioThread.start()
+    }
+
+    private func renderByItself() {
+        if !state.withLock({ $0.isStalled }) { _ = renderEach(frames: 480) }
+    }
 
     // MARK: AudioHardware
 
@@ -60,7 +85,7 @@ final class FakeAudioHardware: AudioHardware {
         note(.play)
         let during = try state.withLock { state in
             if state.refusesPlay || !state.isActive { throw Refused() }
-            state.sounds.append((render, 0))
+            state.sounds.append(Playing(render))
             return state.duringPlay
         }
         during?()
@@ -73,9 +98,12 @@ final class FakeAudioHardware: AudioHardware {
             return state.duringHalt
         }
         during?()
-        state.withLock {
-            $0.sounds = []
-            $0.haltedAt = .now
+        // Like a real one, it waits for the audio thread.
+        rendering.withLock { _ in
+            state.withLock {
+                $0.sounds = []
+                $0.haltedAt = .now
+            }
         }
     }
 
@@ -100,6 +128,15 @@ final class FakeAudioHardware: AudioHardware {
     var haltedAt: ContinuousClock.Instant? { state.withLock { $0.haltedAt } }
     var isActive: Bool { state.withLock { $0.isActive } }
     var soundCount: Int { state.withLock { $0.sounds.count } }
+
+    /// Whether anything but digital silence was rendered since the start of the test.
+    var hasSounded: Bool { state.withLock { $0.hasSounded } }
+
+    /// The engine stops asking for sound, and nobody says so.
+    func stall() {
+        state.withLock { $0.isStalled = true }
+        rendering.withLock { _ in }
+    }
 
     func refuse(activation: Bool = false, play: Bool = false) {
         state.withLock {
@@ -127,8 +164,12 @@ final class FakeAudioHardware: AudioHardware {
     }
 
     /// iOS already uses another output, but its notice is still on the way.
-    func changeWithoutNotice(to output: AudioOutput) {
-        state.withLock { $0.outputs = [output] }
+    func changeWithoutNotice(to outputs: AudioOutput...) {
+        state.withLock { $0.outputs = Set(outputs) }
+    }
+
+    func changeWithoutNotice(to outputs: Set<AudioOutput>) {
+        state.withLock { $0.outputs = outputs }
     }
 
     func change(to output: AudioOutput) {
@@ -139,17 +180,27 @@ final class FakeAudioHardware: AudioHardware {
     /// The sum of every sound that plays.
     func render(seconds: Double) -> [Float] {
         let frames = Int(seconds * Self.rate)
-        let sounds = state.withLock { state in
-            let sounds = state.sounds
-            for index in state.sounds.indices { state.sounds[index].frames += frames }
-            return sounds
-        }
         var sum = [Float](repeating: 0, count: frames)
-        for sound in sounds {
-            let part = rendering.withLock { _ in Self.samples(of: sound.render, frames) }
-            for frame in sum.indices { sum[frame] += part[frame] }
+        for part in renderEach(frames: frames) {
+            for frame in sum.indices { sum[frame] += part.output[frame] }
         }
         return sum
+    }
+
+    private func renderEach(frames: Int) -> [(first: Int, output: [Float])] {
+        rendering.withLock { _ in
+            let parts = state.withLock { $0.sounds }.map { sound in
+                let first = sound.frames.withLock { count in
+                    defer { count += frames }
+                    return count
+                }
+                return (first, Self.samples(of: sound.render, frames))
+            }
+            if parts.contains(where: { $0.1.contains { $0 != 0 } }) {
+                state.withLock { $0.hasSounded = true }
+            }
+            return parts
+        }
     }
 
     private static func samples(of render: Render, _ frames: Int) -> [Float] {
@@ -162,36 +213,85 @@ final class FakeAudioHardware: AudioHardware {
         return output
     }
 
-    /// What is heard now: each signature with its gain, by comparing the output with the sounds.
-    func heard() -> [(signature: SignatureID, gain: Double)] {
-        let frames = Int(0.5 * Self.rate)
-        let sounds = state.withLock { state in
-            let sounds = state.sounds
-            for index in state.sounds.indices { state.sounds[index].frames += frames }
-            return sounds
-        }
-        return sounds.compactMap { sound in
+    /// What is heard now, in half a second: each signature with its gain.
+    func heard() -> [Heard] {
+        renderEach(frames: Int(0.5 * Self.rate)).compactMap { first, output in
             // Leave out the soft start.
-            let output = Self.samples(of: sound.render, frames).dropFirst(1_000)
+            let output = Array(output.dropFirst(1_000))
             guard output.contains(where: { $0 != 0 }) else { return nil }
-            for id in SignatureCatalog.subjects + [SignatureCatalog.control] {
-                guard let samples = SignatureCatalog.samples(for: id, sampleRate: Self.rate) else {
-                    continue
-                }
-                var both = 0.0
-                var own = 0.0
-                var error = 0.0
-                for (index, value) in output.enumerated() {
-                    let sample = Double(samples[(sound.frames + 1_000 + index) % samples.count])
-                    both += sample * Double(value)
-                    own += sample * sample
-                    error += Double(value) * Double(value)
-                }
-                guard own > 0, error - both * both / own < error * 0.001 else { continue }
-                return (id, both / own)
-            }
-            return (SignatureID(rawValue: "unknown"), 0)
+            return Heard.recognise(output, expectedAt: first + 1_000)
         }
+    }
+}
+
+/// A signature, recognised by comparing the output with the sounds themselves.
+struct Heard {
+    let signature: SignatureID
+    /// At the end of the output.
+    let gain: Double
+    /// Whether the gain was the same all the time.
+    let isSteady: Bool
+
+    /// Made once, because that takes a while.
+    private static let sounds: [(id: SignatureID, samples: [Float])] =
+        (SignatureCatalog.subjects + [SignatureCatalog.control]).compactMap { id in
+            SignatureCatalog.samples(for: id, sampleRate: FakeAudioHardware.rate).map { (id, $0) }
+        }
+
+    /// `position` is where a loop would be that began with the engine. One that is somewhere else is searched.
+    static func recognise(_ output: [Float], expectedAt position: Int) -> Heard {
+        for (id, samples) in sounds {
+            let fit = fit(output[...], samples, at: position)
+            if fit.error < 0.001 { return Heard(signature: id, gain: fit.gain, isSteady: true) }
+        }
+        // The end, where a rising sound is loudest.
+        let end = output.suffix(4_800)
+        var best: (error: Double, id: SignatureID, samples: [Float], position: Int)?
+        for (id, samples) in sounds {
+            let position = bestPosition(of: Array(end), in: samples)
+            let error = fit(end, samples, at: position).error
+            if error < best?.error ?? 0.01 { best = (error, id, samples, position) }
+        }
+        guard let best else {
+            return Heard(signature: SignatureID(rawValue: "unknown"), gain: 0, isSteady: false)
+        }
+        let count = best.samples.count
+        let start = ((best.position - (output.count - end.count)) % count + count) % count
+        return Heard(
+            signature: best.id, gain: fit(end, best.samples, at: best.position).gain,
+            isSteady: fit(output[...], best.samples, at: start).error < 0.001)
+    }
+
+    /// The gain that explains the output best, and the part of its energy that is left over.
+    private static func fit(
+        _ output: ArraySlice<Float>, _ samples: [Float], at position: Int
+    ) -> (gain: Double, error: Double) {
+        var (both, own, all) = (0.0, 0.0, 0.0)
+        for (index, value) in output.enumerated() {
+            let sample = Double(samples[(position + index) % samples.count])
+            both += sample * Double(value)
+            own += sample * sample
+            all += Double(value) * Double(value)
+        }
+        guard own > 0, all > 0 else { return (0, 1) }
+        return (both / own, 1 - both * both / own / all)
+    }
+
+    /// Where in the loop the piece fits best.
+    private static func bestPosition(of piece: [Float], in samples: [Float]) -> Int {
+        let looped = samples + (0..<piece.count).map { samples[$0 % samples.count] }
+        let products = vDSP.correlate(looped, withKernel: piece)
+        var energy = looped.prefix(piece.count).reduce(0.0) { $0 + Double($1) * Double($1) }
+        var best = (score: 0.0, position: 0)
+        for position in samples.indices {
+            let product = Double(products[position])
+            if product > 0, energy > 1e-9, product * product / energy > best.score {
+                best = (product * product / energy, position)
+            }
+            let (old, new) = (Double(looped[position]), Double(looped[position + piece.count]))
+            energy += new * new - old * old
+        }
+        return best.position
     }
 }
 

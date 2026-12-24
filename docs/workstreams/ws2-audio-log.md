@@ -22,7 +22,7 @@ iPhone is used only overnight (D1).
 | 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app **accepted** 2026-12-23, at ed3b599; audited |
 | 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | **accepted** 2026-12-23, at 15c16bd; audited |
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
-| 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | to do; needs 7c, and CCR-11 in main. **The study sound isn't connected to the app shell before it is accepted** |
+| 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**handed out 2026-12-24**), 7d2 and 7d3. **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -748,7 +748,7 @@ missing, so 7d is built on cautious values that are right without them, and the 
 Rejected: holding 7d until S4 has measured them, or counting them as measured. Until that check `isPlaying` stays unproven for ws1.
 S4 can be deleted from the iPhone. It must be gone before any night with S2.
 
-### Task 7d1: headphones only, `isPlaying`, and the level over music (written 2026-12-24; not handed out yet)
+### Task 7d1: headphones only, `isPlaying`, and the level over music (handed out 2026-12-24)
 7d is more than half a day, so it is split. 7d2: the loop goes on in other headphones (CCR-13 allows that and doesn't demand it; until then the loop
 stops for good). 7d3: numbered engines, a failed engine kept for a second, the owner together with `PhoneAudio`.
 **The study sound isn't connected to the app shell before all three are accepted.**
@@ -756,20 +756,23 @@ stops for good). 7d3: numbered engines, a failed engine kept for a second, the o
 **Goal.** The study sound is heard only in headphones, clearly over music, and the app can ask whether it plays.
 
 **Acceptance criteria**
-1. First step: merge main. After the task all Shared and Features tests pass, without warnings; the suite rules `player.*` too.
+1. Main is merged already (manager), so nothing compiles before the player has `isPlaying`. After the task all Shared and Features tests pass, without warnings; the suite rules `player.*` too.
 2. Headphones are output types on a list: wired, Bluetooth A2DP, Bluetooth LE and USB. Everything else is refused, also AirPlay, HDMI, a car, a
    type we don't know, and headphones together with any other output.
 3. Without headphones `start` waits at most 3 s, in digital silence. If they come and stay for 0.5 s, the loop starts on them. If not, it throws,
-   and nothing plays, also no loop from before. The 3 s and the 0.5 s are two named constants.
-4. A stop, a claim, a call, a services reset or a newer start ends the wait at once, and the waiting start throws.
-5. No sample other than 0 is ever rendered while the output isn't on the list.
-6. `start` returns only once the loop is being rendered. `isPlaying` is then true.
+   and nothing plays, also no loop from before. The 3 s and the 0.5 s are two named constants. Headphones that are there at the call need no 0.5 s.
+4. A stop, a claim, a call, a services reset or a newer start ends the wait at once, and the waiting start throws. An engine that halts during
+   the wait doesn't end it: a new one takes over, with the new sample rate. Headphones that were there at the call and go are a loss: it throws at once.
+5. During a start and its wait, and after any notice of a loss, no sample other than 0 is rendered while the output isn't on the list.
+6. `start` returns only once the loop is being rendered. `isPlaying` is then true. If the engine never asks for sound, it throws.
 7. `isPlaying` is true only if the loop isn't over, its outputs, read again, are the same headphones, and sound was rendered in the last 0.5 s.
    Otherwise false, also if the engine stops without a notice. Asking changes nothing.
 8. Over music: -5 dBFS. Alone: -26 as before.
 
-**Acceptance tests** (manager, before the handout): the rig with headphones connected, `unplugHeadphones()` and `switchHeadphones()`; one test each for 2 to 8;
-`heard()` with kept samples; ws0's two tests on recognising a fade and a loop in the middle.
+**Acceptance tests:** `StudySoundTests.swift`, from "Headphones only" on, and `followsTheContract`. Older tests that started on the speaker now start in
+earbuds. The pretend iPhone has earbuds in and renders by itself, as criteria 6 and 7 need. Its recognition also names a slow fade and a loop from
+the middle; tried on the Mac. The tests themselves were only typechecked, against a stub: they haven't run yet.
+**For the implementer:** `AudioOwnerTests` start on the speaker too and have to follow. Writing and typechecking need no build turn; ws1 has the turn.
 **Out of scope:** 7d2, 7d3, hearing check, night, app shell, spikes.
 **Main risk.** The iPhone reports its speaker until the AirPods have switched, and digital silence alone doesn't make them switch. Then every such
 start is refused after 3 s: silent, never on the speaker. The check with the finished sound shows it, and the constant or the way of waiting is changed then.
