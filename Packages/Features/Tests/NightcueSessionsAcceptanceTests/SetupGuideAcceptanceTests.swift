@@ -23,10 +23,8 @@ import Testing
             let text = one.steps.joined(separator: "\n")
             let app = try #require(names[one.app])
             let trigger = one.trigger == .opened ? "Is Opened" : "Is Closed"
-            let action =
-                one.action == .start ? SetupGuide.startActionTitle : SetupGuide.stopActionTitle
             var rest = text[...]
-            for word in ["Automation", app, trigger, "Run Immediately", action] {
+            for word in ["Automation", app, trigger, "Run Immediately", one.actionTitle] {
                 let found = try #require(rest.range(of: word), "\(one.id): \(word)")
                 rest = rest[found.upperBound...]
             }
@@ -38,14 +36,12 @@ import Testing
         }
     }
 
-    /// Both actions need to know the app. Then one tap saves it all.
-    @Test func everyAutomationEndsWithTheAppAndTheCheckmark() throws {
+    /// Nothing is left to choose in the action, as iOS may ask for it again each time.
+    @Test func everyAutomationEndsWithTheActionAndTheCheckmark() throws {
         for one in SetupGuide.automations {
-            let app = try #require(names[one.app])
             let last = one.steps.suffix(2)
             try #require(last.count == 2)
-            #expect(last.first?.contains(app) == true, "\(one.id)")
-            #expect(last.first?.contains("checkmark") == false, "\(one.id)")
+            #expect(last.first?.contains(one.actionTitle) == true, "\(one.id)")
             #expect(last.last?.contains("blue checkmark") == true, "\(one.id)")
         }
     }

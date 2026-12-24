@@ -24,7 +24,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5d | Session tracker: the lock rule (takes in what was task 4) | proposed; waits for S1 trial 5 |
 | 5f | Session tracker: small repairs | proposed; goes with 5d |
 | 3d | Store: "Delete everything" works on a full phone too | proposed; next after 6a |
-| 6a | App Intents: start and stop; wording of the setup guide | handed out 2026-12-24 |
+| 6a | App Intents: start and stop; wording of the setup guide | round 1 at d13e7b2: changes requested |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
@@ -1351,6 +1351,9 @@ Criteria, agreed with ws0 (2026-12-24):
   asking the audio session, which only ws2 may touch.
 - **D14. No `AppShortcutsProvider`** (2026-12-24). It would offer the actions in Siri and Spotlight without any setup, which nothing here needs. S1's build 3 had one, so 6a checks on the simulator, and 9b on the iPhone, that the actions are listed without it. If not, it comes back, without any subject.
 
+- **D15. One action for each app, without a parameter** (2026-12-24). An action with a parameter asked again on the simulator, an entity too; forum thread 827414 has much the same for buttons, by one reply on the simulator only. Without a parameter it works either way, the setup has a step less, and no automation can be saved
+  without an app or with "Ask Each Time". It costs eight entries in Shortcuts. Rejected: waiting for a test on Ryan's iPhone, as a working parameter would still be the weaker shape; a text parameter, which ran, but a typed name can be wrong.
+
 ## Reviews
 
 ### Task 1, part A: ACCEPTED at d14fef5, round 1 (2026-12-23)
@@ -1687,6 +1690,16 @@ Verifier: Shared 413, Features 215, Nightcue 2 (2 need an iPhone), 90 tests of t
 | # | Severity | Finding | What is done |
 | --- | --- | --- | --- |
 | 1 | low | If the date is set back past the end of the study day while a session runs, today's `overview` doesn't show it, as it starts after the range | logged, owner ws1: a sentence in the documentation with the next change of the tracker. The sound still ends after 2 hours, and `settle()` still ends the session |
+
+### Task 6a, round 1 at d13e7b2: CHANGES REQUESTED, the shape of the actions changes (2026-12-24)
+Built as specified; the specification was wrong. On NC-ws1 (iOS 26.5), Debug and Release, an action with a chosen app still asks "Which one?" and starts nothing by itself. Actions without a parameter ran without a question, with the app not running before, and got the `TrackerAccess` registered in the app's `init`.
+Both are listed without an `AppShortcutsProvider`. Reviewer, verifier and auditor run on round 2. These replace criteria 2 to 5 and 8 of the task:
+1. Eight public actions, each with `init()` and `run(with: TrackerAccess) async throws` and no parameter: `StartGoogleDocsSession`, `StopGoogleDocsSession`, and the same for `Quizlet`, `GoodNotes` and `Paper`. Titles "Start Google Docs Session", "Stop GoodNotes Session" and so on. `StartStudySession`, `StopStudySession` and `StudyAppChoice` go.
+   What they do is written once; only what Xcode has to read from the source is written for each.
+2. The rest of criteria 2, 3 and 5 stays: start actions are `AudioPlaybackIntent`, mode `overMusic`, background, always allowed, discoverable, no dialog and no value.
+3. `SetupGuide.Automation` has `actionTitle: String`; `startActionTitle` and `stopActionTitle` go. The last but one step finds the action by its title, the last taps the blue checkmark. Nothing is chosen in the action.
+4. On NC-ws1, Release: all eight are listed; one start and one stop run with the app not running before, without a question.
+Tests: `StudyIntentsAcceptanceTests` and `SetupGuideAcceptanceTests`, changed; type-checked against a stand-in, not run.
 
 ## Needs Ryan
 
