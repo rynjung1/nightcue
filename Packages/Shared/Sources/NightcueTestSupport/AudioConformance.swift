@@ -27,17 +27,24 @@ public enum MicrophoneInput: Equatable, Sendable, CaseIterable {
 /// test, sharing one audio session as they do in the app.
 ///
 /// **Set-up**
-/// - The sounds `sig-01` and `sig-02` must exist, and last at least 60 seconds or loop, so that a
-///   slow call can't outlast them.
 /// - A new rig starts with no night, no check, no interruption, and no output change since the last
-///   hearing check.
+///   hearing check. The microphone is allowed.
 /// - Each action must return only after the engine and the check have handled it, and any event or
 ///   sample has gone to every open stream. The suites look at the results straight away.
 ///
+/// **Sounds and time**
+/// - The sounds `sig-01` and `sig-02` must exist. For ``NightAudioEngineConformance`` they last
+///   from 0.5 to 5 seconds, as real cues do.
+/// - In that suite the rig moves the audio time: it passes only in ``passAudioTime(_:)``, and by at most
+///   1 second in ``feedMicrophone(_:)``. So a slow call can't outlast a cue. Render the audio by hand, for
+///   example, instead of playing it. One exception: while a call waits for a short fade, the rig may let
+///   up to 50 ms of audio time pass, or the call would never return.
+/// - For ``HearingCheckConformance`` time passes by itself, as it does for the user.
+///
 /// **What "level" means**
 ///
-/// A level is the total gain applied to the signature, in dBFS as `NightAudioEngine.play` means it:
-/// a signature played at -45 dBFS with nothing else done to it has the level -45, whatever its
+/// A level is the total gain applied to the signature, or to the pink noise, in dBFS as
+/// `NightAudioEngine.play` means it: a signature played at -45 dBFS with nothing else done to it has the level -45, whatever its
 /// waveform. Multiply the gains of every stage it passes through, as they are set in the audio
 /// graph, and convert: `20 * log10(gain)`. Report a gain of 0 as -160, because the formula gives
 /// negative infinity. Don't measure the waveform; its RMS and peak depend on
@@ -56,14 +63,15 @@ public protocol AudioConformanceRig: Sendable {
     var hearingCheck: any HearingCheck { get }
 
     /// Returns the cue sounding now, or nil if there is none. Leave out the pink noise. Once `play`
-    /// has returned, its cue counts as sounding until it ends or is stopped. For a cue at
+    /// has returned, its cue counts as sounding until it ends in audio time or is stopped. For a cue at
     /// -160 dBFS, which is silence, nil is fine too.
     func soundingCue() async -> SoundingSound?
 
-    /// Returns whether the pink noise is at the output now. Look at what is really playing. Once
-    /// `beginNight` has returned, the noise counts as playing, even while it fades in. Once a stop has
-    /// begun, return false, even if a short fade-out is still running.
-    func isNoisePlaying() async -> Bool
+    /// Returns the level of the pink noise at the output now, or nil if none plays. Look at what is
+    /// really playing. Once `beginNight` has returned, the noise counts as playing, even while it fades
+    /// in: report the level it is going to. Once a stop has begun, return nil, even if a short fade-out
+    /// is still running. Noise at -160 dBFS is silence: nil and -160 mean the same.
+    func noiseLevel() async -> DBFS?
 
     /// Returns the hearing check's sound, or nil if there is none. Once `begin` has returned, it
     /// counts as sounding, even while it is still at -160 dBFS.
@@ -88,22 +96,43 @@ public protocol AudioConformanceRig: Sendable {
     func endInterruption() async
 
     /// Feeds the input through the engine's microphone path for long enough that the engine measures
-    /// at least one whole 100 ms window of it. Returns once every whole window has been reported.
+    /// at least one whole 100 ms window of it. Returns once every whole window has been reported. At most
+    /// 1 second of audio time may pass.
     func feedMicrophone(_ input: MicrophoneInput) async
+
+    /// Lets this much audio time pass, in seconds. Returns once the engine has handled everything that
+    /// ended in that time, such as a cue. The microphone's clock moves on by as much. Must
+    /// take less than 3 seconds of real time.
+    func passAudioTime(_ seconds: Double) async
+
+    /// Takes away the permission to use the microphone, as when the user refuses it in Settings. Called
+    /// before a night starts.
+    func denyMicrophone() async
 }
 
 /// A study sound player on a test bench, for ``StudySoundPlayerConformance``.
 ///
 /// The sounds `sig-01` and `sig-02` must exist, and last at least 60 seconds or loop. A new rig plays
-/// nothing.
+/// nothing and has headphones connected.
 public protocol StudySoundRig: Sendable {
     /// The player under test.
     var player: any StudySoundPlayer { get }
 
     /// Returns the signature of every loop at the output now: twice if it loops twice, and none if
     /// nothing plays. Look at what is really playing; don't return the last one asked for. Leave out
-    /// a loop whose stop has begun; its fade-out may last at most 50 ms.
+    /// a loop whose stop has begun; its fade-out may last at most 50 ms. A loop that is fading in counts,
+    /// under its own name.
     func playingSignatures() async -> [SignatureID]
+
+    /// Takes the headphones away, as when earbuds go out, so that the sound would go to the iPhone's
+    /// speaker. Must be a real loss as far as the player can tell. Returns once the player has dealt
+    /// with it, also if its loop was waiting for other headphones. The suite starts nothing after this
+    /// on the same rig.
+    func unplugHeadphones() async
+
+    /// Moves the output from the headphones to other headphones, which stay connected. Returns once the
+    /// player has noticed; don't wait for the loop to come back.
+    func switchHeadphones() async
 }
 
 /// The rig for ``FakeNightAudioEngine`` and a ``FakeHearingCheck`` linked to it.
@@ -127,8 +156,8 @@ public struct FakeAudioRig: AudioConformanceRig {
     public var hearingCheck: any HearingCheck { check }
     /// The fake engine's sounding cue.
     public func soundingCue() async -> SoundingSound? { fake.sounding }
-    /// Whether the fake engine's pink noise is playing.
-    public func isNoisePlaying() async -> Bool { fake.isNoisePlaying }
+    /// The level of the fake engine's pink noise.
+    public func noiseLevel() async -> DBFS? { fake.noiseLevel }
     /// The fake check's sound.
     public func soundingHearingCheck() async -> SoundingSound? { check.sounding }
     /// Sends `.routeChanged`.
@@ -146,6 +175,10 @@ public struct FakeAudioRig: AudioConformanceRig {
                 time: Date(timeIntervalSince1970: 1_700_000_000),
                 rms: level(input == .silence ? -160 : 0), cuePlaying: fake.sounding != nil))
     }
+    /// Ends a cue that has sounded for 5 s.
+    public func passAudioTime(_ seconds: Double) async { fake.passAudioTime(seconds) }
+    /// Makes the fake engine refuse to start a night.
+    public func denyMicrophone() async { fake.denyMicrophone() }
 }
 
 /// The rig for ``FakeStudySoundPlayer``.
@@ -159,6 +192,10 @@ public struct FakeStudySoundRig: StudySoundRig {
     public var player: any StudySoundPlayer { fake }
     /// The signature the fake is playing, if any.
     public func playingSignatures() async -> [SignatureID] { fake.playing.map { [$0] } ?? [] }
+    /// Stops the fake's loop without a call.
+    public func unplugHeadphones() async { fake.stopByItself() }
+    /// Silences the fake's loop, which then stays silent, as the contract allows.
+    public func switchHeadphones() async { fake.switchHeadphones() }
 }
 
 // MARK: Night engine
@@ -210,6 +247,12 @@ public enum NightAudioEngineConformance {
         ("engine.noise", noisePlaysUntilTheNightEnds),
         ("engine.noise", aRouteChangeStopsTheNoiseForTheNight),
         ("engine.noise", aRouteChangeDuringACallStopsTheNoiseToo),
+        ("engine.noise", anInterruptionStopsTheNoiseForTheNight),
+        ("engine.noise", aNightBegunDuringACallHasNoNoise),
+        ("engine.noiseLevel", noiseIsLimited),
+        ("engine.cueEnds", aCueEndsByItself),
+        ("engine.microphone", noNightStartsWithoutTheMicrophone),
+        ("engine.micAfterInterruption", theMicrophoneComesBackAfterAnInterruption),
         ("engine.interruptionBlocks", anInterruptionBlocksCuesUntilItEnds),
         ("engine.interruptionBlocks", anEarlierInterruptionBlocksCuesToo),
         ("engine.hearingCheckNeeded", aStaleCheckIsRefused),
@@ -219,12 +262,14 @@ public enum NightAudioEngineConformance {
         ("engine.streamsFinish", streamsFinishAtEndNight),
         ("engine.streamsFinish", streamsFinishWithoutANight),
         ("engine.streamsStayOpen", streamsSurviveRefusedStarts),
+        ("engine.streamsStayOpen", streamsSurviveAStartWithoutTheMicrophone),
         ("engine.streamsEveryNight", streamsWorkOnASecondNight),
         ("engine.independentStreams", eachEventStreamGetsEverything),
         ("engine.independentStreams", eachMicStreamGetsEverything),
         ("engine.independentStreams", aLateMicStreamGetsNothingEarlier),
         ("engine.micLevelRange", micLevelsStayInRange),
         ("engine.cuePlaying", samplesSayWhenACueSounds),
+        ("engine.cuePlaying", samplesSayWhenACueHasEnded),
     ]
 
     // MARK: Cues and the ceiling
@@ -369,7 +414,10 @@ public enum NightAudioEngineConformance {
         try await bench.begin(rule, ceiling: -40)
         try await bench.lower(rule, by: 6)
         try await bench.playAndHear(rule)
-        try await bench.refuseBegin(rule, "beginNight during a night", -50, -20, .alreadyRunning)
+        try await bench.refuseBegin(
+            rule, "beginNight during a night, with other levels", -35, -20, .alreadyRunning)
+        bench.report.expectLevel(
+            rule, "the pink noise after a refused restart", try await bench.noise(rule), -50)
         try await bench.expectSounding(rule, "a cue sounding at -60 during a refused restart", -60)
         report(
             bench, rule, "the ceiling after a refused restart", try await bench.lower(rule, by: 0),
@@ -544,6 +592,67 @@ public enum NightAudioEngineConformance {
         try await bench.expectNoise(rule, "after a second change of output", false)
     }
 
+    private static func anInterruptionStopsTheNoiseForTheNight(_ bench: Bench) async throws {
+        let rule = "engine.noise"
+        try await bench.begin(rule, ceiling: -40)
+        try await bench.expectNoise(rule, "before an interruption", true)
+        try await bench.beginInterruption(rule)
+        try await bench.expectNoise(rule, "during an interruption", false)
+        try await bench.endInterruption(rule)
+        try await bench.expectNoise(rule, "after an interruption", false)
+        try await bench.play(rule, sigA, -45)
+        try await bench.expectNoise(rule, "after an interruption and a new cue", false)
+        try await bench.end(rule)
+        try await bench.begin(rule, ceiling: -40)
+        try await bench.expectNoise(rule, "on the night after an interruption", true)
+    }
+
+    private static func aNightBegunDuringACallHasNoNoise(_ bench: Bench) async throws {
+        let rule = "engine.noise"
+        try await bench.beginInterruption(rule)
+        // Refusing to start is fine too.
+        _ = try await bench.tryToBegin(rule, "beginNight during an interruption")
+        try await bench.expectNoise(rule, "after beginNight during an interruption", false)
+        try await bench.endInterruption(rule)
+        try await bench.end(rule)
+        try await bench.begin(rule, ceiling: -40)
+        try await bench.expectNoise(rule, "on the night after that", true)
+    }
+
+    private static func noiseIsLimited(_ bench: Bench) async throws {
+        let rule = "engine.noiseLevel"
+        for (asked, isAllowed) in [(-50.0, true), (-30, true), (-10, false), (0, false)] {
+            try await bench.begin(rule, noise: asked, ceiling: -40)
+            let got = try await bench.noise(rule)
+            let what = "the pink noise when asked for \(asked)"
+            if isAllowed {
+                bench.report.expectLevel(rule, what, got, asked)
+            } else {
+                // -160 is silence, and NaN is never in the range.
+                bench.report.expect(
+                    rule, what,
+                    got.map { !isSilence($0) && $0.value <= -30 + Report.tolerance } ?? false,
+                    "noise at -30 dBFS or below", got: got.map { "\($0.value) dBFS" } ?? "no noise")
+            }
+            try await bench.end(rule)
+        }
+    }
+
+    private static func aCueEndsByItself(_ bench: Bench) async throws {
+        let rule = "engine.cueEnds"
+        try await bench.begin(rule, ceiling: -40)
+        for signature in [sigA, sigB] {
+            let cue = "a cue of \(signature.rawValue)"
+            try await bench.playAndHear(rule, signature)
+            try await bench.passAudioTime(rule, 5.1)
+            try await bench.expectSilence(rule, "5.1 s after \(cue)")
+            try await bench.expectNoise(rule, "5.1 s after \(cue)", true)
+            try await bench.passAudioTime(rule, 3)
+            try await bench.expectSilence(rule, "8.1 s after \(cue)")
+            try await bench.expectNoise(rule, "8.1 s after \(cue)", true)
+        }
+    }
+
     private static func aRouteChangeBlocksCuesForTheNight(_ bench: Bench) async throws {
         let rule = "engine.routeBlocks"
         try await bench.begin(rule, ceiling: -40)
@@ -585,18 +694,10 @@ public enum NightAudioEngineConformance {
 
     private static func anEarlierInterruptionBlocksCuesToo(_ bench: Bench) async throws {
         let rule = "engine.interruptionBlocks"
-        let engine = bench.engine
         try await bench.beginInterruption(rule)
         // The system may not let a real engine start now. That is safe, as long as no night is then in
         // progress.
-        let started = try await bench.report.run(rule, "beginNight during an interruption") {
-            do {
-                try await engine.beginNight(
-                    source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
-                return true
-            } catch { return false }
-        }
-        if started {
+        if try await bench.tryToBegin(rule, "beginNight during an interruption") {
             try await bench.refusePlay(
                 rule, "play in a night begun during an interruption", -50, .cuesBlocked)
             try await bench.expectSilence(rule, "in a night begun during an interruption")
@@ -701,6 +802,19 @@ public enum NightAudioEngineConformance {
             rule, "samples after refused starts", !samples.isEmpty, "at least one", got: "none")
     }
 
+    private static func streamsSurviveAStartWithoutTheMicrophone(_ bench: Bench) async throws {
+        let rule = "engine.streamsStayOpen"
+        let events = try await bench.events(rule)
+        try await bench.denyMicrophone(rule)
+        _ = try await bench.tryToBegin(rule, "beginNight without the microphone")
+        try await bench.beginInterruption(rule)
+        try await bench.end(rule)
+        // No check of micLevels(): without the microphone, it has nothing to show that it is open.
+        bench.report.expectEqual(
+            rule, "events on a stream opened before a start without the microphone",
+            try await bench.collect(rule, "events() to finish", events), [.interruptionBegan])
+    }
+
     private static func streamsWorkOnASecondNight(_ bench: Bench) async throws {
         let rule = "engine.streamsEveryNight"
         for night in ["first", "second"] {
@@ -793,6 +907,33 @@ public enum NightAudioEngineConformance {
 
     // MARK: Microphone
 
+    private static func noNightStartsWithoutTheMicrophone(_ bench: Bench) async throws {
+        let rule = "engine.microphone"
+        try await bench.denyMicrophone(rule)
+        let what = "beginNight without the microphone"
+        if try await bench.tryToBegin(rule, what) {
+            bench.report.fail(rule, "\(what): expected it to throw, but it returned")
+        }
+        try await bench.expectNoise(rule, "after \(what)", false)
+        try await bench.refusePlay(rule, "play after \(what)", -50, .notRunning)
+    }
+
+    private static func theMicrophoneComesBackAfterAnInterruption(_ bench: Bench) async throws {
+        let rule = "engine.micAfterInterruption"
+        let mic = try await bench.mic(rule)
+        try await bench.begin(rule, ceiling: -40)
+        try await bench.feed(rule, .silence)
+        try await bench.beginInterruption(rule)
+        try await bench.endInterruption(rule)
+        // Louder than anything before, so that an earlier sample can't be taken for it.
+        try await bench.feed(rule, .fullScale)
+        try await bench.end(rule)
+        let levels = try await bench.collect(rule, "micLevels() to finish", mic).map(\.rms.value)
+        bench.report.expect(
+            rule, "samples of a full-scale sound after an interruption",
+            levels.contains { abs($0) <= Report.tolerance }, "at least one at 0", got: levels)
+    }
+
     private static func micLevelsStayInRange(_ bench: Bench) async throws {
         let rule = "engine.micLevelRange"
         let mic = try await bench.mic(rule)
@@ -830,6 +971,21 @@ public enum NightAudioEngineConformance {
         }
     }
 
+    /// A flag that stays true would hide the sleeper's movements, so cues would go on.
+    private static func samplesSayWhenACueHasEnded(_ bench: Bench) async throws {
+        let rule = "engine.cuePlaying"
+        try await bench.begin(rule, ceiling: -40)
+        try await bench.playAndHear(rule)
+        try await bench.passAudioTime(rule, 5.1)
+        let mic = try await bench.mic(rule)
+        try await bench.feed(rule, .silence)
+        try await bench.end(rule)
+        let flags = try await bench.collect(rule, "micLevels() to finish", mic).map(\.cuePlaying)
+        bench.report.expect(
+            rule, "cuePlaying in samples after a cue has ended by itself",
+            !flags.isEmpty && !flags.contains(true), "only false", got: flags)
+    }
+
     private static func report(
         _ bench: Bench, _ rule: String, _ what: String, _ got: DBFS, _ expected: Double
     ) {
@@ -840,6 +996,9 @@ public enum NightAudioEngineConformance {
 private func isValid(_ value: Double) -> Bool {
     value.isFinite && value >= -160 && value <= 0
 }
+
+/// Whether a level is -160 dBFS, the level of a gain of 0.
+private func isSilence(_ level: DBFS) -> Bool { level.value <= -160 + Report.tolerance }
 
 private func describe(_ sound: SoundingSound?) -> String {
     sound.map { "\($0.signature.rawValue) at \($0.level.value) dBFS" } ?? "no sound"
@@ -898,6 +1057,18 @@ private struct Bench: Sendable {
         }
     }
 
+    /// Tries to begin a night where an engine may refuse, with any error. Returns whether it began.
+    func tryToBegin(_ rule: String, _ what: String) async throws -> Bool {
+        let engine = engine
+        return try await report.run(rule, what) {
+            do {
+                try await engine.beginNight(
+                    source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
+                return true
+            } catch { return false }
+        }
+    }
+
     func refuseBegin(
         _ rule: String, _ what: String, _ noise: Double, _ ceiling: Double,
         _ expected: NightAudioError
@@ -932,8 +1103,8 @@ private struct Bench: Sendable {
 
     /// Plays a cue and stops the group if it can't be heard, because a check that it later goes
     /// silent would mean nothing.
-    func playAndHear(_ rule: String) async throws {
-        try await play(rule, sigA, -60)
+    func playAndHear(_ rule: String, _ signature: SignatureID = sigA) async throws {
+        try await play(rule, signature, -60)
         guard try await sounding(rule) != nil else {
             report.fail(rule, "a cue at -60: expected to hear it, but got no sound")
             throw GroupStopped()
@@ -977,6 +1148,23 @@ private struct Bench: Sendable {
         try await report.run(rule, "feeding the microphone \(input)") {
             await rig.feedMicrophone(input)
         }
+    }
+
+    func passAudioTime(_ rule: String, _ seconds: Double) async throws {
+        let rig = rig
+        try await report.run(rule, "passing \(seconds) s of audio time") {
+            await rig.passAudioTime(seconds)
+        }
+    }
+
+    func denyMicrophone(_ rule: String) async throws {
+        let rig = rig
+        try await report.run(rule, "denying the microphone") { await rig.denyMicrophone() }
+    }
+
+    func noise(_ rule: String) async throws -> DBFS? {
+        let rig = rig
+        return try await report.run(rule, "noiseLevel") { await rig.noiseLevel() }
     }
 
     func sounding(_ rule: String) async throws -> SoundingSound? {
@@ -1121,8 +1309,7 @@ private struct Bench: Sendable {
     }
 
     func expectNoise(_ rule: String, _ when: String, _ expected: Bool) async throws {
-        let rig = rig
-        let isPlaying = try await report.run(rule, "isNoisePlaying") { await rig.isNoisePlaying() }
+        let isPlaying = try await noise(rule).map { !isSilence($0) } ?? false
         report.expect(
             rule, "the pink noise \(when)", isPlaying == expected,
             expected ? "it to play" : "silence", got: isPlaying ? "noise" : "silence")
@@ -1340,9 +1527,17 @@ public enum HearingCheckConformance {
 public enum StudySoundPlayerConformance {
     /// Returns every rule the player breaks; empty if it conforms.
     ///
-    /// - Parameter make: Returns a new rig each time it is called.
+    /// - Parameter make: Returns a new rig each time it is called. Up to four rigs are in use at the
+    ///   same time, so they must not disturb each other.
     public static func run(
         _ make: @escaping @Sendable () async throws -> any StudySoundRig
+    ) async -> [Violation] {
+        await run { (rig: try await make(), time: .real) }
+    }
+
+    /// Runs the suite with a time for each rig, which that rig must share.
+    static func run(
+        _ make: @escaping @Sendable () async throws -> (rig: any StudySoundRig, time: SuiteTime)
     ) async -> [Violation] {
         let report = Report()
 
@@ -1367,19 +1562,82 @@ public enum StudySoundPlayerConformance {
                 rule, "the loops playing \(when)", playing.map(\.rawValue),
                 expected.map(\.rawValue))
         }
-        func group(
-            _ rule: String, _ body: @Sendable (String, any StudySoundRig) async throws -> Void
+        @Sendable func expectIsPlaying(
+            _ rule: String, _ when: String, _ rig: any StudySoundRig, _ expected: Bool
+        ) async throws {
+            let isPlaying = try await report.run(rule, "isPlaying") { await rig.player.isPlaying }
+            report.expectEqual(rule, "isPlaying \(when)", isPlaying, expected)
+        }
+        @Sendable func unplug(_ rule: String, _ rig: any StudySoundRig) async throws {
+            try await report.run(rule, "unplugHeadphones") { await rig.unplugHeadphones() }
+        }
+        /// Watches the loops for 4.5 s and reports the first thing that is wrong. `allowed` lists what
+        /// may play. A loop may come back once, and what is silent 2.5 s from now must stay silent.
+        ///
+        /// Each round counts as 0.1 s, however long it took. So the count never runs ahead of the
+        /// clock, and after a time in which the whole process stood still a player gets its time.
+        @Sendable func watch(
+            _ rule: String, _ when: String, _ rig: any StudySoundRig, _ time: SuiteTime,
+            allowed: [[SignatureID]]
+        ) async throws {
+            var wasSilent = false
+            var hasComeBack = false
+            var isOver = false
+            var disagreed = false
+            for tenths in 0...45 {
+                if tenths > 0 { await time.wait(.milliseconds(100)) }
+                let loops = try await report.run(rule, "playingSignatures") {
+                    await rig.playingSignatures()
+                }
+                let isPlaying = try await report.run(rule, "isPlaying") {
+                    await rig.player.isPlaying
+                }
+                let moment = "\(when), after \(Double(tenths) / 10) s"
+                func fail(_ expected: String) {
+                    report.fail(
+                        rule,
+                        "the loops playing \(moment): expected \(expected), "
+                            + "but got \(loops.map(\.rawValue))")
+                }
+
+                // Every look counts here, also one that finds a loop for a moment only.
+                guard allowed.contains(loops) else {
+                    return fail(allowed.map { "\($0.map(\.rawValue))" }.joined(separator: " or "))
+                }
+                if !loops.isEmpty, wasSilent {
+                    if isOver { return fail("lasting silence") }
+                    if hasComeBack { return fail("a loop to come back only once") }
+                    hasComeBack = true
+                }
+                wasSilent = loops.isEmpty
+                if tenths >= 25, loops.isEmpty { isOver = true }
+
+                // The loop may have come back between the two calls, so only a disagreement that is
+                // still there at the next look counts.
+                let disagrees = isPlaying == loops.isEmpty
+                if disagrees, disagreed {
+                    return report.fail(
+                        rule,
+                        "isPlaying \(moment): got \(isPlaying) while \(loops.map(\.rawValue)) played"
+                    )
+                }
+                disagreed = disagrees
+            }
+        }
+        @Sendable func group(
+            _ rule: String,
+            _ body: @escaping @Sendable (String, any StudySoundRig, SuiteTime) async throws -> Void
         ) async {
-            await report.group(rule, make) { rig in
+            await report.group(rule, make) { rig, time in
                 try await cleaningUp {
-                    try await body(rule, rig)
+                    try await body(rule, rig, time)
                 } with: {
                     _ = try? await stop(rule, rig)
                 }
             }
         }
 
-        await group("player.start") { rule, rig in
+        await group("player.start") { rule, rig, _ in
             // The last one starts the signature that is already looping.
             for (signature, mode) in [
                 (sigA, ListeningMode.overMusic), (sigB, .alone), (sigB, .alone),
@@ -1389,7 +1647,7 @@ public enum StudySoundPlayerConformance {
                     rule, "after start with \(signature.rawValue), \(mode)", rig, [signature])
             }
         }
-        await group("player.stop") { rule, rig in
+        await group("player.stop") { rule, rig, _ in
             // Stopping when nothing plays must be harmless.
             try await stop(rule, rig)
             for round in ["first", "second"] {
@@ -1397,6 +1655,57 @@ public enum StudySoundPlayerConformance {
                 try await expectPlaying(rule, "after the \(round) start", rig, [sigA])
                 try await stop(rule, rig)
                 try await expectPlaying(rule, "after the \(round) stop", rig, [])
+            }
+        }
+        await group("player.isPlaying") { rule, rig, _ in
+            try await expectIsPlaying(rule, "on a new player", rig, false)
+            try await expectPlaying(rule, "after asking a new player isPlaying", rig, [])
+            for signature in [sigA, sigB] {
+                let name = signature.rawValue
+                try await start(rule, rig, signature, .alone)
+                try await expectIsPlaying(rule, "after start with \(name)", rig, true)
+                try await expectPlaying(
+                    rule, "after start with \(name) and asking isPlaying", rig, [signature])
+            }
+            try await stop(rule, rig)
+            try await expectIsPlaying(rule, "after stop", rig, false)
+            try await start(rule, rig, sigA, .overMusic)
+            try await expectIsPlaying(rule, "after a start that follows a stop", rig, true)
+            try await unplug(rule, rig)
+            try await expectIsPlaying(rule, "after the headphones went", rig, false)
+        }
+        await group("player.headphones") { rule, rig, _ in
+            try await start(rule, rig, sigA, .alone)
+            try await expectPlaying(rule, "after start", rig, [sigA])
+            try await unplug(rule, rig)
+            try await expectPlaying(rule, "after the headphones went", rig, [])
+        }
+
+        /// What happens right after a switch of headphones, and what may play then.
+        typealias Next = @Sendable (String, any StudySoundRig) async throws -> Void
+        let cases: [(when: String, next: Next, allowed: [[SignatureID]])] = [
+            ("after a switch of headphones", { _, _ in }, [[], [sigA]]),
+            ("after a switch of headphones and stop", { try await stop($0, $1) }, [[]]),
+            ("after a switch and then no headphones", { try await unplug($0, $1) }, [[]]),
+            (
+                "after a switch of headphones and a new start",
+                { try await start($0, $1, sigB, .alone) }, [[sigB]]
+            ),
+        ]
+        // At the same time, because each one takes 4.5 s.
+        await withTaskGroup { tasks in
+            for (when, next, allowed) in cases {
+                tasks.addTask {
+                    await group("player.otherHeadphones") { rule, rig, time in
+                        try await start(rule, rig, sigA, .alone)
+                        try await expectPlaying(rule, "after start", rig, [sigA])
+                        try await report.run(rule, "switchHeadphones") {
+                            await rig.switchHeadphones()
+                        }
+                        try await next(rule, rig)
+                        try await watch(rule, when, rig, time, allowed: allowed)
+                    }
+                }
             }
         }
         return report.violations

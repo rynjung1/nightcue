@@ -71,22 +71,136 @@ private func estimate(_ seconds: TimeInterval, stirring: Bool = false) -> SleepE
 
     let subject = UUID()
     try await store.assign(subject: subject, to: late.id, confirmed: true)
-    try await store.finish(late.id, at: at(200))
-    try await store.finish(late.id, at: at(150))
+    try await store.finish(late.id, at: at(200), confirmed: true)
+    try await store.finish(late.id, at: at(150), confirmed: true)
     let stored = try await store.sessions(from: at(100), to: at(101)).first
     #expect(stored?.end == at(150))
     #expect(stored?.subjectID == subject)
     #expect(stored?.subjectConfirmed == true)
 
     await #expect(throws: StoreError.endBeforeStart) {
-        try await store.finish(late.id, at: at(99))
+        try await store.finish(late.id, at: at(99), confirmed: true)
     }
-    await #expect(throws: StoreError.notFound) { try await store.finish(UUID(), at: at(1)) }
+    await #expect(throws: StoreError.notFound) {
+        try await store.finish(UUID(), at: at(1), confirmed: true)
+    }
     await #expect(throws: StoreError.notFound) {
         try await store.assign(subject: subject, to: UUID(), confirmed: false)
     }
     try await store.deleteAll()
     #expect(try await store.sessions(from: .distantPast, to: .distantFuture) == [])
+}
+
+// Task 22, CCR-12.
+@Test func aSessionKnowsWhetherItsEndIsConfirmed() async throws {
+    let store = FakeStudySessionStore()
+    let id = try await store.begin(app: .paper, mode: .alone, at: at(100)).id
+    func stored() async throws -> StudySession? {
+        try await store.sessions(from: at(0), to: at(1_000)).first
+    }
+    #expect(try await stored()?.endConfirmed == false)
+    try await store.finish(id, at: at(200), confirmed: false)
+    #expect(try await stored()?.endConfirmed == false)
+    // Confirming the subject says nothing about the end.
+    try await store.assign(subject: UUID(), to: id, confirmed: true)
+    #expect(try await stored()?.endConfirmed == false)
+    try await store.finish(id, at: at(150), confirmed: true)
+    #expect(try await stored()?.endConfirmed == true)
+    try await store.assign(subject: UUID(), to: id, confirmed: false)
+    #expect(try await stored()?.endConfirmed == true)
+
+    await #expect(throws: StoreError.endBeforeStart) {
+        try await store.finish(id, at: at(99), confirmed: false)
+    }
+    #expect(try await stored()?.end == at(150))
+    #expect(try await stored()?.endConfirmed == true)
+    try await store.finish(id, at: at(180), confirmed: false)
+    #expect(try await stored()?.endConfirmed == false)
+    #expect(store.calls.contains(.finish(id, at: at(180), confirmed: false)))
+}
+
+@Test func aNewSessionValueHasNoConfirmedEnd() {
+    let session = StudySession(
+        id: UUID(), app: .paper, subjectID: nil, subjectConfirmed: true, mode: .alone, start: start,
+        end: at(60))
+    #expect(!session.endConfirmed)
+}
+
+// Task 22, CCR-11.
+@Test func theStudyPlayerSaysWhetherItPlays() async throws {
+    let player = FakeStudySoundPlayer()
+    #expect(await !player.isPlaying)
+    try await player.start(signature: signature, mode: .alone)
+    #expect(await player.isPlaying)
+    player.stopByItself()
+    #expect(await !player.isPlaying)
+    #expect(player.playing == nil)
+    // Nobody called it, so it isn't a call.
+    #expect(player.calls == [.start(signature: signature, mode: .alone)])
+
+    try await player.start(signature: signature, mode: .alone)
+    await player.stop()
+    #expect(await !player.isPlaying)
+
+    player.failNext(with: Boom())
+    await #expect(throws: Boom()) { try await player.start(signature: signature, mode: .alone) }
+    #expect(await !player.isPlaying)
+
+    // A start that throws while a loop plays leaves nothing playing.
+    try await player.start(signature: signature, mode: .alone)
+    player.failNext(with: Boom())
+    await #expect(throws: Boom()) { try await player.start(signature: signature, mode: .alone) }
+    #expect(await !player.isPlaying)
+}
+
+// Task 23, CCR-13.
+@Test func theStudyLoopCanComeBackInOtherHeadphones() async throws {
+    let player = FakeStudySoundPlayer()
+    try await player.start(signature: signature, mode: .alone)
+    player.switchHeadphones()
+    #expect(player.playing == nil)
+    #expect(await !player.isPlaying)
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == signature)
+    #expect(await player.isPlaying)
+    #expect(player.calls == [.start(signature: signature, mode: .alone)])
+
+    // Nothing waits any more, so a second resume after a stop does nothing.
+    await player.stop()
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == nil)
+}
+
+@Test func theWaitForOtherHeadphonesEndsForGood() async throws {
+    let player = FakeStudySoundPlayer()
+    let other = SignatureID(rawValue: "sig-other")
+    player.switchHeadphones()
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == nil, "nothing had played")
+
+    try await player.start(signature: signature, mode: .alone)
+    player.switchHeadphones()
+    await player.stop()
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == nil, "after stop")
+
+    try await player.start(signature: signature, mode: .alone)
+    player.switchHeadphones()
+    player.stopByItself()
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == nil, "after a call, or without headphones")
+
+    try await player.start(signature: signature, mode: .alone)
+    player.switchHeadphones()
+    try await player.start(signature: other, mode: .alone)
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == other, "after a new start")
+
+    player.switchHeadphones()
+    player.failNext(with: Boom())
+    await #expect(throws: Boom()) { try await player.start(signature: signature, mode: .alone) }
+    player.resumeInOtherHeadphones()
+    #expect(player.playing == nil, "after a start that threw")
 }
 
 @Test func sessionsWithTheSameStartKeepTheirOrder() async throws {
@@ -197,6 +311,55 @@ private func estimate(_ seconds: TimeInterval, stirring: Bool = false) -> SleepE
     #expect(engine.soundingLevel == nil)
     await engine.endNight()
     #expect(engine.ceiling == nil)
+}
+
+@Test func theFakesNoiseIsLimitedAndNeverComesBackByItself() async throws {
+    let engine = FakeNightAudioEngine()
+    #expect(engine.noiseLevel == nil)
+    for (asked, expected) in [(-50.0, -50.0), (-30, -30), (-10, -30), (0, -30)] {
+        try await engine.beginNight(
+            source: .earbuds, noiseLevel: level(asked), ceiling: level(-40))
+        #expect(engine.noiseLevel == level(expected))
+        await engine.endNight()
+        #expect(engine.noiseLevel == nil)
+    }
+    try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
+    engine.send(.interruptionBegan)
+    #expect(engine.noiseLevel == nil)
+    engine.send(.interruptionEnded)
+    #expect(engine.noiseLevel == nil)
+    try await engine.play(signature: SignatureID(rawValue: "sig-01"), level: level(-45))
+    #expect(engine.noiseLevel == nil)
+}
+
+@Test func theFakesCueEndsAfterFiveSeconds() async throws {
+    let engine = FakeNightAudioEngine()
+    let signature = SignatureID(rawValue: "sig-01")
+    try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
+    try await engine.play(signature: signature, level: level(-45))
+    engine.passAudioTime(4)
+    #expect(engine.sounding != nil)
+    // A new cue has its own five seconds.
+    try await engine.play(signature: signature, level: level(-45))
+    engine.passAudioTime(4)
+    #expect(engine.sounding != nil)
+    engine.passAudioTime(1)
+    #expect(engine.sounding == nil)
+    #expect(engine.noiseLevel == level(-50))
+    engine.passAudioTime(60)
+    #expect(engine.sounding == nil)
+}
+
+@Test func theFakeStartsNoNightWithoutTheMicrophone() async throws {
+    let engine = FakeNightAudioEngine()
+    engine.denyMicrophone()
+    await #expect(throws: FakeNightAudioEngine.MicrophoneDenied.self) {
+        try await engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
+    }
+    #expect(engine.noiseLevel == nil)
+    await #expect(throws: NightAudioError.notRunning) {
+        try await engine.play(signature: SignatureID(rawValue: "sig-01"), level: level(-45))
+    }
 }
 
 @Test func engineRefusesBadLevelsAndBadTiming() async throws {
