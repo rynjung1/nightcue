@@ -2290,6 +2290,17 @@ On the simulator a really full disk never ended the app or lost saved data, but 
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
 
+### Pull request 25 (ws1, task 5e: an old damaged session blocks nothing), checked at 4a82706 (2026-12-24)
+Review PASS, 3 low; audit 0 critical, 0 high, 0 medium, 1 low. No contract change. CI: still to pass before the merge.
+- A damaged start field that still gives a valid date drops a session without an error (review 1): ws1, with its next change; the reviewer calls it unlikely, as the damage must leave a valid date.
+- An end whose row was damaged after it was noted blocks every start until a restart of the app (review 2): ws1 names a task for it.
+- No test of `stop` with a damaged session in the last 3 hours (review 3): ws1, with its next change. The code is right.
+- An open session from more than 12 weeks ago isn't asked about (audit 1): intended; the sentence in ws1's brief now names the limit.
+- Missing test across both modules: a damaged session earlier in the study day, then `prepare()` with the real tracker must throw `studyDataUnreadable`. Owner ws0: I add it to the app's tests after 12b's first round, so that the tests don't change under the implementer.
+
+**Decision: how an App Intent gets the tracker.** `AppDependencyManager`, registered in the app's `init`, with a concrete struct of ws1's module that holds a closure to `AppData.tracker()`. Apple registers there "as soon as possible" (Creating your first app intent). Rejected: a protocol type, as a developer
+reports that it wasn't found (forum thread 762113); a global variable, as an intent in the extension could then open the store. Not sourced, for ws1's device trials: that `App.init` comes before `perform()` without a scene, and in which process a control's `AudioPlaybackIntent` runs.
+
 ### Task 12b: the app's data, and "Delete everything" (2026-12-24)
 **Goal.** One place in the app opens the real store and joins it to ws1's `SessionTracker` and our `NightCoordinator`, and can delete everything. Sound and sensing are passed in, so tests give fakes, and nothing of ws2 or ws3 is needed yet.
 
