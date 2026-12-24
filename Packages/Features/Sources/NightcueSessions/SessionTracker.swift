@@ -11,10 +11,14 @@ import NightcueCore
 /// and ``confirm(subject:for:)``, never straight to the store: the tracker may still hold an end of
 /// its own, and would replace the answer with it.
 ///
+/// While a session is running or an end waits to be saved, it calls ``check()`` by itself, so that no
+/// loop outlasts the 2 hours. This doesn't keep the app awake, nor the tracker: let go of it, and the
+/// checks are over.
+///
 /// Make only one for each store and player. Its calls run one after the other, also while the player
 /// waits for headphones.
 public actor SessionTracker {
-    /// How often to call ``check()`` while a session is going on.
+    /// How long the tracker sleeps between two checks of its own.
     public static let checkInterval: Duration = .seconds(15)
 
     /// With a longer time between two checks, a lock may have been missed.
@@ -74,11 +78,15 @@ public actor SessionTracker {
     private let clock: any NightcueClock
     private let uptime: @Sendable () -> ContinuousClock.Instant
     private let calendar: Calendar
+    private let sleep: @Sendable (Duration) async throws -> Void
     private let turns = Turns()
 
     private var running: Running?
     private var unsaved: [End] = []
-    /// The sessions that Ryan gave the end of. None of them is continued.
+    /// Whether the tracker checks by itself. True whenever a session is running or an end waits.
+    private var isWatching = false
+    /// The sessions that Ryan gave the end of. None of them is continued. After a new start of the
+    /// app one can be, within 2 minutes of its end: the store doesn't say who gave an end.
     private var answered: Set<UUID> = []
     /// The sessions begun since the last ``settle()``; nil before the first. Only these are continued
     /// after it, as the plan for the night may already count the others.
@@ -97,11 +105,14 @@ public actor SessionTracker {
     ///   - uptime: A clock that can't be set, for the 2-hour limit and the time between checks. It
     ///     has to go on while the phone sleeps.
     ///   - calendar: Has the time zone for the class times.
+    ///   - sleep: Waits between two checks. Nil waits on the clock that goes on while the phone
+    ///     sleeps, so that a check is due at once when a suspended app goes on.
     public init(
         subjects: any SubjectStore, sessions: any StudySessionStore, player: any StudySoundPlayer,
         clock: any NightcueClock,
         uptime: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
-        calendar: Calendar = .autoupdatingCurrent
+        calendar: Calendar = .autoupdatingCurrent,
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
         self.subjects = subjects
         self.sessions = sessions
@@ -109,6 +120,7 @@ public actor SessionTracker {
         self.clock = clock
         self.uptime = uptime
         self.calendar = calendar
+        self.sleep = sleep ?? { try await Task.sleep(for: $0, clock: .continuous) }
     }
 
     // MARK: Calls
@@ -133,8 +145,8 @@ public actor SessionTracker {
         try await turns.run { try await self.stopNow(app: app) }
     }
 
-    /// Looks whether the session still goes on, and ends it after 2 hours. Call it every
-    /// ``checkInterval`` while the app is awake.
+    /// Looks whether the session still goes on, and ends it after 2 hours. The tracker calls it by
+    /// itself, about every ``checkInterval`` while the app is awake; calling it more often is fine.
     public func check() async throws {
         try await turns.run { try await self.checkNow() }
     }
@@ -143,7 +155,8 @@ public actor SessionTracker {
     /// each one, and then throws the first error; the sound is off in any case.
     ///
     /// No session from before is continued after it, also if it throws: a start begins a new one, so
-    /// the plan for the night stays true. That lasts until the app is started again.
+    /// the plan for the night stays true. That lasts until the app is started again. A session begun
+    /// after settling may still be continued.
     public func settle() async throws {
         try await turns.run { try await self.settleNow() }
     }
@@ -232,6 +245,7 @@ public actor SessionTracker {
                 (try? await player.start(signature: subject.signatureID, mode: mode)) != nil
         }
         running = new
+        watch()
         return session
     }
 
@@ -251,10 +265,7 @@ public actor SessionTracker {
             throw error
         }
         // One that has its end already, but not in the store, isn't open.
-        let open = all.filter { session in
-            session.end == nil
-                && !unsaved.contains { $0.id == session.id && $0.time >= session.start }
-        }
+        let open = all.filter { $0.end == nil && waitingEnd(of: $0) == nil }
         guard let last = open.max(by: StudySession.startsEarlier),
             app == nil || app == last.app
         else { return try await saveEnds() }
@@ -358,8 +369,8 @@ public actor SessionTracker {
     private func overviewNow(from: Date, to: Date) async throws -> SessionOverview {
         let look = await lookNow()
         var all = try await sessions.sessions(from: .distantPast, to: to)
-        for end in unsaved {
-            guard let index = all.firstIndex(where: { $0.id == end.id }) else { continue }
+        for index in all.indices {
+            guard let end = waitingEnd(of: all[index]) else { continue }
             all[index].end = end.time
             all[index].endConfirmed = end.isConfirmed
         }
@@ -380,6 +391,29 @@ public actor SessionTracker {
     }
 
     // MARK: Watching
+
+    /// Checks by itself from now on, if it doesn't already. Called whenever a session is running or an
+    /// end is noted. The task holds the tracker only during a check.
+    private func watch() {
+        guard !isWatching else { return }
+        isWatching = true
+        Task { [weak self, sleep] in
+            repeat {
+                // Nothing cancels this task. If a sleep fails all the same, one check too many is
+                // better than a loop without a limit.
+                try? await sleep(Self.checkInterval)
+            } while await self?.checkAndGoOn() == true
+        }
+    }
+
+    /// One check of the watch, and whether another is needed.
+    private func checkAndGoOn() async -> Bool {
+        // What it throws is kept in `unsaved`, so the watch goes on.
+        try? await check()
+        // Decided in one step, without a wait: whoever comes later finds that there is no watch.
+        isWatching = running != nil || !unsaved.isEmpty
+        return isWatching
+    }
 
     private func lookNow() async -> Look {
         let isPlaying = await player.isPlaying
@@ -445,6 +479,13 @@ public actor SessionTracker {
     private func note(_ end: End) {
         unsaved.removeAll { $0.id == end.id }
         unsaved.append(end)
+        watch()
+    }
+
+    /// The end that a session has, but not in the store yet. Not an answer that couldn't be checked
+    /// when it was given and is before the start: the store will refuse it.
+    private func waitingEnd(of session: StudySession) -> End? {
+        unsaved.first { $0.id == session.id && $0.time >= session.start }
     }
 
     /// Saves the ends that the store doesn't have. One that can't be saved doesn't hold up the
@@ -474,7 +515,7 @@ public actor SessionTracker {
     private func noteLeftovers(in all: inout [StudySession]) {
         for index in all.indices where all[index].end == nil {
             let session = all[index]
-            guard !unsaved.contains(where: { $0.id == session.id }) else { continue }
+            guard waitingEnd(of: session) == nil else { continue }
             note(.atStart(of: session))
             all[index].end = session.start
         }
@@ -502,9 +543,4 @@ public actor SessionTracker {
         session.subjectID = guess
         session.subjectConfirmed = false
     }
-}
-
-extension StudyApp {
-    /// Whether it is studied away from this phone, which may then be locked meanwhile.
-    fileprivate var isAwayFromPhone: Bool { self == .paper || self == .goodNotes }
 }

@@ -1039,6 +1039,18 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 **Main risk.** A watch that ends too early, for example after a store error or a second start: then the loop has no limit again.
 **Builds.** The manager says when. **May change:** as in task 5a. **Audit:** yes.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `SessionTracker.swift`, `SessionOverview.swift`, `SessionRules.swift` (which apps are away from the phone), `SessionTrackerTests.swift`, new `SessionWatchTests.swift` and `TrackerDayTests.swift`; `DeletionExperiment.swift` goes. `ByteSearch` stays: `StoreTests`, `RecordTests` and `EraseTests` use it.
+- **The watch** is one task that sleeps, asks the tracker for a check and whether to go on, and holds the tracker only for that. One flag says whether it exists. It is set where a session becomes the running one and where an end is noted, so no path can forget it. The end of the watch is
+  decided on the actor without a wait in between: a start that comes just then finds the flag off and begins a new watch.
+- **My readings, say so if one is wrong:**
+  - An end that waits is watched also without a `start`, for example after a `stop` or an answer that was refused after a new start of the app.
+  - "At least every `checkInterval`": it sleeps 15 s after each check, so the distance is 15 s and the duration of a check. The limit for a missed lock is 60 s.
+  - If the end from Start Night can't be saved, the watch tries it every 15 s, also during the night, as criterion 1 asks. It touches only the store then, never the player.
+- **Found on the way:** `overview` applied an impossible answer too, and the session was then in none of its lists. The same helper as for criterion 5 corrects it.
+- **What could go wrong:** the main risk. My tests: a start at the very moment at which the watch ends, a start that fails, and the default sleep, which no other test uses (15 s, once).
+- No contract change and no file outside my paths needed.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
