@@ -2298,6 +2298,25 @@ side. `SleepStart` in README, and the coordinator in the order of "Delete everyt
 Task 12: saving it must not stop when the screen's task is cancelled.
 Rejected for 1: remembering each session's subject and end as well, as that stores more and proves less.
 
+**Plan (implementer), round 1.** A sleep is now the same small value everywhere, a `SleepStart`: remembered, taken from a record, or new. One question, `goesOn`, holds the 12 hours, the 8 hours and the clock that
+was set back, for a remembered sleep and for a record alike. "The same study day" in item 3 is the day of the sleep's `plan.night`, as for its sessions. My tests of kept plans go.
+
+**Report (implementer), round 1, code at b5fc7cc.** All four items are done. Files: `Package.swift` (the one dependency), `SleepMemory.swift`, `StudyData.swift`, `Tonight.swift`, `NightCoordinator.swift`,
+`SeveralStartsUnitTests.swift`, this log. The test for a sleep known only from its record is `aSleepKnownOnlyFromItsRecordEndsTheSameWay`: its 12 hours, and its 8 on one day.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 317 of 317; the 89 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 31 faults planted in a scratch copy, one at a time, with a limit from outside | 29 caught at first; the other 2 after 2 new tests of mine. No test helper was left running |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real stores.
+
+Known gaps: of those in the first report, the ones for travel and for a kept plan are gone, and the others stay. New: if an evening has no cues and its memory is lost, its record can still have the nap's
+lights-out. A start after 04:00 can then begin a new night, with the full cue time.
+
 ### Task 9d: several starts in a day
 Brief: ws0-foundation.md, Phase B item 7. The running night, saving its record, and putting a new plan into the record at its first cue are task 10. Owned: `Packages/Shared/Sources/NightcueNight`,
 `Tests/NightcueNightTests`, your part of this log. **No real night, and no saved summary, before this is accepted** (audit of fd90090, 2).
