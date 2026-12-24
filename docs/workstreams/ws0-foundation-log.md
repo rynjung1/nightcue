@@ -48,7 +48,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 12a | Extra time at a night's end, and the file that remembers the last sleep | sent 2026-12-24 |
 | 12b | Composition root: the real store and tracker with the coordinator, "Delete everything"; no fakes in Release | waits for ws1's task 5b on main |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
-| 14 | App Intents reach the real StudySoundPlayer; the extension hosts ws1's widget and control | waits for ws1 |
+| 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
@@ -2303,6 +2303,41 @@ gives about 30 seconds, not guaranteed (an Apple engineer's figure). So it doesn
 Rejected: saving before the sound is off, as a slow store would keep the noise on; keeping the audio session active for the save, which Apple's archived audio guide advises against; and a scheduled background task (BGProcessingTask), which promises no
 time, needs another background mode, and is lost when the app is closed by hand.
 For task 16, on a locked iPhone: how long the app lives after the sound ends, with and without the extra time, and whether the end is saved.
+
+**Plan (implementer).** Both ends ask right before they stop the night, if it isn't over already, so two ends at once ask only once. They give the time back after the engine's end and the store's answer, with the turn passed on already, as
+nobody else may wait for the store. The last end gives it back also if someone else ended its night meanwhile. The file is JSON, written with Foundation's atomic write. Only the error for a missing file counts as "nothing saved".
+
+**Report (implementer), code at f99d801.** Both items are done. Files: `NightCoordinator.swift`, `SleepMemory.swift`; `RunningNightUnitTests.swift`; this log.
+- The time is given back once the engine has answered the end and the store the save. Two ends at once ask only once.
+- The end after 12 hours gives its time back also if a `prepare` ended the night first.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 430 of 430 |
+| The 202 tests of `NightcueNight` together, twenty times more, and each once on its own with a limit of 60 seconds | all pass, no hang |
+| Replay tests | 7 of 7 |
+| 17 faults planted in a scratch copy, one at a time, with a limit from outside | one missed at first (a write that fails without a word); with a longer test all 17 are caught |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+After the repeated runs, the runs alone, the replay tests and the scripts, only one test was made longer; the Shared tests and that test alone ran again. No test helper was left running. Not run: the thread sanitizer, `test_task1_packages.py`, the
+app build, `test_task6_project.py` and Features (left to CI), Linux, `beginBackgroundTask`, the file on an iPhone or a locked one, real audio.
+
+Known gaps
+- If the engine or the store never answers, the time isn't given back. In 12b the app has to end it itself when iOS says that it runs out.
+- A cue that comes back from the engine after the end was saved is saved without extra time.
+- If the app is killed between writing the sleep file and marking it, the file can go into a backup until the next save.
+- `close()` doesn't remove the sleep file. "Delete everything" has to, after `close()` has returned.
+
+### Pull request 24 (ws1, task 5b: the tracker checks by itself), checked at 8f7d747 (2026-12-24)
+Reviewer PASS on all 8 criteria, 4 low. Audit of 30b61ba..8f7d747: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. The merge with main adds nothing.
+- **Nobody has seen the 2-hour limit work on a locked iPhone (audit, low):** ws0, task 14, with ws1's test build. Real player, phone locked: the loop ends at 2 hours, and the check comes at once after a suspension. **Until it is shown, Ryan doesn't use
+  the study sound in daily use**, only in tests.
+- **A tracker that is let go while its loop plays leaves the loop without a limit (review 1, low):** task 12b keeps one tracker for as long as the app runs, and calls `settle()` before letting go of it. A test for both.
+- The missing test (review): a tracker let go after the watch has checked at least once, also after a save that failed, and then `erase` on the real store: task 12b.
+- A sleep that fails at once each time would make the watch spin (review 2), an end that can never be saved is tried every 15 seconds (review 3), and a comment that can mislead (review 4), all low: ws1, with its next change of the tracker. The first
+  can't happen with the built-in sleep, and the second is harmless for sound.
+- The damaged old session is ws1's task 5e, in the pull request after this one.
 
 ### Pull request 23 merged as 30b61ba (2026-12-24)
 Task 11. Main is identical to the audited commit aa262b2 (0 critical, 0 high, 0 medium, 1 low), so that audit covers it. CI passed. Main's CI on 16186ce had failed on the three store suites' limit of 10 seconds, which this pull request raises.
