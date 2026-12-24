@@ -40,8 +40,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 9e | A nap and the evening, and a restart after a flight | accepted at cbc0756 (round 1) |
 | 9f | A nap and a flight on the same day | accepted at ba95161 (round 1) |
 | 10a | The running night | accepted at 1d6cb28 (round 1) |
-| 10b | The record is saved, and small points of 10a | sent 2026-12-24 |
-| 10c | A night ends by itself after 12 hours | next |
+| 10b | The record is saved, and small points of 10a | accepted at 5b2158e (round 1) |
+| 10c | The end after 12 hours, and closing the coordinator | sent 2026-12-24, last part of 10 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
@@ -2286,6 +2286,31 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 10c: the end after 12 hours, and closing for good
+Brief: ws0-foundation.md, Phase B, items 6 and "Delete everything". Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
+1. **A night ends by itself** 12 hours after its start, like `endNight`: sound, record with the same rule for `.userEnded`, study sound allowed. Each start has its own 12 hours; those of an earlier night never end a later one,
+   and End cancels them. The initializer gets `wait: @Sendable (Duration) async throws -> Void` after `now`; its default waits by the continuous clock.
+   **The default must be a function, not a closure.** With Swift 6.3.3 an async closure as the default value of this parameter crashed the tests that used it ("freed pointer was not the last allocation"), however it slept. Say so in a comment.
+2. **A stop that an event brings is saved at once**, without the minute's wait, as iOS may stop the app during a call. An event that changes nothing in the record saves nothing.
+3. **`close()`**, for "Delete everything", ends a night without saving it, and for good: `prepare` and `startNight` throw the new `NightCoordinatorError.closed`, a check and the study sound that play stop, and both stay refused, also after a
+   `leave` or `endNight`. Whatever isn't saved is dropped, and nothing is saved later, not even for a cue that comes late. It returns once a save on its way is over: that one would land after the deletion.
+   Closing twice is fine. `close()` isn't undone; the app makes a new coordinator.
+4. Comments (review of 10b): `RecordSaver`, "waits for a save"; `mayPlay`, a cue that sounds is stopped if the ceiling can't be lowered; `endNight`, no cue is asked for, and what the engine already has is its own part.
+Acceptance tests: `LastEndTests.swift` (new) and `whyAnEventStoppedTheCuesIsSavedAtOnce` in `SavingTests.swift`; `DayBench` passes `wait`. All pass on a throwaway version, since deleted. One of its first runs was cut off after
+40 seconds; over 110 more, 50 of them on a full processor, had no hang. The verifier repeats them 100 times. If you see one, name the test that is stuck.
+Rejected: ending the night at the next estimate after 12 hours, as a night without a microphone gives none; and a coordinator that opens again after the deletion, as it remembers the last sleep.
+
+### Task 10b, round 1: ACCEPTED at 5b2158e (2026-12-24)
+Verifier: 382/382, the night's 154 tests thirty times, ten times on a full processor and in another time zone, no data race, 7/7, scripts and lint pass. Audit of 1d6cb28..5b2158e: 0 critical, 0 high, 2 medium, 3 low.
+Reviewer: all items pass but one narrow case of item 9.
+- **Accepted (review 1, medium-low), owner ws0:** a cue that the engine answers for while the next start is under way can be missing from the record; 10 seconds of cue time, never a louder cue. `play` would have to hang through End, a new check
+  and the start, and ws2's rule of one second excludes that. My item 9 is to be read as "until the next start has read the record". Rejected: reading the record again before the night begins, for a case that can't come up with a conforming engine.
+- **Retries before the way to drop unsaved nights** (audit 1, medium): 10c, item 3. **No delete action is connected before that.** This replaces "No retry is built before that" from the earlier audit.
+- **The reason a call stopped the cues wasn't saved at once** (audit 2, medium): 10c, item 2.
+- A later save could replace sleep stages written straight to the store (audit 3, review 3, low): now a rule in ws0's brief.
+- Nobody outside can tell that a finished night is still unsaved (audit 4, low), and a store whose reads hang holds up Start Night without an error (audit 5, low; my claim in 10b was too broad): task 11.
+- Comments (review 2, low): 10c, item 4.
 
 ### Task 10b: the record is saved
 Brief: ws0-foundation.md, Phase B, items 6 and "When the store fails". Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.

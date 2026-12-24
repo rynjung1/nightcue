@@ -59,7 +59,8 @@ final class DayBench: Sendable {
     init(
         _ now: Date, nights saved: [NightSummary] = [], plannedCueTime: TimeInterval = 1_800,
         planner real: (any NightPlanning)? = nil, holdPlay: Hold? = nil,
-        holdAfterPlay: Hold? = nil, holdSave: Hold? = nil
+        holdAfterPlay: Hold? = nil, holdSave: Hold? = nil,
+        wait: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
         clock = FakeClock(now: now)
         nights = FakeNightLogStore(nights: saved)
@@ -91,7 +92,8 @@ final class DayBench: Sendable {
                     handled: { bench.value?.setting.withLock { $0.handled += 1 } })
             },
             calendar: { bench.value?.calendar ?? Calendar(identifier: .gregorian) },
-            now: { [clock] in begin + .seconds(clock.now.timeIntervalSince(now)) })
+            now: { [clock] in begin + .seconds(clock.now.timeIntervalSince(now)) },
+            wait: wait ?? { try await Task.sleep(for: $0, clock: .continuous) })
         bench.set(self)
     }
 

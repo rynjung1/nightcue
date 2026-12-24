@@ -75,6 +75,7 @@ Simulator: `NC-ws0`
    **When the store fails** (with full storage every call can throw, reading too, and an existing store may not open; it all works again once there is room):
    - At Start Night, if the subjects, the sessions or the earlier nights can't be read, `prepare` throws its own error before the hearing check, and no night starts. A failed read is
      never passed on as an empty list: `NightPlanner` would take it for the first night ever, and the cue time already used today would be lost.
+   - Sleep stages from Health, and anything else that changes a night's record later, go through the coordinator, never straight to the store: it could still hold an unsaved version and save that over them.
    - During the night nothing waits for the store. A summary that can't be saved is kept in memory, and saved again at the next save, at the end, and after the night until it works.
    - If settling the study sessions throws, the sound is off all the same: the night goes on. Don't settle again after the night: ws1's tracker saves a kept end by itself, and a second `settle()`
      could end a session that began meanwhile. Only a failed read refuses the start.
@@ -82,8 +83,8 @@ Simulator: `NC-ws0`
    **ws1's `SessionTracker`:**
    - There is one in the app, made in the composition root with `coordinator.studySound` as its player. Everything that starts, ends or answers for a session goes through it, never straight to the store.
    - At Start Night, refuse new study sounds first, then call `settle()`: it doesn't refuse any itself.
-   - "Delete everything", in this order (D55): write the app shell's own mark; end a night that runs; refuse new starts; `settle()`, and go on if it throws; drop every summary that isn't saved yet and
-     stop all retries; let go of the coordinator, which remembers the last sleep, of the tracker and of every other holder of the stores; `erase(folder:)`; delete the files outside the store, with the one for `SleepStart`; remove the mark; make a new coordinator.
+   - "Delete everything", in this order (D55): write the app shell's own mark; `close()` the coordinator, which ends a night that runs, refuses new starts
+     and sounds, drops every summary that isn't saved yet and stops all retries; `settle()`, and go on if it throws; let go of the coordinator, which remembers the last sleep, of the tracker and of every other holder of the stores; `erase(folder:)`; delete the files outside the store, with the one for `SleepStart`; remove the mark; make a new coordinator.
      `erase` fails while something still holds them. Test it with the real tracker. Test also: every save fails, everything is deleted, saving works again, and the store stays empty.
    - Nothing in the app may start a study loop before ws1's task 5b is in main: only then does something call `check()`, which ends a session after 2 hours.
 7. More than one start:

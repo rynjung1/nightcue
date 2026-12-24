@@ -12,12 +12,12 @@ private let sigA = SignatureID(rawValue: "sig-01")
 private let cue = CueAction.play(sigA, level: ceiling)
 
 extension DayBench {
-    fileprivate var saved: [NightSummary] {
+    var saved: [NightSummary] {
         nights.calls.compactMap { if case .save(let summary) = $0 { summary } else { nil } }
     }
 
     /// Waits until the last save that worked is as asked.
-    fileprivate func waitUntilSaved(_ condition: (NightSummary) -> Bool) async throws {
+    func waitUntilSaved(_ condition: (NightSummary) -> Bool) async throws {
         while true {
             if let last = saved.last, condition(last) { return }
             try Task.checkCancellation()
@@ -56,6 +56,21 @@ private func cues(_ count: Int) -> @Sendable (NightPlan) -> any CueControlling {
     for _ in 0..<60 { try await bench.sleep() }
     #expect(bench.saved.count <= last + 1, "without a change there is nothing to save")
     #expect(bench.saved.last?.cues.count == 60)
+}
+
+/// During a call iOS may stop the app, and then no estimate comes that could save the reason.
+@Test(.timeLimit(.minutes(1)), arguments: [AudioEvent.interruptionBegan, .routeChanged])
+func whyAnEventStoppedTheCuesIsSavedAtOnce(_ event: AudioEvent) async throws {
+    let reason = event == .routeChanged ? StopReason.routeChanged : .interrupted
+    let bench = try await DayBench.running(scripted([[cue], [.stopCues(reason)], []]))
+    try await bench.waitUntilSaved { $0.cues.isEmpty }
+    try await bench.sleep()
+    try await bench.hear(event)
+    try await bench.waitUntilSaved { $0.stops == [reason] && $0.cues.count == 1 }
+    let count = bench.saved.count
+    try await bench.hear(.interruptionEnded)
+    _ = await bench.coordinator.plan
+    #expect(bench.saved.count == count, "an event that changes nothing saves nothing")
 }
 
 /// `.userEnded` means that the night was fine until someone ended it.
