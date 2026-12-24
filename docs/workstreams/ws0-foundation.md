@@ -79,7 +79,8 @@ Simulator: `NC-ws0`
      keeps the earlier cues and stops, and never loses them.
    - In both, a new plan replaces the saved one only once it has played a cue. For another sleep, its lights-out time and onset replace the
      saved ones at that same moment, never earlier. Its `uncuedControl` becomes nil if that subject was already
-     cued in the record.
+     cued in the record. A later sleep without a cue leaves only its stops: ws5 is told that the times shown are the earlier sleep's. Test 05:00
+     with cues, then 22:00 without.
    - Both take the new ceiling, get only the cue time that is left, and remove an earlier `.userEnded`.
    - Test 05:00, 22:00, 03:00 and 04:30: two sleeps, one record, and the cue time counted once for all four. Test a nap at 12:30 with cues, study, and
      23:00: the afternoon's subjects are in the plan, and its control wasn't cued at noon. A nap that used all the cue time leaves the evening silent, as intended.
