@@ -2084,6 +2084,16 @@ wrong: the package builds the shared code a second time, in a folder of its own,
 Tools/replay -Xswiftc -warnings-as-errors`, in a new build folder: exit 0, 7/7. `test_task7_ci.py`: 11/11. Import and privacy checks: exit 0.
 Not run: the workflow on GitHub, which runs only for a pull request or on main, so its time there is unknown.
 
+### Audit of pull request 11, 5a759cf..96c0fc7 (2026-12-23)
+0 critical, 0 high, 0 medium, 5 low. No privacy finding; nothing in it can play a sound, raise a ceiling or cue after a stop.
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | "If this throws, nothing is playing" goes further than CCR-11's words | Approved by Ryan together with the merge (2026-12-24) |
+| 2 | low | `isPlaying` false can mean "sounds again within 2 s", so asking it before `stop()` can leave a loop on | Rule: always call `stop()` to end a loop, never only if `isPlaying` is true. ws1 (tasks 4, 5), ws0 (tasks 9, 14). Test: switch headphones, the 2-hour limit, `resumeInOtherHeadphones()`: silent. A sentence in the contract goes with the next contract change |
+| 3 | low | The planner doesn't check `endConfirmed` itself, and no test shows it | Stays as approved in CCR-12: ws0 passes only usable sessions. Task 10 gets the test: an unconfirmed session of that day is not cued |
+| 4 | low | The fakes don't show that a check or a night ends the wait for headphones | Task 9, test: switch headphones, Start Night, `resumeInOtherHeadphones()`: nothing plays. The same for the hearing check |
+| 5 | low | Briefs still say App Group for the store, against D54 | ws1's is changed on its branch; ws0's own line 18 with the next brief update. D54 is decided, not only proposed |
+
 ### Audit of the brief corrections at c72397a (2026-12-23)
 0 critical, 0 high, 1 medium, 8 low, all repaired in the texts: what the record of two sleeps in one study day holds (medium); button titles of
 notifications; rule 11 and a test for CarPlay; `.userEnded` with a silent microphone; two stop reasons in one estimate; no false reason for
@@ -2180,6 +2190,15 @@ end before its own 10 s of patience, a false alarm: raise the outer limit. **No 
 | 4 | low | A second sleep in one study day can name a subject as tonight's control though it was cued that morning | ws0, task 10: then the merged record has no control. Test with sleeps at 05:00 and 22:00. Rejected: planning again without it, as the planner has no input for that |
 | 5 | low | CI doesn't cover `Tools/replay` | ws0, task 24 |
 | 6 | low | ws4's log calls five brief items missing that are on main | ws4 updates its log; ws0's own list, under "From ws4: pull request 7 is ready", is done too |
+
+### Pull request 11: MERGED (2026-12-24)
+As 6b17629, a merge commit, with Ryan's yes, because it changes the frozen contracts: CCR-11, CCR-12, CCR-13 and the sentence "If this throws,
+nothing is playing, including a loop that was playing before." Review passed, audit 0 critical and 0 high, CI passed on 96c0fc7. Main has exactly
+the files of 96c0fc7 combined with 429c15f, both audited, and that combination was tested before (222/222, 7/7), so main as merged is covered.
+
+### Pull request 10 (ws4): MERGED (2026-12-23)
+As 429c15f, a merge commit, under D53: ws0 read the change, audit of 93b0541 0 critical and 0 high, only log lines after it, CI passed on 33dd31b.
+Main is identical to that commit, so main as merged is covered. Pull request 11 combined with it: 222/222 Shared tests, 7/7 replay tests.
 
 ### Pull request 7 (ws4): MERGED (2026-12-23)
 As 5a759cf, a merge commit, under D53: audit of c5ad1ee 0 critical and 0 high, only log lines after it, CI passed on 05222fb. Main holds ws4's code as
