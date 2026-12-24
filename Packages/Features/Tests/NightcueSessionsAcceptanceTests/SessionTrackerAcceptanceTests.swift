@@ -536,6 +536,20 @@ private actor SlowPlayer: StudySoundPlayer {
         }
     }
 
+    /// A question answered in bed must not start a sound for a session whose end was missed.
+    @Test func aSubjectChosenLateIsOnlySaved() async throws {
+        for (wait, plays) in [(10 * minute - 1, true), (10 * minute, false), (hour, false)] {
+            let rig = Rig(knowsSubject: false)
+            let session = try await rig.tracker.start(app: .goodNotes, mode: .alone)
+            try await rig.subjects.save(rig.math)
+            rig.pass(wait)
+            try await rig.tracker.confirm(subject: rig.math.id, for: session.id)
+            #expect((rig.player.playing != nil) == plays, "\(wait)")
+            let after = try await stored(session.id, rig)
+            #expect(after.subjectID == rig.math.id && after.subjectConfirmed, "\(wait)")
+        }
+    }
+
     @Test func anotherSubjectChangesTheSoundAndTheSameOneDoesNot() async throws {
         let rig = Rig()
         let other = Subject(

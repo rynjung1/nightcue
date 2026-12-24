@@ -944,7 +944,7 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 1. **`confirmEnd`** saves the end as confirmed, and nothing the tracker still holds replaces it, now or later. For the running session it stops the sound first and the session is over. For another session the sound is left alone.
    An end before the start, or an unknown session, is refused and changes nothing, the sound included. If the store refuses the save, the call throws and the next call saves the answer.
 2. **`confirm(subject:)`** saves the subject as confirmed. Unknown subject or session: `StoreError.notFound`, nothing changes. For the running session, under 2 hours: another subject's sound replaces the old one, in the mode the session was started in; the same subject's sound isn't started again;
-   a session that is silent from its start gets its sound now. A loop that was lost doesn't come back. If the sound can't start, the call doesn't throw and nothing plays. Whether the end can be confirmed follows criterion 3 of task 5a, so more than 60 s without a check before the choice leaves it open.
+   a session that is silent from its start gets its sound now, if its last start was less than 10 minutes ago (added 2026-12-24, see below). A loop that was lost doesn't come back. If the sound can't start, the call doesn't throw and nothing plays. Whether the end can be confirmed follows criterion 3 of task 5a, so more than 60 s without a check before the choice leaves it open.
 3. **`overview`** includes ends that the store has refused so far.
 4. A `start` that fails leaves a confirmed end confirmed. Test it for each store call that can fail.
 5. A continued session whose subject no longer exists gets a new guess.
@@ -954,7 +954,10 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 9. In `manyCallsAtOnceEndInOrder`, also check what plays against the open session.
 
 **Manager's decisions, not in the brief.** An answer about the running session ends it: whoever gives an end has stopped. Rejected: refusing it, which would leave a screen without a way out. A time in the future isn't refused here; ws5's screen offers none (told ws0).
-**Tests.** `SessionAnswerAcceptanceTests` (10), `SessionTrackerRepairAcceptanceTests` (3). Type-checked with two empty stand-ins, not run.
+- **A first sound only within 10 minutes of the start** (added after the implementer's remark on the main risk). Else a question answered in bed starts a sound for a session whose end was missed. Later the subject is only saved, and opening the study app again
+  brings the sound. Measured with `uptime`, exactly 10 minutes is too late. Rejected: no limit; and only within 60 s, as Ryan may take longer to choose.
+- The implementer's five readings in the plan are accepted.
+**Tests.** `SessionAnswerAcceptanceTests` (11), `SessionTrackerRepairAcceptanceTests` (3). Type-checked with two empty stand-ins, not run.
 **Out of scope.** The lock, what calls `check()`, intents, screens.
 **Main risk.** Sound that starts when a subject is confirmed although the session is over, for example from a question answered in bed.
 **Builds.** ws2 has the turn; the manager says when. **May change:** as in task 5a. **Audit:** the changes, together with the first pull request.
