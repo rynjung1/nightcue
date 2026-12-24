@@ -2,15 +2,17 @@ import NightcueCore
 
 /// Loops a signature softly while studying, on top of whatever other apps play.
 final class StudyLoop: StudySoundPlayer {
-    /// First guesses. Ryan's ears decide on the iPhone.
-    static let levelOverMusic = DBFS(value: -14)
+    /// The first level that was clearly heard over music on the iPhone (D14).
+    static let levelOverMusic = DBFS(value: -5)
+    /// A first guess. Ryan's ears decide on the iPhone.
     static let levelAlone = DBFS(value: -26)
 
     private let owner: AudioOwner
 
     init(owner: AudioOwner) { self.owner = owner }
 
-    /// Throws, and then plays nothing, also while a hearing check or a night has the audio.
+    /// Returns once the loop is being rendered. Waits up to 3 s for headphones. Throws, and then plays
+    /// nothing, without headphones, and while a hearing check or a night has the audio.
     func start(signature: SignatureID, mode: ListeningMode) async throws {
         let level =
             switch mode {
@@ -21,4 +23,6 @@ final class StudyLoop: StudySoundPlayer {
     }
 
     func stop() async { await owner.stopStudy() }
+
+    var isPlaying: Bool { get async { owner.isStudyPlaying } }
 }

@@ -33,10 +33,14 @@ enum SignatureSynth {
     private static func loudestPower(of samples: [Double], window: Int) -> Double {
         var sum = 0.0
         var loudest = 0.0
-        for index in samples.indices {
+        // `while`, here and in `add`: without optimization, `for` looks up a type for every sample, behind a
+        // lock that all threads share. That made tests that run at the same time too slow.
+        var index = 0
+        while index < samples.count {
             sum += samples[index] * samples[index]
             if index >= window { sum -= samples[index - window] * samples[index - window] }
             loudest = max(loudest, sum)
+            index += 1
         }
         return loudest / Double(window)
     }
@@ -51,7 +55,8 @@ enum SignatureSynth {
         var phase = phase
         var frequency = note.frequency * partial.ratio
         var weight = weighting(at: frequency)
-        for frame in first...last {
+        var frame = first
+        while frame <= last {
             let time = Double(frame) / sampleRate - note.start
             if let end = note.glidesTo {
                 let way = ease(time / note.length)
@@ -66,6 +71,7 @@ enum SignatureSynth {
             heard[frame] += sample * weight
             let sway = 1 + timbre.vibrato * sin(2 * .pi * vibratoFrequency * time)
             phase += 2 * .pi * frequency * sway / sampleRate
+            frame += 1
         }
     }
 

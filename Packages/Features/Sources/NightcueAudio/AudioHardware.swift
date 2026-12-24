@@ -7,6 +7,12 @@ struct AudioOutput: Hashable, Sendable {
 
     /// The phone's own speaker or receiver, which can't be unplugged.
     var isBuiltIn: Bool { type == "Speaker" || type == "Receiver" }
+
+    /// Wired, Bluetooth A2DP, Bluetooth LE or USB. iOS can't tell a Bluetooth speaker from Bluetooth
+    /// headphones. Whatever isn't on this list is refused, also a type that iOS adds one day.
+    var isHeadphones: Bool {
+        ["Headphones", "BluetoothA2DPOutput", "BluetoothLE", "USBAudio"].contains(type)
+    }
 }
 
 /// What the audio is used for. One use at a time.
