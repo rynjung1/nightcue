@@ -360,23 +360,34 @@ private actor Flag {
     @Test func openingWhileAnotherOpeningSavesLosesNothing() async throws {
         try await withFolder { folder in
             let store = try await NightcueStores(folder: folder).subjects
-            let saved = (0..<100).map { subject("Name \($0)") }
-            try await store.save(saved[0])
-            // The saving goes on until an opening has begun and ended in the middle of it.
-            let isOpened = Flag()
-            async let opening: Void = {
-                for _ in 0..<20 { _ = try await NightcueStores(folder: folder).subjects.all() }
-                await isOpened.set()
+            let isDone = Flag()
+            async let openings: Void = {
+                do {
+                    for _ in 0..<20 { _ = try await NightcueStores(folder: folder).subjects.all() }
+                } catch {
+                    await isDone.set()
+                    throw error
+                }
+                await isDone.set()
             }()
-            var rounds = 0
-            while await !isOpened.isSet || rounds == 0 {
-                for one in saved.dropFirst() { try await store.save(one) }
-                rounds += 1
-            }
-            try await opening
-            #expect(try await Set(store.all()) == Set(saved))
+            // Each save is a new subject, so one that is lost stays lost. The saving goes on until
+            // the openings are over, so they lie between the first save and the last.
+            var saved: Set<Subject> = []
+            repeat {
+                let one = subject("Name \(saved.count)")
+                try await store.save(one)
+                saved.insert(one)
+            } while await !isDone.isSet
+            try await openings
+            let last = subject("Last")
+            try await store.save(last)
+            saved.insert(last)
+
+            let all = try await store.all()
+            #expect(all.count == saved.count)
+            #expect(Set(all) == saved)
             let again = try await NightcueStores(folder: folder).subjects
-            #expect(try await Set(again.all()) == Set(saved))
+            #expect(try await Set(again.all()) == saved)
         }
     }
 
@@ -399,6 +410,36 @@ private actor Flag {
             try await failAndGoOn()
             try await NightcueStores.erase(folder: folder)
             #expect(try StoreFolder(url: folder).storeFiles().isEmpty)
+        }
+    }
+
+    @Test func erasingGoesOnOnceSQLiteHasClosedTheFile() async throws {
+        try await withFolder { folder in
+            // Erasing waits for half a second. Under load this test can be late to close the
+            // connection, or the erasing late to begin. Neither shows anything, so it tries again.
+            for _ in 0..<10 {
+                try await NightcueStores(folder: folder).subjects.save(subject("One"))
+                var other: Connection? = try Connection(folder)
+                try other?.run("SELECT * FROM sqlite_master")
+                let clock = ContinuousClock()
+                let start = clock.now
+                let erasing = Task {
+                    let began = clock.now
+                    try await NightcueStores.erase(folder: folder)
+                    return (began: began, ended: clock.now)
+                }
+                try await Task.sleep(for: .milliseconds(100))
+                let closing = clock.now
+                other = nil
+                let result = await erasing.result
+                if case .failure = result, closing - start > .milliseconds(400) { continue }
+                let times = try result.get()
+                guard times.began < closing else { continue }
+                #expect(times.ended > closing)
+                #expect(try StoreFolder(url: folder).storeFiles().isEmpty)
+                return
+            }
+            Issue.record("Not once in time, so this test shows nothing")
         }
     }
 

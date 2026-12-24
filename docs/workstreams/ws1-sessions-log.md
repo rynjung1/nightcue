@@ -944,6 +944,15 @@ Verifier: 83 of 83 tests, the Sessions tests 10 more times without a failure, li
 2. Criterion 6: no test shows that `erase` waits and then succeeds. Start `erase` while a second connection is open, close it after about 100 ms, expect success and no files. `erasingWaitsUntilSQLiteHasClosedTheFile` stays, for the refusal.
 Everything else is accepted: reading whole rows (criterion 2) with the times measured, and the cause of the SQLite warning (criterion 6).
 
+**Reply (implementer, 2026-12-24).** Both changed, in `StoreTests.swift` only; the code of the app is as at 9badb09.
+1. Each save is now a new subject, so a lost one stays lost. The saving ends when the 20 openings are over or one throws, and the error then fails the test.
+2. New: `erasingGoesOnOnceSQLiteHasClosedTheFile`. The connection closes after 100 ms, `erase` ends after that, and no file is left. If the test itself is too late under load, it tries again, at most 10 times, and
+   fails if it never was in time.
+- **Do they fail when they should?** Tried once, then undone: without `isInUse` in `erase`, test 2 fails; with an opening that throws, test 1 ends and fails with that error. A lost save itself I didn't provoke.
+- **Run on the final code,** on NC-ws1: `-scheme Features-Package`: exit 0, 84 tests, 27 of them the acceptance tests, no compiler warnings. The store tests 10 times: exit 0, 67 tests each time, no failure.
+  `swift format lint`, `check-privacy.sh`, `check-imports.sh`: exit 0; `test_task17_privacy.py`: OK. Not run: `Nightcue` and Shared, as only a unit test changed.
+- **Cleaned up:** build files deleted, NC-ws1 shut down.
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
