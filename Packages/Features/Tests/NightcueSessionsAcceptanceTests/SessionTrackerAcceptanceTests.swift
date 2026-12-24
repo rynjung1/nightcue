@@ -621,6 +621,35 @@ private actor SlowPlayer: StudySoundPlayer {
         }
     }
 
+    /// ws0 starts no night on it: an empty day would look like a day without study.
+    @Test func anOverviewThatCannotReadThrows() async throws {
+        let rig = Rig()
+        rig.sessions.failNext(with: Refused())
+        await #expect(throws: Refused.self) {
+            try await rig.tracker.overview(from: rig.nine, to: rig.nine + hour)
+        }
+    }
+
+    /// While Start Night is open or a night runs, ws0's player refuses every start.
+    @Test func aStartRefusedAtNightIsRecordedAndSilent() async throws {
+        let rig = Rig()
+        _ = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        try await rig.run(10 * minute)
+        rig.player.failNext(with: Refused())
+        let cards = try await rig.tracker.start(app: .quizlet, mode: .alone)
+        #expect(rig.player.playing == nil)
+        let stored = try await rig.all()
+        #expect(stored.count == 2 && stored.first?.end == rig.nine + 10 * minute)
+        #expect(stored.last?.id == cards.id && stored.last?.end == nil)
+        try await rig.run(10 * minute)
+        #expect(rig.player.playing == nil)
+        // The answer to the open question at night: saved, and still silent.
+        rig.player.failNext(with: Refused())
+        try await rig.tracker.confirm(subject: rig.math.id, for: cards.id)
+        #expect(rig.player.playing == nil)
+        #expect(try await rig.all().last?.subjectConfirmed == true)
+    }
+
     /// The store refused the end, but the tracker knows it.
     @Test func theOverviewShowsAnEndThatIsNotSavedYet() async throws {
         let rig = Rig()

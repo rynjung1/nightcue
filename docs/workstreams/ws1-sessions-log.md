@@ -957,7 +957,7 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 - **A first sound only within 10 minutes of the start** (added after the implementer's remark on the main risk). Else a question answered in bed starts a sound for a session whose end was missed. Later the subject is only saved, and opening the study app again
   brings the sound. Measured with `uptime`, exactly 10 minutes is too late. Rejected: no limit; and only within 60 s, as Ryan may take longer to choose.
 - The implementer's five readings in the plan are accepted.
-**Tests.** `SessionAnswerAcceptanceTests` (11), `SessionTrackerRepairAcceptanceTests` (3). Type-checked with two empty stand-ins, not run.
+**Tests.** `SessionAnswerAcceptanceTests` (11), `SessionTrackerRepairAcceptanceTests` (5). Type-checked with two empty stand-ins, not run.
 **Out of scope.** The lock, what calls `check()`, intents, screens.
 **Main risk.** Sound that starts when a subject is confirmed although the session is over, for example from a question answered in bed.
 **Builds.** ws2 has the turn; the manager says when. **May change:** as in task 5a. **Audit:** the changes, together with the first pull request.
@@ -1383,6 +1383,8 @@ settling call ends it, and so does a silent one in an app. "Started" doesn't cou
 
 - **For ws0's composition root, from task 5a (2026-12-24):** only one `SessionTracker` in the app. Start Night calls `settle()`: if it throws, the sound is off all the same, and it is called again later; it must not stop the night. Between `settle()`
   and the hearing check only ws0's action refuses a new study sound. "Delete everything": refuse new starts, `settle()`, go on if it throws, let go of the tracker, then `erase(folder:)`.
+- **Agreed with ws0 (2026-12-24, its briefs at dab158e):** the tracker's player is ws0's `studySound`, which refuses each start from the moment Start Night opens until the night is over. Such a start is recorded and silent. If the day's sessions can't be
+  read, `overview` throws and the night doesn't start. Both have a test in `SessionTrackerRepairAcceptanceTests`.
 - **For ws5's screens, by way of ws0, from task 5c:** an answer about an end or a subject goes through the tracker (`confirmEnd(of:at:)`, `confirm(subject:for:)`), never straight to the store. The screen for the end offers no time in the future.
 - **For ws0's composition root, ws4 and ws5, from task 9a (2026-12-24):** with full storage every call to a store may throw, reading too, and an existing store may not open; all of it works again once there is room. So the night goes on
   without the store, and its summary is kept and saved again later. An opening that failed doesn't mean damage: ws0's rule "no erasing after a failed opening" covers this case too.
