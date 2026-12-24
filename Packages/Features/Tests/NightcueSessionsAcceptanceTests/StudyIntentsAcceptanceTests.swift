@@ -67,10 +67,11 @@ private struct LoudError: Error, LocalizedError {
     @Test func stopEndsTheSessionOfItsApp() async throws {
         let host = Host()
         try await StartStudySession(app: .quizlet).run(with: host.access)
-        host.clock.advance(by: 600)
+        // Longer without a check, and the tracker couldn't vouch for the end.
+        host.clock.advance(by: 30)
         try await StopStudySession(app: .quizlet).run(with: host.access)
         let session = try #require(try await host.today().first)
-        #expect(session.end == nine + 600)
+        #expect(session.end == nine + 30 && session.endConfirmed)
         #expect(host.player.playing == nil)
     }
 
