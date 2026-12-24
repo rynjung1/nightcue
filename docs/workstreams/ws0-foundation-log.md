@@ -2307,6 +2307,15 @@ Acceptance tests: `SavingTests.swift` (new), five new ones under "Before a cue" 
 its clock. All pass on a throwaway version, since deleted; 18 faults planted in that were all caught. Your benches may use the shared helpers.
 Rejected: a timer for the saves, as nothing changes without an estimate or event; and End without waiting for the save, as iOS may suspend the app as soon as the sound is off.
 
+**Plan (implementer).** Items 1 to 4 in `RunningNight.swift`, first. Then one new file, `RecordSaver.swift`, a class that only the coordinator's actor touches, like `Turns`:
+- It keeps the latest unsaved version of each night's record, and one task that saves them, round after round while someone asked again meanwhile. So saves are in order, one that hangs never piles up more, and
+  no caller can cancel it. Only `endNight` waits for that task, after it has passed its turn on.
+- It also reads the earlier nights, with what isn't saved in place of the stored ones. It looks at that before and after reading, as a save can finish in between.
+- Each night gets a number from it. A save for any but the latest number is ignored, which is item 9's limit.
+- A minute after the last try, the arrival of an estimate or event saves what has changed. The arrival and not the end of its actions, so that an engine that hangs doesn't hold up the saves.
+- `stop()` writes `.userEnded` and hands the record over at once, before `endNight` waits for its turn.
+What could go wrong: a late cue that comes back while the next start is already reading is lost from the record, which costs one cue of cue time.
+
 ### Task 10a, round 1: ACCEPTED at 1d6cb28 (2026-12-24)
 Verifier: 357/357, the night's 129 tests thirty times, ten times on a full processor and in another time zone, no data race, 7/7, scripts and lint pass. Reviewer PASS on all items. Audit of ba95161..1d6cb28: 0 critical, 0 high,
 1 medium, 5 low, no privacy finding.

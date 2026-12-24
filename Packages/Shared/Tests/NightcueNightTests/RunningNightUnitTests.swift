@@ -383,3 +383,30 @@ private func settle() async {
     await end.value
     #expect(await night.coordinator.record == nil)
 }
+
+/// The cap counts the cues that played, and says nothing once no cue may play.
+@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func theCapIsNotWrittenAfterACeilingThatCannotBeLowered(_ works: Bool) async throws {
+    let night = Running(plan: plan(maxCueTime: 10))
+    try await night.start([[cue], [.lowerCeiling(byDecibels: 3)], [.stopCues(.capReached)], []])
+    try await night.sleep()
+    try await night.waitUntil { await night.cues == 1 }
+    if !works { night.engine.failNext(with: NightAudioError.invalidCeilingReduction) }
+    for _ in 0..<3 { try await night.sleep() }
+    #expect(await night.coordinator.record?.stops == (works ? [.capReached] : []))
+}
+
+/// The distance counts from when a cue began, not from when the engine answered.
+@Test(.timeLimit(.minutes(1))) func theDistanceCountsFromTheBeginningOfACue() async throws {
+    let gate = Gate()
+    let night = Running(gate: gate)
+    try await night.start([[cue], [cue]])
+    try await night.sleep()
+    try await night.waitUntil { await gate.waiting.count == 1 }
+    night.clock.advance(by: 6)
+    await gate.open()
+    try await night.waitUntil { await night.cues == 1 }
+    night.clock.advance(by: -6)
+    try await night.sleep()
+    try await night.waitUntil { await night.cues == 2 }
+}

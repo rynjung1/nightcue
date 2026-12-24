@@ -4,11 +4,15 @@ import NightcueCore
 /// One night while it runs: asks the controller about every estimate and event, one at a time, and does what
 /// it answers. It belongs to one actor and is only used there.
 ///
-/// Each night has its own, so an action of an earlier night that comes back late changes nothing in the next.
+/// Each night has its own, so an answer of the engine that comes late changes nothing in the next night here.
+/// What the engine itself does with a late call is its own part: ``stop()`` can't take back a call that the
+/// engine already has.
 final class RunningNight {
     /// An estimate older than this, in seconds, is no reason to play: an app that was held up would otherwise
     /// play a burst of cues. The controller has no clock and can't tell.
     private static let longestDelay: TimeInterval = 5
+    /// How much closer than the plan's interval two cues may begin, in seconds, as estimates can come late.
+    private static let haste: TimeInterval = 1
 
     /// The plan that the controller follows, with the cue time that was left.
     let plan: NightPlan
@@ -27,8 +31,12 @@ final class RunningNight {
 
     /// The engine's current ceiling. It only goes down.
     private var ceiling: DBFS
-    /// The ceiling couldn't be lowered, so any further cue could be too loud.
+    /// False once the ceiling couldn't be lowered: any further cue could be too loud. A cue that the engine
+    /// already has isn't affected.
     private var mayPlay = true
+    /// How many cues have played tonight, and when the last one began, by the clock.
+    private var cueCount = 0
+    private var lastCue: Date?
     private(set) var isOver = false
     private var tasks: [Task<Void, Never>] = []
 
@@ -49,7 +57,8 @@ final class RunningNight {
         self.tasks = tasks
     }
 
-    /// Ends it at once: nothing more is asked or played. An action that is still going isn't waited for.
+    /// Ends it at once: the controller isn't asked any more, and the engine gets no further action. One that
+    /// it already has isn't waited for, and can't be taken back.
     func stop() {
         isOver = true
         events = []
@@ -83,13 +92,13 @@ final class RunningNight {
             while !isOver {
                 if !events.isEmpty {
                     let actions = controller.handle(events.removeFirst())
-                    record.add(stopsOfEvent: Self.reasons(in: actions))
+                    record.add(stopsOfEvent: reasons(in: actions))
                     await perform(actions, for: nil, isolation: isolation)
                 } else if !estimates.isEmpty {
                     let estimate = estimates.removeFirst()
                     if let onset = estimate.sleepOnset { record.add(onset: onset) }
                     let actions = controller.handle(estimate)
-                    record.add(stopsOfEstimate: Self.reasons(in: actions))
+                    record.add(stopsOfEstimate: reasons(in: actions))
                     await perform(actions, for: estimate, isolation: isolation)
                 } else {
                     break
@@ -98,8 +107,14 @@ final class RunningNight {
         }
     }
 
-    private static func reasons(in actions: [CueAction]) -> [StopReason] {
-        actions.compactMap { if case .stopCues(let reason) = $0 { reason } else { nil } }
+    /// The reasons to stop that belong in the record. The controller also counts cues that didn't play, so it
+    /// can take the cap for reached when it isn't.
+    private func reasons(in actions: [CueAction]) -> [StopReason] {
+        let isAtCap = mayPlay && Double(cueCount + 1) * plan.cueInterval > plan.maxCueTime
+        return actions.compactMap {
+            guard case .stopCues(let reason) = $0 else { return nil }
+            return reason == .capReached && !isAtCap ? nil : reason
+        }
     }
 
     /// - Parameter estimate: What the actions answer; nil for an event.
@@ -124,20 +139,32 @@ final class RunningNight {
         _ signature: SignatureID, level: DBFS, for estimate: SleepEstimate,
         isolation: isolated any Actor
     ) async {
-        let delay = abs(clock.now.timeIntervalSince(estimate.time))
-        // False too for a time that is no number.
-        guard mayPlay, delay <= Self.longestDelay else { return }
+        let now = clock.now
+        guard mayPlay, isTime(for: estimate, at: now) else { return }
         do {
             try await engine.play(signature: signature, level: level)
         } catch {
             // Nothing was heard, for example during a call. The night goes on.
             return
         }
+        cueCount += 1
+        lastCue = now
         // The engine plays no louder than its ceiling, and counts a level below -160 as -160.
         let played = DBFS(value: max(min(level.value, ceiling.value), -160))
         record.add(
             CueEvent(
                 time: estimate.time, signatureID: signature, level: played, pDeep: estimate.pDeep))
+    }
+
+    /// Whether a cue may begin now. The controller only knows the times of the estimates, and none that waits.
+    private func isTime(for estimate: SleepEstimate, at now: Date) -> Bool {
+        // False too for a time that is no number.
+        guard abs(now.timeIntervalSince(estimate.time)) <= Self.longestDelay else { return false }
+        if estimates.contains(where: { $0.stirring || !$0.signalOK }) { return false }
+        guard let lastCue else { return true }
+        let distance = now.timeIntervalSince(lastCue)
+        // Below 0 the clock was set back, and nobody knows the distance.
+        return distance < 0 || distance >= plan.cueInterval - Self.haste
     }
 
     private func lowerCeiling(by decibels: Double, isolation: isolated any Actor) async {
