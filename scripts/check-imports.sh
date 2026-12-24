@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Enforce the module boundaries in docs/ARCHITECTURE.md on Packages/*/Sources.
-#   - NightcueSessions, NightcueAudio, NightcueSensing, NightcueUI and NightcuePolicy
-#     never import each other.
-#   - None of those five imports NightcueTestSupport, with one exception: NightcueUI may, for
+#   - NightcueSessions, NightcueAudio, NightcueSensing, NightcueUI, NightcuePolicy and
+#     NightcueNight never import each other. The app brings them together.
+#   - None of those six imports NightcueTestSupport, with one exception: NightcueUI may, for
 #     previews, in the first branch of exactly `#if DEBUG` (nested conditions inside are fine).
 #   - Sources in Packages/Shared import only Foundation and NightcueCore.
 # The build alone does not guarantee this: an undeclared import can compile when the other
@@ -21,7 +21,7 @@ use File::Find;
 
 my $root = shift @ARGV;
 my %isolated = map { $_ => 1 }
-    qw(NightcueSessions NightcueAudio NightcueSensing NightcueUI NightcuePolicy);
+    qw(NightcueSessions NightcueAudio NightcueSensing NightcueUI NightcuePolicy NightcueNight);
 my %shared_allowed = map { $_ => 1 } qw(Foundation NightcueCore);
 
 # Comments (Swift block comments nest) and string literals, including quotes inside \( ).

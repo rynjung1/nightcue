@@ -32,8 +32,9 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 26 | What the audit of pull request 12 found: a change of output during a call, noise later in the night and on a speaker, recovery after silence | accepted at 7482d28 (round 1), before ws2's engine is accepted |
 | 27 | A change of output during a call before the night, the microphone after a change during a call, and a session's end that is no number | accepted at 139002e (round 1) |
 | 28 | An engine that starts the night but refuses every cue, and a test for the example rig | accepted at 46e71a5 |
-| 29 | Privacy check: UUIDs in documents, `.DS_Store`, git's own warnings | next, before the first recorded night |
-| 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
+| 29 | Privacy check: UUIDs in documents, `.DS_Store`, git's own warnings | accepted at 0d68144 (round 1) |
+| 9a | NightCoordinator: start and end a night, with a new hearing check every time, and no study sound around it | sent 2026-12-24 |
+| 9b | NightCoordinator: which sessions count, the plan, and several starts in a day | proposed |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
@@ -2260,6 +2261,124 @@ CI passed on 46e71a5. Main is identical to the audited commit, so it needs no ne
   start during a call may be possible with wired headphones.
 - For the next change request, with the end that is no number: a loudspeaker on USB or on a cable may look like headphones too, not only a Bluetooth speaker.
 - Four of its verifier's builds ran at 14.4 to 14.6 GiB, as it read 15 GB as 15,000,000 KB. In `df -k` the limit is 15,728,640 KB. ws0's prompts to verifiers name that number.
+
+### Pull request 17: MERGED (2026-12-24)
+CI passed on 0d68144. Main is identical to the audited commit, so it needs no new audit. Ryan is asked to update the main folder now.
+
+### Task 29: ACCEPTED at 0d68144, round 1; audit of pull request 17, b4ac3c6..0d68144 (2026-12-24)
+The manager ran the script tests in a new clone: all pass, 43 in `test_task17_privacy.py`. No Swift changed, so no build. Reviewer PASS, 2 low. Auditor: 0 critical, 0 high, 0 medium, 2 low, no leak.
+| # | From | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | review | In a file name with a UUID, a hyphen and 16 more hex digits, a part is printed | Left: the file is refused, and nobody names one so |
+| 2 | review | Any error output of git stops the check, such as macOS's own lines with `MallocStackLogging` | Left: the safe side, and it prints the cause |
+| 3 | audit | `git cat-file --batch` isn't covered, though the implementer's plan says every git command is | Left: it gets only object hashes, and a missing object stops the script. This line corrects the plan |
+| 4 | audit | A second sleep without a cue leaves no lights-out time of its own | Accepted, as a second time needs a contract change. In the brief: ws5 is told. Owner ws0, task 10 |
+
+### From ws1: full storage (2026-12-24)
+On the simulator a really full disk never ended the app or lost saved data, but every store call can throw, reading too, and an existing store may not open (ws1's log, its task 9a).
+- **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
+  first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
+- In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 9a, round 1 at 002458a: CHANGES REQUESTED (2026-12-24)
+Verifier at 4809673: 250/250, the night's 22 tests ten times, 7/7, all scripts pass. Reviewer PASS on all ten criteria, 1 medium, 5 low. Audit of f572ad3..4809673: 0 critical, 0 high,
+2 medium, 4 low, no privacy finding. The rule beyond the criteria (no start without `prepare`) is right and stays. The mediums are fixed before the merge:
+1. **The hearing check comes only from the coordinator** (audit 1), through a gate like the study sound's: `coordinator.hearingCheck`. Its `begin` throws `.hearingCheckNotAllowed` unless Start Night
+   is open, so also while a night starts or runs. One on its way when the gate closes ends in silence, with the same error.
+2. **The ceiling and the source come from that check** (audit 2): `startNight(noiseLevel:)`. The level must be from a `heard()` since the last `prepare`, and is used once, also if the start fails.
+   A new `begin` drops the old level. Without one: `.hearingCheckNeeded`, and nothing is touched.
+3. **Going back during a start** (review 1, audit 4): `leave`, or a cancelled task, while `startNight` is going leaves no night and throws `CancellationError`. A cancelled `prepare` changes nothing.
+   `leave` once the night runs still does nothing.
+4. **End doesn't wait** (audit 3): if another call is going, `endNight` tells the engine at once, and again when it is its turn.
+5. **A `prepare` that throws `.microphoneNotAllowed` always closes Start Night** (review 4): the check is cancelled and the study sound allowed.
+Tests: 8 new and the old ones changed to the new names. Tried on a throwaway fix, since deleted: 22/22, five times.
+Rejected for 2: comparing the caller's ceiling with the remembered one, as there is no reason to pass it at all.
+Logged: a late `leave` can undo a newer `prepare` (review 2): ws5 waits for `leave`, in its brief. The microphone closure only reads the permission and never asks (review 5): task 12. Nobody reads
+the night's streams before task 10, so no real engine is connected before it (audit 5). README is corrected; the layout in CLAUDE.md waits for Ryan's OK (audit 6). Low Power Mode and the 12-hour end by
+elapsed time belong to task 10 (audit's table).
+
+**Plan (implementer), round 1.** `HearingCheckGate.swift`: the check's gate, which also keeps the last level with the source of the check it came from. Two checks that begin at the same time
+are done in order, so that a level never gets the other one's source. `Turns.swift`: the "one call at a time" part, now used twice. In `NightCoordinator.swift` a start remembers how many
+times someone had left or ended before it was tapped; if that number has changed when the engine answers, the start is given up. So a start that still waits for its turn is given up too.
+Beyond the items: End during a start also makes that start throw `CancellationError`, or the caller would hear of success while no night runs.
+What could go wrong: the early `endNight` of item 4 must be over before End's own turn is, or it could hit a later night. It is awaited there.
+
+**Report (implementer), round 1, code at 3d3d043.** All five items are done. Files: `NightCoordinator.swift`, new `HearingCheckGate.swift` and `Turns.swift`,
+`NightCoordinatorTests.swift`, this log.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 265 of 265; the 37 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 22 faults planted in a scratch copy, one at a time | all caught in the end. At first 2 were missed and 1 didn't compile: one was a line that did nothing, now removed; one needed a new test |
+| `test_task1_packages.py` (`Manifests`, `ImportCheck`), `test_task2`, `test_task7`, `test_task17` | 13, 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+Not run: the app build and `test_task6_project.py`, Features, the simulator test of `test_task1` (all left to CI), thread sanitizer, Linux, real audio.
+
+Known gaps
+- If `beginNight` never returned, End now reaches the engine at once, but `endNight`, `leave` and every later call would still wait, and the study sound would stay refused.
+- `isNightRunning` is false while a start is going, although the engine may already play the noise.
+- A `prepare` that is cancelled after its first change finishes as if it weren't: the screen has to call `leave`, as ws5's brief says.
+- `cancel()` after `heard()` keeps the level, as the screen of the check may cancel when it closes. A new `begin`, `prepare` or `leave` drops it.
+- The level has no age: one that was heard hours ago in the same Start Night still counts. The contract asks only for tonight's check.
+
+### Task 9a: the coordinator starts and ends a night
+**Goal.** An actor `NightCoordinator` that alone calls `beginNight`, and that lets no other sound play around a night. Which sessions count, the plan and several starts are task 9b. The
+running night is task 10.
+**Where.** A new target `NightcueNight` in Packages/Shared, which imports only Foundation and NightcueCore; the app links it. Everything comes in through its initializer: engine, hearing
+check, study sound, clock, and whether the microphone is allowed. Rejected: in `App/`, as the brief says, where every test needs a simulator and a build turn.
+
+**Acceptance criteria**
+1. **Before the check** (`prepare`): a night that still runs is ended first. If the microphone isn't allowed, it throws its own error, and starts and stops nothing else. Otherwise the study sound
+   is stopped, always by `stop()`, and stays refused.
+2. **The study sound** reaches the other modules only through a gate that is itself a `StudySoundPlayer`. From `prepare` until the night has ended, or Start Night is left, its `start`
+   throws. A `start` that was already on its way when `prepare` came ends in silence.
+3. **Start** (source, ceiling, noise level): a hearing check that still runs is cancelled, and the study sound stopped, both before `beginNight`. The streams of events and levels are opened before it.
+4. **If `beginNight` throws,** the error reaches the caller, no night runs, no stream is left with a reader, and the study sound stays refused, so that the check can be repeated.
+5. **Leave** (Start Night without a night): cancels the check and allows the study sound. Nothing starts by itself.
+6. **End:** the engine's `endNight()` is always called, also twice or without a night. After it the study sound is allowed, but isn't started.
+7. After headphones were switched, `prepare`, a check or a night ends the study loop's wait: `resumeInOtherHeadphones()` then plays nothing.
+8. Two calls at the same time, such as two taps on Start or End during Start, never leave a night running that the coordinator says isn't.
+   A second tap on Start may throw `.alreadyRunning` or start again; one night runs either way.
+9. No sound starts when the coordinator is created. `leave` during a night changes nothing: a late call from a closing screen must not end it.
+10. The app links the target, `scripts/check-imports.sh` covers it, and `Package.swift` names it with `NightcueNightTests` and `NightcueNightAcceptanceTests`. All other tests and checks pass.
+
+**Names that the tests use.** `NightCoordinator(engine:hearingCheck:studySound:microphoneIsAllowed:)`, `studySound` (the gate, readable without `await`), `prepare()`,
+`startNight(source:ceiling:noiseLevel:)`, `leave()`, `endNight()`, `isNightRunning`, and `NightCoordinatorError` with `.microphoneNotAllowed` and `.studySoundNotAllowed`.
+**Acceptance tests.** `Tests/NightcueNightAcceptanceTests/StartAndEndTests.swift`, 14 tests. Run three times against a throwaway implementation, since deleted: all pass, so they can be met.
+**For ws2, before task 12.** The app needs a way to ask whether the microphone is allowed, and only NightcueAudio may touch the audio system: a public function there. Here it is a closure.
+
+**Plan (implementer).** `NightCoordinator.swift`: an actor that does `prepare`, `startNight`, `leave` and `endNight` one at a time, in the order they came, because an
+actor alone lets a second call in at every `await`. `StudySoundGate.swift`: the gate, an actor of its own, so that a study start never waits for the night. When it closes
+it stops the player, then waits until starts that were on their way have come back and been stopped. Also `Package.swift`, `scripts/check-imports.sh`, the project file, and tests
+in `NightcueNightTests`.
+Beyond the criteria: `startNight` without a `prepare` since the last end or leave throws `NightAudioError.hearingCheckNeeded` and touches nothing. Otherwise a late second tap could start
+a night with the old ceiling, which ARCHITECTURE.md forbids, and without asking for the microphone.
+What could go wrong: a call that never returns blocks the ones behind it, End too. The contract limits how long a study start may wait; for `beginNight` it names no limit.
+
+**Report (implementer), code at 6c24b09.** Files: `Sources/NightcueNight/NightCoordinator.swift` and `StudySoundGate.swift`, `Tests/NightcueNightTests/NightCoordinatorTests.swift`,
+`Package.swift`, `scripts/check-imports.sh`, `Nightcue.xcodeproj/project.pbxproj`, this log.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 250 of 250, on the final code once; the 22 of `NightcueNight` five times more |
+| Replay tests | 7 of 7 |
+| 12 faults planted in a scratch copy, one at a time | 11 caught; the 12th (`prepare` doesn't wait for a study start on its way) after I tightened my test |
+| `test_task1_packages.py` without the simulator test, `test_task2`, `test_task7`, `test_task17` | 14, 4, 11 and 43 pass |
+| `check-imports.sh`, also with two planted imports; `check-privacy.sh`; strict lint; `plutil -lint` on the project | pass; both imports refused |
+
+Not run: the app build, so that the app links the target is only checked as far as `plutil` goes; `test_task6_project.py`; Features; the simulator test of `test_task1`; thread
+sanitizer; Linux; anything with real audio.
+
+Known gaps
+- `endNight` waits for a `beginNight` that is still going. If that never returned, End would never reach the engine.
+- The screen uses the hearing check directly, so nothing here stops one from being started while a night runs. Owner to be named: task 12 or ws5.
+- Nobody reads the night's two streams until task 10, so they fill memory during a night. No real night before that.
+- The initializer takes no clock, although "Where" mentions one: the names for the tests have none, and nothing here needs the time.
+- Night edge cases: 8 (microphone refused before the night) and 6 (nothing sounds after a restart, as a new coordinator is silent) are covered here. The others need the running night:
+  task 10. Microphone revoked during a night: task 10 too.
+- ARCHITECTURE.md and the layout in CLAUDE.md still place the coordinator in the app shell. Those are the manager's files.
 
 ### Task 29: small repairs to the privacy check
 **Acceptance criteria**
