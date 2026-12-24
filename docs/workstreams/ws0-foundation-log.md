@@ -2306,6 +2306,36 @@ Nine faults planted in a throwaway solution: all caught. It passes 404/404, each
 Rejected: trying again only at the next start, as the app may be closed before that and the night would be lost; and more checks for `.closed`, as they cover only instants in which nothing goes wrong.
 Not in this task: a saved night that can't be decoded. Ryan decides what Start Night offers then.
 
+**Plan (implementer).** The saver tries again itself: its `endNight()`, called when a night stops, begins that; `beginNight()`, `close()` and the last record saved, by whichever try, cancel the wait. So it also covers a cue that
+comes back from the engine after the end, and a night that was ended by opening Start Night. Leaving needs nothing of its own, as the tries go on while Start Night is open. The waiting moves into a small `NightTimer`, which the night's
+end and the saver share. The end after 12 hours stops its night at once, then queues, and goes on only if that night is still the one here. Because it no longer tells the engine before its turn, a start that hangs while it saves the sleep
+memory would keep the noise on: only then it still tells the engine at once.
+
+**Report (implementer), code at ace57ca.** All five items are done. Files: `NightCoordinator.swift`, `RecordSaver.swift`, `RunningNight.swift`, new `NightTimer.swift`; `ConformanceReport.swift` and, as agreed with the
+manager, one line of `CueConformance.swift`; `RunningNightUnitTests.swift`; this log.
+- The tries begin when a night stops, so also if opening Start Night ended it, and go on while Start Night is open. A cue that comes back from the engine after the end and can't be saved begins them again.
+- The minute counts from the store's answer. If the wait itself fails without being cancelled, the tries end, or there would be one after the other.
+- `unsavedNights` also names a record while it is being saved, so for a moment after each end.
+- The end after 12 hours stops the cues at once, and the noise in its turn. Only if a start hangs while it saves the sleep memory is the engine told before that.
+- With 60 seconds for a whole cue night, my `cueSuiteJudges(.blocks)` ran into its own limit of a minute. So a cue night keeps 10 seconds, as `nightTimeLimit`, and making something gets 60.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 413 of 413 |
+| The 185 tests of `NightcueNight` together, twenty times more | all pass, no hang |
+| Each night test once on its own, with a limit of 60 seconds | 184 pass, before the last test was added; that one passes alone too |
+| Replay tests | 7 of 7 |
+| 22 faults planted in a scratch copy, one at a time, with a limit from outside | 5 missed at first; with three new tests and a longer one all 22 are caught |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass, before the last test and a changed comment |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+No test helper was left running. Not run: the thread sanitizer, `test_task1_packages.py`, the app build, `test_task6_project.py` and Features (left to CI), Linux, a store that is really full, ws1's real store, real audio.
+
+Known gaps
+- iOS may stop the app soon after the sound is off. Then nothing is tried again in the background, and if iOS closes the app, the unsaved part of the night is lost. The coordinator can't prevent that; the report can show `unsavedNights`.
+- If `prepare` hangs before it has ended the night, the end after 12 hours stops the cues, but the noise goes on until `prepare` answers. Until now the engine was told at once.
+- After `close()`, `nights(last:)` still reads the store. Whoever deletes everything must not ask meanwhile.
+
 ### Pull request 22 (ws1: store, session rules, tracker), checked at 65ac873 (2026-12-24)
 Reviewer PASS, 4 low. Audit of 2ad985c..65ac873: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. None blocks the merge, as nothing in the app uses the module yet.
 - A GoodNotes session whose loop was lost is shown as needing an end while Ryan still studies (audit, low): ws1, task 5b.
