@@ -11,7 +11,7 @@ import Testing
 private enum SignalFault: CaseIterable {
     case none, neverAnswers, isMoreThanCertain, hasANegativeChance, hasANaNChance,
         putsOnsetInTheFuture, trustsSilence, trustsALittleSilence, fallsAsleepInSilence,
-        neverHearsAnything
+        neverHearsAnything, neverRecoversFromSilence
 
     var rule: String? {
         switch self {
@@ -20,7 +20,7 @@ private enum SignalFault: CaseIterable {
         case .isMoreThanCertain, .hasANegativeChance, .hasANaNChance: "signal.pDeep"
         case .putsOnsetInTheFuture: "signal.onset"
         case .trustsSilence, .trustsALittleSilence, .fallsAsleepInSilence: "signal.silence"
-        case .neverHearsAnything: "signal.hears"
+        case .neverHearsAnything, .neverRecoversFromSilence: "signal.hears"
         }
     }
 
@@ -32,8 +32,9 @@ private enum SignalFault: CaseIterable {
         return FakeSleepSignalSource { sample in
             if self == .neverAnswers { return nil }
             let isSilent = sample.rms.value <= -160
-            if !isSilent { silence.forget() }
-            let silentFor = isSilent ? sample.time.timeIntervalSince(silence.of(sample.time)) : 0
+            if !isSilent, self != .neverRecoversFromSilence { silence.forget() }
+            let began = isSilent ? silence.of(sample.time) : silence.value
+            let silentFor = began.map { sample.time.timeIntervalSince($0) } ?? 0
             let patience: Double =
                 switch self {
                 case .trustsSilence: .infinity

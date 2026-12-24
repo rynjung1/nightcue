@@ -4,7 +4,7 @@ import NightcueTestSupport
 import Synchronization
 import Testing
 
-// The manager's acceptance tests plant 13 faults in the plan suite. These add cases they don't reach, and a
+// The manager's acceptance tests plant faults in the plan suite. These add cases they don't reach, and a
 // correct planner that is closer to the one ws4 will write.
 
 private enum PlannerFault: CaseIterable {

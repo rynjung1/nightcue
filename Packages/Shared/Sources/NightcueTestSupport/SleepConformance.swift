@@ -11,9 +11,9 @@ import NightcueCore
 /// the microphone stream, and checks every estimate. What the contract leaves open is not checked: how
 /// often estimates come, how good they are, and whether the stream of estimates finishes.
 ///
-/// `signalOK` is checked in two cases. In a calm night it must be true at least once. After 30 s of digital
-/// silence it must be false until the silence ends: no room is that quiet, but a microphone without
-/// permission is.
+/// `signalOK` is checked only for digital silence. After 30 s of it, it must be false until the silence
+/// ends: no room is that quiet, but a microphone without permission is. It must be true at least once in a
+/// calm night, and at least once later than 5 minutes after the silence in a restless one.
 public enum SleepSignalSourceConformance {
     /// Returns every rule the source breaks; empty if it conforms. A rule is reported at most once per
     /// night.
@@ -94,10 +94,11 @@ public enum SleepSignalSourceConformance {
             report.fail(
                 "signal.pDeep", "\(when(wrong)): expected pDeep in 0...1, but got \(wrong.pDeep)")
         }
-        if night.isCalm, !estimates.isEmpty {
+        if let from = night.isHeardFrom, !estimates.isEmpty {
             report.expect(
-                "signal.hears", "signalOK in \(night.name)", estimates.contains(where: \.signalOK),
-                "true at least once", got: "only false")
+                "signal.hears", "signalOK in \(night.name) from \(from) s after lights out",
+                estimates.contains { $0.signalOK && $0.time > night.lightsOut + from },
+                "true at least once", got: "none")
         }
         if let wrong = estimates.first(where: { $0.signalOK && night.isSilent(at: $0.time) }) {
             report.fail(
@@ -128,17 +129,18 @@ public enum SleepSignalSourceConformance {
 private struct MicNight: Sendable {
     let name: String
     let samples: [MicLevelSample]
-    /// Whether nothing in it could make a source doubt its signal.
-    let isCalm: Bool
+    /// From how many seconds after lights out a source must trust its signal at least once; nil if it need
+    /// not.
+    let isHeardFrom: TimeInterval?
     let lightsOut = nightStart
     /// The first and last moment of each stretch of digital silence. One that lasts to the last sample never
     /// ends.
     private let silences: [ClosedRange<Date>]
 
-    init(name: String, samples: [MicLevelSample], isCalm: Bool = false) {
+    init(name: String, samples: [MicLevelSample], isHeardFrom: TimeInterval? = nil) {
         self.name = name
         self.samples = samples
-        self.isCalm = isCalm
+        self.isHeardFrom = isHeardFrom
         let isSilent = { (sample: MicLevelSample) in sample.rms.value <= -160 }
         var silences: [ClosedRange<Date>] = []
         var rest = samples[...]
@@ -162,7 +164,7 @@ private struct MicNight: Sendable {
     }
 
     static let all = [
-        MicNight(name: "a calm night", samples: samples { _ in level(-52) }, isCalm: true),
+        MicNight(name: "a calm night", samples: samples { _ in level(-52) }, isHeardFrom: 0),
         // Turning over every 7 minutes, a minute of digital silence, a cue now and then, and a gap.
         MicNight(
             name: "a restless night",
@@ -173,7 +175,9 @@ private struct MicNight: Sendable {
                 case _ where second.truncatingRemainder(dividingBy: 420) < 4: level(-18)
                 default: level(-52)
                 }
-            }),
+            },
+            // 5 minutes after the silence.
+            isHeardFrom: 2_160),
         // As when the microphone is forbidden: iOS then delivers silence, not an error.
         MicNight(name: "a night of only digital silence", samples: samples { _ in level(-160) }),
         MicNight(name: "a night without samples", samples: []),

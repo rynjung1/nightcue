@@ -28,7 +28,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | accepted at 417444c |
 | 23 | CCR-13: the study loop in other headphones, and three findings of task 22's review | accepted at 07f1196 (round 2) |
 | 24 | `Tools` in strict lint, and the replay tests in CI | accepted at dc4cd56 |
-| 25 | Sleep suite: a silent microphone, and its outer limit; planner suite: a night without subjects | sent 2026-12-24, before ws3's or ws4's module is accepted |
+| 25 | Sleep suite: a silent microphone, and its outer limit; planner suite: a night without subjects | accepted at b8ad72a (round 1), before ws3's or ws4's module is accepted |
+| 26 | What the audit of pull request 12 found: a change of output during a call, noise later in the night and on a speaker, recovery after silence | sent 2026-12-24, before ws2's engine is accepted |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -2220,6 +2221,75 @@ Known gaps
 - A source that answers rarely, with no estimate later than 30 s into a silence, can't be judged for that silence. The contract doesn't say how
   often estimates come.
 - `estimates()` itself must now return within 3 s, before any sample is fed. It had 20 s together with the reading.
+
+### From ws2: S4 is done, S2's short try passed (2026-12-24)
+The iPhone is free. S2's two-minute try passed, also locked; its evening test is still open, so there is still no night, and CCR-10 still waits. The study
+sound over music is settled (level in ws2's log). Not proven: switching to the iPad, which Ryan saw but S4 didn't record, and calls, which weren't tried. So `isPlaying`
+keeps its caution in the contract, and tasks 9 and 14 rely on neither until ws2 has checked both with the finished study sound.
+
+### Task 25: ACCEPTED at b8ad72a, round 1 (2026-12-24)
+Verifier: 227/227 three times, 7/7 replay, lint, imports, privacy and contracts pass. Reviewer PASS, 5 low: a test limit of one minute that is tight on a slow
+machine, no check that a source recovers after silence, and two outdated comments go to task 26; `estimates()` has 3 s of its own, which is fine; `pDeep` in silence is in
+ws3's own criteria.
+
+### Pull request 12: MERGED (2026-12-24)
+As 15164b5, a merge commit, under D53: review passed, audit 0 critical and 0 high, CI passed on b8ad72a (second try: GitHub had no machine for one job at first).
+Main is identical to that commit, so main as merged is covered.
+
+### Audit of pull request 12, 6b17629..b8ad72a (2026-12-24)
+0 critical, 0 high, 1 medium, 5 low. No privacy finding. Only test support, tests and documents change.
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | No check shows that a change of output during a call is noticed. An engine that misses it plays cues from the speaker after the call | Task 26. **ws2's engine is not accepted before it.** No real engine exists yet |
+| 2 | low | The noise's level is measured only at the start, and its limit only on earbuds | Task 26 |
+| 3 | low | A hearing check that runs goes on when a night starts | Task 9 cancels it before `beginNight`, with a test; ws2's brief: starting a night stops it |
+| 4 | low | ws2's brief names two of the things the suite can't see; there are more | The brief lists them |
+| 5 | low | A rig that feeds the tap directly could hide a microphone that never restarted | Task 26, a sentence in the rig's comment |
+| 6 | low | Task 25's result was not in the log yet | Above |
+
+### Task 26: what the audit of pull request 12 found
+**Goal.** Findings 1, 2 and 5 above, and three small points of task 25's review. No contract change.
+
+**Acceptance criteria**
+1. `engine.routeBlocks`, new group: the output changes during an interruption, once. A stream gets `.routeChanged`. After the interruption's end, `play` throws
+   `.cuesBlocked` and nothing sounds. After `endNight`, `beginNight` throws `.hearingCheckNeeded`.
+2. `engine.cueEnds`: after a cue has ended, the noise is still at the level asked for, -50, both times it is looked at.
+3. `engine.noiseLevel`: all four levels are also asked for on a speaker.
+4. The rig's comment on `feedMicrophone`: if the engine isn't capturing, nothing may arrive.
+5. `signal.hears`: in the restless night, at least one estimate later than 5 minutes after the silence has `signalOK` true.
+6. `signalSuiteJudgesAlso` gets a limit of two minutes, and the numbers of faults in your suites' comments are right or gone.
+7. All Shared and replay tests pass with warnings as errors; lint, imports, privacy and the contracts script pass.
+
+**Acceptance tests.** `AudioConformanceTests.swift`: 3 planted faults. `SleepConformanceTests.swift`: 1 planted fault.
+**Decided.** A pull request of its own. Rejected: adding it to pull request 12, since nothing real is accepted on these suites meanwhile.
+
+**Plan (implementer).** First I ran the four new faults against the old suites: all four go unreported. Files: `AudioConformance.swift`,
+`SleepConformance.swift`, and my own four test files with a number of faults in their comment (the numbers go, as they only get old).
+The new group plays a cue, begins the interruption, changes the output once and ends the interruption. It asks for exactly one `.routeChanged`, and
+not at which moment, as an engine may notice only when the call ends.
+What could go wrong: my odd source that answers every 20 minutes must still pass `signal.hears`: its second answer comes 9 minutes after the
+silence.
+
+**Report (implementer), code at 397138c**
+
+Files: `AudioConformance.swift`, `SleepConformance.swift`; `SleepSuiteTests.swift` (limit of two minutes, comment); the comments of
+`ConformanceSuiteTests.swift`, `PlanSuiteTests.swift` and `CueSuiteTests.swift`; this log.
+
+| Check | Result |
+| --- | --- |
+| The four new faults with the old suites | all four go unreported |
+| `swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors` | exit 0, 227/227, twice; all four are caught |
+| `swift test --package-path Tools/replay -Xswiftc -warnings-as-errors` | exit 0, 7/7 |
+| lint with `Tools`, `check-imports.sh`, `check-privacy.sh`, `test_task2_contracts.py` | exit 0 each |
+
+After the test runs only one comment in `SleepConformance.swift` changed; lint ran again.
+Not run: Features and the app (left to CI), thread sanitizer, anything on an iPhone or with real audio.
+
+Known gaps
+- `engine.routeBlocks` accepts a `.routeChanged` that arrives only when the interruption ends. It must come once: none or two is reported.
+- A source with no estimate in the last 9 minutes of the restless night is reported under `signal.hears`, though the contract doesn't say how
+  often estimates come. Criterion 5 asks for it.
+- Nothing can check that a rig feeds the microphone where the hardware would. The comment asks for it; ws2's review has to look.
 
 ### Audit of pull request 11, 5a759cf..96c0fc7 (2026-12-23)
 0 critical, 0 high, 0 medium, 5 low. No privacy finding; nothing in it can play a sound, raise a ceiling or cue after a stop.

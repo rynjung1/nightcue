@@ -3,7 +3,7 @@ import NightcueCore
 @testable import NightcueTestSupport
 import Testing
 
-// The manager's acceptance tests plant 83 faults in the conformance suites. These add faults for the
+// The manager's acceptance tests plant faults in the conformance suites. These add faults for the
 // rules those don't reach, and check that correct code which differs from the fakes still passes.
 
 private struct Refused: Error {}
