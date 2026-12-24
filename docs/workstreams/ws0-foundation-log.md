@@ -38,7 +38,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 9b | NightCoordinator: which sessions count, and the plan of one night | accepted at fd90090 (round 1) |
 | 9d | NightCoordinator: several starts in a day | accepted at 151d15f (round 2) |
 | 9e | A nap and the evening, and a restart after a flight | accepted at cbc0756 (round 1) |
-| 9f | A nap and a flight on the same day | sent 2026-12-24, before 10a |
+| 9f | A nap and a flight on the same day | accepted at ba95161 (round 1) |
+| 10a | The running night | sent 2026-12-24 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
@@ -2283,6 +2284,34 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 10a: the running night
+Brief: ws0-foundation.md, Phase B. Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log. Saving the record during the night and the end after 12 hours are the next tasks.
+**No real engine is connected before task 10 is complete.**
+1. `NightCoordinator.init` also takes `sleepSignal: any SleepSignalSource` and `makeController: @Sendable (NightPlan) -> any CueControlling`, after `sleepMemory`. Each night has its own controller, made from the plan with
+   the cue time that is left. `sleepSignal` gets the night's microphone levels and the start as lights-out. The event and level streams are read as soon as the night runs, not after `sleepMemory.save`.
+2. Estimates and events go to the controller one at a time, and its actions are done in order before the next is asked. Waiting events go before waiting estimates, each kind in its own order.
+3. A `.play` is dropped if its estimate is more than 5 seconds away from now, either way. Stops and lower ceilings are never dropped for that.
+4. A cue is recorded only once `play` has returned, with the estimate's time and `pDeep`, at the level it can have had: the lower of the asked level and the current ceiling. A refused cue doesn't end the night.
+5. If `lowerCeiling` fails, the cues are stopped and no more are played that night.
+6. After `endNight`, nothing more is asked or played, and `endNight` doesn't wait for an action that hangs. The next night starts clean.
+7. Every stop is done on the engine. In the record, a reason from an estimate is written only if the estimate before it didn't give it too; one from an event always.
+8. The record of a study day that already has one keeps its plan and times until this night's first cue. Then the new plan goes in, with the whole cue time and not what was left. For another sleep, lights-out and onset
+   are replaced as well; the same sleep keeps its first ones. The onset is the first one that Sensing gives.
+9. If the new plan's `uncuedControl` was already cued in this record, the record gets nil there.
+10. **First, on its own commit:** a nap is over at today's 18:00 also if it began after its own `night`: drop that condition from 9f's rule. A night on a plane that flies west otherwise swallows bedtime there.
+    Your row for Vancouver in `aRecordKeepsItsDayAfterAFlight` may need another time. The comment at StudyData.swift:56 gets "if that is remembered".
+Acceptance tests: `aFlightWestDoesNotSplitTheNight` (new) and `aFlightDoesNotChangeTheSessions` (Tokyo restarts earlier) for item 10; `RunningNightTests.swift` (new, one with the real planner and controller over 8 hours). `DayBench` and the engine in `StudyDayTests.swift` changed for it. All pass on a throwaway version, since deleted;
+without item 3, or with estimates first in item 2, they fail.
+Rejected: one queue in order of arrival, as a call would wait behind old estimates; and recording a cue before `play`, as a refused cue would then use up cue time.
+
+### Task 9f, round 1: ACCEPTED at ba95161 (2026-12-24)
+Verifier: 327/327, the night's 99 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer PASS on all items. Audit of cbc0756..ba95161: 0 critical, 0 high, 1 medium, 1 low, no privacy finding.
+- A night on a plane that flies west still swallowed bedtime (audit, medium; my rule): task 10a, item 10. This rule is the simplest one yet, and needs no case of its own for a flight.
+- README and ARCHITECTURE didn't say that the study day is remembered too (audit, low): fixed with this commit.
+- A comment that isn't always true (review 2, low): 10a, item 10.
+- **Accepted, owner ws0:** cues in a nap before 08:00, then the same day a start in a zone 10 or more hours further east (review 1, medium). The night gets its whole cue time again, never a louder cue, and the next
+  evening shares the nap's record. Rejected: repairing it, as it needs the phone on that zone within hours of the nap, and the repair needs a second rule about dates for the evening after.
 
 ### Task 9f: a nap and a flight on the same day
 From the audit and the review of 9e. Brief: ws0-foundation.md, Phase B item 7. Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log. **No real night before this is accepted.**

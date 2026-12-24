@@ -227,8 +227,13 @@ func aNapDoesNotSplitTheNight(_ nap: String, _ evening: String) async throws {
 }
 
 /// A restart after a flight plans from the sessions of the day in which the sleep began.
-@Test(.timeLimit(.minutes(1)), arguments: ["Europe/Berlin", "Asia/Tokyo", "America/Vancouver"])
-func aFlightDoesNotChangeTheSessions(_ zone: String) async throws {
+@Test(
+    .timeLimit(.minutes(1)),
+    arguments: [
+        ("Europe/Berlin", "2025-06-11T07:00"), ("America/Vancouver", "2025-06-11T07:00"),
+        ("Asia/Tokyo", "2025-06-11T04:30"),
+    ])
+func aFlightDoesNotChangeTheSessions(_ zone: String, _ restart: String) async throws {
     let bench = DayBench(try at("2025-06-10T23:45"))
     let today = try [
         session("2025-06-10T04:00"), session("2025-06-10T09:00"),
@@ -240,7 +245,7 @@ func aFlightDoesNotChangeTheSessions(_ zone: String) async throws {
     #expect(try bench.planned().sessions == today)
     try await bench.end(cues: 6)
     bench.setting.withLock { $0.zone = zone }
-    try await bench.start(at: "2025-06-11T07:00")
+    try await bench.start(at: restart)
     #expect(try bench.planned().sessions == today)
     #expect(try await bench.day == at("2025-06-10T18:00"))
 }
@@ -304,6 +309,27 @@ func aFlightEastDoesNotMakeBedtimeANap(_ nap: String, _ bedtime: String) async t
         try await bench.startAfterACheck()
         #expect(await bench.cueTime == left, "\(time)")
         #expect(try await bench.day == at("2025-06-10T18:00"), "\(time)")
+        try await bench.end(cues: 6)
+    }
+}
+
+/// A night on a plane that flies west, then the evening again: bedtime there is a sleep of its own.
+@Test(.timeLimit(.minutes(1))) func aFlightWestDoesNotSplitTheNight() async throws {
+    let london = "Europe/London"
+    let bench = DayBench(try at("2025-06-10T19:00", london))
+    bench.setting.withLock { $0.zone = london }
+    try await bench.startAfterACheck()
+    try await bench.end(cues: 6)
+    let evening = try session("2025-06-10T23:05")
+    bench.setting.withLock {
+        $0.zone = "America/Toronto"
+        $0.sessions = [evening]
+    }
+    for (time, left) in [("2025-06-10T23:30", 1_740.0), ("2025-06-11T04:30", 1_680)] {
+        try await bench.start(at: time)
+        #expect(try bench.planned().sessions == [evening], "\(time)")
+        #expect(await bench.cueTime == left, "\(time)")
+        #expect(try await bench.day == at("2025-06-10T18:00", london), "\(time)")
         try await bench.end(cues: 6)
     }
 }
