@@ -166,6 +166,54 @@ private actor Flag {
                 == ["choice", "count", "day", "id", "text"])
     }
 
+    @Test func aFailedChangeOfASessionIsThrownAndChangesNothing() async throws {
+        try await withFolder { folder in
+            let store = try await NightcueStores(folder: folder).sessions
+            let start = Date(timeIntervalSinceReferenceDate: 700_000_000)
+            func all(_ store: any StudySessionStore) async throws -> [StudySession] {
+                try await store.sessions(from: start, to: start + 1_000)
+            }
+            let running = try await store.begin(app: .quizlet, mode: .alone, at: start)
+            let other = try await store.begin(app: .paper, mode: .alone, at: start + 1)
+            try await store.assign(subject: UUID(), to: other.id, confirmed: true)
+            try await store.finish(other.id, at: start + 900, confirmed: false)
+            let before = try await all(store)
+            #expect(before.map(\.id) == [running.id, other.id])
+
+            let connection = try Connection(folder)
+            for event in ["INSERT", "UPDATE"] {
+                try connection.run(
+                    "CREATE TRIGGER stop\(event) BEFORE \(event) ON ZSESSIONRECORD "
+                        + "BEGIN SELECT abs(-9223372036854775808); END")
+            }
+            func expectRefused(_ change: () async throws -> Void) async throws {
+                let error = await #expect(throws: NightcueStoresError.self) { try await change() }
+                #expect(error?.step == .write)
+                #expect(try await all(store) == before)
+            }
+            try await expectRefused {
+                _ = try await store.begin(app: .googleDocs, mode: .overMusic, at: start + 2)
+            }
+            for one in before {
+                try await expectRefused {
+                    try await store.finish(one.id, at: start + 950, confirmed: true)
+                }
+                try await expectRefused {
+                    try await store.assign(subject: UUID(), to: one.id, confirmed: false)
+                }
+            }
+            try connection.run("DROP TRIGGER stopINSERT; DROP TRIGGER stopUPDATE")
+
+            // Nothing of it was only held back, and the store works on.
+            #expect(try await all(NightcueStores(folder: folder).sessions) == before)
+            try await store.finish(running.id, at: start + 600, confirmed: true)
+            let last = try await store.begin(app: .googleDocs, mode: .alone, at: start + 3)
+            let after = try await all(store)
+            #expect(after.map(\.id) == [running.id, other.id, last.id])
+            #expect(after.first?.end == start + 600)
+        }
+    }
+
     @Test func aFailedDeleteIsReportedAndCanBeRepeated() async throws {
         try await withFolder { folder in
             let mark = Mark("name")

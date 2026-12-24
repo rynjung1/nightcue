@@ -769,6 +769,20 @@ the app only breaks ties (rejected: only subjects marked for the app, which leav
   exists. I follow the test until the manager decides; it is one line.
 - No contract change and no file outside my paths needed.
 
+**Report (implementer, 2026-12-24)**
+- **Files:** `SessionRules.swift`, `SessionOverview.swift`, `SubjectGuess.swift`, `SessionRulesTests.swift` (14 tests), `StoreTests.swift` (1 test for criterion 5).
+- **Run on the final code,** on NC-ws1: the Sessions tests: exit 0 at the first run, 119 tests. `-scheme Features-Package`: exit 0, 125 tests, 47 of them the acceptance tests, no compiler warnings. The Sessions tests
+  10 times, without `ByteSearchTests` and the deletion experiment of task 2a: exit 0, 111 tests each time, no failure. `-scheme Nightcue`: exit 0; `SessionsStoreOnPhoneTests` compiles, its two tests are skipped on
+  the simulator. `swift format lint` with Tools, `check-privacy.sh`, `check-imports.sh`: exit 0; `test_task17_privacy.py`: OK. Not run: Shared and `Tools/replay`, as nothing there changed.
+- **Criteria 1 to 5:** done. A session of a deleted subject is skipped, as decided.
+- **Criterion 5:** `begin`, and `finish` and `assign` on a running and on an ended session, refused by SQLite, throw with the step `write`; the sessions stay the same, also after opening again, and a good `finish` works.
+- **For whoever calls these (tasks 5, 6 and ws0):**
+  - `sessionToContinue` can only see a session in between if it is passed in. `SessionOverview` needs every session without an end from before the range too: read the store from the distant past.
+  - If two sessions run at once, only the later one is `running`, even if the earlier one is the one playing. The earlier one is in `needsEnd` then.
+  - A session with a confirmed end under 5 minutes is in no list.
+- **Known gaps:** with the clock set back, a session on paper stays running for longer than 2 hours, by as much as the clock went back. For the sound, task 5 uses another clock.
+- **Cleaned up:** build files deleted, NC-ws1 shut down.
+
 ### Task 9a: the real store with a full disk (spec, handed out after 4a)
 
 **Goal.** Know whether a full disk ends the app or is thrown, without filling Ryan's iPhone. An experiment: nothing of it goes into the repo, only the result.
