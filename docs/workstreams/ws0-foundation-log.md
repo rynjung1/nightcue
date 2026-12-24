@@ -2328,6 +2328,22 @@ No fakes in the Release app: already shown by `test_task6_project.py`, which CI 
 time runs out before the number is known, `ask()` ends the request as soon as `begin` has returned. The real one is an initializer on the main actor that takes the `UIApplication`. My test goes through the real calls and notes what they were given. As the
 log of 12b gives it to this task, `NightParts.maxCueTime` gets a comment that it must not ask `AppData`.
 
+**Report (implementer), code at fd8106d.** Done. Files: `App/ExtraTime.swift`, one comment in `App/NightParts.swift`, `Tests/AppTests/ExtraTimeUnitTests.swift`, this log.
+- The real one is `ExtraTime(UIApplication.shared)`, made once on the main actor; its `ask` goes into `NightParts.extraTime`. Nothing makes it yet, as the app makes no `AppData` yet.
+- The request is called "Save".
+- If the time runs out before iOS has given the number, the request can't be ended inside the handler. It is ended as soon as the number is there, in the same call of `ask()`.
+
+| Check | Result |
+| --- | --- |
+| The 6 acceptance tests on the Mac, without the UIKit part, warnings as errors | pass, ten runs; two more with the thread sanitizer, no data race |
+| 6 faults planted there | all caught |
+| `xcodebuild test`, scheme Nightcue, on NC-ws0 | succeeded; 21 acceptance tests, 3 of them skipped as they need an iPhone, and my 13. Twice more without building: the same |
+| `test_task6_project.py` | 9 of 9 |
+| Strict lint (also `Tests/AppTests`), `check-imports.sh`, `check-privacy.sh` | pass |
+
+My test asks the real `UIApplication` off the main thread: iOS grants the request, and it is given back once. Not run: the real time running out, in the simulator or on an iPhone; an iPhone at all, so `SleepFileOnPhoneTests` only compiled; the
+Shared, replay, Features and other script tests, as nothing there changed. How long iOS gives on a locked iPhone is for task 16.
+
 ### Pull request 26 (tasks 12a and 12b): merged as 9656cae (2026-12-24)
 Audit of the final commit 5906f69: nothing new; the open points are the ones logged below. CI passed, with the app's tests. Main is identical to the audited commit, so that audit covers it.
 
