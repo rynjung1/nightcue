@@ -2302,6 +2302,24 @@ Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your
 Acceptance tests: all of the night's; `DayBench` now passes `wait` on as it is, so they compile only with item 1.
 Rejected: merging 8d22e89 because its tests pass, as the next change could make the app crash in the night; and no way to pass a timer, as the 12 hours couldn't be tested then.
 
+**Plan (implementer).** Only `wait` in `NightCoordinator.swift`: optional, and without one `Task.sleep` stands in the code that waits. My bench `Running` has two async default values of the same kind, `save` and `wait`:
+both become optional too. Its `sleep` waits for an answer of the coordinator.
+
+**Report (implementer), code at 68036e5.** All three items are done. Files: `NightCoordinator.swift` (only `wait`), `RunningNightUnitTests.swift` (only the bench), this log. A search found no other async closure or
+function as the default value of a parameter in the Swift files.
+
+| Check | Result |
+| --- | --- |
+| Each of the 169 night tests once on its own, with a limit of 60 seconds | all pass, `levelsAreWrittenAsTheEngineCountsThem` too; each run had exactly one test |
+| Shared tests with warnings as errors | 397 of 397; the night's 169 together twenty times more |
+| Replay tests | 7 of 7 |
+| 4 faults planted around the wait, in a scratch copy, with a limit from outside | all caught |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+No test helper was left running. Not run: the version that crashed, as I don't have those four lines, so that this form repairs it is the manager's finding; the thread sanitizer; `test_task1_packages.py`, the app build,
+`test_task6_project.py` and Features (left to CI); Linux. No test sees that the built-in wait lasts 12 hours, only that it doesn't end at once and ends with the night.
+
 ### Task 10c, round 1: ACCEPTED at 8d22e89 (2026-12-24)
 Verifier: 397/397, the night's 169 tests a hundred times, twenty times on a full processor and in another time zone, no hang, no data race, 7/7, scripts and lint pass. Reviewer PASS on all items, 5 low.
 Audit of the whole pull request, 2ad985c..8d22e89: 0 critical, 0 high, 0 medium, 2 low, no privacy finding.
