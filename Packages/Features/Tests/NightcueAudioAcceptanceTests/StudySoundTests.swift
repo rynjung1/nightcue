@@ -8,7 +8,8 @@ import Testing
 @testable import NightcueAudio
 
 /// Tasks 7 and 7d1: when the study sound may play. On a pretend iPhone with earbuds in.
-struct StudySoundTests {
+/// One after another: some have time limits, which a Mac that runs them all at once can't keep.
+@Suite(.serialized) struct StudySoundTests {
     private let hardware = FakeAudioHardware()
     private let owner: AudioOwner
     private let player: StudyLoop
