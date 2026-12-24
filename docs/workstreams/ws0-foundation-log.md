@@ -2344,6 +2344,25 @@ tests count the memory's saves (`aFailedStartLeavesTheMemoryAlone`, `aMemoryWith
 tracker's turn, `settle()` would wait for it, and so would Start Night. An answer without an open night, an end, leaving, `appWasOpened()` and an own night make the gate trust for good. The last sleep and all its writes move into a new `SleepKeeper`, one write
 at a time and only the latest, so a late end can't come after a newer start, and a slow write of an end holds no turn. An end only clears a mark that is there; a new app reads the memory for that first. `leave()` now returns once that is written.
 
+**Report (implementer), code at 9517bdc.** Done. Files in `Packages/Shared`: new `SleepKeeper.swift`; `NightCoordinator.swift`, `SleepMemory.swift`, `StudySoundGate.swift`; new `ClosedAppUnitTests.swift` (15 tests); the two tests in `SeveralStartsUnitTests.swift` that the
+task names. No file in `App/` changed.
+- Not in the plan: `stop()` refuses a start that still waits for the memory, or the loop would begin after the session's end.
+- `appWasOpened()` allows the sound but leaves the mark in the memory, as the task lists only an end and leaving. If iOS closes the app again within the 12 hours, the sound is off until the app is opened again.
+- `prepare()` ends a night that runs, but the mark stays until Start Night is left or ended, or the next night starts. If Start Night can't open then, without the microphone for example, this app allows the sound, but a new one stays careful for up to 12 hours.
+
+| Check | Result |
+| --- | --- |
+| `swift test`, `Packages/Shared`, warnings as errors | 458 of 458; five more full runs of the same sources, and two with the thread sanitizer, no data race |
+| `AppDataTests` with `anAutomationAtNightRecordsInSilence`, and `AppDataUnitTests`, in a scratch package on the Mac | 23 of 23, twice |
+| `swift test`, `Tools/replay` | 7 of 7 |
+| 22 planted faults | 21 caught, two of them only after I made `aLateEndLeavesTheNewNightOpen` stricter. Three of the 21 show as a run that hangs, not as a failed test. The one left changes nothing: a waiting start that counts as on its way, as closing the gate refuses it first |
+| Strict lint, `check-imports.sh`, `check-privacy.sh` | pass |
+
+Edge cases of the auditor's list: 6 (iOS ends the app, or the phone restarts) and 10 (full phone) are what this task is about; the accepted gap for 10 stays. 9: the 12 hours are counted between two dates, so a new time zone changes nothing; a clock that is set
+back keeps the sound off, one that is set forward by hand can allow it too early.
+
+Not run: `xcodebuild`, so nothing in the simulator, and no Features tests; an iPhone.
+
 ### Pull request 28 (task 12c): merged as e78fc8f (2026-12-24)
 CI passed, with the app's tests. Main is identical to 316122e, which was audited, so that audit covers it.
 
