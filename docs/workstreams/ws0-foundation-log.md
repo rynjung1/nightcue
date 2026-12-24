@@ -2323,6 +2323,16 @@ is removed to make room, as another app could take the room at once, and it woul
 
 **New acceptance tests**, for round 2: `aDamagedSessionOfTodayRefusesTheNight` (from the review of pull request 25), and `aDeletionThatFailsIsFinishedAtTheNextStart` now also starts the app anew while the store is still held. Both pass with the code of 129ecd4, and each catches a planted fault.
 
+**Report (implementer), round 1, code at 3cdbf92.** All three are done, and nothing else changed. Files: `AppFiles.swift`, `AppData.swift`, `AppDataUnitTests.swift`, this log. If the new sync fails, the deletion throws, the mark is written
+again and the next opening goes through the deletion once more, before anything new is saved.
+
+| Check | Result |
+| --- | --- |
+| The 10 acceptance tests and my 12, on the Mac with the real store, warnings as errors | 22 of 22, ten runs in a row |
+| Strict lint, `check-imports.sh`, `check-privacy.sh` | pass |
+
+After the ten runs I only broke two long comment lines, and ran lint again. No test shows the new sync, as that takes a power loss. Not run: the app's tests and `test_task6_project.py`, which GitHub's CI runs after the push, and planted faults.
+
 ### Task 12b: the app's data, and "Delete everything" (2026-12-24)
 **Goal.** One place in the app opens the real store and joins it to ws1's `SessionTracker` and our `NightCoordinator`, and can delete everything. Sound and sensing are passed in, so tests give fakes, and nothing of ws2 or ws3 is needed yet.
 
