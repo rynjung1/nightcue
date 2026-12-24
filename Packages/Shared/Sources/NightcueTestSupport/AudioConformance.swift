@@ -101,7 +101,8 @@ public protocol AudioConformanceRig: Sendable {
     func feedMicrophone(_ input: MicrophoneInput) async
 
     /// Lets this much audio time pass, in seconds. Returns once the engine has handled everything that
-    /// ended in that time, such as a cue. Must take less than 3 seconds of real time.
+    /// ended in that time, such as a cue. The microphone's clock moves on by as much. Must
+    /// take less than 3 seconds of real time.
     func passAudioTime(_ seconds: Double) async
 
     /// Takes away the permission to use the microphone, as when the user refuses it in Settings. Called
