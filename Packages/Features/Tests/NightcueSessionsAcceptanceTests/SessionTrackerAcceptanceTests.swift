@@ -422,3 +422,220 @@ private actor SlowPlayer: StudySoundPlayer {
         #expect(rig.player.playing != nil && before.map(\.id) == [session.id])
     }
 }
+
+/// What Ryan answers goes through the tracker, so that nothing it still knows replaces it.
+@Suite struct SessionAnswerAcceptanceTests {
+    /// The stored session with this id.
+    private func stored(_ id: UUID, _ rig: Rig) async throws -> StudySession {
+        let all = try await rig.sessions.sessions(from: .distantPast, to: .distantFuture)
+        return try #require(all.first { $0.id == id })
+    }
+
+    @Test func anAnsweredEndStaysWhateverComesNext() async throws {
+        for next in ["stop", "start", "settle", "limit"] {
+            let rig = Rig()
+            let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            try await rig.run(10 * minute)
+            rig.player.stopByItself()
+            try await rig.run(5 * minute)
+            try await rig.tracker.confirmEnd(of: session.id, at: rig.nine + 8 * minute)
+            let overview = try await rig.tracker.overview(from: rig.nine, to: rig.nine + hour)
+            #expect(overview.needsEnd.isEmpty && overview.running == nil, "\(next)")
+            #expect(overview.usable.map(\.id) == [session.id], "\(next)")
+            switch next {
+            case "stop": try await rig.tracker.stop(app: .googleDocs)
+            case "start": _ = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            case "settle": try await rig.tracker.settle()
+            default: try await rig.run(2 * hour)
+            }
+            let after = try await stored(session.id, rig)
+            #expect(after.end == rig.nine + 8 * minute && after.endConfirmed, "\(next)")
+        }
+    }
+
+    /// The tracker still holds its own end, as the store refused it.
+    @Test func anAnswerReplacesAnEndThatCouldNotBeSaved() async throws {
+        let rig = Rig(knowsSubject: false)
+        let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        rig.pass(10 * minute)
+        rig.sessions.failNext(with: Refused())
+        await #expect(throws: (any Error).self) { try await rig.tracker.stop(app: nil) }
+        try await rig.tracker.confirmEnd(of: session.id, at: rig.nine + 8 * minute)
+        try await rig.tracker.check()
+        let after = try await stored(session.id, rig)
+        #expect(after.end == rig.nine + 8 * minute && after.endConfirmed)
+    }
+
+    @Test func anAnswerThatCouldNotBeSavedIsSavedLater() async throws {
+        let rig = Rig()
+        let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        try await rig.run(10 * minute)
+        rig.sessions.failNext(with: Refused())
+        await #expect(throws: (any Error).self) {
+            try await rig.tracker.confirmEnd(of: session.id, at: rig.nine + 8 * minute)
+        }
+        #expect(rig.player.playing == nil)
+        try await rig.tracker.check()
+        let after = try await stored(session.id, rig)
+        #expect(after.end == rig.nine + 8 * minute && after.endConfirmed)
+    }
+
+    @Test func anAnswerEndsTheRunningSessionAndItsSound() async throws {
+        for waits in [false, true] {
+            let rig = Rig()
+            let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            try await rig.run(10 * minute)
+            if waits { rig.player.switchHeadphones() }
+            try await rig.tracker.confirmEnd(of: session.id, at: rig.clock.now)
+            rig.player.resumeInOtherHeadphones()
+            #expect(rig.player.playing == nil)
+        }
+    }
+
+    @Test func anAnswerAboutAnotherSessionLeavesTheSoundAlone() async throws {
+        let rig = Rig()
+        let docs = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        try await rig.run(10 * minute)
+        let cards = try await rig.tracker.start(app: .quizlet, mode: .alone)
+        try await rig.tracker.confirmEnd(of: docs.id, at: rig.nine + 9 * minute)
+        #expect(rig.player.playing != nil)
+        #expect(try await stored(docs.id, rig).endConfirmed)
+        #expect(try await stored(cards.id, rig).end == nil)
+    }
+
+    @Test func anEndBeforeTheStartIsRefusedAndChangesNothing() async throws {
+        let rig = Rig()
+        let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        try await rig.run(10 * minute)
+        await #expect(throws: StoreError.endBeforeStart) {
+            try await rig.tracker.confirmEnd(of: session.id, at: rig.nine - 1)
+        }
+        #expect(rig.player.playing != nil)
+        try await rig.run(minute)
+        try await rig.tracker.stop(app: .googleDocs)
+        let after = try await stored(session.id, rig)
+        #expect(after.end == rig.nine + 11 * minute && after.endConfirmed)
+    }
+
+    /// No guess was possible, so the session began in silence. A tap within a minute loses nothing.
+    @Test func choosingTheSubjectStartsItsSound() async throws {
+        for (wait, isCertain) in [(20.0, true), (90.0, false)] {
+            let rig = Rig(knowsSubject: false)
+            let session = try await rig.tracker.start(app: .googleDocs, mode: .overMusic)
+            try await rig.subjects.save(rig.math)
+            rig.pass(wait)
+            try await rig.tracker.confirm(subject: rig.math.id, for: session.id)
+            #expect(
+                rig.player.calls.last == .start(signature: rig.math.signatureID, mode: .overMusic))
+            #expect(rig.player.playing == rig.math.signatureID)
+            try await rig.run(10 * minute)
+            try await rig.tracker.stop(app: .googleDocs)
+            let after = try await stored(session.id, rig)
+            #expect(after.subjectID == rig.math.id && after.subjectConfirmed)
+            #expect(after.endConfirmed == isCertain, "\(wait)")
+        }
+    }
+
+    @Test func anotherSubjectChangesTheSoundAndTheSameOneDoesNot() async throws {
+        let rig = Rig()
+        let other = Subject(
+            id: UUID(), name: "Other", signatureID: SignatureID(rawValue: "sig-b"), studyApps: [],
+            schedule: [])
+        try await rig.subjects.save(other)
+        let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        try await rig.run(minute)
+        let before = rig.player.calls
+        try await rig.tracker.confirm(subject: rig.math.id, for: session.id)
+        #expect(rig.player.calls == before)
+        #expect(try await stored(session.id, rig).subjectConfirmed)
+        try await rig.tracker.confirm(subject: other.id, for: session.id)
+        #expect(rig.player.playing == other.signatureID)
+        #expect(try await stored(session.id, rig).subjectID == other.id)
+        // If the new sound can't play, the old one doesn't go on under the wrong subject.
+        rig.player.failNext(with: Refused())
+        try await rig.tracker.confirm(subject: rig.math.id, for: session.id)
+        #expect(rig.player.playing == nil)
+        #expect(try await stored(session.id, rig).subjectID == rig.math.id)
+    }
+
+    /// Sound comes only for a session that is going on, and not again after it was lost.
+    @Test func confirmingASubjectBringsNoSoundBack() async throws {
+        for state in ["ended", "lost", "over"] {
+            let rig = Rig()
+            let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            try await rig.run(10 * minute)
+            switch state {
+            case "ended": try await rig.tracker.stop(app: nil)
+            case "lost":
+                rig.player.stopByItself()
+                try await rig.run(minute)
+            default:
+                rig.player.stopByItself()
+                rig.pass(2 * hour)
+            }
+            try await rig.tracker.confirm(subject: rig.math.id, for: session.id)
+            #expect(rig.player.playing == nil, "\(state)")
+            #expect(try await stored(session.id, rig).subjectConfirmed, "\(state)")
+        }
+    }
+
+    @Test func aSubjectThatIsGoneIsRefused() async throws {
+        let rig = Rig()
+        let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        await #expect(throws: StoreError.notFound) {
+            try await rig.tracker.confirm(subject: UUID(), for: session.id)
+        }
+        #expect(rig.player.playing == rig.math.signatureID)
+        #expect(try await stored(session.id, rig).subjectID == rig.math.id)
+    }
+}
+
+/// From the review and the audit of task 5a.
+@Suite struct SessionTrackerRepairAcceptanceTests {
+    @Test func settlingEndsSessionsFromBeforeThisStart() async throws {
+        let nine = Date(timeIntervalSince1970: 1_700_000_000)
+        let open = [
+            Rig.openSession(.quizlet, start: nine - 30 * hour),
+            Rig.openSession(.paper, start: nine - 10 * minute),
+        ]
+        let rig = Rig(open: open)
+        try await rig.tracker.settle()
+        let all = try await rig.sessions.sessions(from: .distantPast, to: .distantFuture)
+        for one in open {
+            let after = try #require(all.first { $0.id == one.id })
+            #expect(after.end == one.start && !after.endConfirmed)
+        }
+    }
+
+    /// The store refused the end, but the tracker knows it.
+    @Test func theOverviewShowsAnEndThatIsNotSavedYet() async throws {
+        let rig = Rig()
+        let session = try await rig.tracker.start(app: .paper, mode: .alone)
+        try await rig.run(30 * minute)
+        rig.sessions.failNext(with: Refused())
+        await #expect(throws: (any Error).self) { try await rig.tracker.stop(app: nil) }
+        let overview = try await rig.tracker.overview(from: rig.nine, to: rig.nine + hour)
+        #expect(overview.running == nil && overview.needsEnd.isEmpty)
+        #expect(overview.usable.map(\.id) == [session.id])
+        #expect(overview.usable.first?.end == rig.nine + 30 * minute)
+    }
+
+    @Test func aContinuedSessionOfADeletedSubjectGetsANewGuess() async throws {
+        let rig = Rig()
+        let first = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        try await rig.run(10 * minute)
+        try await rig.tracker.stop(app: .googleDocs)
+        try await rig.subjects.delete(rig.math.id)
+        let allDay = (1...7).map {
+            WeeklySlot(weekday: $0, startMinute: 0, endMinute: 24 * 60)
+        }
+        let other = Subject(
+            id: UUID(), name: "Other", signatureID: SignatureID(rawValue: "sig-b"), studyApps: [],
+            schedule: allDay)
+        try await rig.subjects.save(other)
+        rig.pass(minute)
+        let again = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        #expect(again.id == first.id && again.subjectID == other.id && !again.subjectConfirmed)
+        #expect(rig.player.playing == other.signatureID)
+    }
+}

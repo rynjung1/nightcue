@@ -18,7 +18,8 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 2b | Store, part 2: StudySessionStore | accepted at da891e5 and audited |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
-| 5a | Session tracker without the lock: start, continue, stop, 2-hour limit, unobserved end, settling at Start Night | handed out 2026-12-24 |
+| 5a | Session tracker without the lock: start, continue, stop, 2-hour limit, unobserved end, settling at Start Night | accepted at fda56a6 and audited |
+| 5c | Session tracker: Ryan's answers (the end, the subject), and the fixes from the audit of 5a | handed out 2026-12-24 |
 | 5b | Session tracker: the lock rule, and what calls `check()` in the app (takes in what was task 4) | proposed; waits for S1 trial 5 |
 | 6 | App Intents: start, stop, confirm subject | proposed |
 | 7 | Widget and Control Center control, without subject names | proposed |
@@ -26,7 +27,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | The pull request to main | waits for 5 to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first waits for 5c, the second for 5b to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -935,6 +936,29 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 
 *Not verified:* the real player, the real store together with the tracker, and the iPhone. All tests use the fakes.
 
+### Task 5c: Ryan's answers, and the audit's fixes (handed out 2026-12-24)
+
+**Goal.** What Ryan says about a session, its end or its subject, goes through the tracker and stays. Plus the small faults found in 5a.
+**Interface.** On `SessionTracker`: `confirmEnd(of: UUID, at: Date) async throws` and `confirm(subject: SubjectID, for: UUID) async throws`. Both wait their turn like the other calls.
+**Acceptance criteria**
+1. **`confirmEnd`** saves the end as confirmed, and nothing the tracker still holds replaces it, now or later. For the running session it stops the sound first and the session is over. For another session the sound is left alone.
+   An end before the start, or an unknown session, is refused and changes nothing, the sound included. If the store refuses the save, the call throws and the next call saves the answer.
+2. **`confirm(subject:)`** saves the subject as confirmed. Unknown subject or session: `StoreError.notFound`, nothing changes. For the running session, under 2 hours: another subject's sound replaces the old one, in the mode the session was started in; the same subject's sound isn't started again;
+   a session that is silent from its start gets its sound now. A loop that was lost doesn't come back. If the sound can't start, the call doesn't throw and nothing plays. Whether the end can be confirmed follows criterion 3 of task 5a, so more than 60 s without a check before the choice leaves it open.
+3. **`overview`** includes ends that the store has refused so far.
+4. A `start` that fails leaves a confirmed end confirmed. Test it for each store call that can fail.
+5. A continued session whose subject no longer exists gets a new guess.
+6. A confirmed end by `stop` is under 2 hours on the wall clock too.
+7. `settle` tries to end every open session, also if one save fails, and then throws the first error.
+8. The documentation of `erase(folder:)` says: settle first, go on if that throws, let go of the tracker, then erase, as it holds the stores. The documentation of `StudySessionStore` in Core is frozen; so `SessionTracker`'s says that ends are only confirmed through it.
+9. In `manyCallsAtOnceEndInOrder`, also check what plays against the open session.
+
+**Manager's decisions, not in the brief.** An answer about the running session ends it: whoever gives an end has stopped. Rejected: refusing it, which would leave a screen without a way out. A time in the future isn't refused here; ws5's screen offers none (told ws0).
+**Tests.** `SessionAnswerAcceptanceTests` (10), `SessionTrackerRepairAcceptanceTests` (3). Type-checked with two empty stand-ins, not run.
+**Out of scope.** The lock, what calls `check()`, intents, screens.
+**Main risk.** Sound that starts when a subject is confirmed although the session is over, for example from a question answered in bed.
+**Builds.** ws2 has the turn; the manager says when. **May change:** as in task 5a. **Audit:** the changes, together with the first pull request.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
@@ -1248,6 +1272,29 @@ Everything else is accepted: reading whole rows (criterion 2) with the times mea
 - **For ws4, ws5 and ws0:** see "Open with ws0". Not tried: iOS ending the app while the storage is full, above all during `deleteAll()` or `erase`. Owner: ws1, task 9b, as a test on the simulator's small disk or a reason why not.
 - Most likely way it is still wrong: the small disk behaves in its own way. So no amount of free space from it is used anywhere.
 
+### Task 5a: ACCEPTED at fda56a6, round 1 (2026-12-24)
+- Verifier: Shared 228, replay 7, Features 163, Nightcue 2 (2 need an iPhone), all passed; the tracker's 38 tests 20 times without a failure; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all nine criteria,
+  1 medium and 4 low, all in the table below. Paths: only the module, its tests and this log. The manager read the tracker. The implementer's five readings of the spec are accepted.
+- Most likely way it is still wrong: nothing calls `check()` yet, so there is no 2-hour limit in the app. **Nothing may start a loop in the app before 5b** (task 6 waits for it).
+
+### Audit of tasks 4a and 5a, fef0e2b..fda56a6 (2026-12-24)
+0 critical, 0 high, 1 medium, 8 low. Privacy: no finding. With the review's points:
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | The tracker overwrites an end that Ryan gave (the manager found it too) | 5c, criterion 1. Until then nothing may save an answer |
+| 2 | low | `overview` leaves out ends that aren't saved yet | 5c, criterion 3 |
+| 3 | low (review: medium) | A continued paper or GoodNotes session, then iOS ends the app, then a stop: the stop is lost. The end stays open and Ryan is asked, with an estimate that is too early | logged, owner ws1: the contract can't take an end back, and after a new start such a session looks like one that was settled. Safe side. Rejected for now: a contract change for this rare case. Ryan is asked if trial 10 shows that it happens often |
+| 4 | low | A start that fails takes away a confirmed end | 5c, criterion 4 |
+| 5 | low | "Delete everything" doesn't reach the tracker: the sound goes on, or `erase` finds the store open | 5c, criterion 8; ws0's delete action: see "Open with ws0" |
+| 6 | low | A continued session keeps a deleted subject, and its old mode in the store | subject: 5c, criterion 5. Mode: logged, the contract can't change it and nothing uses it yet |
+| 7 | low, suspected | A late or false "closed" of the same app ends the session as confirmed | S1's trials, task 6 |
+| 8 | low, suspected | A stop can't cut short a start that waits up to 3 s for headphones, so the sound may begin and stop at once | accepted: it always stops. Heard on the iPhone with ws2's player, task 6 |
+| 9 | low | Two tests prove less than they say | the manager's: a test of `settle` alone, with 5c. The implementer's: 5c, criterion 9 |
+| 10 | low (review) | A confirmed end can be up to 60 s over 2 hours if the clock was set | 5c, criterion 6 |
+| 11 | low (review) | `settle` leaves older open sessions if the first save fails | 5c, criterion 7 |
+| 12 | low (review) | The order of two calls that arrive at the same moment isn't promised by Swift | task 6: intents call the tracker at one priority |
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
@@ -1316,6 +1363,9 @@ settling call ends it, and so does a silent one in an app. "Started" doesn't cou
 
 ## Open with ws0
 
+- **For ws0's composition root, from task 5a (2026-12-24):** only one `SessionTracker` in the app. Start Night calls `settle()`: if it throws, the sound is off all the same, and it is called again later; it must not stop the night. Between `settle()`
+  and the hearing check only ws0's action refuses a new study sound. "Delete everything": refuse new starts, `settle()`, go on if it throws, let go of the tracker, then `erase(folder:)`.
+- **For ws5's screens, by way of ws0, from task 5c:** an answer about an end or a subject goes through the tracker (`confirmEnd(of:at:)`, `confirm(subject:for:)`), never straight to the store. The screen for the end offers no time in the future.
 - **For ws0's composition root, ws4 and ws5, from task 9a (2026-12-24):** with full storage every call to a store may throw, reading too, and an existing store may not open; all of it works again once there is room. So the night goes on
   without the store, and its summary is kept and saved again later. An opening that failed doesn't mean damage: ws0's rule "no erasing after a failed opening" covers this case too.
 - **For task 5, from task 4a:** if the clock is set back, `SessionOverview` keeps a session running for longer by that much, so that a small correction asks Ryan nothing. So the 2-hour limit of the sound may not rest on the clock on the
