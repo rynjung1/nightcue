@@ -49,10 +49,10 @@ public struct StudyData: Sendable {
         let day: StudyDay
         let sleep: SleepStart
         if let last = Self.sleepThatGoesOn(
-            at: time, calendar: calendar, remembered: remembered, history: history)
+            at: time, remembered: remembered, history: history)
         {
             sleep = last
-            day = Self.day(of: last, calendar: calendar)
+            day = StudyDay(night: last.night, calendar: calendar)
         } else {
             day = StudyDay(containing: time, calendar: calendar)
             // After travel, an earlier night of this day can have another date than 18:00 here.
@@ -69,21 +69,15 @@ public struct StudyData: Sendable {
             record: history.last { $0.plan.night == sleep.night })
     }
 
-    /// The study day that a sleep belongs to. From the night's date and not from the first start: after a
-    /// flight, that can be past 04:00.
-    private static func day(of sleep: SleepStart, calendar: Calendar) -> StudyDay {
-        StudyDay(containing: sleep.night, calendar: calendar)
-    }
-
     /// The last sleep, if a start at `time` continues it.
     private static func sleepThatGoesOn(
-        at time: Date, calendar: Calendar, remembered: SleepStart?, history: [NightSummary]
+        at time: Date, remembered: SleepStart?, history: [NightSummary]
     ) -> SleepStart? {
         func goesOn(_ sleep: SleepStart) -> Bool {
             let age = time.timeIntervalSince(sleep.start)
             guard age >= 0, age < 12 * 3_600 else { return false }
-            // Later on the same day another sleep begins. Otherwise a nap at noon would end the night at 00:00.
-            return age < 8 * 3_600 || !day(of: sleep, calendar: calendar).contains(time)
+            // In the evening a nap is over. Otherwise its 12 hours would end in the middle of the night.
+            return !(sleep.start < sleep.night && time >= sleep.night)
         }
         // One in the future comes from a clock that was wrong. `<=` on dates would let in one that is no number.
         let remembered = remembered.flatMap {

@@ -149,9 +149,9 @@ public actor NightCoordinator {
     /// minutes, and is used up once a start has taken it, also if that start then fails.
     ///
     /// Every start is planned from the study data as it is now. Less than 12 hours after the first start of
-    /// the last sleep it continues that sleep, unless that is 8 hours or more ago on the same study day, as
-    /// after a nap. All starts of a study day share one record and one cue time: this night gets what the
-    /// earlier cues have left, and with none left it starts all the same.
+    /// the last sleep it continues that sleep, unless that was a nap before 18:00 and it is past 18:00 now. A
+    /// sleep belongs to the study day it began in, and all sleeps of a study day share one record and one cue
+    /// time: this night gets what the earlier cues have left, and with none left it starts all the same.
     ///
     /// - Throws `NightAudioError.alreadyRunning`, and leaves the night alone, if one runs. This comes before
     ///   every other error.

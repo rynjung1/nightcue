@@ -260,8 +260,10 @@ func theSameSleepReadsTheDayItBeganIn(_ change: String) async throws {
     }
 }
 
-/// Only known from its record: the same 12 hours, and the same 8 hours on one day.
-@Test(arguments: [(0.0, 11.9, true), (0, 12, false), (-9.5, -1.6, true), (-9.5, -1.5, false)])
+/// Only known from its record: the same 12 hours, and the same end of a nap at 18:00.
+@Test(arguments: [
+    (0.0, 11.9, true), (0, 12, false), (-9.5, -4.1, true), (-9.5, -4, false), (-4, 3, true),
+])
 func aSleepKnownOnlyFromItsRecordEndsTheSameWay(
     _ first: Double, _ later: Double, _ goesOn: Bool
 ) async throws {
@@ -316,4 +318,21 @@ func aSleepKnownOnlyFromItsRecordEndsTheSameWay(
     try await after.start(0)
     #expect(await after.coordinator.plan?.night == ten - 4 * hour)
     #expect(await after.coordinator.plan?.maxCueTime == 1_780)
+}
+
+/// At home the calendar decides, also when the clocks change: this study day has only 23 hours, and what was
+/// studied at 04:30 belongs to the next one.
+@Test func aSleepOnAShortDayReadsOnlyThatDay() async throws {
+    let night = Starts()
+    let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
+    night.zone.value.withLock { $0 = berlin }
+    // 2025-03-29, 23:00 in Berlin; at 02:00 the clocks go to 03:00.
+    let evening = Date(timeIntervalSince1970: 1_743_285_600)
+    let hours = evening.timeIntervalSince(ten) / hour
+    try await night.study(hours - 1)
+    try await night.start(hours)
+    try await night.end(cues: 1)
+    try await night.study(hours + 4.5)
+    try await night.start(hours + 6)
+    #expect(night.planner.sessions.withLock { $0.map(\.start) } == [evening - hour])
 }

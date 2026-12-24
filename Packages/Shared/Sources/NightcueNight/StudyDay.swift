@@ -25,6 +25,16 @@ struct StudyDay {
         night = at(18, day)
     }
 
+    /// The study day that a sleep began in, from its `night`. After a flight that isn't 18:00 any more, and the
+    /// day keeps the hours of the place where it began: an hour off if the clocks changed there that night.
+    init(night: Date, calendar: Calendar) {
+        let here = StudyDay(containing: night, calendar: calendar)
+        let isHere = here.night == night
+        start = isHere ? here.start : night - 14 * 3_600
+        end = isHere ? here.end : night + 10 * 3_600
+        self.night = night
+    }
+
     /// Whether `time` lies in this day. False if it isn't a number.
     func contains(_ time: Date) -> Bool {
         time >= start && time < end
