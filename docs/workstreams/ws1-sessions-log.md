@@ -755,6 +755,19 @@ the app only breaks ties (rejected: only subjects marked for the app, which leav
 **Main risk.** Minutes that count although nobody knows whether Ryan studied: an estimated end, a lost loop, or the same minutes twice.
 **No audit:** pure functions without data of their own, sound or permission. They are part of the audit of task 5.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** new `SessionRules.swift` (the three lengths, `sessionToContinue`, and the one order of sessions that all three functions use), `SessionOverview.swift`, `SubjectGuess.swift`, `SessionRulesTests.swift`.
+- **Times as numbers:** every comparison is between seconds, never between `Date`s, as `>=` on a `Date` lets a time through that isn't a number (task 2b). A length counts only if it is finite.
+- **A start that isn't a number** counts as the distant past, as in the store. Such a session is never running, continued or usable; without an end it needs one, so that it doesn't disappear.
+- **Order:** by start. With the same start, one without an end comes last, then by id. So the order of the input never matters, and an ended session isn't continued beside one that began at the same moment and still runs.
+- **Clock set back:** nothing is continued before its end. A running session that starts "in the future" is less than 2 hours old and stays running, as criterion 2 says, so its 2 hours last longer by that much.
+  Rejected: it needs an end. A correction of one second would then ask Ryan about a session that is playing.
+- **Class times:** weekday, hour and minute from the calendar that is passed in. Not asked for a time outside the calendar's sensible range (distant past to distant future).
+- **Several classes at once, none marked for the app:** then all of them are left, and the last confirmed one among them wins, since the app only breaks ties.
+- **Open question to the manager:** criterion 3 says that if the subject of the latest confirmed session is gone, the guess is none. `theLastSubjectIsConfirmedForThisAppAndStillThere` expects the next older subject that still
+  exists. I follow the test until the manager decides; it is one line.
+- No contract change and no file outside my paths needed.
+
 ### Task 9a: the real store with a full disk (spec, handed out after 4a)
 
 **Goal.** Know whether a full disk ends the app or is thrown, without filling Ryan's iPhone. An experiment: nothing of it goes into the repo, only the result.
