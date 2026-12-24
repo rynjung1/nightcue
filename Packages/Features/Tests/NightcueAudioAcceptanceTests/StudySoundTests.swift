@@ -594,9 +594,9 @@ import Testing
     func itNeverMovesToWhatMayBeALoudspeaker(
         from old: AVAudioSession.Port, to new: AVAudioSession.Port
     ) async throws {
-        hardware.change(to: [AudioOutput(type: old.rawValue, id: "old")])
+        hardware.change(to: AudioOutput(type: old.rawValue, id: "old"))
         try await player.start(signature: first, mode: .overMusic)
-        hardware.change(to: [AudioOutput(type: new.rawValue, id: "new")])
+        hardware.change(to: AudioOutput(type: new.rawValue, id: "new"))
         // For the fade.
         try await Task.sleep(for: .milliseconds(200))
         hardware.forgetSounds()
