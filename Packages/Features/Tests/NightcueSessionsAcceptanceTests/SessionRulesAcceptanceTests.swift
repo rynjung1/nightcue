@@ -104,11 +104,14 @@ private func session(
         #expect(found.usable.isEmpty)
     }
 
-    @Test func runningIsWithSoundSilentOrOnPaperForLessThanTwoHours() {
+    @Test func runningIsWithSoundSilentOrAwayFromThePhoneForLessThanTwoHours() {
         let docs = session(from: four + hour, minutes: nil)
         let paper = session(.paper, from: four + hour, minutes: nil)
+        // On the iPad: Ryan writes on, also after the loop was lost or iOS ended the app.
+        let notes = session(.goodNotes, from: four + hour, minutes: nil)
         for (one, playing, silent) in [
             (docs, docs.id, []), (docs, nil, [docs.id]), (paper, nil, []),
+            (notes, nil, []),
         ] as [(StudySession, UUID?, Set<UUID>)] {
             let within = overview(
                 [one], now: one.start + 2 * hour - 1, playing: playing, silent: silent)
