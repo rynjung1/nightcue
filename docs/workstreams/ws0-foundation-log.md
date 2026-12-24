@@ -2159,6 +2159,17 @@ Not for this task: the suite can't show that the engine cuts a longer sound at 5
 Stricter than criterion 3, and kept: noise asked for at -10 or 0 must be heard. What the noise does after an interruption in which the night began
 stays open in the suite.
 
+**Report, round 2 (implementer), code at b311144.** Files: `AudioConformance.swift`, this log.
+1. -160, within the tolerance, or anything below it is silence in every noise check, also in `engine.noiseLevel`. `noiseLevel()` says so.
+2. `engine.cuePlaying`: a new group plays a cue, passes 5.1 s, and expects only false on a new microphone stream.
+3. The rig's text: sounds from 0.5 to 5 s, and up to 50 ms of audio time while a call waits for a short fade.
+4. `engine.alreadyRunning`: the refused restart asks for noise at -35, and the noise must still be at -50.
+5. `engine.streamsStayOpen`: a new group opens `events()`, denies the microphone, tries to start, and must still get the next event.
+
+With the old suite the four new faults went unreported; now all are caught. Shared tests with warnings as errors: 227/227, twice. Replay: 7/7. Lint,
+imports, privacy and contracts script: exit 0. Not run: as in round 1.
+Known gap: item 5 checks `events()` only. Without the microphone, `micLevels()` has no samples that would show it is still open.
+
 ### Audit of pull request 11, 5a759cf..96c0fc7 (2026-12-23)
 0 critical, 0 high, 0 medium, 5 low. No privacy finding; nothing in it can play a sound, raise a ceiling or cue after a stop.
 | # | Severity | Finding | What is done |
