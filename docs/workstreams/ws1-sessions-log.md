@@ -800,6 +800,19 @@ the app only breaks ties (rejected: only subjects marked for the app, which leav
 **Not shown by it:** the iPhone, where iOS may also free space or warn. 9b decides whether that is still needed.
 **Main risk.** A disk that isn't really full when the save happens, so that everything seems fine. Hence criterion 1, and the repeated saves until one fails.
 
+**Plan (implementer, 2026-12-24)**
+- **Files in the repo:** only this log. The experiment lies in the scratch folder, in a copy of the packages.
+- **The disk:** a 20 MB APFS image (the iPhone has APFS too), mounted in the scratch folder. Tried already: made, mounted, filled until a plain write gives `ENOSPC`, emptied, unmounted. The code that fills it asks the
+  open file itself for its disk each time: not the Mac's own, under 25 MB in all, and it stops at 25 MB written.
+- **Cases:** nine kinds of save (the first and a later one of subject, session, night and score, and `finish`), each with 0, 16 KB, 100 KB, 1 MB and 5 MB left, so that the disk gets full at other moments: at once, while the
+  side file grows, and when it is written back to the main file. Each saves up to 1,500 times until one fails. Seven more (open an existing store, one as a kill leaves it, with and without its index file, a new one with
+  and without its folder; `deleteAll()`; `erase`) with 0, 16 KB, 100 KB and 1 MB left.
+- **At the moment of a failure** a plain write is tried too, so that each case shows whether the disk was full. Then: is everything there that was saved before, does saving work with room again, is it the same after opening.
+- **A case that ends the process** is seen in a progress file on the Mac's disk: it began and never ended. The next run goes on after it, and I then repeat that case alone.
+- **The logs:** made-up ids, dates, names and scores, searched in the test's output and the system log, as in task 2b.
+- **What could go wrong:** APFS frees space late, so "full" may not be full; cases in one process may influence each other. The plain write and the repeats alone show the first and the second.
+- No contract change and no file outside my paths needed.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
