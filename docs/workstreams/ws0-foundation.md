@@ -8,6 +8,7 @@ After that tag, ws0 becomes the integrator.
 - `Packages/Shared/Package.swift`, `Packages/Features/Package.swift`
 - `Packages/Shared/Sources/NightcueCore/`, `Packages/Shared/Sources/NightcueTestSupport/`
 - `Packages/Shared/Tests/NightcueCoreTests/`, `.github/`, `scripts/`
+- `Packages/Shared/Sources/NightcueNight/`, `Packages/Shared/Tests/NightcueNightTests/`
 - `CLAUDE.md`, `docs/ARCHITECTURE.md`, `docs/CONTRACTS.md`
 - Manager also owns: `Tests/AppAcceptanceTests/`, `docs/workstreams/ws0-foundation-log.md`
 
@@ -41,7 +42,7 @@ Simulator: `NC-ws0`
 
 ## Phase B: integration (runs alongside the other workstreams)
 1. Composition root in `App/`: real implementations behind the protocols, fakes in previews.
-2. `NightCoordinator`: start night → feed mic levels to Sensing → feed estimates and audio events
+2. `NightCoordinator`, in the target `NightcueNight`: start night → feed mic levels to Sensing → feed estimates and audio events
    to CueController → execute actions on the audio engine → save NightSummary. All dependencies
    injected; an end-to-end test runs a whole night with fakes and FakeClock in under a second.
    It alone calls `beginNight`, and lowers `plan.maxCueTime` to the user's setting. It passes the signature IDs, the start and
