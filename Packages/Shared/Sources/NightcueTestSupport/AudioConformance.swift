@@ -33,17 +33,18 @@ public enum MicrophoneInput: Equatable, Sendable, CaseIterable {
 ///   sample has gone to every open stream. The suites look at the results straight away.
 ///
 /// **Sounds and time**
-/// - The sounds `sig-01` and `sig-02` must exist. For ``NightAudioEngineConformance`` they last more
-///   than 0 and at most 5 seconds, as real cues do.
+/// - The sounds `sig-01` and `sig-02` must exist. For ``NightAudioEngineConformance`` they last
+///   from 0.5 to 5 seconds, as real cues do.
 /// - In that suite the rig moves the audio time: it passes only in ``passAudioTime(_:)``, and by at most
 ///   1 second in ``feedMicrophone(_:)``. So a slow call can't outlast a cue. Render the audio by hand, for
-///   example, instead of playing it.
+///   example, instead of playing it. One exception: while a call waits for a short fade, the rig may let
+///   up to 50 ms of audio time pass, or the call would never return.
 /// - For ``HearingCheckConformance`` time passes by itself, as it does for the user.
 ///
 /// **What "level" means**
 ///
-/// A level is the total gain applied to the signature, or to the pink noise, in dBFS as `NightAudioEngine.play` means it:
-/// a signature played at -45 dBFS with nothing else done to it has the level -45, whatever its
+/// A level is the total gain applied to the signature, or to the pink noise, in dBFS as
+/// `NightAudioEngine.play` means it: a signature played at -45 dBFS with nothing else done to it has the level -45, whatever its
 /// waveform. Multiply the gains of every stage it passes through, as they are set in the audio
 /// graph, and convert: `20 * log10(gain)`. Report a gain of 0 as -160, because the formula gives
 /// negative infinity. Don't measure the waveform; its RMS and peak depend on
@@ -69,7 +70,7 @@ public protocol AudioConformanceRig: Sendable {
     /// Returns the level of the pink noise at the output now, or nil if none plays. Look at what is
     /// really playing. Once `beginNight` has returned, the noise counts as playing, even while it fades
     /// in: report the level it is going to. Once a stop has begun, return nil, even if a short fade-out
-    /// is still running.
+    /// is still running. Noise at -160 dBFS is silence: nil and -160 mean the same.
     func noiseLevel() async -> DBFS?
 
     /// Returns the hearing check's sound, or nil if there is none. Once `begin` has returned, it
@@ -260,12 +261,14 @@ public enum NightAudioEngineConformance {
         ("engine.streamsFinish", streamsFinishAtEndNight),
         ("engine.streamsFinish", streamsFinishWithoutANight),
         ("engine.streamsStayOpen", streamsSurviveRefusedStarts),
+        ("engine.streamsStayOpen", streamsSurviveAStartWithoutTheMicrophone),
         ("engine.streamsEveryNight", streamsWorkOnASecondNight),
         ("engine.independentStreams", eachEventStreamGetsEverything),
         ("engine.independentStreams", eachMicStreamGetsEverything),
         ("engine.independentStreams", aLateMicStreamGetsNothingEarlier),
         ("engine.micLevelRange", micLevelsStayInRange),
         ("engine.cuePlaying", samplesSayWhenACueSounds),
+        ("engine.cuePlaying", samplesSayWhenACueHasEnded),
     ]
 
     // MARK: Cues and the ceiling
@@ -410,7 +413,10 @@ public enum NightAudioEngineConformance {
         try await bench.begin(rule, ceiling: -40)
         try await bench.lower(rule, by: 6)
         try await bench.playAndHear(rule)
-        try await bench.refuseBegin(rule, "beginNight during a night", -50, -20, .alreadyRunning)
+        try await bench.refuseBegin(
+            rule, "beginNight during a night, with other levels", -35, -20, .alreadyRunning)
+        bench.report.expectLevel(
+            rule, "the pink noise after a refused restart", try await bench.noise(rule), -50)
         try await bench.expectSounding(rule, "a cue sounding at -60 during a refused restart", -60)
         report(
             bench, rule, "the ceiling after a refused restart", try await bench.lower(rule, by: 0),
@@ -624,7 +630,7 @@ public enum NightAudioEngineConformance {
                 // -160 is silence, and NaN is never in the range.
                 bench.report.expect(
                     rule, what,
-                    got.map { $0.value > -160 && $0.value <= -30 + Report.tolerance } ?? false,
+                    got.map { !isSilence($0) && $0.value <= -30 + Report.tolerance } ?? false,
                     "noise at -30 dBFS or below", got: got.map { "\($0.value) dBFS" } ?? "no noise")
             }
             try await bench.end(rule)
@@ -795,6 +801,19 @@ public enum NightAudioEngineConformance {
             rule, "samples after refused starts", !samples.isEmpty, "at least one", got: "none")
     }
 
+    private static func streamsSurviveAStartWithoutTheMicrophone(_ bench: Bench) async throws {
+        let rule = "engine.streamsStayOpen"
+        let events = try await bench.events(rule)
+        try await bench.denyMicrophone(rule)
+        _ = try await bench.tryToBegin(rule, "beginNight without the microphone")
+        try await bench.beginInterruption(rule)
+        try await bench.end(rule)
+        // No check of micLevels(): without the microphone, it has nothing to show that it is open.
+        bench.report.expectEqual(
+            rule, "events on a stream opened before a start without the microphone",
+            try await bench.collect(rule, "events() to finish", events), [.interruptionBegan])
+    }
+
     private static func streamsWorkOnASecondNight(_ bench: Bench) async throws {
         let rule = "engine.streamsEveryNight"
         for night in ["first", "second"] {
@@ -951,6 +970,21 @@ public enum NightAudioEngineConformance {
         }
     }
 
+    /// A flag that stays true would hide the sleeper's movements, so cues would go on.
+    private static func samplesSayWhenACueHasEnded(_ bench: Bench) async throws {
+        let rule = "engine.cuePlaying"
+        try await bench.begin(rule, ceiling: -40)
+        try await bench.playAndHear(rule)
+        try await bench.passAudioTime(rule, 5.1)
+        let mic = try await bench.mic(rule)
+        try await bench.feed(rule, .silence)
+        try await bench.end(rule)
+        let flags = try await bench.collect(rule, "micLevels() to finish", mic).map(\.cuePlaying)
+        bench.report.expect(
+            rule, "cuePlaying in samples after a cue has ended by itself",
+            !flags.isEmpty && !flags.contains(true), "only false", got: flags)
+    }
+
     private static func report(
         _ bench: Bench, _ rule: String, _ what: String, _ got: DBFS, _ expected: Double
     ) {
@@ -961,6 +995,9 @@ public enum NightAudioEngineConformance {
 private func isValid(_ value: Double) -> Bool {
     value.isFinite && value >= -160 && value <= 0
 }
+
+/// Whether a level is -160 dBFS, the level of a gain of 0.
+private func isSilence(_ level: DBFS) -> Bool { level.value <= -160 + Report.tolerance }
 
 private func describe(_ sound: SoundingSound?) -> String {
     sound.map { "\($0.signature.rawValue) at \($0.level.value) dBFS" } ?? "no sound"
@@ -1271,7 +1308,7 @@ private struct Bench: Sendable {
     }
 
     func expectNoise(_ rule: String, _ when: String, _ expected: Bool) async throws {
-        let isPlaying = try await noise(rule) != nil
+        let isPlaying = try await noise(rule).map { !isSilence($0) } ?? false
         report.expect(
             rule, "the pink noise \(when)", isPlaying == expected,
             expected ? "it to play" : "silence", got: isPlaying ? "noise" : "silence")
