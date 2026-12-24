@@ -23,6 +23,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5e | Session tracker: a damaged session blocks nothing but its own time | accepted at 17898f8 and audited |
 | 5d | Session tracker: the lock rule (takes in what was task 4) | proposed; waits for S1 trial 5 |
 | 5f | Session tracker: small repairs | proposed; goes with 5d |
+| 3d | Store: "Delete everything" works on a full phone too | proposed; next after 6a |
 | 6a | App Intents: start and stop; wording of the setup guide | handed out 2026-12-24 |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
@@ -1193,6 +1194,15 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 
 **State (2026-12-24):** compiled on the Mac against the simulator's SDK, with all unit and acceptance tests of the module; **no test has been run.** `appintentsmetadataprocessor`, run by hand on the module, wrote both actions with title, required app, summary, background mode and policy, and the four choices.
 Open: the test runs, and the look at Shortcuts on NC-ws1.
+
+### Task 3d: "Delete everything" on a full phone (not handed out; next after 6a)
+Medium, from ws0's audit of its task 12b (2026-12-24). On a full phone `erase(folder:)` can't write its mark, so it deletes nothing, and after a restart of the app the old data opens again. ws0 tried it on a full 30 MB APFS image on a Mac: an empty file can't be written, removing files works, and after that it can.
+Until this is on main, no screen offers "Delete everything".
+1. If the mark can't be written, `erase` first removes something whose loss does no harm, also if it is cut short right then, and tries the mark once more. Never the main file or the `-wal` file before the mark is there. ws0 suggests the `-shm` file.
+2. If the mark still can't be written, it throws as now, and what is left opens as before.
+3. The order after the mark stays, with both syncs.
+4. A test on a really full small volume; if CI can't run that, a test with the mark refused once, and a measurement here.
+- To check before the spec: what SQLite's documentation says about a missing `-shm` file when the store wasn't closed cleanly, and whether removing it always frees enough for the mark.
 
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 1. An end that was noted, whose row is damaged before the save, no longer makes every start throw until the app is started again. The tracker has to tell a damaged row from full storage (ws0's review of pull request 25).
