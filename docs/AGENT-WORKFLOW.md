@@ -44,5 +44,6 @@ person reviewing.
 
 ## When pairs finish a milestone
 The manager opens a PR to main with evidence. ws0 reviews it and has it audited, and merges it once the audit has
-nothing critical or high and CI is green. Changes to the frozen contracts need Ryan's approval first. Other
+nothing critical or high and CI is green. Ryan is asked first if a PR changes the frozen contracts,
+weakens a privacy or safety rule, or would merge without CI passing. Other
 workstreams pull main at their next task boundary (`git merge origin/main`).

@@ -17,13 +17,13 @@ No headband and no wearable. Just the iPhone you already own.
 
 1. **While you study, each subject gets its own soft sound.** When you open GoodNotes, Google Docs or Quizlet, a Shortcuts automation starts a study session. Nightcue plays that subject's "signature" sound through your headphones, mixed in with your music. It never records what you study, only *which subject*, *in which app* and *when*.
 2. **At night, Nightcue waits for deep sleep.** It runs a short hearing check at bedtime to find the quietest level you can hear, then plays soft pink noise. Later, it estimates when you're likely in deep sleep from the time since you fell asleep and how quiet the room is.
-3. **During deep sleep, it replays the signatures, barely audibly.** Cues are never louder than your hearing-check level, and stop as soon as the phone hears you stir. Replaying a sound linked to something you learned nudges the brain to rehearse that memory.
-4. **In the morning, you check whether it worked.** On nights with two or more subjects, one is deliberately left uncued. Short self-checks compare cued subjects against uncued ones, so you get evidence, not a guess.
+3. **During deep sleep, it replays the signatures, barely audibly.** Nightcue never plays a cue at a higher level than you heard in the hearing check, and stops as soon as the phone hears you stir. Replaying a sound linked to something you learned nudges the brain to rehearse that memory.
+4. **In the morning, you check whether it worked.** On most nights with two or more subjects, one is deliberately left uncued. Short self-checks compare cued subjects against uncued ones, so you get evidence, not a guess.
 
 ```mermaid
 flowchart LR
     A[Open a study app] -->|Shortcuts automation| B[Study session starts<br/>subject's sound plays]
-    B --> C[(On-device store:<br/>subject, app and times only)]
+    B --> C[(On-device store)]
     C --> D[Bedtime: hearing check<br/>sets tonight's ceiling]
     D --> E{Likely deep sleep<br/>and room quiet?}
     E -->|yes| F[Soft cue, never above ceiling]
@@ -44,25 +44,28 @@ Nightcue is a personal study tool, not a medical device, and makes no health cla
 
 ## Privacy
 
-Nothing leaves your phone. This is enforced by code, not by promises:
+Nothing leaves your phone. Code checks this, so it isn't only a promise:
 
 - **No network code at all.** No analytics, no accounts, no cloud sync. A CI check ([`scripts/check-privacy.sh`](scripts/check-privacy.sh)) fails the build if any app code uses networking, web views, iCloud, logging, speech recognition, or writes audio to a file. A pre-push hook, once switched on (see [Run it](#run-it)), runs the same check before anything reaches this public repo.
-- **The microphone only hands over loudness numbers.** The audio contract exposes levels, never sound, so no part of the app can even receive a recording.
+- **The microphone only hands over loudness numbers.** Only the audio module may use it, and it never saves sound. The audio contract exposes levels, so no other module is given any sound.
 - **No note content.** Nightcue knows "MATH 239, 45 minutes", not what was on the page.
+- **What is kept, on the phone only:** study sessions, night logs (cues, sleep times, and sleep stages if you allow Health) and self-check scores. The data store will be left out of iPhone backups.
 - **Health access is read-only**, and optional.
 - **Lock-screen widgets won't show subject names** unless you turn them on; iOS can then also show them on your own Mac or Apple Watch. Notifications never show them.
 - **"Delete everything" must really erase data**, not just mark it deleted. Tests in the sessions workstream search the database files for deleted text.
 
 ## Safety
 
-Sound plays near a sleeping person, so the night audio is designed with four layers, so that one mistake isn't enough to make a loud sound:
+Sound plays near a sleeping person, so the night audio is designed with four layers:
 
 1. The cue policy never asks for a level above tonight's ceiling, and the ceiling can only go *down* during a night.
 2. The audio engine clamps every cue to its own copy of the ceiling, whatever it's asked.
 3. If the output changes (earbuds fall out, Bluetooth drops), all sound stops at once and stays off for the rest of the night.
 4. The ceiling comes from tonight's hearing check only, never from a saved value, and it's tied to the device it was measured on.
 
-Conformance tests cover these layers, and every real implementation must pass them before it's accepted. The cue policy is also replayed against made-up nights.
+Conformance tests check most of this, and every real implementation must pass them before it's accepted. The rest, such as a new hearing check every night, will be tested in the app shell, which isn't built yet. The cue policy is also replayed against made-up nights.
+
+**Not solved yet:** the phone's volume buttons. Turning the volume up after the hearing check makes every sound louder. No real night with cues runs before that is settled.
 
 ## Architecture
 
@@ -102,14 +105,14 @@ Full details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/CO
 | Language | Swift 6 (strict concurrency), Python for acceptance scripts |
 | App | SwiftUI, Observation, SwiftData, App Intents, WidgetKit, AVFoundation, HealthKit |
 | Testing | Swift Testing (230+ tests), conformance suites, deterministic fake clock, replays of made-up nights |
-| Quality | GitHub Actions CI (macOS), `swift-format --strict`, warnings as errors, import and privacy checks, pre-push hook |
+| Quality | GitHub Actions CI (macOS), `swift-format --strict`, warnings as errors in the shared code, import and privacy checks, pre-push hook |
 
 ## How it's built: parallel AI agents
 
 Nightcue is built by several pairs of Claude Code agents working at the same time, coordinated in cmux, with me as product owner and final approver.
 
 - Each **workstream** (foundation, sessions, audio, sensing, policy, UI) has a **manager** agent that writes acceptance tests and reviews, and an **implementer** agent that writes the code, with one git worktree per pair.
-- Splitting the roles avoids an echo chamber. The manager owns the tests, the implementer owns the code, a separate **verifier** re-runs everything, a **reviewer** and an **auditor** start with no context, and disagreements escalate to a human after two rounds.
+- Splitting the roles avoids an echo chamber. The manager owns the acceptance tests, the implementer owns the code and its unit tests, a separate **verifier** re-runs everything, a **reviewer** and an **auditor** start with no context, and disagreements escalate to a human after two rounds.
 - Every merge to `main` needs a passing review, an audit with no critical or high findings, and green CI.
 - Decisions are logged as they're made (see [`docs/workstreams/`](docs/workstreams/)).
 
@@ -121,7 +124,7 @@ An early prototype, for personal use first. The modules are built and tested sep
 
 | Workstream | Status |
 | --- | --- |
-| Foundation: contracts, fakes, project, CI, privacy check | ✅ Done |
+| Foundation: contracts, fakes, project, CI, privacy check | ✅ Done, still being tightened |
 | Policy: night planner, cue controller, replay simulator | ✅ Done |
 | Sessions: storage, Shortcuts automations, widgets | 🚧 In progress |
 | Audio: study sound, hearing check, night engine | 🚧 In progress |
@@ -132,11 +135,12 @@ An early prototype, for personal use first. The modules are built and tested sep
 Validated on a real iPhone so far, partly with small throwaway test apps:
 - ✅ Opening a study app starts a sound from a Shortcuts automation, right away, without leaving that app (tested with Google Docs).
 - ✅ Spotify keeps playing while the sound mixes in, and the sound goes on in the background (9+ minutes tested).
-- ✅ The app is signed and its data files use the protection level that allows saving while the phone is locked.
-- ✅ The study sound's level over music is chosen.
-- 🔬 Still testing: an all-night background run, phone calls, and AirPods switching between iPhone and iPad.
+- ✅ The app is signed, and a test file gets the protection level that should allow saving while the phone is locked.
+- ✅ The study sound's level over music is chosen for now.
+- 🔬 Partly tested: AirPods switching between iPhone and iPad.
+- ⏳ Not tested yet: an all-night run, saving the real data on a locked phone, phone calls, and the volume buttons.
 
-Planned later: an iPad app, an optional encrypted sync, and a Python analysis pipeline for night logs.
+Ideas for later: an iPad app, an optional encrypted sync (which would first need a change to the privacy rule above), and a Python analysis pipeline for night logs.
 
 ## Run it
 
@@ -161,9 +165,9 @@ xcodebuild test -scheme Nightcue -destination 'platform=iOS Simulator,name=NC-ws
 DEVELOPMENT_TEAM = YOUR_TEAM_ID
 ```
 
-Then open `Nightcue.xcodeproj` and run. Don't choose a team in Xcode's Signing tab: that writes your team ID into the project file.
+Then open `Nightcue.xcodeproj` and run. Don't choose a team in Xcode's Signing tab: that writes your team ID into the project file. The bundle IDs and the App Group belong to my team, so with another team you'll probably have to change them first.
 
-**Before contributing:** `git config core.hooksPath scripts/hooks` turns on the pre-push privacy check.
+**Before contributing:** `git config core.hooksPath "$(pwd)/scripts/hooks"`, run in the main folder of your clone, turns on the pre-push privacy check.
 
 ## Repository layout
 
