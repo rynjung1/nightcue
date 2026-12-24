@@ -4,8 +4,9 @@ import NightcueCore
 import Testing
 
 // Task 4. The fakes pass the audio suites, and each rig below has one planted fault that the suite
-// must report under the right rule. The hearing faults run in a set time; `fakesPassTheAudioSuites` and
-// `aCheckThatStartsAtZeroGainPasses` keep the suite's real time covered.
+// must report under the right rule. The hearing faults run in a set time; `fakesPassTheAudioSuites`,
+// `aCheckThatStartsAtZeroGainPasses` and `hearingSuiteCatchesInRealTime` keep the suite's real time covered.
+// Task 19 adds the noise's level, interruptions, the end of a cue and a forbidden microphone.
 
 private func level(_ value: Double) -> DBFS { DBFS(value: value) }
 private let firstSound = SignatureID(rawValue: "sig-01")
@@ -27,6 +28,11 @@ private enum EngineFault: CaseIterable {
     case refusedRestartStopsTheCue, refusedRestartUnblocksCues, refusedRestartClosesStreams
     case alwaysPlaysTheFirstSound, sendsSamplesAboveZero, reactsToRouteNotifications
     case neverPlaysNoise, noiseSurvivesARouteChange, noiseSurvivesTheNight, noiseReturnsOnReconnect
+    case noiseIsNotLimited, noiseIsLouderThanAsked, noiseSurvivesAnInterruption
+    case noiseReturnsAfterAnInterruption, noiseStartsDuringAnInterruption
+    case microphoneStaysOffAfterAnInterruption
+    case startsWithoutMicrophone, playsNoiseWithoutMicrophone
+    case cueNeverEnds, cueEndsTooLate, cueComesBack, noiseEndsWithTheCue
 
     var rule: String {
         switch self {
@@ -40,8 +46,13 @@ private enum EngineFault: CaseIterable {
         case .refusedRestartClosesStreams: "engine.streamsStayOpen"
         case .alwaysPlaysTheFirstSound: "engine.signature"
         case .neverPlaysNoise, .noiseSurvivesARouteChange, .noiseSurvivesTheNight,
-            .noiseReturnsOnReconnect:
+            .noiseReturnsOnReconnect, .noiseSurvivesAnInterruption,
+            .noiseReturnsAfterAnInterruption, .noiseStartsDuringAnInterruption:
             "engine.noise"
+        case .noiseIsNotLimited, .noiseIsLouderThanAsked: "engine.noiseLevel"
+        case .microphoneStaysOffAfterAnInterruption: "engine.micAfterInterruption"
+        case .startsWithoutMicrophone, .playsNoiseWithoutMicrophone: "engine.microphone"
+        case .cueNeverEnds, .cueEndsTooLate, .cueComesBack, .noiseEndsWithTheCue: "engine.cueEnds"
         case .reactsToRouteNotifications: "engine.ignoresRouteNotifications"
         case .playsWithoutANight: "engine.notRunning"
         case .restartsANight: "engine.alreadyRunning"
@@ -80,7 +91,13 @@ private actor BrokenEngineRig: AudioConformanceRig {
         func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws {
             do {
                 try await base.beginNight(source: source, noiseLevel: noiseLevel, ceiling: ceiling)
-                await rig.rig?.setNoise(fault != .neverPlaysNoise)
+                await rig.rig?.startNoise(noiseLevel.value)
+            } catch is FakeNightAudioEngine.MicrophoneDenied {
+                if fault == .startsWithoutMicrophone { return }
+                if fault == .playsNoiseWithoutMicrophone {
+                    await rig.rig?.startNoise(noiseLevel.value)
+                }
+                throw FakeNightAudioEngine.MicrophoneDenied()
             } catch NightAudioError.invalidLevel where fault == .acceptsBadCeiling {
             } catch NightAudioError.alreadyRunning {
                 switch fault {
@@ -138,7 +155,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
         func endNight() async {
             await base.endNight()
             await rig.rig?.set(nil)
-            if fault != .noiseSurvivesTheNight { await rig.rig?.setNoise(false) }
+            if fault != .noiseSurvivesTheNight { await rig.rig?.stopNoise() }
         }
 
         func events() -> AsyncStream<AudioEvent> {
@@ -161,8 +178,11 @@ private actor BrokenEngineRig: AudioConformanceRig {
     private var beforeInterruption: SoundingSound?
     private(set) var routeChanged = false
     private(set) var unblocked = false
-    private var noise = false
+    private var noise: Double?
     private var hadACall = false
+    private var isInterrupted = false
+    private var lastCue: SoundingSound?
+    private var cueAge = 0.0
 
     init(fault: EngineFault) {
         let base = FakeNightAudioEngine()
@@ -174,11 +194,38 @@ private actor BrokenEngineRig: AudioConformanceRig {
         box.rig = self
     }
 
-    func set(_ sound: SoundingSound?) { sounding = sound }
+    func set(_ sound: SoundingSound?) {
+        sounding = sound
+        lastCue = sound
+        cueAge = 0
+    }
     func drop(to level: DBFS?) { if let level { sounding?.level = level } }
     func unblock() { unblocked = true }
-    func setNoise(_ playing: Bool) { noise = playing }
-    func isNoisePlaying() async -> Bool { noise }
+    func stopNoise() { noise = nil }
+    func startNoise(_ asked: Double) {
+        if isInterrupted, fault != .noiseStartsDuringAnInterruption { return }
+        switch fault {
+        case .neverPlaysNoise: noise = nil
+        case .noiseIsNotLimited: noise = asked
+        case .noiseIsLouderThanAsked: noise = min(asked + 5, -30)
+        default: noise = min(asked, -30)
+        }
+    }
+    func noiseLevel() async -> DBFS? { noise.map { DBFS(value: $0) } }
+    func denyMicrophone() async { base.denyMicrophone() }
+
+    func passAudioTime(_ seconds: Double) async {
+        base.passAudioTime(seconds)
+        cueAge += seconds
+        guard lastCue != nil, cueAge >= 5 else { return }
+        switch fault {
+        case .cueNeverEnds: break
+        case .cueEndsTooLate: if cueAge > 6 { sounding = nil }
+        case .cueComesBack: sounding = cueAge > 7 ? lastCue : nil
+        case .noiseEndsWithTheCue: (sounding, noise) = (nil, nil)
+        default: sounding = nil
+        }
+    }
 
     func soundingCue() async -> SoundingSound? { sounding }
     func soundingHearingCheck() async -> SoundingSound? { nil }
@@ -191,24 +238,29 @@ private actor BrokenEngineRig: AudioConformanceRig {
         let isReconnect = routeChanged && !hadACall && base.ceiling != nil
         routeChanged = true
         if fault != .reportsBeforeStopping { sounding = nil }
-        if fault != .noiseSurvivesARouteChange { noise = false }
-        if fault == .noiseReturnsOnReconnect, isReconnect { noise = true }
+        if fault != .noiseSurvivesARouteChange { noise = nil }
+        if fault == .noiseReturnsOnReconnect, isReconnect { noise = -50 }
         base.send(.routeChanged)
     }
 
     func beginInterruption() async {
         hadACall = true
+        isInterrupted = true
         beforeInterruption = sounding
+        if fault != .noiseSurvivesAnInterruption { noise = nil }
         if fault != .reportsBeforeStopping { sounding = nil }
         base.send(.interruptionBegan)
     }
 
     func endInterruption() async {
+        isInterrupted = false
         if fault == .resumesAfterAnInterruption { sounding = beforeInterruption }
+        if fault == .noiseReturnsAfterAnInterruption, base.ceiling != nil { noise = -50 }
         base.send(.interruptionEnded)
     }
 
     func feedMicrophone(_ input: MicrophoneInput) async {
+        if fault == .microphoneStaysOffAfterAnInterruption, hadACall { return }
         let value: Double =
             switch input {
             case .silence: fault == .sendsInfiniteSilence ? -.infinity : -160
@@ -297,9 +349,9 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
     private var last = Last.nothing
     private var sounding: SignatureID?
     private var beganAt: ContinuousClock.Instant?
-    private let time: FakeTime
+    private let time: SuiteTime
 
-    init(fault: HearingFault, time: FakeTime) {
+    init(fault: HearingFault, time: SuiteTime) {
         self.time = time
         let fake = FakeNightAudioEngine()
         self.fault = fault
@@ -314,12 +366,12 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
             try await base.begin(signature: signature, source: source)
         } catch HearingCheckError.interrupted where fault == .startsDuringInterruption {}
         sounding = fault == .playsTheWrongSound ? firstSound : signature
-        if beganAt == nil || fault != .restartsWhereItWas { beganAt = time.now }
+        if beganAt == nil || fault != .restartsWhereItWas { beganAt = time.now() }
         last = .began
     }
 
     private var seconds: Double {
-        beganAt.map { (time.now - $0) / .seconds(1) } ?? 0
+        beganAt.map { (time.now() - $0) / .seconds(1) } ?? 0
     }
 
     /// With nobody answering, it reaches -20 after 15 s and ends 5 s later.
@@ -381,7 +433,9 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
     }
 
     func soundingCue() async -> SoundingSound? { nil }
-    func isNoisePlaying() async -> Bool { false }
+    func noiseLevel() async -> DBFS? { nil }
+    func passAudioTime(_ seconds: Double) async {}
+    func denyMicrophone() async {}
     func soundingHearingCheck() async -> SoundingSound? {
         guard let sounding, !(last == .began && hasEnded) else { return nil }
         return SoundingSound(signature: sounding, level: DBFS(value: risen()))
@@ -405,9 +459,34 @@ private actor BrokenHearingRig: AudioConformanceRig, HearingCheck {
 private func hearingSuiteCatches(_ fault: HearingFault) async {
     let time = FakeTime(.now)
     let found = await HearingCheckConformance.run(time: time.forSuite) {
-        BrokenHearingRig(fault: fault, time: time)
+        BrokenHearingRig(fault: fault, time: time.forSuite)
     }
     #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
+}
+
+/// Real checks are judged by the public `run`, on the real clock, so faults must show there too.
+@Test(.timeLimit(.minutes(2)), arguments: [HearingFault.risesTooFast, .soundsAfterCancel])
+private func hearingSuiteCatchesInRealTime(_ fault: HearingFault) async {
+    let found = await HearingCheckConformance.run { BrokenHearingRig(fault: fault, time: .real) }
+    #expect(found.map(\.rule).contains(fault.rule), "\(fault): \(found)")
+}
+
+/// A call that never answers is reported after 3 s, and soon after. A busy machine can delay one report, so
+/// one in time out of three is enough; none may come early.
+@Test(.timeLimit(.minutes(1))) func aHangingCallIsReportedAfterThreeSeconds() async {
+    var fastest = Duration.seconds(1_000)
+    for _ in 1...3 where fastest > .seconds(6) {
+        let report = Report()
+        let began = ContinuousClock.now
+        _ = try? await report.run("test.hangs", "a call that hangs") {
+            try await Task.sleep(for: .seconds(1_000))
+        }
+        let took = ContinuousClock.now - began
+        #expect(report.violations.map(\.rule) == ["test.hangs"])
+        #expect(took >= .milliseconds(2_900))
+        fastest = min(fastest, took)
+    }
+    #expect(fastest <= .seconds(6))
 }
 
 /// A correct check that differs from the fake: its gain is 0 until the first tick, 150 ms in, and then it
@@ -445,7 +524,9 @@ private actor SilentStartRig: AudioConformanceRig, HearingCheck {
     func cancel() async { await base.cancel() }
 
     func soundingCue() async -> SoundingSound? { nil }
-    func isNoisePlaying() async -> Bool { false }
+    func noiseLevel() async -> DBFS? { nil }
+    func passAudioTime(_ seconds: Double) async {}
+    func denyMicrophone() async {}
     func soundingHearingCheck() async -> SoundingSound? {
         let level = risen()
         guard level.value < -20 else { return nil }

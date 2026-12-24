@@ -22,12 +22,13 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | done: merged as 7586da9, tagged `v0-contracts` |
 | 17 | Privacy check in CI, and a privacy manifest in the app and the widget extension | accepted at de5a467 (round 2) |
 | 18 | Privacy check, second part: what the first audit found missing, and a check before each push | accepted at 41fcb17 (round 2) |
-| 19 | Conformance suites: noise level, noise off and microphone back after an interruption (the fake too), a night without subjects, a silent microphone, sounds of 5 s | next, before ws2, ws3 or ws4 has a module accepted |
+| 19 | Night engine suite: noise level, noise off and microphone back after an interruption, a cue that ends, a forbidden microphone | sent 2026-12-24 |
 | 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | proposed |
 | 21 | A fake hearing check whose time the test controls (a stall broke CI on pull request 7) | accepted, pull request 8 |
 | 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | accepted at 417444c |
 | 23 | CCR-13: the study loop in other headphones, and three findings of task 22's review | accepted at 07f1196 (round 2) |
 | 24 | `Tools` in strict lint, and the replay tests in CI | accepted at dc4cd56 |
+| 25 | Sleep suite: a silent microphone, and its outer limit; planner suite: a night without subjects | next, before ws3's or ws4's module is accepted |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -2083,6 +2084,34 @@ wrong: the package builds the shared code a second time, in a folder of its own,
 **Report (implementer), code at 3a7d53d.** Files: `ci.yml` and this log. Strict lint with `Tools`: exit 0. `swift test --package-path
 Tools/replay -Xswiftc -warnings-as-errors`, in a new build folder: exit 0, 7/7. `test_task7_ci.py`: 11/11. Import and privacy checks: exit 0.
 Not run: the workflow on GitHub, which runs only for a pull request or on main, so its time there is unknown.
+
+### Task 19: what a real night engine must also prove
+**Goal.** The engine suite checks the rules the first audit added for ws2's engine, and no longer needs sounds of 60 s. Rules: D49 and
+"Safety rules from the first audit" in ws2's brief; contract: invariant 8 and `NightAudioEngine`. No contract change.
+
+**Acceptance criteria**
+1. `AudioConformanceRig`: `noiseLevel() async -> DBFS?` replaces `isNoisePlaying()`: the noise's total gain, as levels are defined there, and nil
+   if none plays. New: `passAudioTime(_ seconds: Double) async`, which returns once the engine has handled what ended in that time, and
+   `denyMicrophone() async`, before a night starts.
+2. The rig's comment no longer asks for 60 s or loops. For the engine suite, `sig-01` and `sig-02` last more than 0 s and at most 5 s, and audio time passes
+   only in `passAudioTime`, and by at most 1 s in `feedMicrophone`, so a slow call can't outlast a cue. For the hearing suite, time passes by itself.
+   `StudySoundRig` is unchanged.
+3. `engine.noiseLevel`: asked for -50 or -30, the noise plays at that level. Asked for -10 or 0, it plays, at -30 or below.
+4. `engine.noise`, added: an interruption stops the noise; it stays off after the end, and after a new cue. A night begun during an
+   interruption has no noise while that lasts. The next night has noise again.
+5. `engine.micAfterInterruption`: a stream opened before an interruption gets samples of what is fed after its end.
+6. `engine.cueEnds`: a cue is silent after 5.1 s and still 3 s later, while the noise goes on.
+7. `engine.microphone`: with the microphone denied, `beginNight` throws, any error; no noise plays, and `play` throws `.notRunning`.
+8. `FakeNightAudioEngine`: `noiseLevel`, `passAudioTime(_:)` (a cue lasts 5 s), `denyMicrophone()` and the public error `MicrophoneDenied`, thrown only when
+   no contract error applies. `isNoisePlaying` stays. None of these is recorded as a call. Noise as in 3 and 4.
+9. All Shared and replay tests pass with warnings as errors; lint, imports, privacy and the contracts script pass.
+
+**Acceptance tests.** `AudioConformanceTests.swift`: 12 new planted engine faults; `risesTooFast` and `soundsAfterCancel` through the public, real-time `run`;
+the 3 s limit pinned (one report within 6 s out of three tries, none before 2.9 s). `FakesTests.swift`: 3 tests. The last two in the first file need no new code.
+**Out of scope.** The sleep and planner suites (task 25). NightcueCore and CONTRACTS.md.
+**Decided.** Audio time that the rig moves. Rejected: 5 s of real time, since a slow machine would then end a correct cue early (task 21); and a rig that makes
+sounds of 60 s, since the engine must cut or refuse those. `beginNight` may throw any error without the microphone. Rejected: a new contract error now; it
+goes with CCR-10.
 
 ### Audit of pull request 11, 5a759cf..96c0fc7 (2026-12-23)
 0 critical, 0 high, 0 medium, 5 low. No privacy finding; nothing in it can play a sound, raise a ceiling or cue after a stop.
