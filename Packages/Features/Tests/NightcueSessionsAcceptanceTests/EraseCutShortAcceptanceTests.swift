@@ -18,17 +18,13 @@ import Testing
             let stores = try await NightcueStores(folder: folder)
             try await stores.subjects.save(subject(name))
         }
-        // Closed, or its files must not be touched.
-        try await untilClosed(folder)
         let main = try database(under: folder)
+        try await untilClosed(main)
         try FileManager.default.removeItem(at: main)
         // Written here, as a closed store may have no side file, or one without the name.
         try Data((name + name).utf8).write(to: URL(filePath: main.path + "-wal"))
         #expect(try !files(holding: name, under: folder).isEmpty)
     }
-
-    /// An opening that was let go needs a moment.
-    private func untilClosed(_ folder: URL) async throws { try await Task.sleep(for: .seconds(1)) }
 
     @Test func theNextOpeningFinishesIt() async throws {
         let folder = newFolder()
@@ -88,7 +84,7 @@ import Testing
         let other = folder.appending(path: "other.txt")
         try Data("other".utf8).write(to: other)
         _ = try await NightcueStores(folder: folder).subjects.all()
-        try await Task.sleep(for: .seconds(1))
+        try await untilClosed(try database(under: folder))
         try await NightcueStores.erase(folder: folder)
         #expect(try files(under: folder).map(\.lastPathComponent) == ["other.txt"])
     }
