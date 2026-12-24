@@ -1134,6 +1134,7 @@ settling call ends it, and so does a silent one in an app. "Started" doesn't cou
 
 ## Open with ws0
 
+- **ws0 gave ws1 one more file (2026-12-24):** `Tests/AppAcceptanceTests/SessionsStoreOnPhoneTests.swift`, owned by the ws1 manager, for the iPhone checks of task 9b. It is written, not compiled or run yet, and skipped on the simulator.
 - **Rule for tasks 4 and 5, from ws0's audit of pull request 11 (2026-12-23):** to end a study sound, always call `stop()`, also when `isPlaying` is false. After a switch of headphones the loop
   can be silent and come back within 2 s, and only `stop()` ends that wait. Never "if it is playing, stop it": not at the 2-hour limit, a lock, the end of a session, Start Night or the hearing check.
   Acceptance tests of task 5, one for each of those ends that ws1 makes itself, with ws0's fake: `switchHeadphones()`, then the end, then `resumeInOtherHeadphones()`. Nothing may play.
