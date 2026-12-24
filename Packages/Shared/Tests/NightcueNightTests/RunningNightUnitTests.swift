@@ -147,7 +147,8 @@ private struct Running {
         nights saved: [NightSummary] = [], plan: NightPlan = plan(), subjects: [Subject] = [],
         gate: Gate? = nil, sleep: SleepStart? = nil,
         save: (@Sendable (SleepStart) async throws -> Void)? = nil,
-        wait: (@Sendable (Duration) async throws -> Void)? = nil
+        wait: (@Sendable (Duration) async throws -> Void)? = nil,
+        extraTime: (@Sendable () -> @Sendable () -> Void)? = nil
     ) {
         nights = FakeNightLogStore(nights: saved)
         store = HeldStore(nights)
@@ -170,7 +171,8 @@ private struct Running {
                 var calendar = Calendar(identifier: .gregorian)
                 calendar.timeZone = .gmt
                 return calendar
-            }, now: { [clock] in begin + .seconds(clock.now.timeIntervalSince(ten)) }, wait: wait)
+            }, now: { [clock] in begin + .seconds(clock.now.timeIntervalSince(ten)) }, wait: wait,
+            extraTime: extraTime)
     }
 
     func start(_ answers: [[CueAction]]) async throws {
@@ -971,4 +973,112 @@ private final class Timers: Sendable {
     #expect(await night.coordinator.isNightRunning)
     await gate.open()
     try await night.waitUntil { await !night.coordinator.isNightRunning }
+}
+
+// MARK: Extra time
+
+/// Counts how often time was asked for and given back.
+private final class Extra: Sendable {
+    let asked = Mutex(0)
+    let givenBack = Mutex(0)
+    func ask() -> @Sendable () -> Void {
+        asked.withLock { $0 += 1 }
+        return { self.givenBack.withLock { $0 += 1 } }
+    }
+    var counts: [Int] { [asked.withLock { $0 }, givenBack.withLock { $0 }] }
+}
+
+/// Someone taps twice, and the store is slow.
+@Test(.timeLimit(.minutes(1))) func twoEndsAtOnceAskOnce() async throws {
+    let gate = Gate()
+    let extra = Extra()
+    let night = Running(extraTime: { extra.ask() })
+    try await night.start([])
+    try await night.waitUntil { night.saved.count == 1 }
+    night.store.onSave.withLock { $0 = { await gate.pass() } }
+    let ends = (0..<2).map { _ in Task { await night.coordinator.endNight() } }
+    try await night.waitUntil { await !gate.waiting.isEmpty }
+    await settle()
+    #expect(extra.counts == [1, 0])
+    await gate.open()
+    for end in ends { await end.value }
+    #expect(extra.counts == [1, 1])
+}
+
+/// Neither saves an end that the user asked for: one goes on in Start Night, the other saves nothing.
+@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func startNightAndClosingAskForNoTime(_ closes: Bool) async throws {
+    let extra = Extra()
+    let night = Running(extraTime: { extra.ask() })
+    try await night.start([])
+    if closes {
+        await night.coordinator.close()
+    } else {
+        try await night.coordinator.prepare()
+    }
+    #expect(await !night.coordinator.isNightRunning)
+    await night.coordinator.endNight()
+    #expect(extra.counts == [0, 0])
+}
+
+/// The last end queues behind a `prepare`, which ends the night first. Its time is given back all the same.
+@Test(.timeLimit(.minutes(1))) func aLastEndThatComesTooLateGivesTheTimeBack() async throws {
+    let gate = Gate()
+    let timers = Timers()
+    let extra = Extra()
+    let night = Running(wait: { try await timers.wait($0) }, extraTime: { extra.ask() })
+    try await night.start([])
+    try await night.waitUntil { timers.asked == 1 }
+    night.hooks.onMicrophone.withLock { $0 = { await gate.pass() } }
+    let preparing = Task { try await night.coordinator.prepare() }
+    try await night.waitUntil { await !gate.waiting.isEmpty }
+    timers.end(0)
+    try await night.waitUntil { extra.counts == [1, 0] }
+    await gate.open()
+    try await preparing.value
+    try await night.waitUntil { extra.counts == [1, 1] }
+}
+
+/// Another start needn't wait until the store has answered the last end.
+@Test(.timeLimit(.minutes(1))) func aSlowStoreAfterTheLastEndHoldsNobodyUp() async throws {
+    let gate = Gate()
+    let timers = Timers()
+    let extra = Extra()
+    let night = Running(wait: { try await timers.wait($0) }, extraTime: { extra.ask() })
+    try await night.start([])
+    try await night.waitUntil { night.saved.count == 1 && timers.asked == 1 }
+    night.store.onSave.withLock { $0 = { await gate.pass() } }
+    timers.end(0)
+    try await night.waitUntil { await !night.coordinator.isNightRunning }
+    try await night.coordinator.prepare()
+    #expect(extra.counts == [1, 0])
+    await gate.open()
+    try await night.waitUntil { extra.counts == [1, 1] }
+}
+
+/// Only a missing file is an empty memory, and a failed write is told too.
+@Test func aSleepFileThatCannotBeUsedThrows() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "nightcue-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    // A folder where the file should be.
+    let file = folder.appending(path: "sleep.json")
+    try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+    await #expect(throws: (any Error).self) { try await SleepMemory(file: file).load() }
+    await #expect(throws: (any Error).self) {
+        try await SleepMemory(file: file).save(SleepStart(night: ten, start: ten))
+    }
+}
+
+/// If the app is killed while it saves, the old sleep must still be whole. So a save never writes into the old
+/// file, which a second name for it shows.
+@Test func aSaveLeavesTheOldSleepFileWhole() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "nightcue-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appending(path: "sleep.json")
+    let old = folder.appending(path: "old.json")
+    try await SleepMemory(file: file).save(SleepStart(night: ten, start: ten))
+    try FileManager.default.linkItem(at: file, to: old)
+    try await SleepMemory(file: file).save(SleepStart(night: ten, start: ten + 60))
+    #expect(try await SleepMemory(file: old).load()?.start == ten)
+    #expect(try await SleepMemory(file: file).load()?.start == ten + 60)
 }
