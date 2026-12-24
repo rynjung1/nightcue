@@ -2303,6 +2303,31 @@ Acceptance tests: new `StudyDayTests.swift`; `StartAndEndTests.swift` has the ne
 `check-imports.sh` and `check-privacy.sh` pass. Tried on a throwaway version, since deleted.
 Rejected: reading only in `prepare`, as it would miss answers and a new day; reading only in `startNight`, as Ryan would do the check for nothing; importing ws1's types, against the import rule.
 
+**Plan (implementer).** New `StudyData.swift` (what the coordinator reads, and one read of all of it) and `StudyDay.swift` (04:00 to 04:00 and 18:00, from a calendar). In `NightCoordinator.swift`
+the second `settle()` lies in the one function that closes Start Night, before the study sound is allowed again: a session that starts after that must not be settled away.
+What could go wrong: a cancelled task can make a read throw, which isn't unreadable data, so such a call throws `CancellationError`.
+
+**Report (implementer), code at 17b4a6d.** All eight items are done. Files: `NightCoordinator.swift`, new `StudyData.swift` and `StudyDay.swift`, `NightCoordinatorTests.swift`, this log.
+The new wait for item 7 in `goingBackDuringTheStartLeavesNoNight` is right: it passes, and without the code for item 7 the tests hang until their time limit.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 288 of 288; the 60 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 25 faults planted in a scratch copy, one at a time | 24 caught, 3 of them only after I sharpened my tests or the fault. One isn't: see the first gap |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real `SessionTracker` and ws4's real planner.
+
+Known gaps
+- Item 8: a start is asked whether it was given up right before the level is taken, and again if there is none. The second question covers only the short moment between, and no test shows it.
+- A read or a `settle()` that never returned would hold up every call behind it. End still tells the engine at once.
+- If a cancellation makes the read in `prepare` fail, it throws `CancellationError`, but the old night has ended and Start Night is closed. The doc says so.
+- A failed first `settle()` followed by a failed read is tried again right away, as Start Night closes, and not once more later.
+- `Calendar.current` is asked each time. That iOS then gives the new time zone after a flight isn't checked on a device or in a source; the test uses its own calendar.
+- The coordinator trusts the planner to keep the plan's ceiling at the check's. The engine gets the check's own.
+
 ### Task 9c, round 1: ACCEPTED at 5c0f8ea (2026-12-24)
 Verifier: 271/271, the night's 43 tests twenty times, 7/7, scripts and lint pass. Reviewer PASS on all five items, 4 low and a wording. Tests that could fail by timing (2) and the missing hold of the study
 sound (4): the manager's, repaired with 9b's tests. The error without a level (3) and the wording (5): task 9b, item 8. The level's age isn't looked at again after the last waits (1): accepted, as these waits
