@@ -9,8 +9,11 @@ import NightcueCore
 ///
 /// It feeds the source nights of made-up microphone samples, all at once instead of in real time, ends
 /// the microphone stream, and checks every estimate. What the contract leaves open is not checked: how
-/// often estimates come, how good they are, when `signalOK` turns false, and whether the stream of
-/// estimates finishes.
+/// often estimates come, how good they are, and whether the stream of estimates finishes.
+///
+/// `signalOK` is checked in two cases. In a calm night it must be true at least once. After 30 s of digital
+/// silence it must be false until the silence ends: no room is that quiet, but a microphone without
+/// permission is.
 public enum SleepSignalSourceConformance {
     /// Returns every rule the source breaks; empty if it conforms. A rule is reported at most once per
     /// night.
@@ -22,10 +25,19 @@ public enum SleepSignalSourceConformance {
         let report = Report()
         for night in MicNight.all {
             await report.group("signal.answers", make) { source in
-                let estimates = try await report.run(
-                    "signal.answers", "reading the estimates of \(night.name)", limit: 20
+                let (mic, input) = AsyncStream.makeStream(of: MicLevelSample.self)
+                let stream = try await report.run(
+                    "signal.answers", "asking for the estimates of \(night.name)"
                 ) {
-                    await read(source, night)
+                    source.estimates(mic: mic, lightsOut: night.lightsOut)
+                }
+                // Far longer than the patience in `read`, which must be what ends a slow night.
+                let estimates = try await report.run(
+                    "signal.answers", "reading the estimates of \(night.name)", limit: 60
+                ) {
+                    for sample in night.samples { input.yield(sample) }
+                    input.finish()
+                    return await read(stream, of: night)
                 }
                 check(estimates, of: night, report)
             }
@@ -37,13 +49,8 @@ public enum SleepSignalSourceConformance {
 
     /// Returns the estimates that come before the stream finishes or goes quiet.
     private static func read(
-        _ source: any SleepSignalSource, _ night: MicNight
+        _ stream: AsyncStream<SleepEstimate>, of night: MicNight
     ) async -> [SleepEstimate] {
-        let (mic, input) = AsyncStream.makeStream(of: MicLevelSample.self)
-        let stream = source.estimates(mic: mic, lightsOut: night.lightsOut)
-        for sample in night.samples { input.yield(sample) }
-        input.finish()
-
         let read = Locked((estimates: [SleepEstimate](), isFinished: false))
         let reader = Task {
             for await estimate in stream {
@@ -87,6 +94,22 @@ public enum SleepSignalSourceConformance {
             report.fail(
                 "signal.pDeep", "\(when(wrong)): expected pDeep in 0...1, but got \(wrong.pDeep)")
         }
+        if night.isCalm, !estimates.isEmpty {
+            report.expect(
+                "signal.hears", "signalOK in \(night.name)", estimates.contains(where: \.signalOK),
+                "true at least once", got: "only false")
+        }
+        if let wrong = estimates.first(where: { $0.signalOK && night.isSilent(at: $0.time) }) {
+            report.fail(
+                "signal.silence",
+                "\(when(wrong)): expected signalOK to be false in digital silence, but got true")
+        } else if night.isOnlySilence,
+            let wrong = estimates.first(where: { $0.sleepOnset != nil })
+        {
+            report.fail(
+                "signal.silence",
+                "\(when(wrong)): expected no sleepOnset in a night of only silence")
+        }
         for estimate in estimates {
             guard let onset = estimate.sleepOnset else { continue }
             let ahead = onset.timeIntervalSince(estimate.time)
@@ -105,10 +128,41 @@ public enum SleepSignalSourceConformance {
 private struct MicNight: Sendable {
     let name: String
     let samples: [MicLevelSample]
+    /// Whether nothing in it could make a source doubt its signal.
+    let isCalm: Bool
     let lightsOut = nightStart
+    /// The first and last moment of each stretch of digital silence. One that lasts to the last sample never
+    /// ends.
+    private let silences: [ClosedRange<Date>]
+
+    init(name: String, samples: [MicLevelSample], isCalm: Bool = false) {
+        self.name = name
+        self.samples = samples
+        self.isCalm = isCalm
+        let isSilent = { (sample: MicLevelSample) in sample.rms.value <= -160 }
+        var silences: [ClosedRange<Date>] = []
+        var rest = samples[...]
+        while let first = rest.firstIndex(where: isSilent) {
+            let end = rest[first...].firstIndex { !isSilent($0) }
+            let last = end.map { samples[$0 - 1].time } ?? .distantFuture
+            silences.append(samples[first].time...last)
+            rest = rest[(end ?? rest.endIndex)...]
+        }
+        self.silences = silences
+    }
+
+    /// Whether it had been digitally silent for at least 30 s by then, and still was.
+    func isSilent(at time: Date) -> Bool {
+        silences.contains { $0.contains(time) && time.timeIntervalSince($0.lowerBound) >= 30 }
+    }
+
+    /// Whether no sample held any sound.
+    var isOnlySilence: Bool {
+        !samples.isEmpty && samples.allSatisfy { $0.rms.value <= -160 }
+    }
 
     static let all = [
-        MicNight(name: "a calm night", samples: samples { _ in level(-52) }),
+        MicNight(name: "a calm night", samples: samples { _ in level(-52) }, isCalm: true),
         // Turning over every 7 minutes, a minute of digital silence, a cue now and then, and a gap.
         MicNight(
             name: "a restless night",
@@ -120,6 +174,8 @@ private struct MicNight: Sendable {
                 default: level(-52)
                 }
             }),
+        // As when the microphone is forbidden: iOS then delivers silence, not an error.
+        MicNight(name: "a night of only digital silence", samples: samples { _ in level(-160) }),
         MicNight(name: "a night without samples", samples: []),
     ]
 
