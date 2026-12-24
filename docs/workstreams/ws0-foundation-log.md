@@ -2271,6 +2271,24 @@ CI passed on 46e71a5. Main is identical to the audited commit, so it needs no ne
 
 **Acceptance tests.** Four more in `NightData`. **Rejected.** Refusing UUIDs only in documents: a spike's code could hold one as well.
 
+**Plan (implementer).** `scripts/check-privacy.sh` and `.gitignore`. A UUID gets the same search and mask as an iPhone's identifier, with the places of a saved night
+as its exception. What git writes to its error output is caught for every git command, not only the list of files: anything there stops the script, masked.
+What could go wrong: a harmless warning of git now stops a push too. That is the safe side, and the message says what git wrote.
+
+**Report (implementer), code at a311e1d.** Files: `scripts/check-privacy.sh`, `.gitignore`, this log.
+
+| Check | Result |
+| --- | --- |
+| `test_task17_privacy.py` | 43 of 43 |
+| `test_task2_contracts.py`, `test_task7_ci.py` | 4 of 4, 11 of 11 |
+| `check-privacy.sh` on this folder; `--commit` on main and the ws1, ws2 and ws4 branches on GitHub | exit 0 each |
+| My own 42 cases, each as a folder, a checkout and a commit | as expected |
+| `check-imports.sh`, strict lint with `Tools` | exit 0 each |
+
+Not run: every build and `swift test` (disk space; no Swift changed), `test_task1_packages.py` and `test_task6_project.py` (left to CI), the script on Linux.
+Known gaps, also in the script's header: a real UUID in a Swift test or a made-up night, and one without hyphens. Xcode writes no UUID into our project today;
+if it ever does, for example in a scheme, the check refuses it and ws0 decides.
+
 ### Task 20, round 1 at 4eee16a: CHANGES REQUESTED (2026-12-24)
 Reviewer: task 28 PASS; task 20 fails criterion 5 narrowly and 7 in part. Audit of 78d91b6..4eee16a: 0 critical, 0 high, 0 medium, 2 low. Both are below.
 1. **Criterion 5.** An identifier right after a hex letter or digit (`udid...`, `device...`) passes, and in a file name it can be printed. Refused and masked also when joined to a word.
