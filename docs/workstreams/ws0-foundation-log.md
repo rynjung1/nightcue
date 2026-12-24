@@ -37,7 +37,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 9c | A hearing check's level grows old, and no noise starts after someone went back | accepted at 5c0f8ea (round 1) |
 | 9b | NightCoordinator: which sessions count, and the plan of one night | accepted at fd90090 (round 1) |
 | 9d | NightCoordinator: several starts in a day | accepted at 151d15f (round 2) |
-| 9e | A nap and the evening, and a restart after a flight | sent 2026-12-24, before 10 |
+| 9e | A nap and the evening, and a restart after a flight | accepted at cbc0756 (round 1) |
+| 9f | A nap and a flight on the same day | sent 2026-12-24, before 10a |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
@@ -2282,6 +2283,24 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 9f: a nap and a flight on the same day
+From the audit and the review of 9e. Brief: ws0-foundation.md, Phase B item 7. Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log. **No real night before this is accepted.**
+1. **When a nap is over.** The last sleep is over, also within its 12 hours, only if all of this is true: it began in the study day that this start lies in, in the calendar of this moment; it began before that day's
+   18:00 and before its own `night`; and this start is at or after that day's 18:00. So a restart after 04:00 never ends the sleep of the evening before.
+2. **`SleepStart` also remembers the start and end of the study day** that the sleep's first start was planned from, as optional dates. A sleep that goes on reads the sessions of that day. The rule with 14 and 10 hours
+   stays for a sleep known only from its record, and for remembered dates that are missing or not in order.
+3. The comments in `StudyDay.swift` and `StudyData.swift` say which day a sleep gets, also when its date comes from an earlier nap.
+Acceptance tests, all in `SeveralStartsTests.swift`: `aRestartAfterANapAndAFlight`, `aFlightEastDoesNotMakeBedtimeANap`, `aBedtimeBeforeSixIsNotSplit`. Each fails at cbc0756 and passes on a throwaway fix, since deleted.
+Rejected: accepting it as a rare case, as a restart could cue the subject that was tonight's control. The memory's file doesn't exist yet, so its format is still free.
+
+### Task 9e, round 1: ACCEPTED at cbc0756 (2026-12-24)
+Verifier: 320/320, the night's 92 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer PASS on all items. Audit of 2ad985c..cbc0756: 0 critical, 0 high, 2 medium, 1 low, no privacy finding.
+All findings come from my criteria, not from the code, and none makes a cue louder.
+- After a nap and a flight, a restart could read other sessions, and even cue the control (both, medium): 9f, item 2. This is the gap the implementer reported.
+- After a flight east, bedtime could count as a nap and the night was split (both, medium), and so was a bedtime at 17:30 (both, low): 9f, item 1.
+- No test for the end of the day after a flight (review 3): in 9f's first test.
+- Accepted: a nap from 18:00 on starts the 12 hours of the night, so a restart more than 12 hours after it is a new night. It would come after 06:00, and usually has no sessions to play.
 
 ### Task 9e: a nap and the evening, and a restart after a flight
 From round 2's review and the audit of pull request 20. Brief: ws0-foundation.md, Phase B item 7. Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
