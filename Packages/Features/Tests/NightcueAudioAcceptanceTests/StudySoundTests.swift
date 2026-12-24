@@ -112,7 +112,9 @@ import Testing
         try await player.start(signature: first, mode: .overMusic)
         _ = hardware.render(seconds: 0.5)
         cause(loss)
-        #expect(hardware.render(seconds: 0.1).dropFirst(481).allSatisfy { $0 == 0 })
+        // Time for a fade, but not on the speaker, where others would hear it.
+        let fade = loss == .earbudsGone ? 0 : 481
+        #expect(hardware.render(seconds: 0.1).dropFirst(fade).allSatisfy { $0 == 0 })
         hardware.send(.interruptionEnded)
         hardware.change(to: FakeAudioHardware.earbuds)
         try await Task.sleep(for: .milliseconds(200))

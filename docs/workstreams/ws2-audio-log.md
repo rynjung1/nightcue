@@ -22,7 +22,7 @@ iPhone is used only overnight (D1).
 | 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app **accepted** 2026-12-23, at ed3b599; audited |
 | 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | **accepted** 2026-12-23, at 15c16bd; audited |
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
-| 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**handed out 2026-12-24**), 7d2 and 7d3. **The study sound isn't connected to the app shell before it is accepted** |
+| 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (changes requested, round 1), 7d2 and 7d3. **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -817,6 +817,29 @@ likely (the test took 4.5 s), not measured.
 
 **Not run:** the owner with the real engine and session in one test, as it could be heard on the Mac if headphones are in; anything on the iPhone.
 **Open for the iPhone:** whether digital silence makes the AirPods come over from the iPad at all, and whether 3 s are enough.
+
+#### Review of task 7d1 at 944ee03 (manager, 2026-12-24): CHANGES REQUESTED, round 1
+Verifier: Features 114 passed, the audio tests twice more, Shared 222, Release without warnings, checks clean. Auditor: 0 critical, 0 high, 1 medium,
+2 low, no privacy finding. Reviewer: changes needed (1 medium, 4 low).
+
+**To fix**
+1. *Criterion 5.* When headphones go, the 10 ms fade is still rendered, now to the speaker (review 1, audit 2). If the new outputs aren't all
+   headphones, the gate closes at once: every sample after the notice is 0. Also between the opening of the gate and the return of `start`.
+   Other stops keep their fade. My test skipped those samples; it doesn't any more.
+2. *Criterion 4.* A start that comes between the two steps of `claim` is queued before it, so a hearing check or a night waits up to 3 s behind it
+   (audit 3). A claim ends every start that hasn't sounded, whichever came first, at once. With a unit test.
+
+**Logged, not in this round**
+
+| Source | Finding | Decision |
+| --- | --- | --- |
+| audit 1, medium | A start during a call isn't refused by us, only by iOS or for lack of headphones. With wired headphones it could play over the call | Needs the iPhone (B1, B2). Part of the check with the finished study sound. **Until then the study sound isn't connected to the app shell or to Shortcuts.** If it plays: refuse, but not until `.interruptionEnded` alone, as iOS may never send it |
+| review 2, low | Of two starts at the same moment, the older may win, and `isPlaying` then stays false | 7d3: tickets and queue in one order |
+| review 3, low | A halted engine of an outdated waiting start can cancel the newer start. Ends in silence | 7d3 |
+| review 4, low | During the wait a failed `play` is tried again, a failed activation isn't | 7d3, if the iPhone shows that it happens |
+| review 5, low | Two pairs of headphones at once are accepted | Meant so: nobody else hears it. Criterion 2 refuses other outputs beside headphones |
+| implementer | 3 s from the first silent engine; 0.5 s also from a new engine; headphones gone before the call: the start waits | Accepted |
+| manager | The sound may reach the speaker between iOS's switch and its notice. No code of ours can prevent that | Listen for it in the check on the iPhone |
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
