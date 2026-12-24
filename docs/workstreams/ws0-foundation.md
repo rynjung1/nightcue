@@ -48,6 +48,7 @@ Simulator: `NC-ws0`
    It alone calls `beginNight`, and lowers `plan.maxCueTime` to the user's setting. It passes the signature IDs, the start and
    stop actions and the Shortcuts content between modules, which can't import each other.
    CueController has no clock: drop a `.play` whose estimate is more than 5 seconds old, or a held-up app could play a burst of cues.
+   A cue is recorded as played only if `play` returned: a night can begin during a call, and the event for that call came before the streams. Test it.
    At End Night stop feeding it, and ignore any action that arrives later. Test both.
    A lost microphone or an unlocked phone repeats `.stopCues` at every estimate, thousands a night. Execute each one, but add it to
    `NightSummary.stops` only if the estimate before didn't give the same reason. Test an estimate that gives two reasons each time.
@@ -75,7 +76,14 @@ Simulator: `NC-ws0`
    - At Start Night, if the subjects, the sessions or the earlier nights can't be read, `prepare` throws its own error before the hearing check, and no night starts. A failed read is
      never passed on as an empty list: `NightPlanner` would take it for the first night ever, and the cue time already used today would be lost.
    - During the night nothing waits for the store. A summary that can't be saved is kept in memory, and saved again at the next save, at the end, and after the night until it works.
-   - Test each: reading fails at the start; the first save fails; every save fails until the morning; the end is saved late.
+   - If settling the study sessions throws, the sound is off all the same: the night goes on, and settling is tried again after the night. Only a failed read refuses the start.
+   - Test each: settling fails; reading fails at the start; the first save fails; every save fails until the morning; the end is saved late.
+   **ws1's `SessionTracker`:**
+   - There is one in the app, made in the composition root with `coordinator.studySound` as its player. Everything that starts, ends or answers for a session goes through it, never straight to the store.
+   - At Start Night, refuse new study sounds first, then call `settle()`: it doesn't refuse any itself.
+   - "Delete everything", in this order: end a night that runs; refuse new starts; `settle()`, and go on if it throws; let go of the tracker and every other holder of the stores; `erase(folder:)`.
+     `erase` fails while something still holds them. Test it with the real tracker.
+   - Nothing in the app may start a study loop before ws1's task 5b is in main: only then does something call `check()`, which ends a session after 2 hours.
 7. More than one start:
    - **The same sleep:** a start within 12 hours of that sleep's first start, however it ended, also after 04:00. It uses the sessions of the
      study day in which the sleep began, and continues its record, with its first lights-out time and onset; Sensing and CueController get the
