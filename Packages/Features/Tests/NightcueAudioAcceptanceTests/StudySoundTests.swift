@@ -327,7 +327,12 @@ import Testing
         #expect(hardware.heard().map(\.signature) == [second])
         hardware.reportHalt()
         #expect(await !player.isPlaying)
-        #expect(isSilent)
+        // Until its engine is gone, the fade may still be heard.
+        for _ in 0..<200 where hardware.soundCount > 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        hardware.forgetSounds()
+        #expect(isSilent && !hardware.hasSounded)
     }
 
     /// The new loop has an engine of its own, so the end of the old one is no reason to cancel it.

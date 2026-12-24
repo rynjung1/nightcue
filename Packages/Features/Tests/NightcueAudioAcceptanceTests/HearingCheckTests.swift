@@ -1,0 +1,288 @@
+import Foundation
+import NightcueCore
+import NightcueTestSupport
+import Synchronization
+import Testing
+
+@testable import NightcueAudio
+
+/// Task 8a: the hearing check on a pretend iPhone. What it returns becomes the night's ceiling, so a level that
+/// is too high is worse than a check that has to be repeated.
+@Suite(.serialized) struct HearingCheckTests {
+    private let hardware = FakeAudioHardware()
+    private let owner: AudioOwner
+    private let check: HearingFade
+    private let study: StudyLoop
+    private let first = SignatureID(rawValue: "sig-01")
+
+    init() {
+        owner = AudioOwner(hardware: hardware)
+        check = HearingFade(owner: owner)
+        study = StudyLoop(owner: owner)
+    }
+
+    private var isOff: Bool { hardware.soundCount == 0 && !hardware.isActive }
+
+    /// Only the check is real. The suite for checks doesn't use the engine.
+    private struct Rig: AudioConformanceRig {
+        let hardware = FakeAudioHardware(inRealTime: true)
+        let engine: any NightAudioEngine = FakeNightAudioEngine()
+        let hearingCheck: any HearingCheck
+        init() { hearingCheck = HearingFade(owner: AudioOwner(hardware: hardware)) }
+
+        func soundingHearingCheck() async -> SoundingSound? { await hardware.soundingNow() }
+        func changeOutputDevice() async {
+            let isOther = hardware.outputs() == [FakeAudioHardware.otherEarbuds]
+            hardware.change(
+                to: isOther ? FakeAudioHardware.earbuds : FakeAudioHardware.otherEarbuds)
+            await untilHandled()
+        }
+        func notifyRouteWithoutChange() async {
+            hardware.send(.outputsMayHaveChanged)
+            await untilHandled()
+        }
+        func beginInterruption() async {
+            hardware.refuse(activation: true)
+            hardware.send(.interruptionBegan)
+            await untilHandled()
+        }
+        func endInterruption() async {
+            hardware.refuse()
+            hardware.send(.interruptionEnded)
+            await untilHandled()
+        }
+        /// For the clean-up.
+        private func untilHandled() async { try? await Task.sleep(for: .milliseconds(150)) }
+
+        // Only for engines.
+        func soundingCue() async -> SoundingSound? { nil }
+        func noiseLevel() async -> DBFS? { nil }
+        func feedMicrophone(_ input: MicrophoneInput) async {}
+        func passAudioTime(_ seconds: Double) async {}
+        func denyMicrophone() async {}
+    }
+
+    @Test(.timeLimit(.minutes(5))) func followsTheContract() async {
+        let violations = await HearingCheckConformance.run { Rig() }
+        #expect(violations.isEmpty, "\(violations)")
+    }
+
+    // MARK: The rise
+
+    /// The gain of every 10 ms of a check that nobody answers, in dBFS, and nil where the sound itself is too
+    /// quiet to tell. With the signature's own loudness around that moment, below its loudest.
+    private func rise(
+        of signature: SignatureID, _ source: SoundSource
+    ) async throws -> [(gain: Double?, own: Double)] {
+        try await check.begin(signature: signature, source: source)
+        _ = await hardware.recent()
+        hardware.stall()
+        let (id, samples, first, start) = try #require(await hardware.recent())
+        try #require(id == signature)
+        var output = start
+        while output.count < 150 * 48_000, output.suffix(12_000).contains(where: { $0 != 0 }) {
+            output += hardware.render(seconds: 1)
+        }
+        let own = Self.loudness(of: samples)
+        return stride(from: 0, to: output.count - 480, by: 480).map { frame in
+            let position = (first + frame) % samples.count
+            let piece = output[frame..<frame + 480]
+            let gain = Heard.gain(of: piece, samples, at: position)
+            let isClear = own[position / 480] > -30 && gain > 0
+            return (isClear ? 20 * log10(gain) : nil, own[position / 480])
+        }
+    }
+
+    /// For every 10 ms of the loop, the RMS of the 100 ms around it, in dB below the loudest.
+    private static func loudness(of samples: [Float]) -> [Double] {
+        let all = stride(from: 0, to: samples.count, by: 480).map { middle -> Double in
+            let sum = (0..<4_800).reduce(0.0) {
+                let index = (middle + 240 - 2_400 + $1 + samples.count) % samples.count
+                return $0 + Double(samples[index]) * Double(samples[index])
+            }
+            return 10 * log10(max(sum / 4_800, 1e-16))
+        }
+        let top = all.max() ?? 0
+        return all.map { $0 - top }
+    }
+
+    /// Every sound that the app has, and both kinds of source.
+    @Test(
+        .timeLimit(.minutes(3)),
+        arguments: SignatureCatalog.subjects + [SignatureCatalog.control],
+        [SoundSource.earbuds, .speaker(distanceMeters: 1.5)])
+    func itRisesSlowlyAndOnlyWhileTheSoundIsLoud(signature: SignatureID, source: SoundSource)
+        async throws
+    {
+        let curve = try await rise(of: signature, source)
+        let known = curve.enumerated().compactMap { index, moment in
+            moment.gain.map { (time: Double(index) / 100, gain: $0) }
+        }
+        let start = try #require(known.first)
+        // The first piece is still fading in.
+        #expect(start.gain < -79)
+        let top = try #require(known.map(\.gain).max())
+        #expect(abs(top - -20) < 0.05)
+        for (last, next) in zip(known.dropFirst(2), known.dropFirst(3)) {
+            // Without the fade at the end.
+            guard next.gain > last.gain - 0.02 else { break }
+            #expect(next.gain - last.gain <= 5 * (next.time - last.time) + 0.02)
+        }
+        // From here on somebody may hear it, and a tap comes about a second late.
+        let reached = { (level: Double) in known.first { $0.gain >= level }?.time }
+        let slow = try #require(reached(-20.1)) - #require(reached(-35))
+        #expect(slow >= 14.9 / 1.6)
+        #expect(try #require(reached(-20.1)) < 110)
+        // In a rest nobody hears it rise. 100 ms at both ends are left to how the rest is found.
+        var rest: [Int] = []
+        for (index, moment) in curve.enumerated() {
+            if moment.own < -13 {
+                rest.append(index)
+                continue
+            }
+            let inside = rest.dropFirst(10).dropLast(10).compactMap { curve[$0].gain }
+            if let low = inside.min(), let high = inside.max(), inside.count > 5, high < -20.1 {
+                #expect(high - low < 0.05, "it rose in a rest at \(Double(index) / 100) s")
+            }
+            rest = []
+        }
+    }
+
+    // MARK: Its end
+
+    enum End: CaseIterable {
+        case cancel, headphonesGone, otherHeadphones, call, engineHalted, servicesReset, otherAudio
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: End.allCases)
+    func nothingBringsItBack(end: End) async throws {
+        try await check.begin(signature: first, source: .earbuds)
+        switch end {
+        case .cancel: await check.cancel()
+        case .headphonesGone: hardware.change(to: FakeAudioHardware.speaker)
+        case .otherHeadphones: hardware.change(to: FakeAudioHardware.otherEarbuds)
+        case .call: hardware.send(.interruptionBegan)
+        case .engineHalted: hardware.reportHalt()
+        case .servicesReset: hardware.send(.servicesReset)
+        case .otherAudio:
+            hardware.playOtherAudio(true)
+            // It may only be found by asking.
+            try await Task.sleep(for: .seconds(1))
+        }
+        await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+        for _ in 0..<200 where !isOff { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(isOff)
+        hardware.playOtherAudio(false)
+        hardware.send(.interruptionEnded)
+        hardware.change(to: FakeAudioHardware.earbuds)
+        hardware.forgetSounds()
+        try await Task.sleep(for: .seconds(1))
+        #expect(!hardware.hasSounded)
+        #expect(owner.lastCheckedOutputs == nil, "nobody answered")
+        // The audio is free again.
+        try await study.start(signature: first, mode: .overMusic)
+        #expect(await study.isPlaying)
+    }
+
+    /// Nobody hears anything, so the level says nothing.
+    @Test func aTapWhileTheEngineStandsStillIsRefused() async throws {
+        try await check.begin(signature: first, source: .earbuds)
+        hardware.stall()
+        try await Task.sleep(for: .milliseconds(700))
+        await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+        #expect(isOff)
+    }
+
+    /// iOS moves the sound before it says so.
+    @Test func aTapAfterAnUnreportedChangeIsRefused() async throws {
+        try await check.begin(signature: first, source: .earbuds)
+        hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+        await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+        #expect(owner.lastCheckedOutputs == nil)
+        #expect(isOff)
+    }
+
+    // MARK: Its start
+
+    @Test func itDoesNotStartWhileAnotherAppPlays() async throws {
+        hardware.playOtherAudio(true)
+        await #expect(throws: HearingCheckError.interrupted) {
+            try await check.begin(signature: first, source: .earbuds)
+        }
+        #expect(!hardware.hasSounded)
+        #expect(isOff)
+        hardware.playOtherAudio(false)
+        try await check.begin(signature: first, source: .earbuds)
+        _ = try await check.heard()
+    }
+
+    /// iOS doesn't promise to report the end of a call. Then the next check finds out by itself.
+    @Test func aCallWhoseEndIsNeverReportedBlocksNoCheck() async throws {
+        hardware.refuse(activation: true)
+        hardware.send(.interruptionBegan)
+        await #expect(throws: HearingCheckError.interrupted) {
+            try await check.begin(signature: first, source: .earbuds)
+        }
+        #expect(!hardware.hasSounded)
+        #expect(isOff)
+        hardware.refuse()
+        try await check.begin(signature: first, source: .earbuds)
+        _ = try await check.heard()
+    }
+
+    @Test func anUnknownSoundEndsTheRunningCheck() async throws {
+        try await check.begin(signature: first, source: .earbuds)
+        await #expect(throws: (any Error).self) {
+            try await check.begin(signature: SignatureID(rawValue: "none"), source: .earbuds)
+        }
+        await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+        #expect(isOff)
+    }
+
+    @Test func itStopsAndRefusesTheStudySound() async throws {
+        try await study.start(signature: first, mode: .overMusic)
+        try await check.begin(signature: first, source: .earbuds)
+        #expect(hardware.soundCount == 1)
+        #expect(await !study.isPlaying)
+        await #expect(throws: (any Error).self) {
+            try await study.start(signature: first, mode: .overMusic)
+        }
+        // ws1's tracker does this whenever a session ends.
+        await study.stop()
+        #expect(hardware.soundCount == 1)
+        _ = try await check.heard()
+        try await study.start(signature: first, mode: .overMusic)
+    }
+
+    /// End Night and the study sound would wait for a call that never returns.
+    @Test(.timeLimit(.minutes(1))) func afterACancelNothingHangs() async throws {
+        hardware.onceDuringActivation { Thread.sleep(forTimeInterval: 0.4) }
+        let begin = Task { [check, first] in
+            try await check.begin(signature: first, source: .earbuds)
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        let start = ContinuousClock.now
+        await check.cancel()
+        await #expect(throws: (any Error).self) { try await begin.value }
+        await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+        #expect(ContinuousClock.now - start < .seconds(1.5))
+        #expect(!hardware.hasSounded)
+        #expect(isOff)
+    }
+
+    // MARK: What the night needs
+
+    /// A night asks for a new check if the outputs aren't those of the last answered one.
+    @Test func onlyAnAnswerCounts() async throws {
+        #expect(owner.lastCheckedOutputs == nil)
+        try await check.begin(signature: first, source: .earbuds)
+        await check.cancel()
+        #expect(owner.lastCheckedOutputs == nil)
+        try await check.begin(signature: first, source: .earbuds)
+        _ = try await check.heard()
+        #expect(owner.lastCheckedOutputs == [FakeAudioHardware.earbuds])
+        try await check.begin(signature: first, source: .earbuds)
+        await check.cancel()
+        #expect(owner.lastCheckedOutputs == [FakeAudioHardware.earbuds])
+    }
+}

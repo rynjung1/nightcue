@@ -24,7 +24,8 @@ iPhone is used only overnight (D1).
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
-| 8 | HearingCheck, with the speed guess for each sound source | to do |
+| 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | handed out 2026-12-24 |
+| 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices`; device test | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
 | 11 | Device checklist, edge-case table, final audit, pull request to main | to do |
@@ -1254,6 +1255,54 @@ Reviewer: all six points met; its changes are only for the session sheet, and ar
 | reviewer 5, audit 2, low | The 10-minute stop needs `isPlaying` to be true | Logged. Only a backstop: Ryan presses Stop after each step, and S4 is deleted the same evening |
 
 **Next:** the check on the iPhone, at a time that Ryan chooses. Until then nothing connects the study sound to the app shell or to Shortcuts.
+
+### Task 8a: the hearing check, its rules on the pretend iPhone (handed out 2026-12-24)
+Task 8 is split. 8a: the rules, on pretend hardware. 8b: the real session with the microphone's settings, the permission function, `AudioServices`.
+
+**Goal.** Ryan taps when the sound is first heard, and gets a level that is not too high for the night.
+
+**Acceptance criteria**
+1. *Contract.* `HearingFade`, made with an `AudioOwner`, passes `HearingCheckConformance` on the pretend iPhone.
+2. *One owner.* It holds the claim for the hearing check from `begin` until it ends in any way, and then engine, session and claim are gone. It ends a study
+   sound that plays. A study `start` during it is refused, and a study `stop` changes nothing. It uses the owner's queue, numbers and gate, not a second set of rules.
+3. *The rise.* It begins at the beginning of the sound, at -80 dBFS. It rises only while the sound itself is loud: while the RMS of the 100 ms around a
+   moment is at most 10 dB below the loudest 100 ms of the loop. In between it holds its level. Without jumps, at most 5 dB per second.
+4. *Two speeds.* 5 dB per second at first, and 1.5 dB per second from a level at which somebody could hear it: -65 dBFS in earbuds; on a speaker -55 dBFS at 1 m, 6 dB
+   more for each doubling of the distance and 6 dB less for each halving, within -65 and -35. A distance that makes no sense counts as the lowest. Named constants.
+5. *The end by itself.* 5 s of rendered sound after it has reached -20 dBFS.
+6. *`heard()`* returns the gain that was really rendered last, before the fade. It throws `.notRunning` if the outputs, read again, have changed, or if
+   the engine hasn't asked for sound for 0.5 s.
+7. *Other ends,* at once and for good: any change of the outputs, an interruption, a halted engine, a services reset, and another app that begins to play,
+   found by asking at least twice a second.
+8. *No start,* and nothing heard: while another app plays, or while an interruption is going on. Both throw `.interrupted`. If iOS never reports the end of an
+   interruption, `begin` finds out by activating the session: if that works, the interruption is over.
+9. *No call hangs.* After `cancel()`, a `begin` or `heard()` on its way returns within 1 s, apart from a call to iOS that is running. The same for a cancelled task.
+10. *For the night:* `AudioOwner.lastCheckedOutputs`, the outputs of the last check that was answered. Nil before. Any other end leaves it as it is.
+11. `AudioHardware` gets `isOtherAudioPlaying()`, and nothing else unless it is needed. `PhoneAudio` answers with `AVAudioSession.isOtherAudioPlaying`, and still
+    refuses `.hearingCheck`. The study sound's behaviour doesn't change; all its tests pass.
+
+**Acceptance tests.** `HearingCheckTests` (manager). Tried on the Mac against a throwaway check: the suite and the rise pass for all nine sounds, and a rise that
+goes on in the rests fails for sig-01 to sig-08. The control's rests are too short to show it.
+**Your own tests:** 1 s of silence after each kind of end is the manager's; yours are the races: two `begin`, `begin` against `cancel`, a notice during `begin`.
+**Out of scope.** The real session, the volume buttons (CCR-10), the night (it will end a running check; task 9), a screen.
+**Main risk.** A level that is too high, and Ryan is woken. Most likely by a rise that outruns the tap: 1.5 dB per second and a tap one second late are 1.5 dB,
+plus up to 0.5 dB for Bluetooth's delay. ws4 has to stay below the check by more than that: to tell ws4 when 8a is accepted.
+
+**Decided**
+
+| Question | Decision | Rejected |
+| --- | --- | --- |
+| Sounds with rests (audit of task 5) | Hold the level in a rest. Measured: at 10 dB below the loudest, the longest rests last from 0.2 to 1.4 s | A constant slow rise: still overshoots by up to 2 dB in a rest. Returning the level of the last loud moment while the gain is higher: the contract wants the level that sounds |
+| Error while another app plays | `.interrupted`, the nearest case | A new case now: a contract change. It joins the known gap for CCR-10, and the screen says "another app is playing, or a call is on" |
+| Finding out that another app plays | Asking, as the notification only tells of apps that don't mix and may miss Control Center (researcher) | The notification alone |
+| Numbers in criterion 4 | A first guess. They change only the speed, never the start or the ceiling. Checked with Ryan in 8b | Asking Ryan for a guess |
+
+**What the researcher found, for 8b** (2026-12-24; Apple's documentation unless marked)
+- The check has to use exactly the session of the night: `.playAndRecord`, mode `.default`, the same options and the same input. `.measurement` lowers the
+  output. Whether `.playAndRecord` is quieter than `.playback`, and by how much, is documented nowhere: **device test**.
+- Bluetooth stays on A2DP with `.allowBluetoothA2DP` and without `.allowBluetoothHFP`; then prefer the built-in microphone (reports). `.defaultToSpeaker` may send
+  the sound to the speaker although Bluetooth headphones are connected: S2 uses both together, so check there first.
+- `isOtherAudioPlaying` also counts apps that mix. What it says while our own session is active is not documented: **device test**.
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
