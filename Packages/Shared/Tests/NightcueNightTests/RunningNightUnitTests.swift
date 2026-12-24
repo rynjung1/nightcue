@@ -1082,3 +1082,22 @@ func startNightAndClosingAskForNoTime(_ closes: Bool) async throws {
     #expect(try await SleepMemory(file: old).load()?.start == ten)
     #expect(try await SleepMemory(file: file).load()?.start == ten + 60)
 }
+
+#if os(macOS)
+/// A folder that can't be marked, but could be written to.
+@Test func withoutTheMarkNoSleepIsWritten() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "nightcue-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let deny = try Process.run(
+        URL(filePath: "/bin/chmod"),
+        arguments: ["+a", "everyone deny writeextattr", folder.path])
+    deny.waitUntilExit()
+    try Data().write(to: folder.appending(path: "other"))
+    await #expect(throws: (any Error).self) {
+        try await SleepMemory(file: folder.appending(path: "sleep.json"))
+            .save(SleepStart(night: ten, start: ten))
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["other"])
+}
+#endif

@@ -42,9 +42,10 @@ public struct SleepMemory: Sendable {
 
     /// Creates a memory in this file. Reads and writes nothing yet.
     ///
-    /// ``load`` throws if the file is there but can't be read. ``save`` makes the folder if it is missing,
-    /// replaces the file in one step, also a damaged one, and keeps it out of backups. The file gets the default
-    /// protection, so that it can be written while the phone is locked.
+    /// The file needs a folder of its own, as ``save`` leaves that whole folder out of backups. It makes the
+    /// folder if it is missing, marks it, and only then replaces the file in one step, also a damaged one.
+    /// ``load`` throws if the file is there but can't be read. The file gets the default protection, so that it
+    /// can be written while the phone is locked.
     public init(file: URL) {
         self.init(load: { try Self.read(file) }, save: { try Self.write($0, to: file) })
     }
@@ -61,15 +62,15 @@ public struct SleepMemory: Sendable {
 
     private static func write(_ sleep: SleepStart, to file: URL) throws {
         let data = try JSONEncoder().encode(sleep)
-        try FileManager.default.createDirectory(
-            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: file, options: .atomic)
+        let folder = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         #if canImport(Darwin)
-        // Each time, as the mark goes with the file that was replaced.
+        // Before anything is written: a mark that fails must not leave the time of a sleep to the next backup.
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
-        var file = file
-        try file.setResourceValues(values)
+        var marked = folder
+        try marked.setResourceValues(values)
         #endif
+        try data.write(to: file, options: .atomic)
     }
 }
