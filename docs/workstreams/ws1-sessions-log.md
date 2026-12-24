@@ -14,8 +14,8 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee and audited |
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
 | 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318 and audited |
-| 3c | Store: no date and no id in the system log, also when an insert is refused | round 1 reviewed at 9badb09: two changes to tests |
-| 2b | Store, part 2: StudySessionStore | spec written; CCR-11 to 13 are in main at 6b17629. Handed out after 3c, once main is merged in |
+| 3c | Store: no date and no id in the system log, also when an insert is refused | accepted at c99608c and audited |
+| 2b | Store, part 2: StudySessionStore | handed out 2026-12-24 |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
 | 5 | Session tracker: starts, stops, resumes and ends sessions on lock, with store, player and clock injected | proposed |
@@ -673,7 +673,7 @@ From the audit of task 3b, finding 1, and small points of its review.
   - A store made before this task doesn't fit the new models. What happens then wasn't tried, as nothing has shipped.
 - **Cleaned up:** build files, measuring copy and stores are deleted; NC-ws1 is shut down.
 
-### Task 2b: study sessions in the store (spec, not handed out: waits for CCR-12 in main)
+### Task 2b: study sessions in the store (handed out 2026-12-24)
 
 **Goal.** Sessions are kept with everything the rules of task 4 need, and the store stays small over a year of nights.
 **Acceptance criteria**
@@ -683,9 +683,14 @@ From the audit of task 3b, finding 1, and small points of its review.
 3. `StoreError.notFound` and `.endBeforeStart` reach the caller as they are, not as a `NightcueStoresError`. An end that isn't a number is refused as `endBeforeStart`, and changes nothing.
 4. The new model is in the one list, without text fields: app and mode only inside the block of data. `deleteAll()` leaves nothing of the sessions in any file, their subject ids included, and keeps the
    other three kinds. `erase` removes them too. A store made with today's three models opens and takes sessions. A record in today's format is read from fixed bytes (D11).
-5. The new model follows D10: every field is `Data`.
+5. The new model, `SessionRecord`, follows D10: every field is `Data`. Reads decode only what they return.
+6. Audit of task 3c, finding 1: make a lookup fail (a damaged page after opening, or what you find) for a subject, a session, a night and a score, with made-up values, in the scratch copy. Search the system log and
+   the test's output for the value, its bytes in hex, and the id as text. If any shows, look up without a predicate and compare in memory. Not part of the test run.
+7. Audit of task 3c, finding 2: after a history that can't be deleted, a good save and letting go, `erase` succeeds. Extend `aHistoryThatCannotBeDeletedDoesNotKeepTheStoreClosed`, and roll back in
+   `forgetChanges` and `removeDeletedText` if it is refused.
 
-**Tests.** `SessionStoreAcceptanceTests`, written when CCR-12 is in main: before that they don't compile and would stop every other acceptance test.
+**Tests.** `SessionStoreAcceptanceTests`, 6 tests, and `StoredFieldsAcceptanceTests` now also asks for the table of `SessionRecord`. They don't compile before `sessions` exists; not run yet.
+**Builds.** ws1 has the turn; start a run from 15.8 GB free, stop it below 15.
 **May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
 **Out of scope.** Every rule about sessions; which of them count for a plan (task 4).
 **Main risk.** An estimated end that comes back as a confirmed one, so that guessed minutes count.
@@ -952,6 +957,20 @@ Everything else is accepted: reading whole rows (criterion 2) with the times mea
 - **Run on the final code,** on NC-ws1: `-scheme Features-Package`: exit 0, 84 tests, 27 of them the acceptance tests, no compiler warnings. The store tests 10 times: exit 0, 67 tests each time, no failure.
   `swift format lint`, `check-privacy.sh`, `check-imports.sh`: exit 0; `test_task17_privacy.py`: OK. Not run: `Nightcue` and Shared, as only a unit test changed.
 - **Cleaned up:** build files deleted, NC-ws1 shut down.
+
+### Task 3c: ACCEPTED at c99608c, round 2 (2026-12-24)
+- Verifier: 84 of 84 tests, five times each (510 runs) without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings. Only a unit test and this log changed since round 1; the manager read
+  both changes, and each closes its point. No second reviewer, as the code of the app is the one reviewed at 9badb09.
+- Two bugs found and fixed on the way: after a failed save and a good one, SwiftData held the store open and `erase` was refused until a restart; and `erase` could remove files while SQLite was still closing.
+- Most likely way it is still wrong: a failure other than a refused insert that logs the bytes. It is criterion 6 of task 2b.
+
+### Audit of task 3c, 6b41963..c99608c (2026-12-24)
+0 critical, 0 high, 0 medium, 2 low, neither proven.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | A failed lookup may log the bytes of a date or an id, as only refused inserts were tried | ws1, task 2b, criterion 6 |
+| 2 | low | The rollback after a failed write is missing where the history is deleted, so `erase` may be refused until a restart | ws1, task 2b, criterion 7 |
 
 ## Needs Ryan
 

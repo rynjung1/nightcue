@@ -39,6 +39,16 @@ func files(holding text: String, under folder: URL) throws -> [String] {
     }.map(\.lastPathComponent)
 }
 
+/// The files that hold the id, as bytes or as text.
+func files(holding id: UUID, under folder: URL) throws -> [String] {
+    let bytes = withUnsafeBytes(of: id.uuid) { Data($0) }
+    let raw = try files(under: folder).filter {
+        try Data(contentsOf: $0).range(of: bytes) != nil
+    }.map(\.lastPathComponent)
+    return try raw + files(holding: id.uuidString, under: folder)
+        + files(holding: id.uuidString.lowercased(), under: folder)
+}
+
 /// The SQLite file of the store.
 func database(under folder: URL) throws -> URL {
     try #require(

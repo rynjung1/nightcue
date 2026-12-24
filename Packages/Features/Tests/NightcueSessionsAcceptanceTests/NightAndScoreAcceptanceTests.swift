@@ -28,16 +28,6 @@ private func score(_ subject: SubjectID, _ value: Double) -> SelfCheckScore {
     SelfCheckScore(subjectID: subject, date: evening, score: value)
 }
 
-/// The files that hold the id, as bytes or as text.
-private func files(holding id: UUID, under folder: URL) throws -> [String] {
-    let bytes = withUnsafeBytes(of: id.uuid) { Data($0) }
-    let raw = try files(under: folder).filter {
-        try Data(contentsOf: $0).range(of: bytes) != nil
-    }.map(\.lastPathComponent)
-    return try raw + files(holding: id.uuidString, under: folder)
-        + files(holding: id.uuidString.lowercased(), under: folder)
-}
-
 @Suite(.serialized) struct NightAndScoreAcceptanceTests {
     @Test func nightsFollowTheContract() async throws {
         let violations = await NightLogStoreConformance.run {

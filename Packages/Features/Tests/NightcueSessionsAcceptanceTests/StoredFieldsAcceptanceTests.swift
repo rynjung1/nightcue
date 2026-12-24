@@ -39,7 +39,7 @@ private func columns(under folder: URL) throws -> [(name: String, type: String)]
         #expect(try await stores.subjects.all().isEmpty)
         let found = try columns(under: folder)
         // Else this test looks at the wrong tables and proves nothing.
-        for table in ["ZSUBJECTRECORD", "ZNIGHTRECORD", "ZSCORERECORD"] {
+        for table in ["ZSUBJECTRECORD", "ZSESSIONRECORD", "ZNIGHTRECORD", "ZSCORERECORD"] {
             try #require(found.contains { $0.name == "\(table).ZCONTENT" })
         }
         for column in found { #expect(column.type == "BLOB", "\(column.name)") }
