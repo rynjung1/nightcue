@@ -15,7 +15,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
 | 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318 and audited |
 | 3c | Store: no date and no id in the system log, also when an insert is refused | handed out 2026-12-23 |
-| 2b | Store, part 2: StudySessionStore | spec written, not handed out; waits for CCR-12 in main |
+| 2b | Store, part 2: StudySessionStore | spec written; CCR-11 to 13 are in main at 6b17629. Handed out after 3c, once main is merged in |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
 | 5 | Session tracker: starts, stops, resumes and ends sessions on lock, with store, player and clock injected | proposed |
