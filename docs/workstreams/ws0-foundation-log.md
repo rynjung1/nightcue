@@ -47,7 +47,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 12a | Extra time at a night's end, and the file that remembers the last sleep | accepted at 180c1b0 (round 2) |
 | 12b | Composition root: the real store and tracker with the coordinator, and "Delete everything" | accepted at 80e4981 (round 2) |
-| 12c | The app shell's extra time from iOS, and the sleep file on a real iPhone | in progress |
+| 12c | The app shell's extra time from iOS, and the sleep file on a real iPhone | accepted at 316122e (round 1); the iPhone part is open |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
@@ -2292,6 +2292,7 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 
 ### Pull request 25 (ws1, task 5e: an old damaged session blocks nothing), checked at 4a82706 (2026-12-24)
 Review PASS, 3 low; audit 0 critical, 0 high, 0 medium, 1 low. No contract change. CI: still to pass before the merge.
+CI failed on one test of ws1, `aSleepThatFailsEndsNoWatch`: it looks at the player before the check has run. The code is right. Sent back to ws1 for a change of the test only; the difference to 4a82706 is checked before the merge.
 - A damaged start field that still gives a valid date drops a session without an error (review 1): ws1, with its next change; the reviewer calls it unlikely, as the damage must leave a valid date.
 - An end whose row was damaged after it was noted blocks every start until a restart of the app (review 2): ws1 names a task for it.
 - No test of `stop` with a damaged session in the last 3 hours (review 3): ws1, with its next change. The code is right.
@@ -2300,6 +2301,17 @@ Review PASS, 3 low; audit 0 critical, 0 high, 0 medium, 1 low. No contract chang
 
 **Decision: how an App Intent gets the tracker.** `AppDependencyManager`, registered in the app's `init`, with a concrete struct of ws1's module that holds a closure to `AppData.tracker()`. Apple registers there "as soon as possible" (Creating your first app intent). Rejected: a protocol type, as a developer
 reports that it wasn't found (forum thread 762113); a global variable, as an intent in the extension could then open the store. Not sourced, for ws1's device trials: that `App.init` comes before `perform()` without a scene, and in which process a control's `AudioPlaybackIntent` runs.
+
+### Pull request 28 (task 12c): merged as e78fc8f (2026-12-24)
+CI passed, with the app's tests. Main is identical to 316122e, which was audited, so that audit covers it.
+
+### Task 12c, round 1: ACCEPTED at 316122e (2026-12-24)
+I read the diff. Review PASS, 2 low; audit 0 critical, 0 high, 0 medium, 1 low. The implementer ran the app's tests on NC-ws0 three times; CI repeats them on pull request 28 before the merge.
+**For task 14, which makes the app's real `AppData`:**
+- `NightParts.extraTime` is `ExtraTime(UIApplication.shared).ask`, and gets no default, so that leaving it out doesn't compile (audit 1).
+- The expiration handler is passed on as it is, without a closure around it: that closure checks for the main thread and would crash the app if iOS ever called it elsewhere (review 1). iOS promises the main thread, so there is no fault today.
+- `StartStudySession(app:)` isn't fixed yet: on the simulator an action with a chosen app still asks which one (ws1, 6a). `TrackerAccess` stays.
+**For task 16, on the iPhone:** let a request run out in the background without giving it back, and see that the app isn't ended; measure how long `ask()` takes there, as the sound is on meanwhile (review 2, audit). `SleepFileOnPhoneTests` with ws1's 9b, if that comes first.
 
 ### Task 12c: extra time from iOS (2026-12-24)
 **Goal.** When a night ends, the app asks iOS for time to save it, and gives that time back in every case. iOS ends an app that doesn't.
