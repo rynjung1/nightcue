@@ -103,6 +103,9 @@ private func score(_ subject: SubjectID, _ value: Double) -> SelfCheckScore {
         #expect(try await stores.subjects.all() == [subject])
 
         try await stores.nights.save(night(2))
+        _ = try await stores.sessions.begin(app: .quizlet, mode: .alone, at: evening)
+        try await stores.sessions.deleteAll()
+        #expect(try await stores.nights.nights(last: 5).map(\.plan.night) == [night(2).plan.night])
         try await stores.subjects.deleteAll()
         #expect(try files(holding: subject.name, under: folder) == [])
         #expect(try await stores.nights.nights(last: 5).map(\.plan.night) == [night(2).plan.night])

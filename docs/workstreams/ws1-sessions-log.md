@@ -15,9 +15,10 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
 | 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318 and audited |
 | 3c | Store: no date and no id in the system log, also when an insert is refused | accepted at c99608c and audited |
-| 2b | Store, part 2: StudySessionStore | handed out 2026-12-24 |
+| 2b | Store, part 2: StudySessionStore | accepted at da891e5; audit running |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
-| 4 | Session rules as pure functions: 5 minutes, 2 minutes, 2 hours, unobserved end, subject guess | proposed |
+| 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | handed out 2026-12-24 |
+| 4 | The other session rules: lock, 2-hour limit, unobserved end | proposed; waits for S1 trial 5 |
 | 5 | Session tracker: starts, stops, resumes and ends sessions on lock, with store, player and clock injected | proposed |
 | 6 | App Intents: start, stop, confirm subject | proposed |
 | 7 | Widget and Control Center control, without subject names | proposed |
@@ -726,6 +727,31 @@ From the audit of task 3b, finding 1, and small points of its review.
   - A later field of `StudySession` has to be optional, or old sessions can't be read (D11).
 - **Cleaned up:** build files, the scratch copy and its stores are deleted; NC-ws1 is shut down.
 
+### Task 4a: session rules that don't need the lock test (handed out 2026-12-24)
+
+**Goal.** Three pure functions that the tracker (task 5) and ws0's two calls build on. No clock, store or player inside: the caller passes the time and the sessions.
+**Acceptance criteria**
+1. `public enum SessionRules` with `sessionToContinue(app:at:in:) -> StudySession?`. It returns the session that starts last, if it is of this app, has ended, and the time is 0 to 2 minutes after its end, exactly 2 included.
+   Never one that lasted 2 hours or more, nor if 2 hours or more have passed since its start: a continued session keeps its 2 hours. The three lengths (5 minutes, 2 minutes, 2 hours) are constants here, and used from here only.
+2. `public struct SessionOverview: Equatable, Sendable` with `usable`, `needsEnd` (both oldest first) and `running`, made by `init(of:from:to:now:playing:silent:)`. `playing` is the id of the session whose loop is
+   playing now, `silent` holds those known to run without sound since this start of the app.
+   - Usable: starts in the range, has an end, `endConfirmed`, at least 5 minutes. A guessed subject counts.
+   - Needs an end: starts in the range, has an end that isn't confirmed, whatever its length. And each session without an end that isn't running and starts before `to`, whatever `from` is.
+   - Running: without an end, starts before `to`, playing or silent or on paper, and less than 2 hours old. Only the latest such session; the others need an end.
+3. `public enum SubjectGuess` with `subject(for:at:subjects:sessions:calendar:) -> SubjectID?`. First a class time, by the local clock, start included, end excluded. With several at once: those studied in this app, then
+   the last confirmed one for this app among what is left, else none. Without a class time: the subject of the latest session of this app with `subjectConfirmed`, if that subject still exists, else none.
+   A slot that ends before it starts matches nothing.
+4. Unit tests with other values than mine: the order of the input doesn't matter; a clock that goes back; a time that isn't a number never makes a session running or continued.
+
+**Manager's decisions, not in the brief:** another session in between ends the chance to continue, or minutes would count twice (rejected: joining across it). A class time wins also if the subject isn't marked for the app, as
+the app only breaks ties (rejected: only subjects marked for the app, which leaves the guess empty when Ryan hasn't marked any). Exactly 2 minutes continues, exactly 2 hours is over, exactly 5 minutes counts.
+**Tests.** `SessionContinuationAcceptanceTests` (4), `SessionOverviewAcceptanceTests` (5), `SubjectGuessAcceptanceTests` (5). They were compiled against an empty stand-in, not run.
+**Builds.** Not before the manager says so: ws2 has the turn.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Anything that starts, stops or saves; the lock; the question to Ryan about an end.
+**Main risk.** Minutes that count although nobody knows whether Ryan studied: an estimated end, a lost loop, or the same minutes twice.
+**No audit:** pure functions without data of their own, sound or permission. They are part of the audit of task 5.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
@@ -1002,6 +1028,13 @@ Everything else is accepted: reading whole rows (criterion 2) with the times mea
 | --- | --- | --- | --- |
 | 1 | low | A failed lookup may log the bytes of a date or an id, as only refused inserts were tried | ws1, task 2b, criterion 6 |
 | 2 | low | The rollback after a failed write is missing where the history is deleted, so `erase` may be refused until a restart | ws1, task 2b, criterion 7 |
+
+### Task 2b: ACCEPTED at da891e5, round 1 (2026-12-24)
+- Verifier: 97 of 97 tests, five times each (575 runs) without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings, no made-up name and no "SQLite bind" line in the output.
+- Reviewer: PASS. It missed a check that nights survive `sessions.deleteAll()`: added to the manager's test, which passes. Paths: only the module, its unit tests and this log. The manager read all of the changed code.
+- Failed lookups log no value (12 cases), so the predicates stay. `erase` isn't refused after a history that can't be deleted.
+- **For ws0:** `FakeStudySessionStore.finish` compares dates with `>=`, which lets an end through that isn't a number, by reading. The real store refuses it with `endBeforeStart`. The conformance suite doesn't cover it.
+- Most likely way it is still wrong: only one process may write. If an intent ever runs in the extension, D8 is broken; task 6 has to show where intents run.
 
 ## Needs Ryan
 
