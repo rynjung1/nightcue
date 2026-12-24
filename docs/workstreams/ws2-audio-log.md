@@ -1220,6 +1220,27 @@ Release, checks). Auditor: 0 critical, 0 high, 1 medium, 2 low, no privacy findi
 | review 5, low | If start and stop are called at almost the same moment from two tasks, the stop may be registered first, and the sound then plays | Logged. **For ws0 and ws1:** one caller, one call after the other. The owner orders calls as they arrive, and can't know what was tapped first |
 | review, test | `stopsLeaveACheckOrANightAlone` didn't check level and claim | Added by the manager. The repeat with the real night sound (tasks 8 and 9) stays necessary: if it is kept as `state.sound`, a study `stop` would end it |
 
+#### Report for task 7e, round 1 fixes (implementer, 2026-12-24)
+1. *10 minutes:* `look()` stops whatever plays once the run is 10 minutes old, with a row. Each press of a start begins a new run; "in 15 s" counts from
+   the press. It looks at what plays, not at whether Stop was pressed, so it also ends a sound that a stop came too early for (review 5).
+2. *Outputs* with type and number in "start called", "start returned", "start threw" and "isPlaying true".
+3. *Launch row* at iOS's notice that the app has launched. S4 as a Release build on NC-ws2, app open: "0.02 s the app was launched [unlocked]" and
+   "60.12 s still running, isPlaying false [unlocked, app open]". So the "locked" of before came from reading too early.
+4. *Numbers* instead of "same" and "other", for the outputs before and after a change. Only type and number leave `OutputMemory`.
+5. *Buffer* and rate in "still running" while it plays, and once 10 s after "iPhone locked", with `isPlaying`.
+6. *Test* with a folder that can't be made: `hasTrouble`, which turns on the red line, is set; the rows stay on the screen; start and stop work.
+
+**Checked** (code as in the commit of this report)
+- NC-ws2: S4's tests 23 of 23, twice. Audio tests 157 of 157, once, with the stricter `stopsLeaveACheckOrANightAlone`. S4 as a Release build. No
+  compiler warnings.
+- Mac: 21 of S4's 23, four times. 9 planted faults, all caught.
+- Lint, privacy and import checks: clean. Build files deleted, NC-ws2 off.
+
+**Not run:** the iPhone; S4 with a sound; the buttons and Shortcuts actions by hand; a real lock; the red line on the screen, only its switch.
+The other packages and the app, as nothing outside S4 changed.
+**Known gaps:** if S4 is suspended, `look()` doesn't run, so the 10 minutes only end the sound while the app runs. While it plays, iOS should keep it
+running, which the check on the iPhone shows. An output whose id changes with its type would get a new number.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:

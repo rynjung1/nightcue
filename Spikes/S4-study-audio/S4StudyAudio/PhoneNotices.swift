@@ -1,43 +1,51 @@
 import AVFoundation
 import Synchronization
 
-/// Tells whether an output was there before. It keeps the ids only while the app runs, and gives out nothing
-/// but "same" and "other".
+/// Gives each output a number, in the order in which they appear, for as long as the app runs. It gives out
+/// the type and the number, never the id.
 final class OutputMemory: Sendable {
     struct Output: Equatable {
         let type: String
         let id: String
     }
 
-    private let ids = Mutex<Set<String>>([])
+    private let numbers = Mutex<[String: Int]>([:])
 
-    func remember(_ outputs: [Output]) { ids.withLock { $0.formUnion(outputs.map(\.id)) } }
-
-    /// The types, each with whether any output so far had the same id. Remembers them.
     func describe(_ outputs: [Output]) -> String {
         guard !outputs.isEmpty else { return "no output" }
-        return ids.withLock { ids in
-            let texts = outputs.map { "\($0.type) (\(ids.contains($0.id) ? "same" : "other"))" }
-            ids.formUnion(outputs.map(\.id))
-            return texts.sorted().joined(separator: "+")
+        return numbers.withLock { numbers in
+            let texts = outputs.map { output in
+                let number = numbers[output.id] ?? numbers.count + 1
+                numbers[output.id] = number
+                return "\(output.type) (output \(number))"
+            }
+            return texts.joined(separator: "+")
         }
+    }
+
+    /// The outputs of now.
+    func describeCurrent() -> String { describe(AVAudioSession.sharedInstance().currentRoute) }
+
+    func describe(_ route: AVAudioSessionRouteDescription?) -> String {
+        describe(route?.outputs.map { Output(type: $0.portType.rawValue, id: $0.uid) } ?? [])
     }
 }
 
 /// Describes what iOS reports, with its reason. For the record only: `PhoneAudio` has observers of its own.
 enum PhoneNotices {
     static func observe(
-        _ center: NotificationCenter = .default, note: @escaping @Sendable (String) -> Void
+        _ memory: OutputMemory,
+        note: @escaping @Sendable (String) -> Void
     ) {
-        let memory = OutputMemory()
-        memory.remember(outputs(AVAudioSession.sharedInstance().currentRoute))
+        // The first ones get the first numbers.
+        _ = memory.describeCurrent()
         for name in [
             AVAudioSession.routeChangeNotification, AVAudioSession.interruptionNotification,
             AVAudioSession.mediaServicesWereLostNotification,
             AVAudioSession.mediaServicesWereResetNotification, .AVAudioEngineConfigurationChange,
         ] {
             // Stays for as long as the app runs.
-            _ = center.addObserver(forName: name, object: nil, queue: nil) {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) {
                 note(text(for: $0, memory))
             }
         }
@@ -50,10 +58,9 @@ enum PhoneNotices {
             let old =
                 info[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription
             let reason = routeReason(info[AVAudioSessionRouteChangeReasonKey] as? UInt)
-            memory.remember(outputs(old))
-            let types = outputs(old).map(\.type).sorted().joined(separator: "+")
-            return "NOTICE route, \(reason), \(types.isEmpty ? "no output" : types) to "
-                + memory.describe(outputs(AVAudioSession.sharedInstance().currentRoute))
+            // In this order, as the old ones were there first.
+            let before = memory.describe(old)
+            return "NOTICE route, \(reason), \(before) to \(memory.describeCurrent())"
         case AVAudioSession.interruptionNotification:
             let type = info[AVAudioSessionInterruptionTypeKey] as? UInt
             guard type != AVAudioSession.InterruptionType.ended.rawValue else {
@@ -69,12 +76,6 @@ enum PhoneNotices {
         case .AVAudioEngineConfigurationChange: return "NOTICE engine configuration changed"
         default: return "NOTICE unknown"
         }
-    }
-
-    private static func outputs(
-        _ route: AVAudioSessionRouteDescription?
-    ) -> [OutputMemory.Output] {
-        route?.outputs.map { .init(type: $0.portType.rawValue, id: $0.uid) } ?? []
     }
 
     private static func routeReason(_ value: UInt?) -> String {

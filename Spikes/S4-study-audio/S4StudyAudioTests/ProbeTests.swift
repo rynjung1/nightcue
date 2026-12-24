@@ -67,8 +67,8 @@ private final class PretendClock: Sendable {
         probe = Probe(
             player: player, now: { [clock] in clock.now },
             sleep: { [clock] in try await clock.sleep($0) }, grants: { ", buffer 10 ms" },
+            outputs: { "Headphones (output 1)" },
             record: { [rows] in rows.all.append("\($0) \($1)") })
-        rows.all = []
     }
 
     private func wait(until isTrue: () -> Bool) async throws {
@@ -84,8 +84,8 @@ private final class PretendClock: Sendable {
         #expect(starts.count == 1 && starts.first?.sound == sound && starts.first?.mode == .alone)
         #expect(
             rows.all == [
-                "0.0 start called: sig-03, alone, from a test, Debug build",
-                "0.5 start returned after 0.50 s",
+                "0.0 start called: sig-03, alone, from a test, Debug build, Headphones (output 1)",
+                "0.5 start returned after 0.50 s, Headphones (output 1)",
             ])
         #expect(probe.error == nil)
     }
@@ -99,7 +99,8 @@ private final class PretendClock: Sendable {
         await #expect(throws: NoHeadphones.self) {
             try await probe.start(sound, .overMusic, from: "a test")
         }
-        #expect(rows.all.last == "3.0 start threw after 3.00 s: NoHeadphones()")
+        #expect(
+            rows.all.last == "3.0 start threw after 3.00 s: NoHeadphones(), Headphones (output 1)")
         #expect(probe.error == "NoHeadphones()")
         // The next start clears it.
         try await probe.start(sound, .overMusic, from: "a test")
@@ -131,7 +132,7 @@ private final class PretendClock: Sendable {
             clock.pass(0.25)
             await probe.look()
         }
-        #expect(rows.all == ["0.25 isPlaying true, buffer 10 ms"])
+        #expect(rows.all == ["0.25 isPlaying true, Headphones (output 1), buffer 10 ms"])
         #expect(probe.isPlaying)
         // The loop was lost by itself.
         player.state.withLock { $0.isPlaying = false }
@@ -153,7 +154,8 @@ private final class PretendClock: Sendable {
         }
         #expect(
             rows.all == [
-                "60.0 still running, isPlaying true", "120.0 still running, isPlaying true",
+                "60.0 still running, isPlaying true, buffer 10 ms",
+                "120.0 still running, isPlaying true, buffer 10 ms",
             ])
     }
 
@@ -163,6 +165,70 @@ private final class PretendClock: Sendable {
         clock.pass(43)
         await probe.look()
         #expect(rows.all == ["43.0 no look for 43.00 s: the app slept or was held up"])
+    }
+
+    /// Not at `init`, where iOS doesn't say yet whether the phone is locked.
+    @Test func theLaunchIsRecordedWhenItIsOver() {
+        #expect(rows.all.isEmpty)
+        clock.pass(0.5)
+        probe.hasLaunched()
+        #expect(rows.all == ["0.5 the app was launched, Debug build"])
+    }
+
+    @Test func theBufferIsRecordedOnce10SecondsAfterALock() async throws {
+        clock.pass(1)
+        probe.noteLock()
+        try await wait { rows.all == ["1.0 iPhone locked"] }
+        rows.all = []
+        for _ in 0..<100 {
+            clock.pass(0.25)
+            await probe.look()
+        }
+        #expect(rows.all == ["11.0 10 s after the lock, isPlaying false, buffer 10 ms"])
+    }
+
+    // MARK: 10 minutes
+
+    /// Looks four times a second for so long.
+    private func look(for seconds: Double) async {
+        for _ in 0..<Int(seconds * 4) {
+            clock.pass(0.25)
+            await probe.look()
+        }
+    }
+    private var stops: Int { player.state.withLock { $0.stops } }
+
+    @Test func itStopsByItselfAfter10Minutes() async throws {
+        clock.pass(300)
+        try await probe.start(sound, .overMusic, from: "a test")
+        await look(for: 599.75)
+        #expect(stops == 0 && probe.isPlaying)
+        rows.all = []
+        await look(for: 60)
+        #expect(stops == 1 && !probe.isPlaying)
+        #expect(rows.all.contains("600.0 10 minutes are over: S4 stops by itself"))
+        #expect(rows.all.contains("600.0 stop called"))
+        #expect(rows.all.filter { $0.contains("minutes are over") }.count == 1)
+    }
+
+    /// Each start has its own 10 minutes.
+    @Test func aNewStartBeginsThe10MinutesAgain() async throws {
+        try await probe.start(sound, .overMusic, from: "a test")
+        await look(for: 500)
+        try await probe.start(sound, .alone, from: "a test")
+        await look(for: 599.75)
+        #expect(stops == 0)
+        await look(for: 0.25)
+        #expect(stops == 1)
+    }
+
+    /// For example if a stop at nearly the same moment got to the player before the start.
+    @Test func aSoundThatPlaysAfterAStopEndsToo() async throws {
+        try await probe.start(sound, .overMusic, from: "a test")
+        await probe.stop()
+        player.state.withLock { $0.isPlaying = true }
+        await look(for: 600)
+        #expect(stops == 2)
     }
 
     // MARK: In 15 s
@@ -252,21 +318,22 @@ private final class PretendClock: Sendable {
 }
 
 struct PhoneNoticesTests {
-    /// Never an id, only whether it was there before.
-    @Test func outputsAreSameOrOther() {
+    /// Never an id.
+    @Test func outputsHaveNumbers() {
         let memory = OutputMemory()
         let first = OutputMemory.Output(type: "BluetoothA2DPOutput", id: "hidden-1")
         let speaker = OutputMemory.Output(type: "Speaker", id: "hidden-2")
-        memory.remember([first])
-        #expect(memory.describe([speaker]) == "Speaker (other)")
+        let other = OutputMemory.Output(type: "BluetoothA2DPOutput", id: "hidden-3")
         #expect(memory.describe([]) == "no output")
-        #expect(memory.describe([first]) == "BluetoothA2DPOutput (same)")
-        // The same ones with another type, and new ones.
+        #expect(memory.describe([first]) == "BluetoothA2DPOutput (output 1)")
+        #expect(memory.describe([speaker]) == "Speaker (output 2)")
         #expect(
-            memory.describe([.init(type: "BluetoothLE", id: "hidden-1")]) == "BluetoothLE (same)")
+            memory.describe([other, first])
+                == "BluetoothA2DPOutput (output 3)+BluetoothA2DPOutput (output 1)")
+        // The same one with another type.
         #expect(
-            memory.describe([.init(type: "BluetoothA2DPOutput", id: "hidden-3")])
-                == "BluetoothA2DPOutput (other)")
+            memory.describe([.init(type: "BluetoothLE", id: "hidden-1")])
+                == "BluetoothLE (output 1)")
     }
 
     @Test func noticesHaveTheirReason() {
@@ -307,5 +374,25 @@ struct PhoneNoticesTests {
         #expect(record.rows.isEmpty && !FileManager.default.fileExists(atPath: file.path))
         record.add(1, "three", phone: "locked")
         #expect(Record(file: file).rows.count == 1)
+    }
+
+    /// The screen shows a red line for `hasTrouble`.
+    @Test func aFileThatCannotBeWrittenLeavesTheSoundAlone() async throws {
+        // Its folder can't be made, because a file is in the way.
+        let blocked = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try Data().write(to: blocked)
+        defer { try? FileManager.default.removeItem(at: blocked) }
+        let record = Record(file: blocked.appending(path: "record.txt"))
+        let player = PretendPlayer()
+        let probe = Probe(
+            player: player, now: { 0 }, record: { record.add($0, $1, phone: "locked") })
+        #expect(!record.hasTrouble)
+        try await probe.start(SignatureID(rawValue: "sig-01"), .alone, from: "a test")
+        await probe.look()
+        #expect(record.hasTrouble)
+        #expect(record.rows.count == 3, "still on the screen")
+        #expect(probe.isPlaying && probe.error == nil)
+        await probe.stop()
+        #expect(player.state.withLock { $0.stops == 1 && !$0.isPlaying })
     }
 }

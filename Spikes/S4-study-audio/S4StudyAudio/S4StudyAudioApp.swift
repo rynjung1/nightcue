@@ -24,6 +24,8 @@ struct S4StudyAudioApp: App {
     static let record = Record(
         file: .applicationSupportDirectory.appending(path: "S4/record.txt"))
 
+    private static let outputs = OutputMemory()
+
     static let probe = Probe(
         player: player, now: clock(),
         grants: {
@@ -32,20 +34,30 @@ struct S4StudyAudioApp: App {
                 .number.precision(.fractionLength(1)))
             return ", buffer \(buffer) ms, \(Int(session.sampleRate)) Hz"
         },
+        outputs: { outputs.describeCurrent() },
         record: { record.add($0, $1, phone: phoneState) })
 
     static func prepare() {
         let probe = probe
         // After PhoneAudio's own observers.
-        PhoneNotices.observe { probe.note($0) }
-        for (name, text) in [
-            (UIApplication.protectedDataWillBecomeUnavailableNotification, "iPhone locked"),
-            (UIApplication.protectedDataDidBecomeAvailableNotification, "iPhone unlocked"),
-        ] {
-            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) {
-                _ in
-                probe.note(text)
-            }
+        PhoneNotices.observe(outputs) { probe.note($0) }
+        let center = NotificationCenter.default
+        _ = center.addObserver(
+            forName: UIApplication.didFinishLaunchingNotification, object: nil, queue: nil
+        ) { _ in
+            MainActor.assumeIsolated { probe.hasLaunched() }
+        }
+        _ = center.addObserver(
+            forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil,
+            queue: nil
+        ) { _ in
+            probe.noteLock()
+        }
+        _ = center.addObserver(
+            forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil,
+            queue: nil
+        ) { _ in
+            probe.note("iPhone unlocked")
         }
         Task {
             while true {
