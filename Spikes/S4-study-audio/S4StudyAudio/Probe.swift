@@ -31,7 +31,8 @@ import Observation
     private let player: any StudySoundPlayer
     /// In seconds. Goes on while the phone sleeps.
     private let now: @Sendable () -> Double
-    private let sleep: @Sendable (Double) async throws -> Void
+    /// Only for tests. Not with a default closure: with Swift 6.3.3 a call to an async one can crash.
+    private let sleep: (@Sendable (Double) async throws -> Void)?
     /// The buffer and the sample rate that iOS granted.
     private let grants: () -> String
     /// Seconds since the start of the run, and what happened.
@@ -45,9 +46,7 @@ import Observation
     /// Starts nothing.
     init(
         player: any StudySoundPlayer, now: @escaping @Sendable () -> Double,
-        sleep: @escaping @Sendable (Double) async throws -> Void = {
-            try await Task.sleep(for: .seconds($0))
-        },
+        sleep: (@Sendable (Double) async throws -> Void)? = nil,
         grants: @escaping () -> String = { "" },
         record: @escaping (Double, String) -> Void
     ) {
@@ -76,7 +75,12 @@ import Observation
         add("start in \(Int(Self.delay)) s asked for")
         let due = now() + Self.delay
         countdown = Task {
-            try? await sleep(due - now())
+            let left = due - now()
+            if let sleep {
+                try? await sleep(left)
+            } else {
+                try? await Task.sleep(for: .seconds(left))
+            }
             guard !Task.isCancelled else { return }
             countdown = nil
             guard now() - due <= Self.longestDelay else {

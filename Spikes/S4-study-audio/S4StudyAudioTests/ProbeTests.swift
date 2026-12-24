@@ -181,6 +181,15 @@ private final class PretendClock: Sendable {
         #expect(rows.all.contains { $0.contains("start called: sig-03, alone") })
     }
 
+    /// Without a pretend sleep, as in the app. All but 50 ms has passed before the countdown begins.
+    @Test func theRealSleepEndsToo() async throws {
+        let probe = Probe(player: player, now: { [clock] in clock.now }, record: { _, _ in })
+        probe.startLater(sound, .alone, from: "a test")
+        clock.pass(14.95)
+        #expect(player.starts == 0)
+        try await wait { player.starts == 1 }
+    }
+
     enum Drop: CaseIterable { case stop, start, another }
 
     /// Whatever is asked for later takes its place.
