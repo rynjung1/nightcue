@@ -1,0 +1,1479 @@
+# ws1-sessions log
+
+Status (2026-12-24): store, session rules and the tracker without the lock are built; the first pull request is open. The lock rule waits for S1's trial 5 on Ryan's iPhone. See the table.
+
+## Tasks
+
+| # | Task | Status |
+| --- | --- | --- |
+| 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials next |
+| 1a | Spike S1: the loop ends by itself; two small faults from the audit | accepted at 9365e2c and audited |
+| 1b | Spike S1: its actions appear in Shortcuts | met on the iPhone with build 3 (2026-12-23); trials 1 to 4 passed: the day flow stands |
+| 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | accepted at 37c05fc |
+| 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee and audited |
+| 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
+| 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318 and audited |
+| 3c | Store: no date and no id in the system log, also when an insert is refused | accepted at c99608c and audited |
+| 2b | Store, part 2: StudySessionStore | accepted at da891e5 and audited |
+| 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
+| 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
+| 5a | Session tracker without the lock: start, continue, stop, 2-hour limit, unobserved end, settling at Start Night | accepted at fda56a6 and audited |
+| 5c | Session tracker: Ryan's answers (the end, the subject), and the fixes from the audit of 5a | accepted at 9e94dd7 and audited |
+| 5b | Session tracker: the lock rule, and what calls `check()` in the app (takes in what was task 4) | proposed; waits for S1 trial 5 |
+| 6 | App Intents: start, stop, confirm subject | proposed |
+| 7 | Widget and Control Center control, without subject names | proposed |
+| 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6 |
+| 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
+| 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
+| 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is open since 2026-12-24, the second for 5b to 7 and 9b |
+
+Specs are written one at a time, when a task is handed out.
+
+### Task 1: spike S1, sound started by a Shortcuts automation
+
+**Goal.** Learn on Ryan's iPhone whether the day flow in ARCHITECTURE.md can work, before anything is built on it. The code is thrown
+away; the answer is kept. The task has two parts, with a review between them: **A**, the app, now; **B**, the trials on the iPhone, only
+after A is accepted and audited.
+
+**What we know** (researcher, 2026-12-23)
+- An intent that doesn't open the app launches it in the background without scenes (Apple, WWDC22 10032). Apple staff name
+  `AudioPlaybackIntent` as a common way to start audio from Shortcuts, and say the `audio` background mode is needed (forum 763149).
+- Unclear: whether a mixable session may be activated there. One developer got `'!pla'` after a push, on iOS 15 (forum 739647).
+  Unclear too: whether the loop keeps the app alive after `perform()` returns.
+- There is no supported way to see the lock itself (Apple DTS, forum 744170). The protected-data notifications stand in for it: they come
+  some 10 s or more after the lock, need a passcode, and are missed if the app is suspended first.
+- Intents in a Swift package are supported (Apple, WWDC25 275 and 244), but sources disagree on how reliable that is. Ours will live in one.
+
+**Acceptance criteria, part A**
+1. `Spikes/S1-intent-audio/S1IntentAudio.xcodeproj`, scheme `S1IntentAudio`, bundle ID `com.rynjung.nightcue.s1`, iOS 26.5. The team comes
+   only from the ignored `Config/Local.xcconfig`. No entitlements, no microphone, no permission, only the `audio` background mode.
+2. `S1StartIntent` (`AudioPlaybackIntent`) and `S1StopIntent`, in the app target, run without opening the app. Start sets `.playback` with
+   `.mixWithOthers`, activates the session, starts a loop and returns without waiting for the loop to end. A second start doesn't add a second sound.
+3. `S1StartFromPackageIntent` does the same through the same code, but is declared in a local Swift package inside the spike's folder. The report says
+   whether it is in the built app's metadata. If it is not, that is a finding, not a failure.
+4. The loop is made in code, soft (peak at most -30 dBFS), and pulses, so that Ryan can tell it from music. It stops when earbuds are
+   unplugged and on an interruption, and never starts again by itself: only a start intent or the app's Start button starts it.
+5. The app keeps a list of events in one file with the default protection, left out of backups: process launch and whether in the
+   background; intent start, sound started and the time between; the error code if a step fails; sound stopped and why; route change; interruption
+   began and ended; both protected-data notifications; and once a second, app state, `isProtectedDataAvailable` and whether the loop really
+   runs. The observers are in place when an intent launches the app without a scene. Nothing else is recorded: no name of what plays or of what is studied.
+6. The app's screen shows this as a short table made for Ryan: seconds since the start of the trial, gaps of more than 3 s in the
+   one-second beat marked as "suspended", buttons Start, Stop, New trial and Delete log. No Xcode is needed to read it.
+7. `python3 docs/workstreams/ws1-sessions-s1-check.py -v` passes, and `scripts/check-privacy.sh` exits 0. No compiler warnings.
+
+**Trials, part B** (Ryan's iPhone, daytime only; started from the Home Screen, never from Xcode; passcode on)
+
+| # | Trial | What is written down |
+| --- | --- | --- |
+| 1 | Force-quit the spike, open GoodNotes. Twice | Sound? Does GoodNotes stay in front? Delay, any prompt or banner and its text |
+| 2 | Spike in the background, open GoodNotes. Three times | The same |
+| 3 | Spotify playing, open GoodNotes | Does Spotify go on, at the same volume? Is the loop heard? |
+| 4 | Stay in GoodNotes for 10 minutes | Does the loop last? Any gap in the beat? |
+| 5 | Open GoodNotes, lock 10 s later, unlock after 60 s. Three times; once more, unlock after 5 s | Is the lock seen, and how late? |
+| 6 | Unplug the earbuds, wait 60 s, lock, unlock | When is the app suspended? Is the lock missed? |
+| 7 | A call, declined once and answered once, then lock. During the answered call, open GoodNotes | The same. Does a start sound during the call? |
+| 8 | "GoodNotes is closed" runs Stop: go Home; lock; open Control Center | Which of the three fires it? |
+| 9 | Trial 1 with `S1StartFromPackageIntent` | Any difference |
+| 10 | GoodNotes opens on the iPad, which turns on the shared Focus "Study"; the iPhone runs `S1StartIntent` when it turns on, `S1StopIntent` when it turns off. Twice with the iPhone unlocked, three times locked for at least a minute. Then leave GoodNotes, three times. Only these two automations exist on the iPhone | Sound? Delay from opening GoodNotes, by Ryan's watch. Does the stop arrive, and how late? Which device does the sound come from, with earbuds as Ryan really uses them? |
+
+**App used (2026-12-23):** Google Docs in place of GoodNotes in every trial, as Ryan's iPhone has no GoodNotes. The trigger is the same; what the trials
+show is shown for Google Docs only.
+
+**The Focus bridge: what we know** (researcher, 2026-12-23)
+- Focus sharing, "app is opened / closed" and "Focus turns on / off" are documented by Apple. Each automation belongs to one device. That a *shared* Focus fires the
+  other device's automation is reported only in forums, 2021 to 2023, with delays of up to 20 s. Unclear: whether it runs on a locked iPhone.
+- "Is closed" also fires when switching to another app (Apple). On iOS 26.6, opening Control Center is reported to fire it (forum 841128).
+- Another Focus, such as Sleep, replaces Study (Apple). Unclear: whether "turns off" then fires.
+- If the earbuds are on the iPad, the iPhone may play from its own speaker (our inference). Trial 10 looks at this.
+- Widget buttons do nothing on a locked phone until Ryan unlocks it (Apple). So the widget fallback needs an unlock; for the control this was not checked.
+- Extra looks in trial 10, not part of the pass mark: Control Center and Split View on the iPad; Sleep turned on while Study is on.
+
+**Rules for every trial** (from the reviews and audits). Tap Stop, then New trial, before each start. A start counts only with its own "Sound started" row,
+not "Already playing". Judge by the red rows after "Sound started", not by the longest gap. An end by "our time limit" (20 minutes) is ours, not iOS's.
+Make the "is closed" automation only for trial 8.
+
+**What the result decides** (fixed before the trials)
+- **The day flow stands** if trials 1 and 2 give sound 5 times out of 5, within 5 s, with GoodNotes in front; Spotify plays on; and trial 4 has
+  no gap. Otherwise Ryan chooses another start, such as the widget or control, before task 2.
+- **The lock rule stands** if trial 5 sees all three 60 s locks, each within 60 s. Otherwise such an end counts as not observed, and the app asks.
+- Trials 6 and 7 are expected to miss the lock sometimes. They tell task 5 when an end is not observed.
+- **The Focus bridge stands** if trial 10 gives sound 5 times out of 5, each within 30 s, also with the iPhone locked. If the stop doesn't arrive 3 times out of 3
+  within 2 minutes, the bridge can stand, but such an end counts as not observed. Otherwise GoodNotes sessions start from the widget or control.
+- Trial 9 decides whether the real intents can live in NightcueSessions. If not, ws0 must know before task 6.
+
+**After the trials, the same day.** Delete both automations and the spike from the iPhone, before ws2 uses it for the night: a forgotten automation could
+start a sound during S2. The log gets conclusions and delays in seconds only: no identifiers and no clock times.
+
+**Tests.** `ws1-sessions-s1-check.py`: 9 checks. They can't show anything about the iPhone.
+**May change.** `Spikes/S1-intent-audio/`, and the plan and report under this task.
+**Out of scope.** The store, session rules, real signature sounds, widgets, anything in `Packages/`.
+**Main risk.** A pass that comes from our setup and not from iOS: Xcode attached, or the app still in front or running from before.
+
+**Plan (implementer, 2026-12-23).**
+- *Layout.* `S1IntentAudio.xcodeproj`, `App/` (the two app intents, the screen, the app delegate) and a local package `S1Kit/` with everything
+  shared: event log, loop player, observers, table rows and `S1StartFromPackageIntent`. Both start intents call the same function.
+- *Sound.* `AVAudioPlayer` on a WAV made in memory: a 660 Hz pulse, peak about -30.5 dBFS. Not `AVAudioEngine`, which stops itself when the
+  hardware format changes: that would look like a failure of iOS. "Sound started" is written only once the player's position moves, and the
+  beat calls the loop running only if the position moved since the beat before.
+- *Observers.* Installed in `didFinishLaunching`, and again (without effect) by each intent, in case an intent comes first.
+- *Log.* One line of JSON per event, appended, in a folder of its own that is left out of backups. If a write fails, the lines wait and are tried again.
+- *Table.* A pure function from events to rows. Beats are shown only when something changed; a gap that ends in a new launch says so.
+- *Failures.* The intents don't throw: a Shortcuts error banner would be mixed up with the prompts of trial 1. The code goes in the list.
+- *What could go wrong.* The app state at launch may read "background" in front too, so I check that on the simulator. The package's intent may be missing
+  from the metadata. A quiet loop may not be heard over Spotify at this peak; trial 3 asks that.
+- *Tests.* In `S1Kit/Tests`, on NC-ws1: rows, gaps, log file, WAV peak, start twice, stop. No contract change and no file outside the task's paths.
+
+**Report, part A (implementer, 2026-12-23), code at fea4ede.**
+- *Files.* Only new files in `Spikes/S1-intent-audio/`, and this log.
+- *Runs, on this code.* `ws1-sessions-s1-check.py -v`: 9 of 9 passed. Unit tests of `S1Kit` on NC-ws1: 19 of 19 passed. `check-privacy.sh`: exit 0.
+  Builds for iOS (unsigned) and the simulator: succeeded, no warnings. `swift format lint --strict` on the spike: clean. The other Verify
+  commands: not run, as nothing in `Packages/` or the app changed.
+- *Finding, package.* `S1StartFromPackageIntent` is in the built app's metadata, next to the two app intents. The app lists the package with
+  `AppIntentsPackage`; without that was not tried. Whether Shortcuts can run it is trial 9.
+- *Finding, launch.* In `didFinishLaunching` the app state read "background" on the simulator although the app opened in front. So the launch event
+  carries no state, a change from the letter of criterion 5. "Screen opened" and the first beat, about 1 s later and always shown after a launch,
+  tell the two apart: a launch by an intent should show no "Screen opened" and "in background".
+- *Not verified.* Any intent run by Shortcuts, or a launch without a scene. `S1StartIntent` and `S1StopIntent` were only built; the package's intent was run by
+  a test, called directly. Unplugging and interruptions were tested with posted notifications, not real ones. The lock, suspension, the protection
+  class of the file, and signing for the iPhone were not tried. The app was opened on the simulator and its table seen, but no button was tapped.
+- *Known gaps.* "Sound started" means that the player's position moved, not that it was heard; its delay counts from the start of the intent, not from
+  the opening of GoodNotes. Reasons and failures are shown as Apple's numbers. If the app isn't running, a gap can't tell suspended from closed until the next launch.
+  A failed start gives no banner in Shortcuts, only a line in the table.
+- *Night edge cases.* 1 to 3 (interruption, other audio, unplugging): the loop stops and only a start brings it back; real ones are trials 3, 6 and 7. 6: nothing
+  starts by itself at launch. 7: the default protection is kept, not checked on a phone. 10: a failed write waits and the screen says so (tested). The others don't apply to the spike.
+
+**Results, part B (2026-12-23)**, build 3, Google Docs, headphones. Ryan's report, checked against S1's own list, which was copied from the iPhone and is kept outside the repo.
+
+| Trial | Ryan | S1's list | Result |
+| --- | --- | --- | --- |
+| 1, S1 closed | Sound right away, 2 of 2; Docs stays in front | 2 starts in a new process in the background; sound 0.3 to 0.4 s after the intent began | passed |
+| 2, S1 in the background | Sound right away, 3 of 3; Docs stays in front | 3 starts, one of them after about 16 s of suspension; sound within 0.3 s | passed |
+| 3, Spotify | Music plays on. The pulse is faint at volume 1 and not heard at normal volume | Which start was with Spotify can't be seen; there is no sixth "Sound started" | music passed; **the sound is too soft** |
+| 4, 10 minutes | The pulse went on for 10 minutes | First run not there. Repeated: 556 s without a gap | passed, third run |
+
+- The list has no holes that could hide trial 4: it begins soon after build 3 was installed, and all of it spans about 12 minutes. The manager doesn't know why it differs
+  from what Ryan heard. So trial 4 was repeated, see below.
+- **Trial 4 repeated: the loop ran 261 s in the background without a gap, then S1 stopped it itself.** The audio output changed: a new one appeared, and the old one went
+  away half a second later (route change reasons 1 and 2). S1 stops on reason 2 by design. No sign that iOS stopped the sound or suspended the app before that. Opening Docs again
+  started it again. Ryan thinks that the AirPods were used by accident; that fits, but S1 doesn't log the output. 
+- **Trial 4, third run: passed.** The loop ran 556 s in the background without a gap (longest pause between two beats 1.1 s), until Ryan tapped Stop. That is 44 s short of the planned 10 minutes;
+  accepted, as it is far beyond the first run and nothing pointed to an end. Longer runs and a locked phone are not shown by this.
+- **Result: the day flow stands** by the rule fixed before the trials: sound 5 times of 5 with Docs in front, Spotify plays on, no gap. Shown for Google Docs, on this iPhone and iOS only.
+- For ws2 and tasks 4 and 5: a change between two outputs looks like unplugging to S1 and ends the sound for the rest of the session. The session has to go on, with an end that needs confirming.
+- The delay from opening Docs to the start of the intent is Ryan's impression, not measured.
+- The sound: S1's pulse is soft on purpose (peak about -30.5 dBFS). Ryan wants the study sound to be heard over music, by a louder mix or by lowering the music for a moment. That is ws2's.
+- **AirPods test (automatic switching on, Start button).** S1's list holds one start and one stop for the three cases, so not every case can be matched to it.
+
+  | Case | Ryan | S1's list |
+  | --- | --- | --- |
+  | iPad silent, start on the iPhone | AirPods move to the iPhone, pulse heard | loop runs |
+  | iPad plays a video, start on the iPhone | AirPods stay on the iPad; pulse heard nowhere, also not from the iPhone's speaker | **no start of its own: not answered** |
+  | Loop runs, then a video on the iPad | AirPods go to the iPad, pulse lost | the iPhone noticed: old output gone (reason 2), loop stopped at once |
+
+  - So when the iPad takes the AirPods, `isPlaying` can turn false and the end needs confirming. The delay between the video's start and the notice isn't known.
+  - The second case is the risk: a loop that counts as running and that nobody hears. To be repeated, one start only. Until then, the session rules may not take
+    `isPlaying` true as heard, as already decided under CCR-12.
+- Still to do: 5 and the second AirPods case, today or another day; 10 on another day, with the AirPods setting from the brief; 6 to 9 later. The lock rule (trial 5) is needed before task 4, trial 9 before task 6.
+
+### Task 1a: the loop ends by itself
+
+**Goal.** A forgotten automation can't keep a sound going into the night, and a normal stop never looks like a failure.
+**Acceptance criteria**
+1. A loop ends by itself 20 minutes after its start, also when the process gets no beat. The table names the time limit as the cause, so
+   it can't be taken for a stop by iOS. A new start gets a new 20 minutes; a start while the loop plays does not extend it.
+2. After a failed start the session is deactivated, whichever step failed after the activation.
+3. The test of start and stop compares the whole list of events, so that an unexpected failure at the end fails it. If deactivation does fail
+   right after a stop, report it: don't hide it.
+4. Tests for 1 and 2 that don't wait 20 minutes. The check script, S1Kit's tests, lint and `check-privacy.sh` pass, without warnings.
+
+**May change.** `Spikes/S1-intent-audio/`, and the plan and report under this task. **Out of scope.** The other audit findings.
+**Main risk.** A limit that counts on the one-second beat, which doesn't run while the app is suspended.
+
+**Plan (implementer, 2026-12-23).**
+- *Limit, twice.* The player gets a finite number of repeats, 20 minutes in all, so it ends without any code of ours. A timer on the continuous clock,
+  which also counts while suspended, stops it 20 minutes after the start: without it, a loop suspended after 5 minutes could go on hours later. Every start and beat
+  checks the same deadline, so an end at the limit is never logged as "stopped by itself".
+- *Failed start.* Any failure after the activation deactivates the session.
+- *Tests.* The limit, the player and the activation call are passed in: a limit of 2 s, players that fail, and a list of the activation calls, as
+  `AVAudioSession` doesn't tell whether it is active. The start and stop test compares the whole list.
+- *What could go wrong.* A real deactivation right after a stop may fail as busy. Then the test fails, and I report it.
+
+**Report (implementer, 2026-12-23), code at 5ec59ad.**
+- *Files.* In `S1Kit`: `LoopPlayer.swift`, `Event.swift`, `Table.swift`, `PlayerTests.swift`; and this log.
+- *Runs, on this code, one at a time.* `S1Kit` on NC-ws1: 24 of 24 passed. Check script: 9 of 9. Unsigned iOS build: succeeded. No warnings in the test and
+  iOS builds. Lint clean, `check-privacy.sh` exit 0. The other Verify commands: not run, nothing in `Packages/` or the app changed.
+- *Criterion 1.* As planned: 800 plays of 1.5 s, and a deadline. The table says "Sound stopped: our time limit". Tested with a limit of 2 s and no beat, with a
+  start halfway that doesn't extend it, and a new start that gets the whole time.
+- *Criterion 2.* Tested for a sound that can't be made, a refused `play()` and a player that never moves. If the activation itself fails there is nothing to undo, so no
+  deactivation is tried.
+- *Criterion 3.* The whole list is compared. The real deactivation right after a stop did not fail in this run on the simulator. The iPhone may differ; it would show as
+  "FAILED at deactivate" right after "Sound stopped".
+- *Not verified.* A real 20 minutes, the end by the player's own count (only the count is tested), and the deadline after a real suspension.
+- *Known gap.* The 20 minutes count from `play()` in clock time. If the app is suspended before the end and runs again after it, "our time limit" is logged then, after the
+  red gap row: the sound itself had stopped earlier, at the suspension.
+
+### Task 1b: the S1 actions don't appear in Shortcuts (handed out 2026-12-23)
+
+**Seen by Ryan (2026-12-23).** No S1 action in the automation's action search or app list, also after opening the app once and restarting the iPhone. The
+trials that need an automation are blocked. Ryan asked for a fix and a reinstall.
+**Checked in a new iPhone build of the same code** (the installed build itself was not inspected):
+- `Metadata.appintents` is in the app, and holds all three intents with their titles. All are `isDiscoverable: true` and run in the background. No warnings or errors.
+- The extraction steps ran for both the package and the app. "No AppShortcuts found": there is no `AppShortcutsProvider`.
+- The app's display name is "S1 Spike". The manager had told Ryan "S1IntentAudio".
+**So** missing metadata and `isDiscoverable` are ruled out for this build. The cause is not known. Suspects, none tested: no `AppShortcutsProvider`;
+the iPhone didn't index the app; the package's intent makes iOS refuse the whole metadata.
+**Researcher (2026-12-23).** No confirmed cause and no confirmed fix. Apple's pages don't say that plain actions need an `AppShortcutsProvider`, and say nothing about
+a package making iOS refuse the metadata. Both are experiments.
+
+**Goal.** Ryan can choose "S1 Start" in an automation. One review and audit covers both versions, so that a failed first try costs only a reinstall.
+**Acceptance criteria**
+1. The app target has an `AppShortcutsProvider` with S1 Start and S1 Stop, and the app calls `updateAppShortcutParameters()` at launch. No phrase or title names a subject.
+2. The build number is above 1.
+3. Two schemes with the same bundle ID and the same behaviour: `S1IntentAudio`, with the package's intent, and `S1IntentAudioNoPackage`, whose metadata
+   holds only the two app intents. Nothing else differs.
+4. The check script passes, now also on two builds for an iPhone. S1Kit's tests, lint and `check-privacy.sh` pass, without warnings.
+5. If it can be done on NC-ws1: say whether Shortcuts there lists the actions of the old and the new code. If it can't, write "not checked".
+
+**May change.** `Spikes/S1-intent-audio/`, and the plan and report under this task. **Out of scope.** Sound, log and table.
+**Main risk.** The metadata is right, as it already was, and the iPhone still doesn't list the actions: only the iPhone can show that.
+**On the iPhone.** Delete the old app, install the first version, open it once, look in Shortcuts. If the actions are missing, the same with the second. If the second works and the
+first doesn't, trial 9 is answered: real intents can't live in a package this way, and ws0 must know.
+
+**Plan (implementer, 2026-12-23).**
+- *Shortcuts.* `S1Shortcuts` (`AppShortcutsProvider`) in the app target; `updateAppShortcutParameters()` in `didFinishLaunching`. Build number 2.
+- *Two versions.* The package's intent moves to a library of its own, `S1PackageIntent`, in the same package. A second target uses the same `App/` folder but
+  neither links that library nor names it (one compilation condition). Product and module name stay `S1IntentAudio` in both, as the system may
+  use the names. Rejected: only leaving out `AppIntentsPackage`, since the intent would still be in the binary.
+- *Simulator.* Install the old code (9365e2c), then both new versions, each on its own, and look at what Shortcuts on NC-ws1 has indexed.
+- *What could go wrong.* The simulator lists the actions of the old code too. Then it can't show the fault, and only the iPhone decides.
+**Report (implementer, 2026-12-23), code at e6adc0a.**
+- *Files.* In the spike: `App/Intents.swift`, `App/S1App.swift`, the project and a second scheme, `S1Kit/Package.swift`, the package's intent (moved to
+  `S1PackageIntent`), one import in `PlayerTests.swift`; and this log.
+- *Runs, on this code, one at a time.* Check script: 11 of 11 passed; the new device checks look right. S1Kit's tests on NC-ws1: 24 of 24 passed, now with
+  `-scheme S1Kit-Package`: with two libraries in the package, `-scheme S1Kit` has no test action any more and fails. Lint clean, `check-privacy.sh` exit 0, no warnings.
+  The other Verify commands: not run, nothing in `Packages/` or the app changed.
+- *Cause, on the simulator: our `AppIntentsPackage` declaration.* With it, iOS on NC-ws1 refused the metadata of the whole app, also of the intents in the
+  app itself (`aggregateMetadataIsEmpty` in the log of `linkd`). Each version was installed on its own; what the system and Shortcuts had indexed was then read:
+
+  | Version | Actions indexed |
+  | --- | --- |
+  | Old code, 9365e2c | none (2 of 2 installs) |
+  | Old shape plus `AppShortcutsProvider` | none (2 of 2); also none with ad hoc signing, and none in a Release build |
+  | The same app, only the file `extract.packagedata` removed | all three |
+  | Final `S1IntentAudio`, declaration dropped, intent still in the package | all three; also in a Release build |
+  | `S1IntentAudioNoPackage` | the two app intents |
+
+  So a missing `AppShortcutsProvider` was not the cause there, and an intent can live in a package without the declaration. Why iOS refuses it is not known.
+- *Change to the plan.* Neither version has the declaration now. The package's intent is still in the app's metadata and in its binary.
+- *Criterion 5.* The library of Shortcuts on NC-ws1 shows "S1 Spike" with S1 Start and S1 Stop for the final `S1IntentAudio`. For the old code it showed nothing of S1. The action
+  search inside an automation was not opened: only its index was read, and that it uses this index is an inference.
+- *Not verified.* The iPhone: the same symptom fits, but its log was not read. Whether an action runs when Shortcuts starts it, for either kind of intent. A signed
+  iPhone build. That the package's intent runs is trial 9.
+- *For ws0 and task 6.* `AppIntentsPackage` with a local, statically linked package had this effect here, Xcode 26.6 and the iOS of NC-ws1. A check of what is in the built metadata doesn't
+  show it: all three intents were there. A test for the real app has to look at what the system lists. Widgets and dynamic frameworks were not tried.
+- *Correction.* My first comparison of the final versions read entries left from the version before. The table's last two rows come from runs that started from an empty index,
+  except the Release build, which followed a version with nothing indexed.
+
+
+**On the iPhone (2026-12-23).**
+- Build 2 (Debug, first version): Ryan sees no S1 action, also after a restart. It was the build on the phone. So the declaration was not the only cause, or not the cause there.
+- Build 3 is installed: `S1IntentAudioNoPackage`, **Release**, no change to the source. Its metadata holds both actions and both App Shortcuts. **Result: Ryan sees S1 Start in a normal
+  shortcut and in a new automation.** Whether it runs from there is trial 1.
+- Suspect: a Debug build keeps the app's code in a separate `.debug.dylib`; Release doesn't. One project reports that its iPhone listed nothing until
+  `ENABLE_DEBUG_DYLIB = NO` (researcher; one report, another iOS version, no word from Apple). Why the simulator lists it anyway is not known.
+- Build 3 changes two things at once, Release and no package intent, because of the time. So the cause isn't proven, and trial 9 stays open until the
+  first version is tried as a Release build. It has to be settled before task 6, as the real intents are planned in a package. The iPhone's log wasn't needed.
+- Not done: a review or audit of build 3 as a Release build. The source is the same as audited at dfdde55.
+
+### Task 2a: which way of deleting leaves no old text behind (handed out 2026-12-23)
+
+**Goal.** Choose by experiment how `deleteAll()` works, before the store is built on it (D8, D9). The answer is kept, not the code.
+**Acceptance criteria**
+1. Tests in `NightcueSessionsTests`, on NC-ws1, with a SwiftData store on disk in a temporary folder, `cloudKitDatabase: .none`, and a throwaway model made in the test
+   target. The store is written as the real one will be: a value is saved, changed and saved again, then deleted, with the container still open.
+2. Two unusual texts, one short and one of at least 20,000 characters, each different at every save, so that old values can be told apart.
+3. The search reads the bytes of every file under the folder, hidden ones and side files too, for each text in UTF-8 and UTF-16. **It first proves that it can find
+   them:** before the delete, each current text is found. A method without that proof doesn't count.
+4. Compared, each on a fresh store: rows deleted and saved; the same plus the history deleted; `erase()`; and rows and history deleted, then vacuum and truncation of the
+   `-wal` file over a separate SQLite connection.
+5. For each method the report says, per file: what was found right after the delete, and after the container was released. And whether a save and a read work in the same
+   run, and after the store is opened again.
+6. Each method runs at least 5 times. One failure in 5 is a failure.
+7. The report names the method to use and one rejected alternative. If none passes, it says so and proposes nothing that isn't shown.
+
+**Builds.** Only once the manager says that ws1 has the build turn. The plan can be written before that.
+**Tests.** None from the manager: the result is a finding. The acceptance test for `deleteAll()` comes with task 2 and searches the real store in the same way.
+**May change.** `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** The real store, the widget's file, the iPhone, protection class and backups (task 9).
+**Main risk.** A pass because the text was never in the file in a form the search knows, or because it was still only in memory. Criterion 3 is there for that.
+**Not shown by this.** The simulator isn't the iPhone: task 9 repeats the search there. And a search of files says nothing about the flash memory below them.
+
+**Plan (implementer, 2026-12-23)**
+- **Files,** all in `NightcueSessionsTests`: `ByteSearch.swift` (search and marks), `ByteSearchTests.swift` (the search tested on files made by hand),
+  `DeletionExperiment.swift` (throwaway models, the four methods, the runs and the printed table). `PlaceholderTests.swift` goes.
+- **Marks.** Every saved value is made of its own 24 random capital letters: once for the short text, repeated to at least 20,000 characters for the long
+  one. A long text is split over several SQLite pages, so it never lies in the file in one piece and a search for the whole of it would miss it.
+- **Search.** One pass over the bytes of every file under the folder, looking for any 8 letters in a row of any mark, in UTF-8 and UTF-16 (both byte orders). A half
+  overwritten value counts as found: any trace is a failure. The table says "whole" or "part".
+- **Proof.** Before each delete, all current texts must be found whole, or the run fails as invalid. As the store may hold only one encoding, the
+  UTF-16 search is proven on files made by hand.
+- **Two situations for each method,** since the text lies in different files: (A) everything written in one run, probably still in the `-wal`; (B) written, the store closed
+  and opened again, changed, then deleted, so old text is in the main file too. 4 methods x 2 situations x 5 runs = 40 runs, each in a fresh folder.
+- **Looked at in every run:** the files right after the delete; a read (nothing left), a save and a read with the same container; the files after the container is
+  released, with a weak reference to show that it is; a read and a save after opening again.
+- **The saves of the same-run check come after the first search,** so that new text can't overwrite old text before it is looked for. For the search after
+  release, each run is made twice: once with those saves and once without.
+- **One extra question:** a second model with a row that isn't deleted. `deleteAll()` belongs to one store, and `erase()` takes no type, so it may take the
+  other stores' rows with it.
+- **What could go wrong:** a method crashes the test process instead of throwing (then it is run alone and reported as such); the container stays alive
+  because something holds it (the weak reference shows it, and the run says so); vacuum finds the file busy (its result codes are checked and printed).
+- The tests fail only on an invalid run. What each method leaves is printed, not asserted, except that the chosen method must be clean every time.
+
+**Report (implementer, 2026-12-23): use "rows and history deleted, then vacuum and truncation over a separate SQLite connection"**
+
+Each cell: runs with old text, of 20 (2 situations x with and without saves after the delete x 5). `test.store-shm` was clean in every run.
+
+| Method | `test.store`, right after | `-wal`, right after | `test.store`, after release | `-wal`, after release | Save and read, same run | Opened again | Other model's row |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Rows deleted and saved | 10 | 20 | 20 | 0 (empty) | works | works | kept |
+| The same, and history | 10 | 20 | 20 | 0 (empty) | works | works | kept |
+| `erase()`, then a new container | 0 | 0 (empty) | 0 | 0 (empty) | works | works | **gone, 20 of 20** |
+| **Rows, history, vacuum, truncate** | **0** | **0 (empty)** | **0** | **0 (empty)** | **works** | **works** | **kept, 20 of 20** |
+
+- The 10 are the runs opened again before the delete: there the old text is in the main file too. What was left was always whole, in both the short and the long
+  text, and included values that had been replaced long before the delete.
+- The last method was also clean in an earlier full round of 20 runs, so 40 of 40.
+- **`erase()` with the container still in use ends the app.** A read with the same context: fatal error in SwiftData, "Editors must register their
+  identifiers", 2 of 2. With a new context of the same container the first read gave nothing, without an error, in the 5 runs that finished, and the first save then ended the process, 1 of 1
+  (Core Data: "no persistent stores"). Not repeated 5 times, since one failure is a failure. These two aren't in the test run, as each would stop it.
+- **Rejected: `erase()` and a new container.** Its files are clean, but it empties the whole container, so `deleteAll()` on one store would delete the
+  other three as well, and anything still holding the old container would crash.
+- **For the real store:** the order is delete, save, delete history, `VACUUM`, then `wal_checkpoint(TRUNCATE)`, with `temp_store = MEMORY` so that no temporary copy is
+  written elsewhere. If another connection is reading, `VACUUM` succeeds and the truncation returns busy: old text was still there. After the reader had gone,
+  the same call left nothing. So `deleteAll()` has to check every result code, and throw or try again. A test covers this.
+- **Proof of the search:** in each run all six current texts were found whole before the delete, or the test fails. UTF-8 and both UTF-16 orders are proven on files made by hand.
+- **Files:** `ByteSearch.swift`, `ByteSearchTests.swift`, `DeletionExperiment.swift`, all in `NightcueSessionsTests`; `PlaceholderTests.swift` removed.
+- **Change from the plan:** `erase()` became three cases (same context, new context, new container), as the first crashed.
+- **Run on the final code:** `xcodebuild test -scheme Features-Package` on NC-ws1: exit 0, 15 tests, no compiler warnings. `swift format lint`: exit 0. `check-imports.sh`: exit 0.
+  `check-privacy.sh`: exit 0. Not run: Shared and the Nightcue app, as nothing there changed.
+- **Not verified:** the iPhone; a real app that is killed between the delete and the truncation; a full disk during `VACUUM`; several contexts in use at the same time;
+  texts inside stored `Codable` values or external storage, which the throwaway model doesn't have.
+- **Known gaps for task 3:** if the app is killed or the vacuum fails halfway, the rows are gone but their text stays until the clean-up runs again. A mark that the clean-up
+  is unfinished, checked at launch, would close that. No Apple text was found that supports a second SQLite connection beside SwiftData (D9), so this rests on the test, and
+  the test has to run again on each new iOS version.
+
+### Task 2: the store's container and the subjects (handed out 2026-12-23)
+
+**Goal.** Subjects are kept on the phone, survive a relaunch, stay out of backups, and are gone from the files after `deleteAll()`, also when that was cut short.
+**Acceptance criteria**
+1. `public` type `NightcueStores` with `init(folder: URL) async throws` and `subjects: any SubjectStore`. It makes the folder if needed and keeps every file of the store in it.
+   The caller gives the folder; nothing in the module opens the real App Group folder yet. `cloudKitDatabase: .none`, default file protection.
+2. `SubjectStoreConformance` finds no violation. Subjects are the same after opening again.
+3. The folder is marked as left out of backups at every opening, also if the mark was reset.
+4. `deleteAll()` uses the method of task 2a. After it returns, no file in the folder holds an earlier or current name, also with other readers in the same
+   process. The store works on in the same run. It checks every result code and that no history is left.
+5. If the clean-up can't finish, `deleteAll()` tries again for a few seconds at most, then throws. The subjects are gone for the reader all the same. A mark that the clean-up is due is written
+   **before** the first row is deleted, and removed only after success. Every opening that finds it finishes the clean-up, without deleting what was saved since. If that fails, the
+   store opens all the same and the mark stays.
+6. A folder that can't be made, or a damaged store, throws. Nothing is deleted or replaced by itself.
+7. No error text, log or file name holds a subject name. No force unwraps or `try!`.
+8. Unit tests of your own: killed after the mark and before the delete; killed after the delete and before the clean-up; a failed save changes nothing, and the store stays usable after it.
+
+**Tests.** `SubjectStoreAcceptanceTests`, 8 tests: `followsTheContract`, `subjectsAreThereAfterOpeningAgain`, `theFolderIsLeftOutOfBackupsAtEveryOpening`, `deletingAllLeavesNoNameInAnyFile`,
+`deletingAllWhileOthersReadLeavesNoName`, `anUnfinishedCleanUpIsReportedAndFinishedLater`, `aFolderThatCannotBeMadeThrows`, `aDamagedStoreThrowsAndIsNotReplaced`. They don't compile until
+the type exists. The manager tried them on two throwaway stores: one that only deletes rows fails three of them, one with the method of 2a passes all.
+**Builds.** Only once the manager says that ws1 has the build turn. The plan can be written before that.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Sessions, nights and scores (2b, 3); the widget's file; the App Group folder and protection class on the iPhone (task 9). Deleting one subject doesn't clean the
+files: the brief asks that only of deleting everything.
+**Main risk.** A `deleteAll()` that reports success while a name is still in a file.
+
+**Plan (implementer, 2026-12-23)**
+- **Files in `Sources/NightcueSessions`** (`Placeholder.swift` goes):
+  - `NightcueStores.swift`: the public type and `NightcueStoresError`, which holds only a step and a number. Every system error is turned into it, since Core Data's errors can
+    carry the values of the row that failed.
+  - `StoreFile.swift`: one actor that owns the container and the folder: opening, backups, the mark, deleting all rows of one model, the clean-up. Tasks 2b and 3 use it too.
+  - `CleanUp.swift`: the second SQLite connection (vacuum, truncation, every result code checked) and `Turns`.
+  - `SubjectRecord.swift`: the model and the `SubjectStore`. Apps and class times are kept as JSON in one field each.
+- **A new `ModelContext` for every call.** A failed save then leaves nothing behind in a context for the next save to write, and no context holds old names or rows.
+- **`deleteAll()`:** write the mark and sync it to disk; delete the rows; then delete the history, vacuum, truncate, and check that the history is empty; remove the mark. Busy or failed
+  steps are tried again until 3 seconds are over, then it throws and the mark stays. The rows are deleted once, not in each try: a save that arrives during the clean-up must survive.
+- **One clean-up at a time in the process** (`Turns`). Otherwise the clean-up of one opening could remove the mark that another `deleteAll()` has just written. It
+  runs in a task of its own, so that a cancelled caller doesn't cut it short.
+- **Opening** with a mark: the same clean-up, 1 second at most, without deleting rows. If it fails the store opens and the mark stays.
+- **Unit tests:** the three of criterion 8, the first two by calling the inner steps and stopping there; a failed save through an SQLite trigger that refuses the insert; the same for a failed delete;
+  odd names (empty, emoji, long); a rename seen by a second opening; a cancelled `deleteAll()`; a save during a held-up clean-up survives; the error text. The test of task 2a stays, as it guards the method on new iOS versions.
+- **What could go wrong:** a killed process can't be made in a test, only the state it leaves; a full disk can't either, so the trigger stands in for it. A save by another opening may meet
+  the vacuum's lock: SwiftData is expected to wait, and the acceptance test with readers doesn't cover a writer, so I add one.
+- **One point to know:** if the app is killed after the mark and before the delete, the subjects are still there at the next opening, and stay. `deleteAll()` never returned, and criterion 5
+  forbids deleting at opening what may have been saved since. And if the rows can't be deleted at all, for example with a full disk, `deleteAll()` throws and the subjects are still
+  readable. "Gone for the reader" holds only when the clean-up is what failed.
+- No contract change and no file outside my paths needed.
+
+**Report (implementer, 2026-12-23)**
+- **Files:** `NightcueStores.swift`, `StoreFile.swift`, `CleanUp.swift`, `SubjectRecord.swift` in Sources (`Placeholder.swift` removed); `StoreTests.swift`, 12 tests.
+- **Run on the final code,** on NC-ws1: `xcodebuild test -scheme Features-Package`: exit 0, 34 tests, 8 of them the acceptance tests. Store and acceptance tests 5 more times: exit 0, 100 of 100.
+  `-scheme Nightcue`: exit 0, 3 tests. `swift format lint`, `check-privacy.sh`, `check-imports.sh`: exit 0. No compiler warnings. Not run: Shared, as nothing there changed.
+- **Found while testing, and changed from the plan:**
+  1. **Core Data writes text values to its log** when it takes a failed save for a collision: the first version's log showed the subject's name in plain text. Now a record is an id and one
+     block of data (the subject as JSON), and the same failure logged only `<NSData len=214>`. A test checks that no field of the model is text. **Tasks 2b and 3 need the same.**
+  2. **Such a failure ends the process,** and Swift can't catch it. Seen with a trigger that breaks a rule of the database, with and without a unique id. With the unique mark, a refused insert was
+     even dropped without an error. So the id is not marked unique, and one write runs at a time in the whole process, which also keeps two openings from making two rows with one id (tested). Another
+     process that writes could still cause a collision: one more reason for D8.
+  3. An SQLite error that isn't a broken rule is thrown as it should be: nothing changes and the store works on. The tests use that kind, as a stand-in for a full disk.
+- **`deleteAll()` when the rows can't be deleted:** it throws with step `write`, the subjects stay readable and the mark stays. The next opening then only cleans, which is harmless.
+- **Night edge cases:** 6 (killed): the state after a kill at both points is tested, not a real kill. 7 (locked phone): default file protection, not verified before task 9. 10 (storage
+  full): only the stand-in above. The rest doesn't touch this task.
+- **Not verified:** the iPhone; a real kill; a really full disk; a store before the first unlock; whether the system log on an iPhone shows what the test's output showed.
+- **Known gaps:** the folder is marked for backups at each opening, not after each save. A record that can't be decoded makes `all()` throw, and hides the other subjects until it is repaired.
+  A clean-up blocks other writes for the length of one try. With a reader in the way SQLite waits up to 0.1 s per step; the total was not measured.
+
+### Task 2c: a damaged store, and an unfinished clean-up that can be seen (handed out 2026-12-23)
+
+**Goal.** Findings 1, 4 and 5 of the audit of task 2. Ryan can always delete everything, also when the store can't be opened, and the app can say when a deletion isn't finished.
+**Acceptance criteria**
+1. `static func erase(folder: URL) async throws` on `NightcueStores` removes the store in the folder without opening it. Its comment says that it is only for an explicit "delete everything" by Ryan,
+   never as an answer to a failed opening. After it, no file in the folder holds a name, and a new, empty store can be opened there.
+2. It throws, and changes nothing, while any opening of that folder is alive in the process. No store in the folder: it does nothing.
+3. Cut short at any point, it doesn't leave a mix of old and new: a mark is written and synced before the first file goes, and removed last. An opening that finds it finishes the erasing first,
+   since Ryan asked for it and nothing can have been saved since. If that fails, the opening throws.
+4. `wasCleanUpDueAtOpening: Bool` says whether a clean-up was due when this opening began, also if it is done by now. `isCleanUpDue() async -> Bool` says whether one is due now.
+5. One list of models, used by the container and by the test against text fields. That test allows only UUID, Data, Date, Bool and numbers, so that an enum with a text value fails too. Show once,
+   by a throwaway change, that it fails for a model with such a field, and say so in the report.
+6. Unit tests of your own: erasing cut short after the mark, and after the main file but not the `-wal` file is gone.
+
+**Tests.** `DamagedStoreAcceptanceTests`, 4 tests: `erasingADamagedStoreLeavesNoNameAndANewStoreOpens`, `erasingAnOpenStoreIsRefusedAndChangesNothing`, `erasingWhereThereIsNoStoreDoesNothing`,
+`aCleanUpThatIsStillDueCanBeSeen`. They were not tried on a throwaway store: if one can't be met, say so. The 9 of task 2 still pass.
+**Builds.** Only once the manager says that ws1 has the build turn.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Telling "locked since the restart" or "storage full" from "damaged" (task 9); any screen or button (ws5); nights and scores (3).
+**Main risk.** A way to erase that can hit a healthy store.
+
+**Plan (implementer, 2026-12-23)**
+- **Files:** new `Folder.swift` (marks, syncing, which openings are alive, erasing); changes in `StoreFile.swift` and `NightcueStores.swift`; `StoreTests.swift` and a new `EraseTests.swift`.
+- **Which openings are alive:** a list for the process holds a weak reference to every open `ModelContainer`, so it counts what is really open and not what we remember to sign off. The
+  folder is known by its number in the file system, not by its path: another spelling or a link must not get around the check.
+- **Erasing and the first part of opening take turns** (one lock): otherwise an opening could begin between the check and the removal.
+- **`erase`** waits up to half a second for openings that are just being let go, then throws `stillOpen` and has changed nothing. Then: write and sync the mark `erase-due`; remove the files; sync the
+  folder; remove the mark.
+- **It removes only files whose names the store makes** (`nightcue.store…`, `.nightcue_SUPPORT`, the marks), not everything in the folder. A wrong folder then loses nothing else. Rejected:
+  emptying the folder.
+- **Opening** finishes an erasing that is due before it opens anything, and throws if it can't, also if only the mark can't be removed: a store that is used while the mark is there would be
+  erased at the next launch.
+- **`wasCleanUpDueAtOpening`** is read first of all. An erasing that was due doesn't count for it: the criterion speaks of the clean-up.
+- **Models:** `StoreFile.models`, used by the container and the test. The test also runs on a small model with an enum with a text value, which it must refuse. The throwaway change is done as well.
+- **Own tests:** the two of criterion 6; an erasing that can't be finished makes the opening throw and is finished later; an erasing whose mark can't be written changes nothing; the same folder under
+  another path; other files in the folder stay; openings and erasings at the same time.
+- **What could go wrong:** a container that something still holds after a failed or a finished opening, so that erasing is refused for no reason. The acceptance tests would show it.
+- No contract change and no file outside my paths needed.
+
+**Report (implementer, 2026-12-23)**
+- **Files:** `Folder.swift` (new), `StoreFile.swift`, `NightcueStores.swift`; `EraseTests.swift` (new, 8 tests), `StoreTests.swift`.
+- **Run on the final code,** on NC-ws1: `xcodebuild test -scheme Features-Package`: exit 0, 47 tests, 13 of them the acceptance tests, all met. Store, erase and acceptance tests 5 more times: exit 0, 165 of 165.
+  `-scheme Nightcue`: exit 0, 3 tests. `swift format lint`, `check-privacy.sh`, `check-imports.sh`: exit 0. No compiler warnings. Not run: Shared, as nothing of mine there changed.
+- **Criterion 5, the throwaway change:** an enum with a text value added to `SubjectRecord` made `noFieldIsText` fail and name the field; then taken out again. The test also always runs its check on a small
+  model with a text, an optional text and such an enum, and has to find all three.
+- **The main risk, erasing a healthy store.** `erase` refuses while any opening of the folder is alive, also under another path or through a link, and also if only `subjects` is still held (tested). It can't see an
+  opening in another process (D8). A healthy store that is closed is erased: that is what the call is for, so the caller decides, and the comment says when not to call it.
+- **Changed from the plan:** when several openings find an erasing that is due, the first does it and the others go on; my first version would have refused them. Tested.
+- **For ws5 and ws0:** a refusal is the step `stillOpen`, after half a second of waiting. The app must let go of its `NightcueStores` and of every store it got from it before it erases.
+- **`wasCleanUpDueAtOpening`** doesn't count an erasing that was cut short: criterion 4 speaks of the clean-up. The opening has then finished the erasing, or has thrown.
+- **Not verified:** the iPhone; a real kill (the states it leaves are made by hand); a damaged store other than a broken start of the file; erasing before the first unlock, where I expect the mark not to
+  be writable, so that nothing is removed.
+- **Known gaps:** text that SwiftData might put in a file with a name we don't know would stay, since only known names are removed. With today's model none is made: after erasing, only a file that isn't ours was left (tested).
+- **Build turn:** my first run may have overlapped with ws2's round, as the message to stop arrived while it was going.
+
+### Task 3: nights and self-check scores, and the audit's fixes (handed out 2026-12-23)
+
+**Goal.** The store keeps nights and scores, each kind can be deleted alone, and the findings of the audit of task 2c are closed first.
+**Acceptance criteria, part A, fixes. A commit of its own, before part B**
+1. No `stat()` in Sources: Apple wants a declared reason for it. A folder is recognised by its resolved path instead, and by nothing else that Apple's list of such calls may hold (file times, disk space,
+   start-up time, user defaults). `python3 Tests/AppAcceptanceTests/Scripts/test_task17_privacy.py` passes. It is part of every "ready for review" from now on.
+2. After the erase mark is removed, the folder is synced once more. Marks, and the removal of the erase mark, are synced with `F_FULLFSYNC`: `man fsync` says that a plain `fsync` may lose or
+   reorder writes when the power goes. Where the file system refuses that call, it falls back to `fsync`.
+3. A `NightcueStoresError` keeps its own step on its way out: an opening that meets another caller's unfinished erasing says `erase`. The comment of `erase` mentions cancellation.
+4. `openingAndErasingAtTheSameTime` fails if not one erasing succeeded.
+**Acceptance criteria, part B**
+5. `nights: any NightLogStore` and `selfChecks: any SelfCheckStore` on `NightcueStores`. Both conformance suites find no violation. Both are the same after opening again.
+6. The new models are in the one list, with no text field (D10). `deleteAll()` of one kind leaves the others alone, and no file holds anything of that kind afterwards. `erase` removes all kinds.
+7. A night with numbers that aren't finite (NaN, infinite) is saved and read back as it was: `JSONEncoder` refuses them by default, and the night would be lost.
+8. D11: a unit test for each of the three kinds reads a record in today's format from fixed bytes in the test. The report says what happens when a later version adds a model or a field: checked by opening
+   a store that was made with the subjects' model alone.
+9. A failed save of a night or a score changes nothing and is thrown.
+
+**Tests.** `NightAndScoreAcceptanceTests`, 6 tests: `nightsFollowTheContract`, `scoresFollowTheContract`, `nightsAndScoresAreThereAfterOpeningAgain`, `aNightWithNumbersThatAreNotFiniteIsKept`,
+`deletingOneKindKeepsTheOthersAndLeavesNothingOfItself`, `erasingRemovesEveryKind`. New in the tests of 2c: `erasingIsRefusedWhileOneOfTwoOpeningsIsLeft`. None of these 7 has run yet: if one can't be met, say so.
+**Builds.** ws1 has the build turn, with the same rules as before.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Sessions (2b); saving through the night (ws0); the iPhone (task 9).
+**Main risk.** A night that is lost because one value in it can't be stored.
+
+**Plan (implementer, 2026-12-23)**
+- **Part A,** in `Folder.swift`, `StoreFile.swift`, `NightcueStores.swift` and the tests:
+  - A folder is known by `realpath()`, which follows links and `..`. A folder that was removed and made again counts as the same one: that refuses more, never less.
+  - One `sync` for all marks: `F_FULLFSYNC`, and `fsync` if that is refused. The folder is synced again after the erase mark is removed.
+  - The one place that turns errors into `NightcueStoresError` passes on an error that already is one.
+  - `openingAndErasingAtTheSameTime` saves a subject before each round and counts an erasing only if that subject is gone. An erasing of nothing would count otherwise.
+- **Part B:** new `NightRecord.swift`, `ScoreRecord.swift` and `RecordCoding.swift` (one JSON format for all kinds, with sorted keys, and with NaN and infinite numbers as strings).
+  - `NightRecord`: the night's date, for replacing and order, and the block of data. `ScoreRecord`: subject id, date and the block of data.
+  - A night whose own date is NaN: SQLite stores NaN as "nothing", so the date field gets a stand-in, and the block keeps the real value. Nothing is refused.
+- **Own tests:** the three fixed records, read and written; a record with a field missing throws; a store made with the subjects' model alone; failed saves of a night and a score; a night with odd
+  dates; replacing among many nights; the list of files after a migration.
+- **What could go wrong:** the migration leaves a copy of the old store in the folder, with names in it: the test lists the files. A `Date` that doesn't come back exactly would break replacing.
+- No contract change and no file outside my paths needed.
+
+**Report (implementer, 2026-12-23)**
+- **Commits:** part A is 80a1e54, part B the commit of this report.
+- **Files:** A: `Folder.swift`, `StoreFile.swift`, `NightcueStores.swift`, `EraseTests.swift`, `StoreTests.swift`. B: `RecordCoding.swift`, `NightRecord.swift`, `ScoreRecord.swift` and `RecordTests.swift` (new, 8 tests),
+  `SubjectRecord.swift`, `StoreFile.swift` (the list of models), `NightcueStores.swift`.
+- **Run on the final code,** on NC-ws1: `xcodebuild test -scheme Features-Package`: exit 0, 63 tests, 20 of them the acceptance tests: all 7 new ones can be met. Store, erase, record and acceptance tests 5 more
+  times: exit 0, 245 of 245. `-scheme Nightcue`: exit 0, 3 tests. `test_task17_privacy.py`: OK, 25 tests. `swift format lint`, `check-privacy.sh`, `check-imports.sh`: exit 0. No compiler warnings.
+  Not run: Shared, as nothing of mine there changed.
+- **Part A alone** was tested in a scratch copy without `NightAndScoreAcceptanceTests.swift`, which can't compile before part B: exit 0, 43 tests, the erase tests 10 times. So a checkout of 80a1e54 doesn't build
+  its acceptance tests; the next commit does.
+- **`F_FULLFSYNC`** is accepted for files and folders on this Mac's disk (tried with a small program). On the iPhone: not verified. The fallback to `fsync` was not exercised.
+- **A later version (criterion 8):**
+  - A new model: a store made with the subjects' model alone opens, keeps its subjects and takes nights. The change left no other file in the folder, and `deleteAll()` afterwards left no name.
+  - A new field inside a record (a Core type): it has to be optional, or be given a value while decoding. Without that `all()` throws for old records, as a test with a missing field shows. A field that is removed or
+    renamed in Core is the same case. So a contract change that adds a field needs a look at this, CCR-12 not yet, as no sessions are stored.
+- **NaN as a night's own date:** the date field gets a stand-in and the block keeps the NaN. Two such nights replace each other, and they sort first. All other odd numbers come back as they were.
+- **Night edge cases:** 10 (storage full): a failed save of a night is thrown and the earlier record stays, shown with the stand-in for a full disk. What then happens to the night's record is ws0's. 7 (locked) and 6 (killed): as
+  in task 2, open until task 9. 9 (time zones): the store keeps exact moments. If the time zone changes between two saves of one night or day, "start of the day" is another moment, and both are kept.
+- **Not verified:** the iPhone; a loss of power; a real full disk; whether the night's date, the score's date or its subject id is logged when two saves collide. The three are fields of their own, and D10 leaves
+  that check to 2b.
+- **Known gaps:** a night that can't be decoded makes `nights(last:)` throw for all of them (D11).
+
+### Task 3b: the store stays small, and what a collision logs (handed out 2026-12-23)
+
+Split off from task 2b, because it doesn't need CCR-12. From the audit of task 3, findings 1 to 4.
+**Goal.** A year of nights doesn't fill the store with old changes, and it is known whether a date or an id can reach the system log.
+**Acceptance criteria**
+1. Each opening deletes the change history from before it, once. If that fails, the store opens all the same and nothing saved is lost. It sets no mark: `wasCleanUpDueAtOpening` stays false.
+2. Measured on the simulator with 10 nights of 400 saves each, with and without the trimming: size of the files, time of the next opening, time of a `deleteAll()`. The trimming holds up that opening
+   by at most a second. If it takes longer, the report proposes another way. A year is given by calculation and named as such. The measuring code isn't part of the test run.
+3. D10: what Core Data logs of the night's date, the score's date and the subject id when two saves of such a row collide, with the exact form redacted to "value" or "length only". If a value is
+   logged: stop and report before changing a model, as the queries need these fields. Made-up values only. The check may end the test process, so it isn't part of the test run either.
+4. Comments: at `wasCleanUpDueAtOpening`, that it covers one `deleteAll()` only, and that "delete everything" needs `erase` or a mark of the caller's; at `erase`, never to move the folder while it is open.
+
+**Tests.** `StoreSizeAcceptanceTests`, 1 test. It was run on 270c266 and fails there for the right reason: the old changes are still in the file after opening again.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Sessions; making the file smaller at each opening (free pages are used again).
+**Main risk.** Trimming that loses a saved row, or that hides an unfinished clean-up.
+
+**Plan (implementer, 2026-12-23)**
+- **Files:** `StoreFile.swift` (one more step in `open`), `NightcueStores.swift` (comments), `StoreTests.swift`.
+- **Trimming:** after a clean-up that is due, `open` deletes SwiftData's whole change history once, in one try, under the same lock as every write. A failure is swallowed there. It neither reads nor
+  writes a mark, and runs after the clean-up, so that it can't make an unfinished one look finished. Nothing in the module reads the history.
+- **Own tests:** a history that can't be deleted (an SQLite trigger on Core Data's table): the store opens, every kind is kept, no mark, and the next opening trims; trimming while a clean-up stays due leaves
+  the mark; two openings, one of them trimming while the other saves.
+- **Measuring and the log check** run in a copy of the packages in the scratch folder, with a switch for the trimming that the real code doesn't have. Nothing of it goes into the repo, only numbers and conclusions.
+  - Nights grow like real ones: a cue more with most saves, up to 180. One opening per night.
+  - Collisions: two containers on one file, past our lock; and a refused insert, as an insert binds every field. Each in a run of its own. I look at the test's output and at the simulator's system log, as these can
+    differ in what they hide.
+- **What could go wrong:** deleting a long history the first time takes more than a second. Then: in pieces, or after the opening. The numbers decide.
+- No contract change and no file outside my paths needed.
+
+**Report (implementer, 2026-12-23)**
+- **Files:** `StoreFile.swift` (`forgetChanges`, called once at the end of `open`), `NightcueStores.swift` (comments only), `StoreTests.swift` (3 new tests). No model was changed.
+- **Run on the final code,** on NC-ws1: `xcodebuild test -scheme Features-Package`: exit 0, 75 tests, 26 of them the acceptance tests. `StoreTests` and `StoreSizeAcceptanceTests` 10 times: exit 0, 172 passes, no
+  failure. `-scheme Nightcue`: exit 0, 3 tests. `swift format lint`, `check-privacy.sh`, `check-imports.sh`: exit 0; `test_task17_privacy.py`: OK. No compiler warnings. Not run: Shared, as nothing there changed.
+- **Criterion 1:** with a history that SQLite refuses to delete, the store opens, keeps everything and sets no mark; the next opening trims. Trimming beside a clean-up that can't finish leaves its mark.
+- **Criterion 2,** one run on the simulator, 10 nights of 400 saves, a cue more with each save up to 180, one opening per night:
+
+  | | with trimming | without |
+  | --- | --- | --- |
+  | size of the files, closed | 336 KB | 808 KB |
+  | openings after a night | 2 to 3 ms | 0 to 1 ms |
+  | next opening after the ten nights | 9 ms | 5 ms |
+  | `deleteAll()` of the nights | 11 ms | 28 ms |
+
+  - The first trimming of a long history: 4,000 changes 27 ms, 40,000 changes 117 ms (4 ms without). So it stays far below a second here. Not measured on an iPhone.
+  - **A year, by calculation, not measured** (365 nights, growing evenly): about 8 MB with trimming, 26 MB without.
+- **Criterion 3 (D10): a value can be logged, in one of the cases I made. Models unchanged, as the spec asks; the manager decides.** The forms below were the same in the test's output and in the simulator's system log.
+
+  | Case | What happened | Logged |
+  | --- | --- | --- |
+  | Two containers save the same night or score, the second one from an old read | no error; for the score I checked who wins: the last save | nothing |
+  | One changes a score that the other has deleted | no error | nothing |
+  | A real race past our lock: 600 saves by two containers, twice | no failed save, no row lost | no value |
+  | SQLite refuses to change a score (a trigger) | the process ends | the content, length only: `SQLite bind[n] = <NSData len=n>` |
+  | **SQLite refuses to insert a night or a score** (a trigger) | the process ends | **the date: `SQLite bind[4] = (timestamp)value`; the subject id: `SQLite bind[5] = value`;** the content, length only |
+
+  - So a collision of two saves logged no date or id. A refused insert logs both, at the level "error", in plain text, several times. The first save of each night and score is an insert; a later save changes only the content.
+  - I refused the insert by a trigger. Which real failures end in the same lines isn't known: a full phone or a damaged file might. Not tried.
+  - No subject name, score or cue was logged: they are in the block of data.
+  - **My proposal:** leave the models as they are. It takes a refused insert, the queries need the fields, and an id is random and means nothing without the store. The date does say which night. The other way is to
+    keep the fields in the block and read every row for a query, which costs little at a few hundred rows.
+- **Known gaps:**
+  - Every opening now writes. If something outside our lock held the store's write lock, Core Data waited 240 s for one insert and then tried again (seen once). I'd expect an opening to wait too, but didn't test it. In
+    the app nothing else opens the store. That makes "a widget must not open it" matter more.
+  - The space of trimmed changes stays in the file and is used again. Only a `deleteAll()` makes the file smaller.
+- **Cleaned up:** the measuring copy, its stores and logs, and my build files are deleted; NC-ws1 is shut down.
+
+### Task 3c: no date and no id in the system log (handed out 2026-12-23)
+
+From the audit of task 3b, finding 1, and small points of its review.
+**Goal.** Whatever SQLite refuses, the log shows no night, no day and no subject id. Nothing has shipped, so no store has to be converted.
+**Acceptance criteria**
+1. Every field of every model is `Data`, the subject's id included. A night's and a score's date and the ids are kept as bytes of fixed length next to the block of data. `noFieldIsText` becomes a test that
+   every field is `Data`, so that a later model can't bring this back.
+2. Everything the contracts promise stays: replacing, the last nights, the half-open range of scores, the order, odd dates (not a number, infinite, before 2001). No query decodes the block of data of a night
+   it doesn't return. If SwiftData can't compare or sort bytes, read only the keys and sort those in memory; say which it is, with what you saw.
+3. The refused insert of task 3b again, for a subject, a night and a score, with made-up values: the system log and the test's output show no date and no id, as a value or as bytes. Not part of the test run.
+4. Time of `nights(last: 30)` and of one save with 365 nights of 180 cues in the store, on the simulator. If either takes more than 100 ms, the report proposes another way.
+5. Tests: a night saved many times is the same after an opening that trims. In `openingWhileAnotherOpeningSavesLosesNothing` at least one opening lies between the first and the last save. In
+   `forgettingChangesIsNoCleanUp` the check of the history goes, or its comment says that the clean-up can cause it too.
+6. The warning "vnode unlinked while in use" in the tests' output: which test causes it, and whether `erase` can remove files that SQLite is still closing. If it can, `erase` waits, or the report says why it is harmless.
+7. The comment at `init(folder:)` says that each opening writes, and can wait long if another process holds the store.
+
+**Tests.** `StoredFieldsAcceptanceTests`, 1 test. It should fail before the change; not run yet, as ws2 has the build turn.
+**Builds.** Not before the manager says so. Plan and code can go on.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Sessions; the app ending on a refused insert (task 9).
+**Main risk.** Nights or scores that come back in the wrong order, or are missing from a range, because bytes sort differently from dates.
+
+**Plan (implementer, 2026-12-23)**
+- **Files:** `SubjectRecord.swift`, `NightRecord.swift`, `ScoreRecord.swift`, `RecordCoding.swift` (bytes of an id and of a date), comments in `NightcueStores.swift`, the unit tests; `Folder.swift` or
+  `StoreFile.swift` only if criterion 6 needs it.
+- **Bytes:** an id is its 16 bytes, a date the 8 bytes of its number of seconds. Minus zero is stored as zero, and a date that isn't a number keeps its stand-in, so equal dates have equal bytes.
+- **Finding:** saving looks for equal bytes, which a query can do. `Data` isn't `Comparable` in Swift, so I expect that neither a range nor sorting can be written as a query. Then a read fetches the keys alone, turns
+  them back into dates, picks and sorts those, and fetches only the chosen rows. So nothing depends on how bytes sort. A key that has the wrong length makes the read throw (D11).
+  - The chosen rows are fetched with a second query and not one by one from the first: a row that another opening deletes in between is then missing, where touching it could end the app.
+- **Tests:** ids and dates to bytes and back; the range at its two ends, with odd dates and before 2001; 2,000 scores in one range; the changes of criterion 5; every field is `Data`.
+- **Criterion 6:** in the scratch copy each test folder gets the name of its test, so the warning names it. Then: open, save, let go, `erase`, many times, with a look before the files go at whether SQLite still has
+  the store open. If it does, `erase` waits for that, inside its half second.
+- **Criteria 3 and 4** in the scratch copy, as in task 3b.
+- **What could go wrong:** SwiftData fetching whole rows although only the keys were asked for (I look at its SQL); a query with thousands of chosen dates; two dates that are equal but have different bytes.
+- No contract change and no file outside my paths needed.
+
+**Report (implementer, 2026-12-24)**
+- **Files:** the three records, `RecordCoding.swift`, `StoreFile.swift` (`rollback`, `erase` waits), `CleanUp.swift` (`isInUse`), `NightcueStores.swift` (comment), `RecordTests`, `StoreTests`, `EraseTests`.
+- **Run on the final code,** on NC-ws1: the store tests 20 times: exit 0, 66 tests each time, no failure. `-scheme Features-Package`: exit 0, 83 tests, 27 of them the acceptance tests. `-scheme Nightcue`: exit 0,
+  3 tests. `swift format lint`, `check-privacy.sh`, `check-imports.sh`: exit 0; `test_task17_privacy.py`: OK (25). No compiler warnings. Not run: Shared, as nothing there changed.
+- **Your new acceptance test** failed on the old models for the right reason: a night's and a score's date are TIMESTAMP. It can't see an id: a UUID is a BLOB column too, but was logged as its value. My test
+  `everyFieldIsData` covers that.
+- **Criterion 1:** done. **2:** done, but not by reading only the keys. `Data` can't be compared or sorted in a query (compiler). And SwiftData reads whole rows even with `propertiesToFetch`: 40 rows of 1 MB took
+  16 to 18 ms with and without it. So all rows are read, and only the nights asked for are decoded (tested with a broken one among them).
+- **Criterion 3:** a refused insert of a subject, a night and a score: the date and the ids are logged as `<NSData len=8>` and `<NSData len=16>`. No made-up date, id, name or score in the system log or the test's
+  output, as text or as hex bytes. The process still ends.
+- **Criterion 4,** simulator, 365 nights of 180 cues (7.6 MB): `nights(last: 30)` 17 to 18 ms, saving a night again 1.5 to 1.7 ms, a new night 1.3 to 1.5 ms.
+- **Criterion 5 and 7:** done.
+- **Criterion 6: found two things, both changed.**
+  - The warnings came from three tests with a failed save. **After a failed write and then a good one, SwiftData kept the store open for good,** so `erase` was refused until the app started again. A
+    `rollback()` after a failed write ends that: open for more than 1.5 s before, closed at once after, for insert, update, delete and `deleteAll()`.
+  - Once in 20 erasings during simultaneous openings, SQLite still had the store open when `erase` was about to remove the files. `erase` now waits for SQLite too, inside its half second, and else throws `stillOpen`.
+  - Left: the warning still comes now and then, for the `-shm` file. With named folders it came from `theFolderIsLeftOutOfBackupsAtEveryOpening` and `aSecondOpeningSeesARename`. Neither calls `erase`: they
+    remove their folder at the end, just after letting go of the store. In 539 erasings no warning. The app never removes the folder itself, so I left it.
+- **The tests that failed once** (at d61351b), and why:
+  - `killedAfterTheDeleteAndBeforeTheCleanUp`: it looked into the files while SQLite was still closing and moving the text from the `-wal` file to the main file. Of 400 runs of it at once, the first look found the
+    text in neither file 17 times, each time with the store still open just before; after waiting for the close it was in the main file in all 400. So the test now waits for the close.
+  - `openingForgetsOldChangesAndKeepsWhatWasSaved`: SQLite's answer was "busy". No failure since the manager's timeout (350573b).
+- **Known gaps:**
+  - A refused insert still ends the app (task 9).
+  - Nothing was timed on an iPhone. All nights are read for each call, so the time grows with the years.
+  - `erase` is refused, with `stillOpen`, while anything outside the app has the store open, also when it finishes an erasing at opening; the store then stays closed. Nothing else opens it today (D8).
+  - A store made before this task doesn't fit the new models. What happens then wasn't tried, as nothing has shipped.
+- **Cleaned up:** build files, measuring copy and stores are deleted; NC-ws1 is shut down.
+
+### Task 2b: study sessions in the store (handed out 2026-12-24)
+
+**Goal.** Sessions are kept with everything the rules of task 4 need, and the store stays small over a year of nights.
+**Acceptance criteria**
+1. `sessions: any StudySessionStore` on `NightcueStores`. The conformance suite with `endConfirmed` finds no violation. A finished, an unconfirmed and a running session are the same after opening
+   again: a running one stays without an end.
+2. The store has no study rules: it keeps short sessions, two running at once, and any number for one app. The rules are task 4's.
+3. `StoreError.notFound` and `.endBeforeStart` reach the caller as they are, not as a `NightcueStoresError`. An end that isn't a number is refused as `endBeforeStart`, and changes nothing.
+4. The new model is in the one list, without text fields: app and mode only inside the block of data. `deleteAll()` leaves nothing of the sessions in any file, their subject ids included, and keeps the
+   other three kinds. `erase` removes them too. A store made with today's three models opens and takes sessions. A record in today's format is read from fixed bytes (D11).
+5. The new model, `SessionRecord`, follows D10: every field is `Data`. Reads decode only what they return.
+6. Audit of task 3c, finding 1: make a lookup fail (a damaged page after opening, or what you find) for a subject, a session, a night and a score, with made-up values, in the scratch copy. Search the system log and
+   the test's output for the value, its bytes in hex, and the id as text. If any shows, look up without a predicate and compare in memory. Not part of the test run.
+7. Audit of task 3c, finding 2: after a history that can't be deleted, a good save and letting go, `erase` succeeds. Extend `aHistoryThatCannotBeDeletedDoesNotKeepTheStoreClosed`, and roll back in
+   `forgetChanges` and `removeDeletedText` if it is refused.
+
+**Tests.** `SessionStoreAcceptanceTests`, 6 tests, and `StoredFieldsAcceptanceTests` now also asks for the table of `SessionRecord`. They don't compile before `sessions` exists; not run yet.
+**Builds.** ws1 has the turn; start a run from 15.8 GB free, stop it below 15.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Every rule about sessions; which of them count for a plan (task 4).
+**Main risk.** An estimated end that comes back as a confirmed one, so that guessed minutes count.
+
+**Plan (implementer, 2026-12-24)**
+- **Files:** new `SessionRecord.swift`; `StoreFile.swift` (the list of models; `StoreError` passes as it is), `NightcueStores.swift` (`sessions`), `RecordTests`, `StoreTests`.
+- **Record:** `id` and `start` as bytes, for finding, and the whole `StudySession` in the block of data. As with nights, all rows are read and only those in the range are decoded.
+- **Changes** run inside one write: find, decode, change, encode. `finish` sets the end and `endConfirmed` together from its two arguments, and refuses with `guard time >= start`, which refuses an end that isn't a
+  number too. A start that isn't a number counts as its stand-in, or such a session could never end. `assign` touches only the subject and its flag.
+- **Own tests:** a session from fixed bytes; a store made with the three models of today; 100 sessions changed by two openings at once; odd starts; a broken session outside the range; an estimated end stays estimated
+  after `assign`, and after a refused `finish`.
+- **Criterion 7:** first the longer test on today's code, to see whether `erase` is refused. Only then the rollback.
+- **Criterion 6,** scratch copy: three ways to fail a lookup through the real `save` and `finish`: the table is gone; the table answers with an error while SQLite steps through it; the pages on the disk are damaged. For
+  each kind, with made-up values, and both logs searched for text, number and hex.
+- **What could go wrong:** the change of format of an existing store when a model is added; a failed lookup that ends the process, so that nothing after it is tried.
+- No contract change and no file outside my paths needed.
+
+**Report (implementer, 2026-12-24)**
+- **Files:** `SessionRecord.swift` (new), `StoreFile.swift` (list of models; `StoreError` passes as it is), `NightcueStores.swift` (`sessions`), `RecordTests` (6 new tests), `StoreTests` (1 new, 1 longer).
+- **Run on the final code,** on NC-ws1: `-scheme Features-Package`: exit 0, 97 tests, 33 of them the acceptance tests, no compiler warnings. The store tests 10 times: exit 0, 80 tests each time, no failure.
+  `-scheme Nightcue`: exit 0, 3 tests. `swift format lint` with Tools, `check-privacy.sh`, `check-imports.sh`: exit 0; `test_task17_privacy.py`: OK. Not run: Shared and `Tools/replay`, as nothing there changed.
+- **The manager's tests** compiled and are right as they are. One caught a mistake of mine: for `Date`, `>=` means "not before", so an end that isn't a number passed `guard time >= start`. I now compare the numbers.
+  - **For ws0:** `FakeStudySessionStore.finish` has the same `guard time >= start`, so by reading it accepts such an end. Not run.
+- **Criteria 1 to 5:** done. A start that isn't a number counts as the distant past, so such a session is found from there on and can be ended.
+- **Criterion 6: no value is logged by a failed lookup, so the predicates stay.** Each of the four kinds, through the real `save` or `finish`, failed in three ways: the table missing, an error while SQLite steps
+  through it, and damaged pages on the disk. All 12 threw a `NightcueStoresError` of the step `write`, and none ended the process. Both logs hold the SQLite errors, but not the made-up date, id, name or score, searched
+  as text, number, day, hex in both byte orders, and base64.
+- **Criterion 7: `erase` isn't refused, so I added no rollback there.** After a history that can't be deleted, at an opening and in a clean-up, then a good save and letting go, `erase` succeeds with today's code:
+  the first case 5 of 5 times by itself, and both in all the runs above. My first try seemed to show a refusal; it was the test's own connection, still open.
+- **Known gaps:**
+  - Sessions with the same start have no promised order; the fake returns them in the order they began.
+  - All rows are read for each call, as for nights. Not timed for sessions, and nothing on an iPhone.
+  - A later field of `StudySession` has to be optional, or old sessions can't be read (D11).
+- **Cleaned up:** build files, the scratch copy and its stores are deleted; NC-ws1 is shut down.
+
+### Task 4a: session rules that don't need the lock test (handed out 2026-12-24)
+
+**Goal.** Three pure functions that the tracker (task 5) and ws0's two calls build on. No clock, store or player inside: the caller passes the time and the sessions.
+**Acceptance criteria**
+1. `public enum SessionRules` with `sessionToContinue(app:at:in:) -> StudySession?`. It returns the session that starts last, if it is of this app, has ended, and the time is 0 to 2 minutes after its end, exactly 2 included.
+   Never one that lasted 2 hours or more, nor if 2 hours or more have passed since its start: a continued session keeps its 2 hours. The three lengths (5 minutes, 2 minutes, 2 hours) are constants here, and used from here only.
+2. `public struct SessionOverview: Equatable, Sendable` with `usable`, `needsEnd` (both oldest first) and `running`, made by `init(of:from:to:now:playing:silent:)`. `playing` is the id of the session whose loop is
+   playing now, `silent` holds those known to run without sound since this start of the app.
+   - Usable: starts in the range, has an end, `endConfirmed`, at least 5 minutes. A guessed subject counts.
+   - Needs an end: starts in the range, has an end that isn't confirmed, whatever its length. And each session without an end that isn't running and starts before `to`, whatever `from` is.
+   - Running: without an end, starts before `to`, playing or silent or on paper, and less than 2 hours old. Only the latest such session; the others need an end.
+3. `public enum SubjectGuess` with `subject(for:at:subjects:sessions:calendar:) -> SubjectID?`. First a class time, by the local clock, start included, end excluded. With several at once: those studied in this app, then
+   the last confirmed one for this app among what is left, else none. Without a class time: the subject of the latest session of this app with `subjectConfirmed` whose subject still exists, else none. Sessions of
+   deleted subjects are skipped (corrected 2026-12-24: the first text disagreed with the test).
+   A slot that ends before it starts matches nothing.
+4. Unit tests with other values than mine: the order of the input doesn't matter; a clock that goes back; a time that isn't a number never makes a session running or continued.
+5. From the audit of task 2b, a test only: `begin`, `finish` and `assign` that SQLite refuses are thrown and change nothing, and a good `finish` works afterwards.
+
+**Manager's decisions, not in the brief:** another session in between ends the chance to continue, or minutes would count twice (rejected: joining across it). A class time wins also if the subject isn't marked for the app, as
+the app only breaks ties (rejected: only subjects marked for the app, which leaves the guess empty when Ryan hasn't marked any). Exactly 2 minutes continues, exactly 2 hours is over, exactly 5 minutes counts.
+**Tests.** `SessionContinuationAcceptanceTests` (4), `SessionOverviewAcceptanceTests` (5), `SubjectGuessAcceptanceTests` (5). They were compiled against an empty stand-in, not run.
+**Builds.** Not before the manager says so: ws2 has the turn.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Anything that starts, stops or saves; the lock; the question to Ryan about an end.
+**Main risk.** Minutes that count although nobody knows whether Ryan studied: an estimated end, a lost loop, or the same minutes twice.
+**No audit:** pure functions without data of their own, sound or permission. They are part of the audit of task 5.
+
+**Plan (implementer, 2026-12-24)**
+- **Files:** new `SessionRules.swift` (the three lengths, `sessionToContinue`, and the one order of sessions that all three functions use), `SessionOverview.swift`, `SubjectGuess.swift`, `SessionRulesTests.swift`.
+- **Times as numbers:** every comparison is between seconds, never between `Date`s, as `>=` on a `Date` lets a time through that isn't a number (task 2b). A length counts only if it is finite.
+- **A start that isn't a number** counts as the distant past, as in the store. Such a session is never running, continued or usable; without an end it needs one, so that it doesn't disappear.
+- **Order:** by start. With the same start, one without an end comes last, then by id. So the order of the input never matters, and an ended session isn't continued beside one that began at the same moment and still runs.
+- **Clock set back:** nothing is continued before its end. A running session that starts "in the future" is less than 2 hours old and stays running, as criterion 2 says, so its 2 hours last longer by that much.
+  Rejected: it needs an end. A correction of one second would then ask Ryan about a session that is playing.
+- **Class times:** weekday, hour and minute from the calendar that is passed in. Not asked for a time outside the calendar's sensible range (distant past to distant future).
+- **Several classes at once, none marked for the app:** then all of them are left, and the last confirmed one among them wins, since the app only breaks ties.
+- **Open question to the manager:** criterion 3 says that if the subject of the latest confirmed session is gone, the guess is none. `theLastSubjectIsConfirmedForThisAppAndStillThere` expects the next older subject that still
+  exists. I follow the test until the manager decides; it is one line.
+- No contract change and no file outside my paths needed.
+
+**Report (implementer, 2026-12-24)**
+- **Files:** `SessionRules.swift`, `SessionOverview.swift`, `SubjectGuess.swift`, `SessionRulesTests.swift` (13 tests), `StoreTests.swift` (1 test for criterion 5).
+- **Run on the final code,** on NC-ws1: the Sessions tests: exit 0 at the first run, 119 tests. `-scheme Features-Package`: exit 0, 125 tests, 47 of them the acceptance tests, no compiler warnings. The Sessions tests
+  10 times, without `ByteSearchTests` and the deletion experiment of task 2a: exit 0, 111 tests each time, no failure. `-scheme Nightcue`: exit 0, 4 tests; `SessionsStoreOnPhoneTests` compiles, its two tests are skipped on
+  the simulator. `swift format lint` with Tools, `check-privacy.sh`, `check-imports.sh`: exit 0; `test_task17_privacy.py`: OK. Not run: Shared and `Tools/replay`, as nothing there changed.
+- **Criteria 1 to 5:** done. A session of a deleted subject is skipped, as decided.
+- **Criterion 5:** `begin`, and `finish` and `assign` on a running and on an ended session, refused by SQLite, throw with the step `write`; the sessions stay the same, also after opening again, and a good `finish` works.
+- **For whoever calls these (tasks 5, 6 and ws0):**
+  - `sessionToContinue` can only see a session in between if it is passed in. `SessionOverview` needs every session without an end from before the range too: read the store from the distant past.
+  - If two sessions run at once, only the later one is `running`, even if the earlier one is the one playing. The earlier one is in `needsEnd` then.
+  - A session with a confirmed end under 5 minutes is in no list.
+- **Known gaps:** with the clock set back, a session on paper stays running for longer than 2 hours, by as much as the clock went back. For the sound, task 5 uses another clock.
+- **Cleaned up:** build files deleted, NC-ws1 shut down.
+
+### Task 9a: the real store with a full disk (handed out 2026-12-24)
+
+**Goal.** Know whether a full disk ends the app or is thrown, without filling Ryan's iPhone. An experiment: nothing of it goes into the repo, only the result.
+**How.** A simulator app or test can write to a folder of the Mac. Put the store on a small disk image of its own (20 MB at most, made with `hdiutil` in the scratch folder), and fill the rest of it with a file. So the error is the real one,
+`ENOSPC`, and not a trigger. Rejected as the first way: `setrlimit` with `RLIMIT_FSIZE`, as that is another error (`EFBIG`), which SQLite may report differently; and filling the iPhone, which touches everything on it.
+**Acceptance criteria**
+1. First show that the disk is full: a plain write there fails with `ENOSPC`. If the simulator can't use the image, say so and stop.
+2. For each kind (subject, session, night, score) the first save and a later one, and `finish` of a session: thrown or the process ended, with the error's code. Each case in a run of its own if one can end the process.
+   Repeat each with the disk filled at different moments, since the side file may still have room: at least 20 saves in a row until one fails.
+3. After a thrown failure: what was there is still there, and saving works once there is room again.
+4. Opening an existing store, a new store, `deleteAll()` and `erase` on the full disk: the same questions.
+5. What is logged of dates, ids, names and scores in each case: nothing but lengths.
+6. If anything ends the process: which case, and a proposal how the store can avoid it, for example by checking the free space before a save. No change to the code in this task.
+
+**Not shown by it:** the iPhone, where iOS may also free space or warn. 9b decides whether that is still needed.
+**Main risk.** A disk that isn't really full when the save happens, so that everything seems fine. Hence criterion 1, and the repeated saves until one fails.
+
+**Plan (implementer, 2026-12-24)**
+- **Files in the repo:** only this log. The experiment lies in the scratch folder, in a copy of the packages.
+- **The disk:** a 20 MB APFS image (the iPhone has APFS too), mounted in the scratch folder. Tried already: made, mounted, filled until a plain write gives `ENOSPC`, emptied, unmounted. The code that fills it asks the
+  open file itself for its disk each time: not the Mac's own, under 25 MB in all, and it stops at 25 MB written.
+- **Cases:** nine kinds of save (the first and a later one of subject, session, night and score, and `finish`), each with 0, 16 KB, 100 KB, 1 MB and 5 MB left, so that the disk gets full at other moments: at once, while the
+  side file grows, and when it is written back to the main file. Each saves up to 1,500 times until one fails. Seven more (open an existing store, one as a kill leaves it, with and without its index file, a new one with
+  and without its folder; `deleteAll()`; `erase`) with 0, 16 KB, 100 KB and 1 MB left.
+- **At the moment of a failure** a plain write is tried too, so that each case shows whether the disk was full. Then: is everything there that was saved before, does saving work with room again, is it the same after opening.
+- **A case that ends the process** is seen in a progress file on the Mac's disk: it began and never ended. The next run goes on after it, and I then repeat that case alone.
+- **The logs:** made-up ids, dates, names and scores, searched in the test's output and the system log, as in task 2b.
+- **What could go wrong:** APFS frees space late, so "full" may not be full; cases in one process may influence each other. The plain write and the repeats alone show the first and the second.
+- No contract change and no file outside my paths needed.
+
+**Report (implementer, 2026-12-24): ready for review**
+
+**Answer.** On the simulator (iOS 26.5) a full disk never ended the process. Every failure was thrown, and nothing that was saved before was lost. But on a full disk an open store often can't be *read* either until there
+is room again, and a closed one can't be opened.
+
+*Files changed:* this log only. The experiment is in the scratch folder (test code and results are still there for the review; image, build files and copy of the packages are deleted).
+
+*1. The disk was full.* Shown first: a simulator test can use the image, and a plain write there gives `ENOSPC`. 324 cases in all, three passes in one process each, and 15 cases each in a process of its own. Of the 185 cases that
+save, 167 went on until a save failed (after 0 to 2,655 saves), and 18 with 4.4 to 5 MB left never failed in 3,000 saves. In 33 of the 167 a plain write of 64 KB still worked right after the failure. So I checked SQLite's own
+lines: each of the 2,649 errors "disk is full" (13) in the logs has a failed write with `ENOSPC` before it.
+
+*2. Saves.* Subject, session, night and score: the very first in an empty store, a new row, and a change of a row; and `finish`. All thrown as `NightcueStoresError(.write)`, with code 13 (56 times) or 256 (111 times; SQLite's
+code below it, where I looked, is 4618: the index file can't be made). 20 more tries after each failure: thrown in the same way, or saved where some room had come back.
+
+*3. After a failure.* In all 167: with room again, the same open store has exactly what was saved before (a save that threw is not there), saves again, and has the same after opening it anew. While the disk is full, reading
+threw `.read` code 256 in 133 of the 167: after some errors Core Data opens its connection again, and that needs 32 KB for the index file. No new opening is needed afterwards.
+
+*4. Opening and deleting,* with 0 to 1 MB left. Whatever failed was thrown, and with room again everything was right:
+| | with the least room | with a little more |
+|---|---|---|
+| open an existing store, also as a kill leaves it | thrown, `.excludeFromBackup` 640 | opens, or `.open` 1 |
+| open a new store | `.makeFolder` or `.excludeFromBackup` 640 | `.open` 1, then opens |
+| `deleteAll()` | `.noteCleanUp` 640 or `.write` 256: all rows are still there | `.cleanUp` 256, 13 or 10: the rows are gone, the clean-up stays due, and the next opening with room removes the text; then done |
+| `erase` | `.erase` 640: nothing is erased | done |
+
+The amounts are no limits to rely on: an existing store opened with 160 to 400 KB left, but not with 600 or 700 KB (tried twice for 700). Such a small APFS disk gives space out in its own way.
+
+*5. Logged.* Made-up names, ids, dates, scores and levels, searched as text and as hex bytes (ids also as base64) in the system log and the test output: nothing, also no lengths. The few hits were clock times of the log itself, looked at one by one. The path of
+the store is logged, as with every error.
+
+*6. Nothing ended the process,* so no proposal against that is needed. Checking the free space before a save would not have helped: writes failed while the system reported free space. Two things for you to decide, no change made:
+- **Whoever uses the store at night has to expect that reading throws too,** not only saving, and must go on without it. That is for the callers (ws4, ws5, ws0's composition root).
+- **Opening stops at the backup mark** although the folder has had it since the first opening. Setting it only when it isn't set might let an existing store open with a little less room. Not tried.
+
+*Commands*
+- `xcodebuild build-for-testing` and `test-without-building -only-testing:'NightcueSessionsTests/FullDisk/…'` in the scratch copy, on NC-ws1, one at a time: exit 0, except the first build (my compile error) and 12 single runs which
+  ended in a mistake of the experiment itself (it read its case file wrongly) before any case began; run again after the correction. Their 12 crash reports are deleted. Lowest free space 18,589,588 KB.
+- The first pass is not counted: the space "left" wasn't really there, and reading hid what the save did. Both corrected.
+- `scripts/check-privacy.sh` and `test_task17_privacy.py`: results in the handoff message. The Verify tests: not run, as no code changed.
+
+*Not verified, known gaps*
+- The iPhone: iOS may free space or warn, and files are protected there. 9b decides.
+- The side file never grew past what fits on 20 MB, so an index file of more than 32 KB on a full disk was not seen.
+- Two saves at the same time, and the app being killed while the disk is full: not tried.
+
+### Task 5a: the session tracker, without the lock (handed out 2026-12-24)
+
+**Goal.** One place that starts, continues and ends sessions and their sound. The App Intents (task 6) and ws0's two calls use it. The lock rule follows in 5b, after S1's trial 5.
+**Interface.** `public actor SessionTracker` with `init(subjects:sessions:player:clock:uptime:calendar:)`, where `uptime` is `@Sendable () -> ContinuousClock.Instant` and is `ContinuousClock.now` by default. The four stores and the player come in as Core protocols.
+`start(app:mode:) async throws -> StudySession` · `stop(app: StudyApp?) async throws` · `check() async throws` · `settle() async throws` · `overview(from:to:) async throws -> SessionOverview` · `static let checkInterval` (15 s).
+**Acceptance criteria**
+1. **Start.** Ends every session that is open, stopping its loop first, then continues the last one (`SessionRules.sessionToContinue`) or begins a new one, and saves the guess as not confirmed. A continued session keeps its subject, and its old end is saved as not confirmed.
+   It plays the subject's signature in the given mode. Without a subject, or if `player.start` throws, the session runs silently and `start` doesn't throw.
+2. **Stop.** With an app that isn't the running session's: changes nothing. Else it ends the session, with or without a loop. Without any open session it still calls the player's `stop()`.
+3. **A confirmed end** comes only from `stop`, under 2 hours, and in an app on this phone only if the loop is playing at that moment and was watched the whole time: no two checks more than 60 s apart, and never found silent twice 2 s or more apart.
+   For `paper` and `goodNotes` the stop itself is enough, also for a silent session, and for one from before iOS ended the app.
+4. **An end that isn't confirmed** is the last moment at which the session was observed, never later: the last check before a gap or before the loop was found silent; for a session from before this start of the app, its start. Never before the start, also with the clock set back.
+5. **2 hours,** measured with `uptime` for a session of this start of the app (a continued one has already used the time since its first start): `check()` stops the loop and ends the session, not confirmed. After it the next start is a new session, also with a clock that was set back.
+6. **Settle** stops the loop and ends every open session, none confirmed. **Overview** only reads, from the distant past, and calls neither `stop()` nor `start`.
+7. **The sound stops first.** Every end calls the player's `stop()` before the store, whatever `isPlaying` says (which is read before). If the store throws, the call throws, nothing is playing, and the next `check()`, `stop` or `settle` saves the end that is missing, with the time it had.
+8. **One call after the other,** in the order they come, also while `player.start` waits for headphones. An actor alone doesn't do that: others get in at each `await`.
+9. Unit tests of your own: criterion 3's edges (60 s, 2 s), a store that throws at each of its calls in `start`, and a second start of the same app without a stop.
+
+**Manager's decisions, not in the brief**
+- `stop` takes the app, as iOS may report "Docs closed" after "Quizlet opened", and that would end the new session. Rejected: a stop for whatever runs. Task 6 adds the app to the Stop intent and to the setup steps.
+- Without a subject nothing plays until Ryan chooses one. Rejected: a neutral sound, which would tie a sound to no subject or to the wrong one.
+- An end by opening another app isn't confirmed. If S1 shows that "closed" regularly comes after "opened", task 6 decides whether the late stop confirms it, so that Ryan isn't asked at each change of app.
+- `overview` shows a session as not running in the 2 s in which its loop changes headphones. Rejected: waiting 2 s in a call that a screen makes.
+
+**Tests.** `SessionTrackerStartAcceptanceTests` (7), `SessionTrackerEndAcceptanceTests` (9), `SessionTrackerSettleAcceptanceTests` (4). Type-checked against an empty stand-in, not run.
+**Out of scope.** The lock; whatever calls `check()` in the app; intents; confirming a subject (task 6); notifications.
+**Main risk.** Sound that goes on after its session, or comes back: at night it would lie under the night sound. Hence criteria 7 and 8.
+**Builds.** ws2 has the turn. Write the plan and the code; build when the manager says so.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Audit:** yes, after acceptance, with task 4a's rules.
+
+**Plan (implementer, 2026-12-24)**
+- **Files:** new `SessionTracker.swift` and `SessionTrackerTests.swift`. `Turns` in `CleanUp.swift` (one after the other, goes on if the caller is cancelled) gets a return value and is used for criterion 8.
+- **One path for every end:** look at the player, note the end in memory, `player.stop()`, and only then the store. A noted end stays until the store has it, so a store that throws loses nothing and can't keep the sound on.
+  An end of a session that was deleted meanwhile (`notFound`) is dropped, or it would block every later start.
+- **What is remembered of the running session:** its first start by `uptime`, the last moment it was seen, since when the loop is silent, and whether it was lost. Once lost, "last seen" doesn't move any more. For each session of this start of
+  the app its first start by `uptime` stays known, so none goes on after its 2 hours, also with a clock that was set back.
+- **My readings, say so if one is wrong:**
+  - Silent twice 2 s or more apart means: with no check in between that found it playing. A loop that plays again was changing headphones, as the contract says it otherwise stays silent. So two changes in an hour don't leave the end open.
+  - A continued session is confirmed only if its earlier part was watched too, or had a confirmed end.
+  - If the clock on the wall was changed by more than 60 s during a session, a stop isn't confirmed: the end would be wrong by that much.
+  - A stop with nothing running in this start of the app is about the last open session in the store. Older open ones wait for the next start or `settle`.
+  - `overview` waits its turn as well, so it can wait as long as `player.start` waits for headphones.
+- **What could go wrong:** a session begun in the store whose subject can't be saved (it is ended at its start by the next call); a `player.start` that never returns would hold up every later call, also `settle` (the contract says its wait is short).
+- No contract change and no file outside my paths needed.
+
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* new `SessionTracker.swift` and `SessionTrackerTests.swift` (18 tests); `Turns.run` in `CleanUp.swift` now returns a value; this log. The manager agreed to the five readings in the plan. `overview` says that it can wait for a start.
+
+*Found by my own test and corrected:* if a new session's guess couldn't be saved and the app was opened again within 2 minutes, the session went on without a subject, so without sound. A continued session without a
+subject now gets a guess too. If saving that guess fails, the session keeps the end it had.
+
+*Commands* (NC-ws1, one at a time; lowest free space 18,405,132 KB)
+- `xcodebuild test -scheme Features-Package`, Sessions tests only: first run exit 65, 1 of my tests failed (the flaw above), all acceptance tests passed. After the correction exit 0: 90 unit and 67 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 158 tests (90 + 67 + 1).
+- The tracker's tests with `-test-iterations 30`: exit 0, 540 unit and 600 acceptance tests passed (18 and 20, 30 times).
+- `xcodebuild test -scheme Nightcue`: exit 0, 4 tests.
+- `swift format lint --strict --recursive Packages App WidgetExtension Tools`: clean. `check-privacy.sh`: 61 files, no violations. `check-imports.sh`: 39 files, no violations. `test_task17_privacy.py`: 43 tests OK.
+- `swift test` for Packages/Shared and Tools/replay: not run, nothing there changed.
+
+*Night edge cases* (the auditor's list), as far as the tracker meets them
+- 1, 2, 3 (call, another app, earbuds): the loop is found silent, the end stays open. Tested with the fake only.
+- 6 (iOS ends the app): nothing starts by itself. The open session ends at its start, not confirmed, at the next start, stop or `settle`; for paper and GoodNotes a stop within 2 hours still counts.
+- 7 (locked): the lock itself is 5b. 9 (time zone): lengths use absolute times; a clock that is set is tested.
+- 10 (full disk): an end is kept in memory and tried again at each call. **A start on a full disk fails, so that session isn't recorded and has no sound.** That follows from criterion 7.
+- 4, 5, 8, 11, 12: nothing in the tracker depends on them.
+
+*Known gaps*
+- **The 2-hour limit works only while something calls `check()`.** Whoever calls it in the app must not stop while a loop plays. `check()` throws if the store does, and has to be called again all the same.
+- An end that isn't saved yet is lost if the app is ended. The session then counts as open and ends at its start, not confirmed.
+- After a clock that was set back *and* a relaunch, a session that ended at the 2-hour limit could be continued within 2 minutes, as only the running app knows its real age.
+- A `start` after `settle` plays: refusing it at night is ws0's action, as the brief says.
+- A `player.start` that never returns would hold up every later call, also `settle`.
+
+*Not verified:* the real player, the real store together with the tracker, and the iPhone. All tests use the fakes.
+
+### Task 5c: Ryan's answers, and the audit's fixes (handed out 2026-12-24)
+
+**Goal.** What Ryan says about a session, its end or its subject, goes through the tracker and stays. Plus the small faults found in 5a.
+**Interface.** On `SessionTracker`: `confirmEnd(of: UUID, at: Date) async throws` and `confirm(subject: SubjectID, for: UUID) async throws`. Both wait their turn like the other calls.
+**Acceptance criteria**
+1. **`confirmEnd`** saves the end as confirmed, and nothing the tracker still holds replaces it, now or later. For the running session it stops the sound first and the session is over. For another session the sound is left alone.
+   An end before the start, or an unknown session, is refused and changes nothing, the sound included. If the store refuses the save, the call throws and the next call saves the answer.
+2. **`confirm(subject:)`** saves the subject as confirmed. Unknown subject or session: `StoreError.notFound`, nothing changes. For the running session, under 2 hours: another subject's sound replaces the old one, in the mode the session was started in; the same subject's sound isn't started again;
+   a session that is silent from its start gets its sound now, if its last start was less than 10 minutes ago (added 2026-12-24, see below). A loop that was lost doesn't come back. If the sound can't start, the call doesn't throw and nothing plays. Whether the end can be confirmed follows criterion 3 of task 5a, so more than 60 s without a check before the choice leaves it open.
+3. **`overview`** includes ends that the store has refused so far.
+4. A `start` that fails leaves a confirmed end confirmed. Test it for each store call that can fail.
+5. A continued session whose subject no longer exists gets a new guess.
+6. A confirmed end by `stop` is under 2 hours on the wall clock too.
+7. `settle` tries to end every open session, also if one save fails, and then throws the first error.
+8. The documentation of `erase(folder:)` says: settle first, go on if that throws, let go of the tracker, then erase, as it holds the stores. The documentation of `StudySessionStore` in Core is frozen; so `SessionTracker`'s says that ends are only confirmed through it.
+9. In `manyCallsAtOnceEndInOrder`, also check what plays against the open session.
+
+**Manager's decisions, not in the brief.** An answer about the running session ends it: whoever gives an end has stopped. Rejected: refusing it, which would leave a screen without a way out. A time in the future isn't refused here; ws5's screen offers none (told ws0).
+- **A first sound only within 10 minutes of the start** (added after the implementer's remark on the main risk). Else a question answered in bed starts a sound for a session whose end was missed. Later the subject is only saved, and opening the study app again
+  brings the sound. Measured with `uptime`, exactly 10 minutes is too late. Rejected: no limit; and only within 60 s, as Ryan may take longer to choose.
+- The implementer's five readings in the plan are accepted.
+**Tests.** `SessionAnswerAcceptanceTests` (11), `SessionTrackerRepairAcceptanceTests` (5). Type-checked with two empty stand-ins, not run.
+**Out of scope.** The lock, what calls `check()`, intents, screens.
+**Main risk.** Sound that starts when a subject is confirmed although the session is over, for example from a question answered in bed.
+**Builds.** ws2 has the turn; the manager says when. **May change:** as in task 5a. **Audit:** the changes, together with the first pull request.
+
+**Plan (implementer, 2026-12-24)**
+- **Files:** `SessionTracker.swift`, the documentation of `erase(folder:)` in `NightcueStores.swift`, `SessionTrackerTests.swift`.
+- **`confirmEnd`:** for the running session the answer takes the place of the tracker's own end, then the sound stops, then the store. For any other the store is asked directly, as it knows whether the session exists and when it started; if it
+  can't answer, the end is kept and tried again. An end that turns out impossible then is dropped, or it would hold up every later start.
+- **`confirm(subject:)`:** the subject must exist, then the store, and only then the sound. So if it throws, nothing has changed.
+- **A start** now removes the confirmation of an old end as its last call to a store. **`settle`** first notes every end, then tries them all.
+- **My readings, say so if one is wrong:**
+  - A session whose end Ryan gave is never continued, also not within 2 minutes: the next start would replace the answer. Only until the app is started again, as the store can't tell an answer from an observed end.
+  - Another subject, chosen while the loop is silent for the moment (perhaps changing headphones): the old loop is stopped and no new one starts, as nobody can tell it from a loop that was lost. Costs the sound in a window of 2 s.
+  - A silent session with regular checks can get a certain end once its sound plays, however long it was silent: before the choice only the 60 s count.
+  - "The mode the session was started in" is that of the last start, if it was continued.
+  - If the running session was deleted from the store, `confirmEnd` stops the sound and doesn't throw.
+- **What could go wrong:** the main risk. Changed at 31f40b9: a session that began silent gets its first sound only within 10 minutes of its last start, by `uptime`. What is left is a question answered in bed within those 10 minutes.
+- No contract change and no file outside my paths needed.
+
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `SessionTracker.swift`, the documentation of `erase(folder:)` in `NightcueStores.swift`, `SessionTrackerTests.swift` (9 new tests, 27 in all); this log. No code was changed after the first test run: it is that of d8591be, with the manager's tests of df9ef5a.
+
+*Commands* (df9ef5a, on NC-ws1, one at a time; lowest free space 17,714,332 KB)
+- `xcodebuild test -scheme Features-Package`, Sessions tests only: exit 0, 99 unit and 83 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 188 tests: these 182, and one placeholder in each of the six test bundles of the other modules.
+- The tracker's six suites with `-test-iterations 30`: exit 0, 810 unit and 1,080 acceptance tests passed (27 and 36, 30 times).
+- `xcodebuild test -scheme Nightcue`: exit 0, 4 tests.
+- `swift format lint --strict --recursive Packages App WidgetExtension Tools`: clean. `check-privacy.sh`: 61 files, no violations. `check-imports.sh`: 39 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- `swift test` for Packages/Shared and Tools/replay: not run, nothing there changed.
+- About the 5a report: its total of 158 counts one placeholder test. There are six such bundles, so 163 is more likely; that run's log is gone, so I can't check it.
+
+*Night edge cases* (the auditor's list), what changed since 5a
+- 1, 2, 3 (call, another app, earbuds): a loop that was lost doesn't come back when a subject is chosen. Tested with the fake only.
+- 6 (iOS ends the app): nothing starts by itself. What is only in memory is lost, see the gaps.
+- 7 (locked): 5b. 9 (time zone, clock): a confirmed end is now under 2 hours on both clocks; the 10 minutes use `uptime`, so setting the clock doesn't matter.
+- 10 (full disk): an answer about an end is kept and saved by a later call; a chosen subject isn't kept: the call throws and Ryan has to choose again. `settle` tries every session. If the sessions can't be read, `overview` throws.
+- 4, 5, 8, 11, 12: nothing in the tracker depends on them.
+
+*Known gaps*
+- **A question answered in bed within 10 minutes of the last start can still start a sound,** if that session was silent and no night is open. Once Start Night is open, ws0's player refuses it.
+- An answer about an end that the store refused is lost if the app is ended before the next call.
+- After a relaunch the tracker no longer knows which ends Ryan gave: a start of the same app within 2 minutes of such an end continues the session, and the answer is replaced.
+- `confirmEnd` accepts a time in the future. ws5's screen has to offer none.
+- Choosing another subject in the up to 2 s in which the loop changes headphones ends the sound until the next start (reading 2 in the plan).
+- If an *older* end can't be saved during `confirmEnd` for another session or during `confirm(subject:)`, the call doesn't say so; the end stays noted and the next call throws.
+- Those of 5a stay, above all: the 2-hour limit works only while something calls `check()`.
+
+*Not verified:* the real player, the real store together with the tracker, and the iPhone. All tracker tests use the fakes.
+
+**Report on round 1 (implementer, 2026-12-24): ready for review**
+- **1.** The tracker remembers which sessions began since the last `settle()`, and continues only those. It doesn't compare times, so a clock that is set changes nothing, and it holds also if `settle` throws. **It lasts only for this start of the app:** after a relaunch, a start within
+  2 minutes of the end continues the session, as before.
+- **2.** Without a running session, `stop` now reads the sessions first, notes the end, and then saves all ends. A session whose own end still waits to be saved doesn't count as open. If the sessions can't be read, the waiting ends are saved all the same.
+- **3.** Nothing changed for it; its test passes.
+- *Files:* `SessionTracker.swift`, `SessionTrackerTests.swift` (3 new tests: `settlingEndsAllContinuing`, `aStopPassesOverASessionThatHasItsAnswer`, `aStopThatCannotReadStillSavesWhatWaits`), this log.
+- *Commands* (on 2eb3294 with these changes, NC-ws1, one at a time; lowest free space 17,603,432 KB): Sessions tests only: exit 0, 102 unit and 85 acceptance tests. All of Features-Package: exit 0, 193 tests (these 187 and 6 placeholders). The tracker's six suites, 30 times: exit 0,
+  900 unit and 1,140 acceptance tests passed (30 and 38 each time). Lint clean; `check-privacy.sh` 69 files and `check-imports.sh` 47 files, no violations; `test_task17_privacy.py` 43 OK.
+- *Not run:* the Nightcue scheme (not needed, says the manager), Shared and replay; the new tests against the old code.
+- *Known gap that stays:* if the sessions can't be read at a stop after a relaunch, that stop is lost, as nobody knows which session it is for. The session then ends at its start, not confirmed.
+
+### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
+
+**Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
+**Acceptance criteria**
+1. `public enum SetupGuide` with `automations: [Automation]`, `airPodsOnIPad: [String]`, `startActionTitle` and `stopActionTitle`. `Automation` is `Identifiable`, `Hashable` and `Sendable`, with
+   `id: String`, `app: StudyApp`, `trigger` (`.opened`, `.closed`), `action` (`.start`, `.stop`) and `steps: [String]`, one thing to do per step.
+2. Four automations: Google Docs and Quizlet, each opened → start, then closed → stop. "Run Immediately". None for GoodNotes (8b), paper or the flashcards.
+3. The order and the words are those of Shortcuts on Ryan's iPhone: Automation, App, the app, Is Opened or Is Closed, Run Immediately, then the action. Seen there in S1: App, Is Opened, Run Immediately and the action.
+   Every other word comes from an Apple source, or the report lists it as not checked. In a start automation the last step says which app to choose in the action.
+4. The action titles are "Start Study Session" and "Stop Study Session". Task 6 uses these two constants for the intents, so that the guide can't name an action that isn't there.
+5. `airPodsOnIPad`: the setting from the brief, only for Ryan's AirPods with automatic switching.
+6. No subject name, no web address, no claim that something is set up: iOS doesn't tell the app.
+
+**Tests.** `SetupGuideAcceptanceTests`, 5 tests. Not run yet.
+**Builds.** Not before the manager says so, probably after 9 pm.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Out of scope.** Any screen; the intents; the Focus "Study".
+**Main risk.** A step that names something Ryan can't find on the screen. Ryan follows the steps on the iPhone in task 9.
+**No audit:** fixed texts only, no data, sound or permission. The audit before the pull request covers them.
+
+**Plan (implementer, 2026-12-23)**
+- **Files:** `SetupGuide.swift` and `SetupGuideTests.swift`.
+- The four automations are made by one function from app, trigger and action, so that their texts can't drift apart.
+- **What Apple's guide says** (read 2026-12-23 through a page reader, support.apple.com/guide/shortcuts):
+  - iOS 26, `apdfbdbd7123/9.0/ios/26` and `apde31e9638b/9.0/ios/26`: Automation, the plus icon in the upper-right corner, a trigger, its options, Next, a blank automation, Add Action, Done. For the trigger App: "Tap Choose, then select
+    an app from the list", "Is Opened", "Is Closed". It still says "Create Personal Automation" and "Ask Before Running", where Ryan's iPhone showed Run Immediately. So its text is older than the screen.
+  - **iOS 27, `apdfbdbd7123/ios/27`, is another way altogether:** open or make a shortcut, tap Edit, then Automation, choose a trigger. No "Run Immediately" on that page; instead "Allow Running When Locked" behind the Info
+    button, under Privacy. The log doesn't say which version Ryan's iPhone has. These steps are for iOS 26.
+- **"Is Opened" and "Is Closed"** get a step each: one is turned on, the other off.
+- **What could go wrong:** the words between Run Immediately and the action are the least sure. When ws1 has the build turn again, I look at Shortcuts on NC-ws1 (iOS 26.5) with a small UI test in the scratch folder that
+  reads the labels, and correct the steps. The simulator isn't Ryan's iPhone, but it is the same app.
+- No contract change and no file outside my paths needed.
+
+**Report (implementer, 2026-12-23)**
+- **Files:** `SetupGuide.swift`, `SetupGuideTests.swift` (3 tests).
+- **Run on the final code,** on NC-ws1: `xcodebuild test -scheme Features-Package`: exit 0, 71 tests, 25 of them the acceptance tests, the 5 of this task included. `-scheme Nightcue`: exit 0, 3 tests. `swift format lint`,
+  `check-privacy.sh`, `check-imports.sh`: exit 0; `test_task17_privacy.py`: OK. No compiler warnings. Not run: Shared, as nothing of mine there changed.
+- **Where each word comes from.** Seen on Ryan's iPhone in S1 (iOS 26.5.2): App, Is Opened, Run Immediately. All the others were read on NC-ws1 (iOS 26.5), by a small UI test in the scratch folder that made an
+  automation for Maps, and are **seen on the simulator only**:
+  - Automation, New Automation, the plus sign, the search for App, Choose, Is Closed, Next, Create New Shortcut, Search Actions, and the two blue checkmarks.
+- **What Apple's guide would have got wrong.** Its text for iOS 26 says Create Personal Automation, Add Action, Next and Done at the end. On the screen the button is New Automation the first time and a plus sign after
+  that; then Create New Shortcut and Search Actions; and "Done" is only the name for VoiceOver: what Ryan sees is a blue checkmark, also after choosing the app.
+- "Is Opened" has its checkmark from the start, and choosing "Is Closed" doesn't take it away. So the step that turns the other one off is needed.
+- **Not checked:**
+  - "In the action, choose Google Docs": the action doesn't exist before task 6. Its wording depends on how the intent shows its parameter. Task 6 has to look at it.
+  - The names Google Docs and Quizlet in the list of apps: neither is on the simulator.
+  - The six steps for the AirPods: from the brief and Apple's page 104988 (2026-10-07), which has these words. No iPad was looked at, and whether the setting helps is trial 10.
+- **Known gaps:**
+  - **iOS 27** adds automations in another way (Apple: open a shortcut, Edit, Automation, a trigger). These steps are wrong there.
+  - Shortcuts in another language shows other words. The steps are in English only.
+  - Shortcuts can keep an automation that was never finished: one left in the editor, after Create New Shortcut and without the checkmark, was in the list afterwards with "No actions" (seen once). Starting over then makes a second one. No step says so.
+- **Left on NC-ws1:** nothing. The test automations and the test app are deleted.
+
+## Decisions
+
+- **D1. The iPhone: ws1 by day, ws2 overnight** (Ryan, 2026-12-23). S1 is off the phone before the evening.
+- **D2. S1 is reviewed and audited before it goes on the iPhone.** It plays sound and keeps a list of events, so the audit gate applies. Rejected:
+  no audit because it is thrown away, as it still runs on Ryan's own phone.
+- **D3. S1 has one intent in the app and one in a package.** Rejected: only the package, since a failure would not show whether iOS or
+  the package is the cause.
+- **D4. The lock is read from the protected-data notifications.** Rejected: private lock-state signals, which Apple doesn't support.
+- **D5. The S1 check is a script in docs/workstreams.** Rejected: the acceptance-test folder, as Swift tests there can't build another project.
+- **D6. GoodNotes on the iPad reaches the iPhone through a shared Focus "Study"** (Ryan, 2026-12-23), if trial 10 passes. Fallback: widget or control. Rejected
+  for now: an iPad app with iCloud sync. Our app sends nothing; the Focus state travels through Apple's own sharing and names no subject.
+- **D7. GoodNotes counts as study away from this phone, so the lock rule skips it.** `StudySession` has no field for the device, and Ryan has no GoodNotes on
+  the iPhone. Rejected: a contract change for one case.
+
+- **D8. Only the app opens the store. The widget reads a small file of its own**, which holds a subject name only while Ryan's setting allows names. Reason:
+  SQLite calls removing a file that another process has open undefined behaviour, and a reading widget can hold up the clean-up after a delete
+  (sqlite.org). Rejected: one store opened by both, which Apple's sample does, but which makes `deleteAll()` depend on the widget; and store files deleted
+  and made again while open, since no way to close a SwiftData container was found. This is how "readable from the widget extension" in the brief
+  is met. Still to check: in which process each widget or control intent runs (tasks 6 and 7), as only the app may write.
+- **D9. The way of deleting is chosen by an experiment, task 2a, before the store is built.** What the researcher found (2026-12-23):
+  - Nothing documented says that deleting rows, `erase()` or `deleteAllData()` removes old text from the files. Deleted text left in the `-wal` file is
+    reported by others. SwiftData keeps a change history by default, and no public way was found to vacuum or empty the `-wal` file.
+  - To compare: `erase()`; deleting rows and history; the same, then vacuum and truncation over a separate SQLite connection. The last isn't documented as
+    supported beside SwiftData. Each is judged by a search of the bytes of every file, with a short and a long text, then a save and a read in the same run.
+  - No text gets `.preserveValueOnDeletion`, which keeps values after a delete.
+  - Not documented for these files: the protection class of the side files, and what resets the backup mark. Both stay checks on the iPhone (task 9).
+  - Rejected: trusting the documentation of `erase()`, which has no text on this.
+
+- **D10. No stored field is text; every record is an id plus one block of data** (found by the implementer in task 2). Core Data writes the text of a row to the system log when it takes a failed
+  save for a collision. Dates or numbers that a query needs may be fields of their own; task 3b found that a collision logs none of them. If SQLite refuses to insert a row,
+  the date and the subject id are logged in plain text on the phone. The manager first accepted that and took it back after the audit the same day: a night's date
+  shows that a night was recorded, and rule 10 allows no sleep data in logs. **Since task 3c every field is `Data`,** of which only the length was logged. Rejected: accepting it; and everything only inside the block
+  of data, as every query would then decode every night.
+- **D11. A record that can't be decoded makes the read throw.** Rejected: leaving it out in silence, since the plan would then miss a subject without anyone knowing. To keep it
+  from happening after an update, task 3 adds a test that reads records in today's format from fixed bytes.
+
+- **D12. The store lies in a folder of its own in the app's Application Support, not in the App Group** (proposed by ws1, agreed by ws0 as its D54, 2026-12-23). Only the app opens it (D8), and
+  iOS can end an app that is suspended while it holds a file lock in a shared folder. The app shell passes the folder. Conditions: default file protection and out of backups, both
+  checked in task 9 in the new folder, and whether that ending is gone. The widget's file stays in the App Group, out of backups; it holds a name only while the setting allows it, is
+  written again when the setting is turned off, and goes with "delete everything" (task 7). If an intent has to write from the extension (tasks 6 and 7): ask ws0 first.
+  Rejected: staying in the App Group with background tasks around each write, which only lowers the risk.
+  The brief says so since 2026-12-23.
+
+## Reviews
+
+### Task 1, part A: ACCEPTED at d14fef5, round 1 (2026-12-23)
+- Verifier: check script 9 of 9, S1Kit 19 of 19, Features 8 of 8, lint, privacy and import checks exit 0. No compiler warnings, also in a fresh build.
+- Reviewer: PASS, no material findings. Paths: only the spike's folder and this log.
+- Most likely remaining fault, a trial that gives a misleading answer: the manager read all the source and found no wrong record. Two things go
+  into the trial steps: the "is closed" automation is made only for trial 8, since it could stop the loop at the lock in trial 5; and trial 4 is
+  judged by the red rows after "Sound started", not by the longest gap, which also counts the time before GoodNotes opened.
+- Criterion 5 changed, on the implementer's evidence: the launch event carries no app state, as it read "background" on the simulator for an app
+  opened in front. "Screen opened" and the first beat show it instead. Rejected: keeping a value that misleads.
+- Accepted gap: no test of a start whose activation fails. By reading, the step and code are logged and no sound is left.
+
+### Audit of task 1, part A, at d14fef5 (2026-12-23)
+0 critical, 0 high, 1 medium, 5 low. No privacy findings. The manager checked 1, 3 and 4 against the code read for the review: all three hold.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | The loop has no end; a forgotten automation could play into the night | Task 1a, before the trials. Deleting the spike the same day stays, and comes before S2's night |
+| 2 | low | A start during a call is not refused | Logged, ws1: added to trial 7. The real rule comes with tasks 5 and 6 |
+| 3 | low | A stop could log a false failure, and the test would miss it | Task 1a |
+| 4 | low | A failed start leaves the session active | Task 1a |
+| 5 | low | A write that fails halfway can store events twice | Logged, not fixed: throwaway code, and the screen warns. Tasks 2 and 3 must not copy it |
+| 6 | low | The report says the loop stops for "other audio"; it stops only on an interruption | Corrected here: beside Spotify the loop is meant to go on |
+
+The rest of the edge-case list is not built yet: ws1 tasks 2 to 5 and 9 for the store and session rules, ws2 to ws5 and ws0 for the night.
+
+### Task 1a: ACCEPTED at 9365e2c, round 1 (2026-12-23)
+- Verifier: check script 9 of 9, S1Kit 24 of 24, lint and privacy check exit 0; no warnings in a fresh build of S1Kit. The app target's warnings were not
+  looked at again; its own files have not changed since the clean build at d14fef5.
+- Reviewer: CHANGES NEEDED, one item. The player's count and the deadline are both exactly 1200 s, so the table can say "the player stopped by itself"
+  instead of "our time limit". This breaks criterion 1 in a window of milliseconds.
+- **Accepted all the same, by the manager.** The sound ends on time either way, and no trial lasts 20 minutes, so no answer can come out wrong.
+  Rejected: another round, which would cost Ryan's daytime with the iPhone for a label in throwaway code.
+- Most likely remaining fault, a limit that needs the beat: read and ruled out. The player's own count ends the sound without our code.
+- Audit of 1ccd551..9365e2c: 0 critical, 0 high, 0 medium, 3 low. No privacy findings.
+  1. A loop left from an earlier trial can end in the middle of the next: now in the rules for every trial.
+  2. The same label fault as the reviewer's: logged above, ws1, not fixed.
+  3. No test covers the deadline check on a start or a beat: logged, ws1, not fixed, throwaway code. Task 5's 2-hour limit gets such a test.
+
+### Task 1b: ACCEPTED at dfdde55, round 1 (2026-12-23)
+- Verifier, at b7c0529 (same spike code): check script 12 of 12, S1Kit 24 of 24, lint and privacy check exit 0, no compiler warnings seen.
+- Installed on Ryan's iPhone: the old app removed first, then the first version, build 2. The signed build held all three actions and no `extract.packagedata`.
+  Not known yet: whether Shortcuts on the iPhone lists them. Task 1b's goal is met only when Ryan sees them there.
+- Reviewer: PASS, no criterion failure. The two versions differ only in the package's intent. Paths: only the spike and this log.
+- Most likely remaining fault, a wrong cause: the manager read the evidence. Removing only `extract.packagedata` from the refused app made all three actions
+  appear, which points at the declaration and at nothing else. It is shown on the simulator only.
+- The check script now refuses an `AppIntentsPackage` declaration (ec5b98c), since the built metadata looks complete either way.
+- For trial 9: if only "S1 Start from package" is missing in Shortcuts, that doesn't show that intents can't live in a package. It is also the only one without an App Shortcut.
+- Audit of effb864..dfdde55: 0 critical, 0 high, 0 medium, 2 low. No data leak.
+  1. S1 Start can now also be started from Siri or Spotlight, perhaps on a locked phone. Fixed by procedure, Ryan: in the evening the **app** is deleted, not only the
+     automations. For task 6, ws1: the rule "no sound from the hearing check until the night ends" covers these ways in too, with a test.
+  2. Both versions build to the same file name. Fixed by procedure, manager: each iPhone build gets its own empty folder, its actions are read before the
+     install, and the second version gets build number 3.
+
+### Task 2a: ACCEPTED at 37c05fc, round 1 (2026-12-23)
+- Verifier, at 6d29a72 (same code): 15 of 15 tests, lint, privacy and import checks exit 0, no compiler warnings. The chosen method was clean in 20 of 20 runs, the other model's row kept.
+- Reviewer: PASS on criteria 1 to 7; two gaps between a claim and its evidence, neither changes the answer. Paths: only `NightcueSessionsTests` and the log.
+  1. The report doesn't say how many history entries were left after the history was deleted. The verifier's run: 0 in all 20, so the history is really deleted.
+  2. The test of an open reader checks "busy", but not that the truncation, and not the vacuum, was the step that failed. The verifier's run: it was the truncation.
+- Most likely way it is still wrong, a search that misses the text: read and ruled out. Every current text must be found whole before each delete, and
+  the two weaker methods show that it finds leftovers after one.
+- No audit: only test code with made-up texts, no change to what the app does. The audit comes with the real store.
+- For the store's spec: `deleteAll()` while another context of the same container is alive or reading, then a save from that context and a new search;
+  a mark for an unfinished clean-up, checked at launch; every result code checked; the clean-up tried again when busy.
+
+### Task 2: ACCEPTED at 05ecaee, round 1 (2026-12-23)
+- Verifier: 34 of 34 tests, the Sessions tests 3 more times without a failure, lint, privacy and import checks exit 0, no compiler warnings, no `try!` or logging in Sources. No made-up name in
+  any line of the output, Core Data's errors included.
+- Reviewer: PASS, no findings on criteria 1 to 8. Paths: only the module, its unit tests and this log. The manager read all of the code.
+- Most likely way it was still wrong: a second `deleteAll()` on the same open store after a blocked clean-up, which the code promised and no test showed. Added as
+  `deletingAllAgainAfterABlockedCleanUpFinishesIt`; it passes, with the other 8.
+- For task 9, on the iPhone: go to the background during `deleteAll()`. iOS can end an app that is suspended while it holds a file lock in a shared folder (Apple, 0xdead10cc). The mark covers the recovery.
+
+### Audit of task 2, e8ea34c..05ecaee (2026-12-23)
+0 critical, 0 high, 1 medium, 4 low. No way found for data to leave the phone, and no path that reports success after a failed step. The manager checked 1, 4 and 5 against the code: all three hold.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | A damaged store can't be opened, so nothing in the app can delete it | Task 2c, before any other store work |
+| 2 | low, not proven | The error may not tell "locked since the restart" or "storage full" from "damaged" | ws1, task 9: note the code for each on the iPhone. **Until then no screen offers erasing after a failed opening alone**; ws0 has taken this over for the app shell and ws5's brief |
+| 3 | low, not proven | iOS may end the app when it is suspended during an ordinary save too, not only during `deleteAll()` | ws1, task 9 checks both. The store moves to a private folder of the app (D12) |
+| 4 | low | A clean-up that failed again, or a deletion cut short before it began, isn't visible to anyone | Task 2c |
+| 5 | low | The test against text fields names one model by hand and misses enums with a text value | Task 2c |
+
+Night edge cases: 6 and 10 are handled for subjects as far as a simulator can show; 5, 7 and the rest of 6 wait for task 9; the others aren't built yet or don't touch the store.
+
+### Task 2c: ACCEPTED at f7a9c29, round 1 (2026-12-23)
+- Verifier: 47 of 47 tests, the Sessions tests 3 more times without a failure, lint, privacy and import checks exit 0, no compiler warnings, no made-up name in the output.
+- Reviewer: PASS, two low findings, neither breaks a criterion. Both go into task 3, ws1:
+  1. The removal of the erase mark isn't synced. After a loss of power the mark could come back beside a new store, and the next opening would erase what was saved since. One more sync.
+  2. An opening that meets an erasing cut short by another caller reports the step `open` instead of `erase`.
+- Most likely way it is still wrong, a healthy store erased because it looks closed: with two openings and one let go, no test showed the refusal. Added as
+  `erasingIsRefusedWhileOneOfTwoOpeningsIsLeft`; it runs for the first time with task 3.
+- `wasCleanUpDueAtOpening` doesn't count an erasing that was cut short: agreed, as that is finished before the store opens, or the opening throws.
+- Paths: only the module, its unit tests and this log.
+
+### Audit of task 2c, 2219a32..f7a9c29 (2026-12-23)
+0 critical, 0 high, 2 medium, 4 low. No way found for data to leave the phone, and no path that erases a store open in this process.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | `stat()` needs a declared reason, and CI's manifest check fails. Confirmed by the manager: `test_task17_privacy.py` fails with `FileTimestamp` | Task 3, part A. The manager's verifier now runs that script each time; it had been left out |
+| 2 | medium, not proven | The removal of the erase mark isn't synced, and a plain `fsync` isn't enough when the power goes (`man fsync`) | Task 3, part A |
+| 3 | low | A `deleteAll()` cut short before it deleted anything is known only to the next opening, which may be in the background | Logged for ws0: the app shell saves `wasCleanUpDueAtOpening` before anything else, until Ryan was told. Rejected: a second mark in the store, as `deleteAll()` never reported success |
+| 4 | low, not proven | On a full phone, deleting everything may fail, as it writes a mark first | ws1, task 9, in the check with full storage |
+| 5 | low, not proven | A store that was just let go may not be closed yet when it is erased; the test would pass without a single erasing | The test: task 3, part A. The rest is logged: the old connection holds only the removed files |
+| 6 | low | The wrong step in an error; a cancelled `erase` | Task 3, part A |
+
+### Task 3: ACCEPTED at aeb6efe, round 1 (2026-12-23)
+- Verifier: 63 of 63 tests, the Sessions tests 3 more times without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings, no made-up name in the output.
+- Reviewer: PASS, no findings on criteria 1 to 9. Paths: only the module, its unit tests and this log. The manager read all of the changed code.
+- Logged, not fixed, both without an effect in practice: after any error of the full sync, not only a refusal, a plain `fsync` counts; a score with a date that is not a number
+  is found by a search from the beginning of time. No test makes an erase mark appear between the two looks of an opening; the step it reports was checked by reading.
+- Most likely way it is still wrong: the same night or day kept twice, if the time zone changes and the start of the day is worked out again. For ws0 and ws5: work out `plan.night` once per night and keep it;
+  for scores, task 4 says how a day is found again. Contract changes to a stored type need a look at old records (D11).
+
+### Audit of task 3, 8a9fddc..aeb6efe (2026-12-23)
+0 critical, 0 high, 0 medium, 4 low. No way for data to leave the phone, no success reported after a failed step, no path that loses a saved night.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | "Delete everything" made of several `deleteAll()` calls, cut short between two kinds, leaves no trace | Told ws0, for its task 15: use `erase(folder:)`, whose mark covers all kinds, or a mark of its own. ws1 says so in the comment of `wasCleanUpDueAtOpening`, task 3b |
+| 2 | low, not proven | Dates and ids in fields of their own may reach the system log when two saves collide | ws1, task 3b, as in D10 |
+| 3 | low | SwiftData's change history is never trimmed, and a night may be saved once a minute | ws1, task 3b: delete old history at opening, and measure a year of nights |
+| 4 | low | A folder that is moved while the store is open isn't recognised by `erase` | ws1, task 3b: one line in the comment. No code moves it. The plan of task 3 says "refuses more, never less", which is wrong for this case |
+
+### Task 8: ACCEPTED at 270c266, round 1 (2026-12-23)
+- Verifier: 71 of 71 tests, lint, privacy, import and manifest checks exit 0, no compiler warnings in ws1's code. Reviewer: PASS, 4 low remarks. Paths: only the module, its unit tests and this log.
+- For task 6, when the actions exist: (a) the last start step holds two things to do, which comes from criterion 3 and the manager's test; split it, and test that every automation ends with the blue checkmark.
+  (b) "Turn on Is Opened" becomes "Make sure Is Opened has a checkmark", as it has one from the start. (c) A test compares each intent's title with its constant here. (d) The sentence that the
+  AirPods steps are only for AirPods that switch by themselves becomes part of the data. (e) Say what to do with an unfinished automation in the list.
+- Most likely way it is still wrong: choosing the app inside the action, which nobody has seen yet. Tasks 6 and 9 check it.
+
+### Task 3b: ACCEPTED at ae94318, round 1 (2026-12-23)
+- Verifier: 75 of 75 tests, the Sessions tests 3 more times without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings, no made-up name in the output. Reviewer: PASS, no findings.
+- **For task 9, before the pull request to main:** with really full storage, on the iPhone: the first save of a night and of a score, and `begin` and `finish` of a session, also while a night is running. One kind of refused insert ends the app, another is thrown as it should
+  be; which one a full phone gives isn't known. If the app ends, that stops the night's sound: ws1 then needs another way to save, and tells ws0.
+- **For task 3c:** (a) a night saved many times is the same after an opening that trims (missing test, from the reviewer). (b) In the tests' output SQLite warns that store files are removed while in use, in four test
+  folders. It fits tests that remove their folder at the end. Not ruled out: an `erase` right after the last opening was let go, while SQLite is still closing. Find out which, and make `erase` wait if it is that.
+- Most likely way it is still wrong: the time an opening takes on an iPhone with a long history. Task 9 measures it.
+
+### Audit of task 3b, 276881b..ae94318 (2026-12-23)
+0 critical, 0 high, 1 medium, 3 low. The trimming can't lose a row or hide an unfinished clean-up, by reading.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium, not proven for a real failure | A refused insert logs a night's date and a subject id, and ends the app | The log: ws1, task 3c. The app ending: ws1, task 9, with really full storage; **no pull request to main before that check** |
+| 2 | low, not proven | If a full phone made Core Data end the app while the history is deleted, it would end at every launch | ws1, task 9: also open an existing store with full storage, and delete everything there |
+| 3 | low | The trimming has no time limit if another process holds the store | ws1, task 3c: the comment. Tasks 6 and 7: nothing outside the app's own process opens the store (D8) |
+| 4 | low | Two new tests prove less than they seem to | ws1, task 3c, criterion 5 |
+
+### Task 3c, round 1 at 9badb09: CHANGES REQUESTED (2026-12-24)
+Verifier: 83 of 83 tests, the Sessions tests 10 more times without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings, no "SQLite bind" line. Reviewer: no fault in the code of the app; two points about tests, both agreed after reading.
+1. Criterion 5, `openingWhileAnotherOpeningSavesLosesNothing` (StoreTests.swift): each round saves the same values, so a lost save is put back by the next round and stays unseen. And if an opening throws, the loop never ends.
+   Save something new in every round, check that all of it is there, and end the loop on an error too, so that the test fails with that error.
+2. Criterion 6: no test shows that `erase` waits and then succeeds. Start `erase` while a second connection is open, close it after about 100 ms, expect success and no files. `erasingWaitsUntilSQLiteHasClosedTheFile` stays, for the refusal.
+Everything else is accepted: reading whole rows (criterion 2) with the times measured, and the cause of the SQLite warning (criterion 6).
+
+**Reply (implementer, 2026-12-24).** Both changed, in `StoreTests.swift` only; the code of the app is as at 9badb09.
+1. Each save is now a new subject, so a lost one stays lost. The saving ends when the 20 openings are over or one throws, and the error then fails the test.
+2. New: `erasingGoesOnOnceSQLiteHasClosedTheFile`. The connection closes after 100 ms, `erase` ends after that, and no file is left. If the test itself is too late under load, it tries again, at most 10 times, and
+   fails if it never was in time.
+- **Do they fail when they should?** Tried once, then undone: without `isInUse` in `erase`, test 2 fails; with an opening that throws, test 1 ends and fails with that error. A lost save itself I didn't provoke.
+- **Run on the final code,** on NC-ws1: `-scheme Features-Package`: exit 0, 84 tests, 27 of them the acceptance tests, no compiler warnings. The store tests 10 times: exit 0, 67 tests each time, no failure.
+  `swift format lint`, `check-privacy.sh`, `check-imports.sh`: exit 0; `test_task17_privacy.py`: OK. Not run: `Nightcue` and Shared, as only a unit test changed.
+- **Cleaned up:** build files deleted, NC-ws1 shut down.
+
+### Task 3c: ACCEPTED at c99608c, round 2 (2026-12-24)
+- Verifier: 84 of 84 tests, five times each (510 runs) without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings. Only a unit test and this log changed since round 1; the manager read
+  both changes, and each closes its point. No second reviewer, as the code of the app is the one reviewed at 9badb09.
+- Two bugs found and fixed on the way: after a failed save and a good one, SwiftData held the store open and `erase` was refused until a restart; and `erase` could remove files while SQLite was still closing.
+- Most likely way it is still wrong: a failure other than a refused insert that logs the bytes. It is criterion 6 of task 2b.
+
+### Audit of task 3c, 6b41963..c99608c (2026-12-24)
+0 critical, 0 high, 0 medium, 2 low, neither proven.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | A failed lookup may log the bytes of a date or an id, as only refused inserts were tried | ws1, task 2b, criterion 6 |
+| 2 | low | The rollback after a failed write is missing where the history is deleted, so `erase` may be refused until a restart | ws1, task 2b, criterion 7 |
+
+### Task 2b: ACCEPTED at da891e5, round 1 (2026-12-24)
+- Verifier: 97 of 97 tests, five times each (575 runs) without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings, no made-up name and no "SQLite bind" line in the output.
+- Reviewer: PASS. It missed a check that nights survive `sessions.deleteAll()`: added to the manager's test, which passes. Paths: only the module, its unit tests and this log. The manager read all of the changed code.
+- Failed lookups log no value (12 cases), so the predicates stay. `erase` isn't refused after a history that can't be deleted.
+- **For ws0:** `FakeStudySessionStore.finish` compares dates with `>=`, which lets an end through that isn't a number, by reading. The real store refuses it with `endBeforeStart`. The conformance suite doesn't cover it.
+- Most likely way it is still wrong: only one process may write. If an intent ever runs in the extension, D8 is broken; task 6 has to show where intents run.
+
+### Audit of task 2b, a637f90..da891e5 (2026-12-24)
+0 critical, 0 high, 1 medium, 3 low. Privacy: no finding.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium, not proven | With a full phone, saving a session during a night might end the app, and the night's sound with it | ws1, task 9: added to the check with full storage. **No pull request to main before that check** |
+| 2 | low | No test that a session write refused by SQLite is thrown and changes nothing | ws1, task 4a, criterion 5 |
+| 3 | low | No test that nights survive `sessions.deleteAll()` | fixed at fef0e2b |
+| 4 | low | The fake accepts an end that isn't a number | told ws0 on 2026-12-24 |
+
+### Task 4a: ACCEPTED at adac047, round 1 (2026-12-24)
+- Verifier: 125 of 125 tests, three times each (429 runs) without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings. Reviewer: PASS, no findings. Paths: only the module, its unit tests and
+  this log; the iPhone test in the range is the manager's. The manager read all three rules.
+- **Decided for task 5:** (a) an estimated end is never later than the last moment that was observed, so that continuing a session within 2 minutes can't add minutes nobody saw. (b) Starting a session always ends the one before,
+  whatever its app, and calls `stop()` for its loop first. So no two sessions are open at once; if it happens all the same, settling at Start Night stops the loop and leaves no session open. (c) The caller of
+  `SessionOverview` reads the store from the distant past, and the caller of `sessionToContinue` leaves out no session in between.
+- Test to add in task 5: the earlier session is playing while a later one on paper is open.
+- Most likely way it is still wrong: a wrong guess from a class time while Ryan studies something else. It stays a guess until confirmed, but its minutes count for that subject.
+
+### Task 9a: ACCEPTED at c1c29df, round 1 (2026-12-24)
+- The manager counted all 324 cases again from the raw results: every number in the report holds. Reviewer: PASS on all six criteria. No verifier and no audit, as no code changed; the store itself was verified at adac047.
+- **Corrections to the report, from the review** (none changes the answer): two cases of the second pass (`deleteAll` with 65 and 100 KB left) stopped on a read in the experiment before the check with room; both were right in the third pass.
+  Checking the free space first "wouldn't be reliable", rather than "wouldn't have helped". An existing store does open with 160 to 400 KB left. The reviewer searched the logs more widely than the report: nothing of the store's content.
+- **Decided: no test with full storage on Ryan's iPhone.** The simulator has shown the real error with the same frameworks, always thrown. Rejected: filling the iPhone, which touches everything on it, to learn only whether iOS frees space in time.
+  This settles finding 1 of task 2b's audit: that part no longer holds up the pull request.
+- **Decided: the backup mark is set at every opening, as before.** Setting it only if it is missing would open a store in a narrow band of free space at most, and a store without the mark would be in the backups.
+- **For ws4, ws5 and ws0:** see "Open with ws0". Not tried: iOS ending the app while the storage is full, above all during `deleteAll()` or `erase`. Owner: ws1, task 9b, as a test on the simulator's small disk or a reason why not.
+- Most likely way it is still wrong: the small disk behaves in its own way. So no amount of free space from it is used anywhere.
+
+### Task 5a: ACCEPTED at fda56a6, round 1 (2026-12-24)
+- Verifier: Shared 228, replay 7, Features 163, Nightcue 2 (2 need an iPhone), all passed; the tracker's 38 tests 20 times without a failure; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all nine criteria,
+  1 medium and 4 low, all in the table below. Paths: only the module, its tests and this log. The manager read the tracker. The implementer's five readings of the spec are accepted.
+- Most likely way it is still wrong: nothing calls `check()` yet, so there is no 2-hour limit in the app. **Nothing may start a loop in the app before 5b** (task 6 waits for it).
+
+### Audit of tasks 4a and 5a, fef0e2b..fda56a6 (2026-12-24)
+0 critical, 0 high, 1 medium, 8 low. Privacy: no finding. With the review's points:
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | The tracker overwrites an end that Ryan gave (the manager found it too) | 5c, criterion 1. Until then nothing may save an answer |
+| 2 | low | `overview` leaves out ends that aren't saved yet | 5c, criterion 3 |
+| 3 | low (review: medium) | A continued paper or GoodNotes session, then iOS ends the app, then a stop: the stop is lost. The end stays open and Ryan is asked, with an estimate that is too early | logged, owner ws1: the contract can't take an end back, and after a new start such a session looks like one that was settled. Safe side. Rejected for now: a contract change for this rare case. Ryan is asked if trial 10 shows that it happens often |
+| 4 | low | A start that fails takes away a confirmed end | 5c, criterion 4 |
+| 5 | low | "Delete everything" doesn't reach the tracker: the sound goes on, or `erase` finds the store open | 5c, criterion 8; ws0's delete action: see "Open with ws0" |
+| 6 | low | A continued session keeps a deleted subject, and its old mode in the store | subject: 5c, criterion 5. Mode: logged, the contract can't change it and nothing uses it yet |
+| 7 | low, suspected | A late or false "closed" of the same app ends the session as confirmed | S1's trials, task 6 |
+| 8 | low, suspected | A stop can't cut short a start that waits up to 3 s for headphones, so the sound may begin and stop at once | accepted: it always stops. Heard on the iPhone with ws2's player, task 6 |
+| 9 | low | Two tests prove less than they say | the manager's: a test of `settle` alone, with 5c. The implementer's: 5c, criterion 9 |
+| 10 | low (review) | A confirmed end can be up to 60 s over 2 hours if the clock was set | 5c, criterion 6 |
+| 11 | low (review) | `settle` leaves older open sessions if the first save fails | 5c, criterion 7 |
+| 12 | low (review) | The order of two calls that arrive at the same moment isn't promised by Swift | task 6: intents call the tracker at one priority |
+
+### Task 5c, round 1 at 6d15319: CHANGES REQUESTED (2026-12-24)
+Verifier, on 5233989 (this code with main merged): Shared 317, replay 7, Features 188, Nightcue 2 (2 need an iPhone), the tracker's 63 tests 20 times, all passed; lint, privacy, imports and the CI scripts without a build exit 0. Reviewer: PASS on all nine criteria, 5 low.
+Auditor, origin/main...5233989: 0 critical, 0 high, 1 medium, 4 low; no privacy finding. Three items for this round:
+1. **After `settle()` no session from before it is continued** (audit, medium). Else a look at Docs within 2 minutes of closing it, with Start Night open, takes confirmed minutes out of the night's plan. Test: `afterSettlingNothingIsContinued`. The rule lasts only for this start of the app; say so in the report.
+2. **`stop` after a new start of the app notes its end before it saves any other** (review, low). Else full storage loses that stop. Test: `aStopIsKeptAlsoIfAnEarlierAnswerCannotBeSaved`.
+3. **A valid answer about a session that isn't running, refused once, is saved by the next call:** the code does it, no test did. The same test covers it, and `overview` in between. Nothing to do in the code.
+
+| Other finding | What is done |
+| --- | --- |
+| One night that can't be decoded stops every later Start Night, as the plan reads 365 nights (audit, low; follows from D11) | told ws0; ws0 and ws5 decide with Ryan what the screen offers. Not skipped in silence |
+| Two sessions can overlap if Ryan gives an end after the start of the next one: minutes count twice (audit, low) | told ws0 for ws5's screen: no end later than the start of the next session |
+| Reading 365 nights was never measured, only 30 (audit, low) | ws1, task 9b, on the iPhone |
+| This log didn't show 5c's review (audit, low) | done here |
+| A second, impossible answer can remove a valid one that waits for room (review, low) | logged: two refused saves and a time that ws5's screen doesn't offer |
+| A test of the manager's proved less than it said (review, low) | `aStartRefusedAtNightIsRecordedAndSilent` now chooses the subject after 9 minutes |
+| A continued session keeps a deleted subject's id if nothing can be guessed (review, low) | told ws0 for ws5: an unknown subject id counts as "no subject" |
+
+### Task 5c: ACCEPTED at 9e94dd7, round 2 (2026-12-24)
+- Verifier at 9e94dd7: Shared 317, replay 7, Features 193, Nightcue 2 (2 need an iPhone), the tracker's 68 tests 20 times, all passed; lint, privacy, imports and all CI scripts, with the Debug and Release builds, exit 0; no compiler warnings. No second reviewer: the manager read the
+  24 changed lines, and the auditor read the whole tracker again. Paths: only the module, its tests and this log.
+- Most likely way it is still wrong: everything about sound and headphones is tested with fakes. The real player and the real store together with the tracker come in 5b.
+
+### Audit before the first pull request, 9e94dd7 (2026-12-24)
+0 critical, 0 high, 0 medium, 4 low. Privacy: no finding. The medium finding of round 1 is fixed. Only this log changed after 9e94dd7.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | A GoodNotes or paper session that begins while Start Night is already open, ends, and is continued within 2 minutes loses its confirmed end just before the night starts | logged, owner ws1, 5b: correct the text at `settle()`. Told ws0: the screen can say that a session is still running. Safe side: Ryan is asked later |
+| 2 | low | No test refuses the save of a stop after a new start of the app itself | ws1, 5b: `refusedEnds: 3` in the manager's test |
+| 3 | low | An impossible answer that waits for room keeps `settle()` from ending that session | ws1, 5b: the same condition as in `stop` |
+| 4 | low, suspected | The tracker may call the player's `stop()` during a night. If that switched off the shared audio, the night's sound and microphone would end | asked ws2: `stop()` during a night changes nothing, with a test. **Before the player is connected to the tracker** |
+
+## Needs Ryan
+
+- **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
+- **Closed (2026-12-23):** Ryan freed disk space; ws0 coordinates builds. Ryan approved installing S1 on the iPhone if the audit is clear: that
+  means after 1a, which fixes its one medium finding.
+- **Open (2026-12-23):** the trials of task 1, part B, in the daytime. Build 2, with the fix of task 1b, is installed. Before the evening the app and its automations
+  are deleted.
+- **Closed (2026-12-23):** GoodNotes is on Ryan's iPad. See D6, and the brief.
+
+- **Open (2026-12-23):** trials 1 to 4 are done. **Ryan deleted the S1 app, its automations and shortcuts (2026-12-23)**; S1 is installed again for the rest. Left, most important first: 5, 10, 9, 6, 7, 8. ws2 repeats the second AirPods case in S4, which records the output type. All with the earbuds as Ryan
+  really uses them. S1 can be deleted for ws2's night and installed again.
+- **Closed (2026-12-23):** Ryan confirmed that the study sound plays only through headphones, and that the session is recorded silently without them. In the brief.
+- **Open (2026-12-23):** Ryan's AirPods switch by themselves between iPhone and iPad. ws1 takes ws2's test of this with S1's Start button, before S1 is deleted: iPad
+  silent, iPad playing a video, and a video started while S1 plays. Trial 10 passes only if the sound is heard in the AirPods. S1 doesn't log the type of
+  the output; ws2 plans that with its own code.
+- **Open (2026-12-23), Ryan's plan for tonight:** if the actions are listed by about 7 pm, trials 1 to 4. If not, Ryan deletes S1, S2 runs tonight, and S1 is
+  installed again tomorrow. ws0 and ws2 are told which.
+
+- **Open (2026-12-23):** the setup steps of task 8 are for iOS 26, which Ryan's iPhone has. Apple's guide for iOS 27 describes another way to add an automation, without "Run Immediately" (implementer's
+  source in the plan of task 8). If Ryan updates to iOS 27, tell ws1 first: the steps, and whether the automations still run by themselves, have to be checked again.
+
+## Contract Change Requests
+
+### CCR-12, approved by Ryan (2026-12-23, told by ws0's manager): a session knows whether its end is confirmed
+
+**Change**
+- `StudySession` gets `endConfirmed: Bool`. False while it runs and when the end is only our estimate; true when the end was observed or Ryan gave it.
+- `finish(_ id: UUID, at time: Date, confirmed: Bool)` replaces `finish(_:at:)`. A repeated call replaces both the end and the flag. No default value, so that each
+  caller has to decide. `begin` returns false. `assign` leaves the flag as it is. A refused `finish` changes neither.
+- Contract text: a session counts for a plan or a report only if `end` is set and `endConfirmed` is true.
+
+**Why.** An end by the 2-hour limit, by Start Night, or after a loop that stopped unseen has to be asked for, also after the app was closed and opened again. Today
+such an end looks the same in the store as an observed one, so a guessed length would count as studied minutes in the night plan.
+
+**How ws1 uses it.** Observed: "closed" or "Focus off" runs Stop, a manual stop, a lock seen while the loop is known to play. Not observed: all the rest. When a
+session continues within 2 minutes, ws1 calls `finish` again with the old end and `confirmed: false`: if the app is then killed, the old end doesn't
+pass for the real one.
+
+**Rejected**
+- `end` stays nil until confirmed: then a running session and one that waits for an answer look the same, and the estimate to offer Ryan is lost.
+- The flag only in ws1's own store: ws0 and ws5 need it to leave the session out and to ask, so it would be a private copy of a shared fact.
+- A list of reasons for the end instead of yes or no: nothing in the plan, the report or the question uses the reason.
+
+**What it touches.** ws0: Core, docs/CONTRACTS.md, the fake store and its call log, the conformance suites (new: the flag after `begin`, after `finish` both ways, replaced by a second
+`finish`, untouched by `assign` and by a refused `finish`) and tests that make a `StudySession`. ws4: its planner tests make sessions, in pull request 7; the planner's rule
+doesn't change if ws0 passes only the usable sessions. Stored data: none yet.
+
+**Agreed with ws0 (2026-12-23).** The initializer of `StudySession` takes `endConfirmed` last, false by default, so that existing tests build. `finish` has no default.
+
+**CCR-11, `StudySoundPlayer.isPlaying`, is enough for ws1, with two rules for tasks 4 and 5:**
+- It is read at every event (start, stop, lock, settling), before anything is changed. If it is false, a lock may have been missed, so the end isn't confirmed, also when
+  Stop then arrives.
+- It can be true again after a call while the app was suspended in between. So the tracker also notes the time at short intervals: a gap means the
+  app didn't run, and the end isn't confirmed. Tests: stopped and not started again; stopped, suspended and playing again.
+- `isPlaying` false can be relied on; true doesn't prove that Ryan hears the sound (ws0 and ws2, second wording of CCR-11). So true never makes an end observed by
+  itself: that takes a stop or a lock that was seen, `isPlaying` true, and no gap in the noted times. Open until ws2's test on the iPhone: AirPods that the iPad
+  takes over, and a start during a call.
+- Rejected: asking for a stream of stop events. A suspended app wouldn't get them in time either.
+
+**State (2026-12-23).** Built and accepted on ws0's branch, which ws1 doesn't merge. It reaches main together with CCR-13, after Ryan's OK. CCR-13 lets the study loop go on in other headphones within 2 s: `isPlaying` is
+false in between, so task 5 may not take one false answer as the end of the loop until those 2 s are over.
+
+**Until it is in main.** ws0 builds CCR-11 and CCR-12 in a pull request after number 8 and tells ws1. The spec and tests may be written against the approved text; code that needs
+it waits for the merge. ws0's rule holds in any case: a session not seen to end needs confirming, also when the
+settling call ends it, and so does a silent one in an app. "Started" doesn't count as "playing".
+
+## Open with ws0
+
+- **For ws0's composition root, from task 5a (2026-12-24):** only one `SessionTracker` in the app. Start Night calls `settle()`: if it throws, the sound is off all the same, and it is called again later; it must not stop the night. Between `settle()`
+  and the hearing check only ws0's action refuses a new study sound. "Delete everything": refuse new starts, `settle()`, go on if it throws, let go of the tracker, then `erase(folder:)`.
+- **Agreed with ws0 (2026-12-24, its briefs at dab158e):** the tracker's player is ws0's `studySound`, which refuses each start from the moment Start Night opens until the night is over. Such a start is recorded and silent. If the day's sessions can't be
+  read, `overview` throws and the night doesn't start. Both have a test in `SessionTrackerRepairAcceptanceTests`.
+- **For ws5's screens, by way of ws0, from task 5c:** an answer about an end or a subject goes through the tracker (`confirmEnd(of:at:)`, `confirm(subject:for:)`), never straight to the store. The screen for the end offers no time in the future.
+- **For ws0's composition root, ws4 and ws5, from task 9a (2026-12-24):** with full storage every call to a store may throw, reading too, and an existing store may not open; all of it works again once there is room. So the night goes on
+  without the store, and its summary is kept and saved again later. An opening that failed doesn't mean damage: ws0's rule "no erasing after a failed opening" covers this case too.
+- **For task 5, from task 4a:** if the clock is set back, `SessionOverview` keeps a session running for longer by that much, so that a small correction asks Ryan nothing. So the 2-hour limit of the sound may not rest on the clock on the
+  wall: the tracker measures it with a clock that can't be set, and stops the loop with it. Test it with a clock that goes back an hour.
+- **ws0 gave ws1 one more file (2026-12-24):** `Tests/AppAcceptanceTests/SessionsStoreOnPhoneTests.swift`, owned by the ws1 manager, for the iPhone checks of task 9b. It is written, not compiled or run yet, and skipped on the simulator.
+- **Rule for tasks 4 and 5, from ws0's audit of pull request 11 (2026-12-23):** to end a study sound, always call `stop()`, also when `isPlaying` is false. After a switch of headphones the loop
+  can be silent and come back within 2 s, and only `stop()` ends that wait. Never "if it is playing, stop it": not at the 2-hour limit, a lock, the end of a session, Start Night or the hearing check.
+  Acceptance tests of task 5, one for each of those ends that ws1 makes itself, with ws0's fake: `switchHeadphones()`, then the end, then `resumeInOtherHeadphones()`. Nothing may play.
+- **Session rules for task 4, from ws0's manager (2026-12-23).** They replace what the brief in pull request 6 says; the text follows in ws0's next
+  pull request. Check the brief in main against this before writing task 4.
+  1. Two calls. One settles the running session, and ws0 calls it only at Start Night. The other only reads and changes nothing: it takes `from`
+     and `to`, and returns the usable sessions, those whose end needs confirming, and the running one. ws0 passes the study day, 04:00 to 04:00 local.
+  2. A session's sound stops at 2 hours, answered or not, also for paper. A start after that is a new session with its own 2 hours, even
+     within the 2-minute reopen window.
+  3. An end made by the 2-hour limit is unconfirmed until answered. That includes exactly 2 hours: an edge test.
+  4. The 2-minute lock rule is only for study in an app. Paper goes on with a locked phone.
+  Open: `StudySession` can't hold "unconfirmed end" or "confirmed". Whether that needs a change request is settled before task 4.
+- Task 9 checks the real store in the App Group folder. The place for that is `Tests/AppAcceptanceTests/`, which ws0 owns.
