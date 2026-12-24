@@ -2306,6 +2306,34 @@ Add a test of your own for a kept plan whose planner gave less than 1,800: the t
 Privacy: `SleepStart` holds a date and random ids, no names. Task 12 keeps it with the app's settings, outside backups, and "Delete everything" removes it.
 Rejected: finding the sleep from the record alone, as an evening without cues keeps the morning's lights-out, and a start at 04:30 would then begin a new night with the full cue time.
 
+**Plan (implementer).** `SleepMemory.swift` (the two public types), `Tonight.swift` (pure: from what was read, whether the plan is kept, the cue time that is left, the record and what to remember);
+`StudyData` reads the earlier nights first, as they can tell which sleep this is and so which day's sessions to read. Three things that the criteria leave open:
+- **One more field, `cuesBefore`:** how many cues the record had when the plan was made. A record can have a cue of another plan: the nap's, or the one before a new plan that played nothing. Going only by
+  "the record has a cue" would then bring the old plan back, without what was studied since. The plan is kept only if the record has more cues than that.
+- A record with a later lights-out than the remembered start also stands for the sleep: then the last save of the memory failed, and what is remembered is an earlier sleep.
+- The study day of a sleep is found from its `plan.night`, not from its first start: after a flight 22:00 can be past 04:00 in the new zone.
+
+**Report (implementer), code at a72e985.** All nine items are done. Files: new `SleepMemory.swift` and `Tonight.swift`, `StudyData.swift`, `NightCoordinator.swift`, `NightCoordinatorTests.swift`,
+new `SeveralStartsUnitTests.swift`, this log. The test for a planner that gave less than 1,800 is `aKeptPlanKeepsThePlannersOwnCueTime`.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 313 of 313; the 85 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 28 faults planted in a scratch copy, one at a time, with a limit from outside | 20 caught at first; the other 8 after 7 new tests of mine. No test helper was left running |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real stores and ws4's real planner.
+
+Known gaps
+- **For task 10:** the cue time and the kept plan come from the saved record. If a night's record couldn't be saved, the next start knows nothing of its cues and gets the full cue time again.
+- **For task 12:** the coordinator also keeps the last sleep in its own memory. "Delete everything" must replace the coordinator, or it needs a way to forget; there is none yet.
+- Another sleep in the same study day, but after a change of time zone, gets a date of its own, and so a new record and the full cue time. Item 2 keeps the date only for the same sleep.
+- A kept plan isn't checked against the subjects: one that was deleted or got another sound since is still cued as before, until the next new plan.
+- A `save` of the memory that never returned would hold up every call behind it. The night runs by then, and End still tells the engine at once.
+- The 12 hours are counted by the phone's clock, so a clock that was changed by hand makes a sleep longer or shorter.
+
 ### Task 9b, round 1: ACCEPTED at fd90090 (2026-12-24)
 Verifier: 288/288, the night's 60 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer PASS on all eight items and the extra rule, 4 low. Audit of 3e21e3f..fd90090: 0 critical, 0 high,
 0 medium, 2 low, no privacy finding. The second `settle()` (review 2, audit 1), the doc and the missing tests (review 1, 3): task 9d. No real night before 9d (audit 2): there. Timing in tests (review 4): there is
