@@ -37,6 +37,7 @@ private enum EngineFault: CaseIterable {
     case refusedMicrophoneClosesStreams
     case missesARouteChangeDuringACall, noiseRisesAfterACue, noiseIsNotLimitedOnASpeaker
     case missesAChangeDuringACallBeforeTheNight, microphoneStaysOffAfterAChangeDuringACall
+    case remembersAChangeFromBeforeTheCheck
 
     var rule: String {
         switch self {
@@ -73,7 +74,8 @@ private enum EngineFault: CaseIterable {
         case .reportsBeforeStopping: "engine.stopBeforeReport"
         case .playsAfterRouteChange, .missesARouteChangeDuringACall: "engine.routeBlocks"
         case .playsDuringInterruption, .resumesAfterAnInterruption: "engine.interruptionBlocks"
-        case .startsWithAStaleCheck, .missesAChangeDuringACallBeforeTheNight:
+        case .startsWithAStaleCheck, .missesAChangeDuringACallBeforeTheNight,
+            .remembersAChangeFromBeforeTheCheck:
             "engine.hearingCheckNeeded"
         case .sharesOneStream: "engine.independentStreams"
         case .neverFinishesStreams: "engine.streamsFinish"
@@ -133,6 +135,11 @@ private actor BrokenEngineRig: AudioConformanceRig {
         func play(signature: SignatureID, level: DBFS) async throws {
             if fault == .checksValuesFirst, !level.value.isFinite {
                 throw NightAudioError.invalidLevel
+            }
+            if fault == .remembersAChangeFromBeforeTheCheck,
+                await rig.rig?.changedInACallBeforeTheNight ?? false
+            {
+                throw NightAudioError.cuesBlocked
             }
             do {
                 try await base.play(signature: signature, level: level)
@@ -202,6 +209,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
     private var hadACall = false
     private var isInterrupted = false
     private var changedDuringACall = false
+    private(set) var changedInACallBeforeTheNight = false
     private var lastCue: SoundingSound?
     private var cueAge = 0.0
 
@@ -263,7 +271,10 @@ private actor BrokenEngineRig: AudioConformanceRig {
         if fault == .missesAChangeDuringACallBeforeTheNight, isInterrupted, base.ceiling == nil {
             return
         }
-        if isInterrupted { changedDuringACall = true }
+        if isInterrupted {
+            changedDuringACall = true
+            if base.ceiling == nil { changedInACallBeforeTheNight = true }
+        }
         let isReconnect = routeChanged && !hadACall && base.ceiling != nil
         routeChanged = true
         if fault != .reportsBeforeStopping { sounding = nil }
@@ -324,6 +335,29 @@ private final class StreamBox: @unchecked Sendable {
         return stream
     }
     func finish() { lock.withLock { for stream in open { stream.finish() } } }
+}
+
+// Task 28. A rig that feeds samples in while nothing captures would hide a microphone that stays off.
+@Test(.timeLimit(.minutes(1))) func theFakeRigFeedsOnlyACapturingEngine() async throws {
+    let rig = FakeAudioRig()
+    let mic = rig.engine.micLevels()
+    await rig.feedMicrophone(.fullScale)
+    try await rig.engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
+    await rig.feedMicrophone(.silence)
+    await rig.beginInterruption()
+    await rig.feedMicrophone(.fullScale)
+    await rig.endInterruption()
+    await rig.feedMicrophone(.silence)
+    await rig.engine.endNight()
+    // The end of a night finishes its streams, so only a new one could get a sample now.
+    let later = rig.engine.micLevels()
+    await rig.feedMicrophone(.fullScale)
+    try await rig.engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
+    await rig.engine.endNight()
+    var heard: [Double] = []
+    for await sample in mic { heard.append(sample.rms.value) }
+    #expect(heard == [-160, -160])
+    for await sample in later { Issue.record("heard \(sample) after the night") }
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: EngineFault.allCases)

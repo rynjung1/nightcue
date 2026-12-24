@@ -796,6 +796,9 @@ public enum NightAudioEngineConformance {
             .hearingCheckNeeded)
         try await bench.completeCheck(rule)
         try await bench.begin(rule, ceiling: -40)
+        // The change is dealt with, so it may not block this night's cues.
+        try await bench.play(rule, sigA, -45)
+        try await bench.expectSounding(rule, "a cue after that change and a new check", -45)
     }
 
     private static func anInterruptionNeedsNoNewCheck(_ bench: Bench) async throws {

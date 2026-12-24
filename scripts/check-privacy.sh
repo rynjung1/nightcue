@@ -5,11 +5,28 @@
 #     recognition, no iCloud or CloudKit, no file protection other than the default.
 #   - Entitlements, plists and the Xcode project: no iCloud, no other default file protection, no packages
 #     from the internet.
+#   - Only the kinds of files that this project uses: see $known below. A new kind is added there, on purpose.
 #   - No sound files outside NightcueAudio's sources, and no data files except made-up nights in
 #     Fixtures/nights/*.json: they could be recordings or data from a real night.
-#   - Every file, tests and documents too: no Apple team ID. It is never printed: CI logs are public.
-# Comments may name anything except a team ID. Text inside strings counts as code, which is the safe side.
-# It can't see raw samples written as plain data, an address put together from pieces, or code that isn't Swift.
+#   - Every file is text, except those sounds and the PNG images of an asset catalogue.
+#   - No saved night: three of its keys, as JSON or in a plist, may stand only in made-up nights and in Swift files
+#     in a Tests folder. Made-up nights lie before 2026, so a later time in one, or in its name, means that it is real.
+#   - Every file, tests and documents too: no Apple team ID, and no identifier of an iPhone. They are never
+#     printed: CI logs are public.
+#   - No other repo inside this one: nobody would check what is in it.
+# Comments may name anything except a team ID, an iPhone's identifier or a saved night. Text inside strings counts
+# as code, which is the safe side.
+#
+# It can't see:
+#   - real values pasted into a Swift test, or into a document as a table or a list
+#   - raw samples written as numbers in Swift
+#   - a saved night with other key names, in another notation (YAML, Swift's dump) or in a code such as base64
+#   - a part of a night without those three keys, such as sleep stages alone, or a study session
+#   - a late date in an unusual spelling
+#   - what a sound or an image holds, or whether a night before 2026 is really made up
+#   - an identifier in another form: older iPhones have 40 hex digits, just like a commit
+#   - an address put together from pieces, or networking in code that isn't Swift
+#   - names of branches and tags
 #
 # In a git checkout it reads every file that git does not ignore, elsewhere every file. With --commit it reads
 # the files and the message of that commit instead, as git has them.
@@ -28,6 +45,7 @@ root="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 exec perl - "$root" "$commit" <<'PERL'
 use strict;
 use warnings;
+use Errno;
 use File::Find;
 use IPC::Open2;
 
@@ -65,6 +83,9 @@ my $token = qr{
                   | (?<![\w)\]\}"/*]) / (?![\s/*]) (?: \\[^\n] | [^\\/\n] )+ / )
     )
 }xs;
+
+# An iPhone's identifier, as Xcode shows it, also when it is joined to a word.
+my $iphone = qr/[A-Fa-f0-9]{8}-[A-Fa-f0-9]{16}/;
 
 my $kind = qr/(?:typealias|struct|class|enum|protocol|actor|let|var|func)/;
 my $import = qr/(?<![\w.`])import\s+(?:$kind\s+)?`?/;
@@ -128,16 +149,49 @@ my $data = qr/\.(?:json|jsonl|ndjson|csv|tsv|xml|store|sqlite|sqlite3|db|realm|d
 my $sound_home = qr{\APackages/Features/Sources/NightcueAudio/};
 my $data_home = qr{\AFixtures/nights/[^/]+\.json\z|\.xcassets/(?:.*/)?Contents\.json\z};
 
+# Every other kind of file that may be in this repo. Sounds and data files have the rules above.
+my $known = qr{
+    \. (?: swift | md | sh | py | yml | xcconfig | plist | entitlements | xcprivacy | xcstrings
+         | pbxproj | xcscheme | xcworkspacedata ) \z
+  | (?:\A|/) (?: LICENSE | \.gitignore | \.gitattributes | \.swift-format ) \z
+  | \Ascripts/hooks/pre-push\z
+  | \.xcassets/ .* \.png \z
+}xs;
+
+# The keys of a saved night as JSON, also inside a string in code or in single quotes, and in a plist.
+my $night_name = qr/(?:healthStages|pDeep|cuePlaying)/;
+my $night_key = qr{["']$night_name\\*["']\s*: | <key>\s*$night_name\s*</key>}x;
+my $made_up_night = qr{\AFixtures/nights/[^/]+\.json\z};
+my $night_home = qr{$made_up_night|(?:\A|/)Tests/.*\.swift\z}s;
+# Core saves a time as seconds since 2001. This is the start of 2026, in UTC.
+my $year_2026 = 788_918_400;
+my $number = qr/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/;
+my $late_year = qr/(?:202[6-9]|20[3-9]\d|2[1-9]\d\d|[3-9]\d{3})/;
+my $late_date = qr{
+    (?<![0-9]) $late_year [-/._] \d{1,2} (?![A-Za-z0-9])
+  | (?<![0-9]) \d{1,2} [-/._] $late_year (?![A-Za-z0-9])
+  | (?<![0-9]) $late_year (?:0[1-9]|1[0-2]) (?:0[1-9]|[12]\d|3[01]) (?![0-9])
+  | \b (?i:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec) [a-z]* \.? \s+ (?:\d{1,2},?\s+)? $late_year \b
+}x;
+my $uuid = qr/\A[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}\z/;
+
 my $settings_rule = qr/com\.apple\.(?:developer\.(?:icloud-|ubiquity-|default-data-protection)|iCloud\b)|NSUbiquitous/;
 
 my $violations = 0;
+my $scanned = 0;
 
-sub without_team { my ($text) = @_; $text =~ s/$maybe_team/<team ID>/g; return $text }
+# Everything that is printed goes through this.
+sub masked {
+    my ($text) = @_;
+    $text =~ s/$iphone/<iPhone>/g;
+    $text =~ s/$maybe_team/<team ID>/g;
+    return $text;
+}
 
 sub report {
     my ($path, $text, $at, $reason) = @_;
     my $line = 1 + (substr($$text, 0, $at) =~ tr/\n//);
-    print STDERR without_team("$path:$line: $reason\n");
+    print STDERR masked("$path:$line: $reason\n");
     $violations++;
 }
 
@@ -145,6 +199,27 @@ sub search {
     my ($path, $text, $rule, $reason) = @_;
     while ($$text =~ /$rule/g) { report($path, $text, $-[0], $reason) }
 }
+
+# Reports each time in a made-up night, and in its name, that lies in 2026 or later.
+sub search_late_times {
+    my ($path, $text) = @_;
+    my ($name) = $path =~ m{([^/]+)\.json\z};
+    report($path, $text, 0, 'a date in 2026 or later in the file name, so this may be a real night')
+        if $name =~ $late_date;
+    # Numbers inside other text, such as an identifier, are no times.
+    while ($$text =~ /"((?:\\.|[^"\\\n])*)"|($number)/g) {
+        my ($string, $value, $at) = ($1, $2, $-[0]);
+        if (defined $string) {
+            next if $string =~ $uuid;
+            $string =~ s{\\/}{/}g;
+            $value = $1 if $string =~ /\A\s*($number)\s*\z/;
+        }
+        report($path, $text, $at, 'a time in 2026 or later, so this may be a real night')
+            if defined $value && $value >= $year_2026 || defined $string && $string =~ $late_date;
+    }
+}
+
+sub report_repo { report($_[0], \'', 0, 'another repo inside this one, which nobody checks') }
 
 # Output of a git command in the root, cut at each separator.
 sub git {
@@ -157,22 +232,21 @@ sub git {
     return @parts;
 }
 
-# Calls the block with the path and the text of every file in the commit, and with its message.
-sub each_committed {
-    my ($block) = @_;
+# Checks every file in the commit, and its message.
+sub check_commit {
     my ($id) = git("\n", 'rev-parse', '--verify', '--end-of-options', "$commit^{commit}");
-    $block->('commit message', join("\n", git("\n", 'log', '-1', '--format=%B', $id)));
+    check_text('commit message', join("\n", git("\n", 'log', '-1', '--format=%B', $id)));
 
     if ((git("\n", 'cat-file', '-t', $commit))[0] eq 'tag') {
         my $tag = join("\n", git("\n", 'cat-file', 'tag', $commit));
-        $block->('tag message', $tag =~ s/\A.*?\n\n//sr);
+        check_text('tag message', $tag =~ s/\A.*?\n\n//sr);
     }
 
     my $process = open2(my $from, my $to, 'git', '-C', $root, 'cat-file', '--batch');
     binmode $from;
     for (git("\0", 'ls-tree', '-r', '-z', '--full-tree', $id)) {
         my ($type, $blob, $path) = /\A\d+ (\w+) (\w+)\t(.+)\z/s or die "cannot read the list of files\n";
-        next if $type eq 'commit';    # another repo: only its address is in this one
+        if ($type eq 'commit') { report_repo($path); next }
         print {$to} "$blob\n";
         $to->flush;
         my ($size) = (<$from> // '') =~ /\A\w+ blob (\d+)\n\z/ or die "cannot read $path\n";
@@ -181,7 +255,7 @@ sub each_committed {
             read($from, $text, $size + 1 - length($text), length($text)) or die "cannot read $path\n";
         }
         chop $text;
-        $block->($path, $text);
+        $scanned += check($path, $text);
     }
     close($to);
     waitpid($process, 0);
@@ -193,15 +267,28 @@ sub files {
     my @paths;
     if (-e "$root/.git") {
         @paths = git("\0", qw(ls-files -z --cached --others --exclude-standard));
+        # Git lists another repo as a commit once it is added, and before that as a folder.
+        my %repos = map { /\A160000 [^\t]*\t(.+)\z/s ? ($1 => 1) : () } git("\0", qw(ls-files -z --stage));
+        $repos{$_} = 1 for map { m{\A(.+)/\z}s ? $1 : () } @paths;
+        report_repo($_) for sort keys %repos;
     } else {
         find({ no_chdir => 1, wanted => sub {
             (my $path = $_) =~ s{\A\Q$root\E/*}{};
+            report_repo($1) if $path =~ m{\A(.+)/\.git\z}s;
             if (-d $_ && $path =~ m{(?:\A|/)(?:\.git|\.build|DerivedData)\z}) { $File::Find::prune = 1; return }
             push @paths, $path unless $path eq 'Config/Local.xcconfig';
         } }, $root);
     }
     my %seen;
-    return grep { -f "$root/$_" && !$seen{$_}++ } sort @paths;
+    return grep { !$seen{$_}++ && is_file($_) } sort @paths;
+}
+
+# Whether there is a file to read. Git also lists files that are deleted on disk; any other failure is an error.
+sub is_file {
+    my ($path) = @_;
+    return -f _ if stat "$root/$path";
+    return 0 if $!{ENOENT} || $!{ENOTDIR};
+    die "cannot read $path: $!\n";
 }
 
 sub contents {
@@ -212,16 +299,41 @@ sub contents {
     return $text;
 }
 
-sub check {
+# Whether these bytes are text: UTF-8 without control characters.
+sub is_text {
+    my ($bytes) = @_;
+    return $bytes !~ /[\x00-\x08\x0e-\x1f\x7f]/ && utf8::decode($bytes);
+}
+
+# What may be in no file, and in no message. Returns the text as it was searched.
+sub check_text {
     my ($path, $text) = @_;
     $text =~ tr/\0//d;    # UTF-16 becomes readable
     $text =~ s/\r\n?/\n/g;    # Swift also ends a line, and a comment, at a lone carriage return
+    search($path, \$text, $_, 'an Apple team ID') for $team, $named_team;
+    search($path, \$text, $iphone, 'the identifier of an iPhone');
+    search($path, \$text, $night_key, 'a saved night') if $path !~ $night_home;
+    return $text;
+}
+
+sub check {
+    my ($path, $bytes) = @_;
+    my $text = check_text($path, $bytes);
 
     report($path, \$text, 0, 'may be a team ID in the file name') if $path =~ $maybe_team;
-    search($path, \$text, $_, 'an Apple team ID') for $team, $named_team;
-    report($path, \$text, 0, 'a sound file outside NightcueAudio') if $path =~ $sound && $path !~ $sound_home;
-    report($path, \$text, 0, 'a data file, only Fixtures/nights/*.json may hold made-up nights')
-        if $path =~ $data && $path !~ $data_home;
+    report($path, \$text, 0, 'the identifier of an iPhone in the file name') if $path =~ $iphone;
+    if ($path =~ $sound) {
+        report($path, \$text, 0, 'a sound file outside NightcueAudio') if $path !~ $sound_home;
+    } elsif ($path =~ $data) {
+        report($path, \$text, 0, 'a data file, only Fixtures/nights/*.json may hold made-up nights')
+            if $path !~ $data_home;
+    } elsif ($path !~ $known) {
+        report($path, \$text, 0, 'a kind of file that this project does not use');
+    }
+    my $may_be_bytes = $path =~ $sound && $path =~ $sound_home
+        || $path =~ m{\.xcassets/.*\.png\z}s && $bytes =~ /\A\x89PNG\r\n\x1a\n/;
+    report($path, \$text, 0, 'a file that is not text') unless $may_be_bytes || is_text($bytes);
+    search_late_times($path, \$text) if $path =~ $made_up_night;
     search($path, \$text, qr/XCRemoteSwiftPackageReference|repositoryURL/, 'no packages from the internet')
         if $path =~ /\.pbxproj\z/;
     search($path, \$text, $settings_rule, 'no iCloud, only the default file protection')
@@ -241,20 +353,19 @@ sub check {
     return 1;
 }
 
-my $scanned = 0;
 my $done = eval {
     # A warning means that something was not read or not understood.
     local $SIG{__WARN__} = sub { die @_ };
     die "no such folder: $root\n" unless -d $root;
     delete @ENV{ grep { /^GIT_/ } keys %ENV };    # set inside git hooks
     $ENV{GIT_NO_REPLACE_OBJECTS} = 1;             # what is pushed, not a local stand-in
-    if ($commit ne '') { each_committed(sub { $scanned += check(@_) }) }
+    if ($commit ne '') { check_commit() }
     else               { $scanned += check($_, contents($_)) for files() }
     die "found no Swift files under $root\n" unless $scanned;
     1;
 };
 unless ($done) {
-    print STDERR without_team("check-privacy: could not check: $@");
+    print STDERR masked("check-privacy: could not check: $@");
     exit 2;
 }
 if ($violations) {
