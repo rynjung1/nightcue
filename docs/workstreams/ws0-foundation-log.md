@@ -2334,6 +2334,37 @@ fails, no turns, the store kept after a failed deletion, the player past the coo
 own, so that a screen that closes doesn't cut it short. The coordinator knows the tracker only through a weak link, set after both are made. A deletion that failed is also remembered in memory, for a phone too full for the mark. My tests go into a new
 target, `AppTests` in `Tests/AppTests`, in the project and the scheme; both test targets link the fakes.
 
+**Report (implementer), code at acff560.** Files: `App/AppData.swift`, `App/AppFiles.swift`, `App/NightParts.swift`; `Tests/AppTests/AppDataUnitTests.swift` (12 tests); the project and its scheme; this log.
+- A deletion waits 5 seconds for whoever still holds the store. An opening that has to finish one waits only for `erase`'s own half second, and then throws.
+- What `tracker()`, `coordinator()`, `subjects()` and `selfChecks()` return holds the store. A screen that keeps one makes the deletion fail, so ws5 has to be told.
+- **Privacy manifest: no entry needed for these files.** They look whether a file exists, make and remove files and folders, call `open`, `fcntl` with `F_FULLFSYNC` and `fsync`, and read `ContinuousClock`. None of these is on Apple's list
+  (page "NSPrivacyAccessedAPIType" in Apple's documentation, read 2026-12-24). ws1's files and the libraries below ours weren't checked for this.
+- **The flag in memory (`isDeletionDue`) is needed:** if the mark can't be written and the deletion then fails, only the flag keeps the store closed while the app runs. `aFailedDeletionWithoutAMarkIsRemembered` fails without it. What no test
+  catches is only that it is set back after a deletion that worked. Left set, it would run one more deletion before the next opening, and there is nothing to delete then; after that the store stays open until the next deletion. I keep the
+  line: if the app ever closes and reopens its store, a flag still set would delete new data. Setting it in `open()` when the mark is there does nothing that the mark doesn't, and could go.
+
+| Check, on the Mac in a scratch package with the real store | Result |
+| --- | --- |
+| The 9 acceptance tests and my 12, with warnings as errors | 21 of 21, thirteen runs in all, about 8 seconds each; three more with the thread sanitizer, no data race |
+| 22 faults planted, one at a time, with a limit from outside | 15 caught at first, 20 after more tests. Not caught: `settle()` left out of the deletion, and the flag above |
+| Strict lint (also `Tests/AppTests`), `check-imports.sh`, `check-privacy.sh` | pass |
+
+| Check, in the app | Result |
+| --- | --- |
+| `xcodebuild test`, scheme Nightcue, on NC-ws0 | succeeded; 13 acceptance tests, 2 of them skipped as they need an iPhone, and my 12. Twice more without building: the same |
+| `test_task6_project.py`, with a Release build without fakes and no warnings | 9 of 9 |
+| `test_task7_ci.py` | 11 of 11 |
+
+The first `xcodebuild` was stopped before it was done, as free space fell to 15,438,716 KB, below the limit. In the later runs the lowest was 22,220,652 KB.
+
+Not run by me: an iPhone, a phone that is really full, a phone that is really locked, the thread sanitizer in the simulator. The Shared, replay, Features and other script tests didn't run again, as nothing there
+changed.
+
+Known gaps
+- If the engine, the store or the player never answers, `close()` doesn't return, and every call to `AppData` waits with it. The mark is written before that, so the next start of the app finishes the deletion.
+- If the mark can't be written, the deletion fails and the app is then closed, nobody knows of it any more, unless `erase` had left its own mark.
+- "Delete everything" doesn't reach the App Group, widgets, notifications or settings yet. None of them holds anything so far.
+
 ### Task 12a, round 2: ACCEPTED at 180c1b0 (2026-12-24)
 Verifier: 432/432, the night's 204 tests twenty times and each on its own three times, 7/7, scripts and lint pass; the tests leave no folder behind. Audit of e88a393..180c1b0: 0 critical, 0 high, 0 medium, 2 low, both in documents and
 corrected: the brief's "Delete everything" now names the sleep file's whole folder, and the list below names every finding's number. The medium finding is settled in the code. That iOS leaves a marked folder out of a backup is checked in 12b.
