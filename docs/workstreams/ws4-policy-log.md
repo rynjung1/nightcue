@@ -369,7 +369,7 @@ the current code should pass.
 
 **Open, for others.** None of it can happen before the app uses this module.
 
-| Point | Owner | Where it stands on 2026-12-23 |
+| Point | Owner | Where it stands on 2026-12-24 |
 | --- | --- | --- |
 | Drop a cue whose estimate is old; ignore actions after End Night | ws0 | In its brief on main |
 | Pass the planner at least 365 nights | ws0 | In the brief on main since pull request 9 |
@@ -378,7 +378,8 @@ the current code should pass.
 | Turn a gap of more than 10 s into a lost signal | ws3 | In its brief on main |
 | Execute every stop, but record one only when its reason differs from the stop of the previous estimate: a lost microphone repeats it all night | ws0 | In the brief on main since pull request 9 |
 | Name the time limit of D6 and D14 in this module's brief | ws0 | Done, pull request 9 |
-| Lint and CI for `Tools` | ws0 | Its task 24 |
+| Lint and CI for `Tools` | ws0 | Done, pull request 11 |
+| Pass the planner only sessions whose end is confirmed: it checks for an `end`, not for `endConfirmed` | ws0 | In its brief on main; CCR-12 |
 | Test that the replay reads ws3's files in `Fixtures/nights/` | ws4 manager | When ws3 delivers the first file |
 | Recording real nights for replay | Ryan | Not to be built without their OK |
 
@@ -698,6 +699,9 @@ The commit after c5ad1ee only logs this.
   findings.
 
 The commit after 93b0541 only logs this.
+
+**After the merge (2026-12-24).** Pull request 10 is in main as 429c15f. Main at 6b17629, with CCR-11 to CCR-13, is merged into this branch: 222 of 222
+tests pass with this module unchanged.
 
 ## Needs Ryan
 
