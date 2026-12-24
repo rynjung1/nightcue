@@ -8,6 +8,7 @@ After that tag, ws0 becomes the integrator.
 - `Packages/Shared/Package.swift`, `Packages/Features/Package.swift`
 - `Packages/Shared/Sources/NightcueCore/`, `Packages/Shared/Sources/NightcueTestSupport/`
 - `Packages/Shared/Tests/NightcueCoreTests/`, `.github/`, `scripts/`
+- `Packages/Shared/Sources/NightcueNight/`, `Packages/Shared/Tests/NightcueNightTests/`
 - `CLAUDE.md`, `docs/ARCHITECTURE.md`, `docs/CONTRACTS.md`
 - Manager also owns: `Tests/AppAcceptanceTests/`, `docs/workstreams/ws0-foundation-log.md`
 
@@ -41,12 +42,13 @@ Simulator: `NC-ws0`
 
 ## Phase B: integration (runs alongside the other workstreams)
 1. Composition root in `App/`: real implementations behind the protocols, fakes in previews.
-2. `NightCoordinator`: start night → feed mic levels to Sensing → feed estimates and audio events
+2. `NightCoordinator`, in the target `NightcueNight`: start night → feed mic levels to Sensing → feed estimates and audio events
    to CueController → execute actions on the audio engine → save NightSummary. All dependencies
    injected; an end-to-end test runs a whole night with fakes and FakeClock in under a second.
    It alone calls `beginNight`, and lowers `plan.maxCueTime` to the user's setting. It passes the signature IDs, the start and
    stop actions and the Shortcuts content between modules, which can't import each other.
    CueController has no clock: drop a `.play` whose estimate is more than 5 seconds old, or a held-up app could play a burst of cues.
+   A cue is recorded as played only if `play` returned: a night can begin during a call, and the event for that call came before the streams. Test it.
    At End Night stop feeding it, and ignore any action that arrives later. Test both.
    A lost microphone or an unlocked phone repeats `.stopCues` at every estimate, thousands a night. Execute each one, but add it to
    `NightSummary.stops` only if the estimate before didn't give the same reason. Test an estimate that gives two reasons each time.
@@ -70,16 +72,32 @@ Simulator: `NC-ws0`
    both are saved as `.userEnded` if the last estimate was recent and had `signalOK`; otherwise the last real stop stays, so that the report can say so. After a restart the app never starts sound by itself. ws5 can
    ask whether a night is running.
    Each night edge case in `.claude/agents/auditor.md` has a test in the coordinator, or a line in the log saying who handles it.
+   **When the store fails** (with full storage every call can throw, reading too, and an existing store may not open; it all works again once there is room):
+   - At Start Night, if the subjects, the sessions or the earlier nights can't be read, `prepare` throws its own error before the hearing check, and no night starts. A failed read is
+     never passed on as an empty list: `NightPlanner` would take it for the first night ever, and the cue time already used today would be lost.
+   - During the night nothing waits for the store. A summary that can't be saved is kept in memory, and saved again at the next save, at the end, and after the night until it works.
+   - If settling the study sessions throws, the sound is off all the same: the night goes on. Don't settle again after the night: ws1's tracker saves a kept end by itself, and a second `settle()`
+     could end a session that began meanwhile. Only a failed read refuses the start.
+   - Test each: settling fails; reading fails at the start; the first save fails; every save fails until the morning; the end is saved late.
+   **ws1's `SessionTracker`:**
+   - There is one in the app, made in the composition root with `coordinator.studySound` as its player. Everything that starts, ends or answers for a session goes through it, never straight to the store.
+   - At Start Night, refuse new study sounds first, then call `settle()`: it doesn't refuse any itself.
+   - "Delete everything", in this order (D55): write the app shell's own mark; end a night that runs; refuse new starts; `settle()`, and go on if it throws; drop every summary that isn't saved yet and
+     stop all retries; let go of the coordinator, which remembers the last sleep, of the tracker and of every other holder of the stores; `erase(folder:)`; delete the files outside the store, with the one for `SleepStart`; remove the mark; make a new coordinator.
+     `erase` fails while something still holds them. Test it with the real tracker. Test also: every save fails, everything is deleted, saving works again, and the store stays empty.
+   - Nothing in the app may start a study loop before ws1's task 5b is in main: only then does something call `check()`, which ends a session after 2 hours.
 7. More than one start:
-   - **The same sleep:** a start within 12 hours of that sleep's first start, however it ended, also after 04:00. It uses the sessions of the
+   - Every start is planned again from the data as it is now: the same data gives the same plan, and a corrected subject counts at once.
+   - **The same sleep:** a start less than 12 hours after that sleep's first start, however it ended, also after 04:00. But still before that 04:00, 8 hours or more after the first start, another
+     sleep begins: otherwise a nap at 12:30 would split the night at 04:30. It uses the sessions of the
      study day in which the sleep began, and continues its record, with its first lights-out time and onset; Sensing and CueController get the
-     new start. It keeps the plan if a cue was already played and no usable session was added since the plan was made, and otherwise
-     plans again.
-   - **Another sleep in the same study day:** a start later than that. It plans again. As the store keeps one record for each `night`, the record
+     new start.
+   - **Another sleep in the same study day:** a start later than that. As the store keeps one record for each `night`, the record
      keeps the earlier cues and stops, and never loses them.
    - In both, a new plan replaces the saved one only once it has played a cue. For another sleep, its lights-out time and onset replace the
      saved ones at that same moment, never earlier. Its `uncuedControl` becomes nil if that subject was already
-     cued in the record.
+     cued in the record. A later sleep without a cue leaves only its stops: ws5 is told that the times shown are the earlier sleep's. Test 05:00
+     with cues, then 22:00 without.
    - Both take the new ceiling, get only the cue time that is left, and remove an earlier `.userEnded`.
    - Test 05:00, 22:00, 03:00 and 04:30: two sleeps, one record, and the cue time counted once for all four. Test a nap at 12:30 with cues, study, and
      23:00: the afternoon's subjects are in the plan, and its control wasn't cued at noon. A nap that used all the cue time leaves the evening silent, as intended.

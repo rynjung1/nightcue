@@ -1,15 +1,16 @@
 # Nightcue architecture (prototype v0)
 
 ## Shape in one sentence
-Six modules that meet only through one contract module (NightcueCore), so each can be
+Modules that meet only through one contract module (NightcueCore), so each can be
 built and tested in parallel against fakes, then wired together in the app shell.
 
 ```
-                    App shell (composition root, NightCoordinator)  [ws0]
+                    App shell (composition root)  [ws0]
         ┌────────────┬────────────┬────────────┬────────────┐
    Sessions [ws1]  Audio [ws2]  Sensing [ws3]  Policy [ws4]  UI [ws5]
         └────────────┴────────────┴─────┬──────┴────────────┘
                          NightcueCore (contracts, fakes)  [ws0]
+       The app shell also links NightcueNight (NightCoordinator)  [ws0]
 ```
 
 ## Modules
@@ -19,11 +20,12 @@ built and tested in parallel against fakes, then wired together in the app shell
 | NightcueCore | Shared | ws0 | Foundation only | Types and protocols in docs/CONTRACTS.md |
 | NightcueTestSupport | Shared | ws0 | Foundation only | A fake for every protocol, conformance test suites, fake clock |
 | NightcuePolicy | Shared | ws4 | Foundation only | NightPlanner, CueController, NightTuner, ReplaySimulator |
+| NightcueNight | Shared | ws0 | Foundation only | NightCoordinator: starts, runs and ends a night, and keeps the study sound silent around it |
 | NightcueSessions | Features | ws1 | SwiftData, App Intents, WidgetKit | Stores (SubjectStore, StudySessionStore, NightLogStore, SelfCheckStore), study session rules, intents, widgets and Control Center controls |
 | NightcueAudio | Features | ws2 | AVFoundation | Audio session owner: study loop, night engine, hearing check, mic levels |
 | NightcueSensing | Features | ws3 | HealthKit, UIKit notifications | Sleep onset and sleep estimates from mic levels and phone use; Health sleep stages |
 | NightcueUI | Features | ws5 | SwiftUI, Swift Charts | Onboarding, subjects, today, start-night flow, morning report, settings |
-| App shell | Xcode project | ws0 (integrator) | all | Wires real implementations, NightCoordinator, capabilities, extension host |
+| App shell | Xcode project | ws0 (integrator) | all | Gives the real implementations to NightCoordinator and the screens; capabilities, extension host |
 
 Why two packages: Shared has no Apple-only frameworks, so `swift test` runs it in
 seconds on a Mac or Linux CI. Features needs iOS frameworks (AVAudioSession is iOS-only),
@@ -59,10 +61,12 @@ so it is tested on the simulator.
 1. User taps Start Night in the app (foreground; needed so the mic can keep recording in the background).
 2. UI: pick sound source (earbuds, nightstand, dresser, across the room) → hearing check sets the ceiling.
 3. NightPlanner builds tonight's NightPlan from today's sessions and past nights.
-4. NightCoordinator (app shell) starts Audio's night engine (pink noise), feeds `micLevels()` into
+4. NightCoordinator (NightcueNight) starts Audio's night engine (pink noise), feeds `micLevels()` into
    Sensing's `SleepSignalSource`, feeds each `SleepEstimate` and every `AudioEvent` into
    CueController, and executes its `CueAction`s on the audio engine.
    The NightSummary is saved at the start and again as the night goes on, so a night that iOS kills is not lost.
+   A small file outside the store keeps when the last sleep was first started (`SleepStart`), so that a later start can continue it.
+   It is left out of backups, has the default file protection, and goes with "Delete everything".
 5. Morning: Sensing reads Health sleep stages (if a tracker such as Apple Watch wrote them);
    the final NightSummary is saved; NightTuner adjusts tomorrow's window; UI shows the report.
 

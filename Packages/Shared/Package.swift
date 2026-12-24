@@ -12,11 +12,13 @@ let package = Package(
         .library(name: "NightcueCore", targets: ["NightcueCore"]),
         .library(name: "NightcueTestSupport", targets: ["NightcueTestSupport"]),
         .library(name: "NightcuePolicy", targets: ["NightcuePolicy"]),
+        .library(name: "NightcueNight", targets: ["NightcueNight"]),
     ],
     targets: [
         .target(name: "NightcueCore"),
         .target(name: "NightcueTestSupport", dependencies: ["NightcueCore"]),
         .target(name: "NightcuePolicy", dependencies: ["NightcueCore"]),
+        .target(name: "NightcueNight", dependencies: ["NightcueCore"]),
         .testTarget(
             name: "NightcueCoreTests",
             dependencies: ["NightcueCore", "NightcueTestSupport"]
@@ -32,6 +34,16 @@ let package = Package(
         .testTarget(
             name: "NightcuePolicyAcceptanceTests",
             dependencies: ["NightcueCore", "NightcuePolicy", "NightcueTestSupport"]
+        ),
+        .testTarget(
+            name: "NightcueNightTests",
+            dependencies: ["NightcueCore", "NightcueNight", "NightcueTestSupport"]
+        ),
+        .testTarget(
+            name: "NightcueNightAcceptanceTests",
+            dependencies: [
+                "NightcueCore", "NightcueNight", "NightcuePolicy", "NightcueTestSupport",
+            ]
         ),
     ]
 )
