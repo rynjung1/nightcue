@@ -54,6 +54,11 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
   On 2026-12-23 this Mac's Desktop was not synced to iCloud. Check again before the first recorded night: iCloud ignores .gitignore.
 - **No call hangs:** after `cancel()`, a `begin` or `heard()` still on its way returns soon; `beginNight` returns or throws within a fixed time, and ends without a
   night if `endNight` comes while it is going. Test each. If one never returned, End Night and the study sound would wait for it.
+  `play`, `lowerCeiling` and `stopCues` return or throw within a second, and `play` returns when the cue starts, not when it ends: the coordinator does one thing at a
+  time, so a stop for stirring waits behind them. Test each before the real engine is connected.
+- **A night's calls end with it:** a `play`, `lowerCeiling` or `stopCues` that is still on its way at `endNight` does nothing afterwards, also when the next night has begun
+  by then: `play` and `lowerCeiling` throw. Otherwise a cue nobody asked for would sound in that night. Test it with a new night before the old call goes on.
+- **Time of a level:** `MicLevelSample.time` follows the phone's clock, also after that was set or moved. The coordinator drops a cue whose estimate is more than 5 seconds off.
 - **Microphone:** `beginNight` throws, and starts nothing, unless `recordPermission` is granted. Without permission iOS delivers
   silence, not an error.
 - **Unplugged while studying:** when earbuds are unplugged or drop, the study loop stops. It never goes on from the phone's speaker.

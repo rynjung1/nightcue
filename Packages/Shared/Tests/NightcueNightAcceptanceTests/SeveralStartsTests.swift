@@ -32,7 +32,7 @@ extension DayBench {
         try await nights.save(record)
     }
 
-    fileprivate var cueTime: TimeInterval? { get async { await coordinator.plan?.maxCueTime } }
+    var cueTime: TimeInterval? { get async { await coordinator.plan?.maxCueTime } }
     fileprivate var day: Date? { get async { await coordinator.plan?.night } }
 }
 

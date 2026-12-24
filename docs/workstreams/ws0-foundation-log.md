@@ -39,7 +39,9 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 9d | NightCoordinator: several starts in a day | accepted at 151d15f (round 2) |
 | 9e | A nap and the evening, and a restart after a flight | accepted at cbc0756 (round 1) |
 | 9f | A nap and a flight on the same day | accepted at ba95161 (round 1) |
-| 10a | The running night | sent 2026-12-24 |
+| 10a | The running night | accepted at 1d6cb28 (round 1) |
+| 10b | The record is saved, and small points of 10a | sent 2026-12-24 |
+| 10c | A night ends by itself after 12 hours | next |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
@@ -2284,6 +2286,36 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 10b: the record is saved
+Brief: ws0-foundation.md, Phase B, items 6 and "When the store fails". Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
+**First, on its own commit, from the audit and review of 10a:**
+1. A `.play` is also dropped if an estimate that waits has `stirring`, or not `signalOK`.
+2. A `.play` is dropped if the last cue that played began less than `cueInterval` minus 1 second ago by the clock. A clock that was set back doesn't count.
+3. `.capReached` from the controller stops the cues as before, but is written only if this night's cues that played reach its cap: one more would go over the plan's `maxCueTime`. Never after a ceiling that couldn't be lowered.
+4. The comments on `mayPlay` and `RunningNight` are true: `stop()` can't take back a call that the engine already has (ws2's brief now says what the engine does then).
+
+**Then saving, through the `NightLogStore` that `StudyData` has:**
+5. The record is saved once the night runs. After a change (a cue, a stop, an onset) it is saved again, at most once a minute by `now`, together with an estimate or event that comes then. No change, no save.
+6. The end is saved: by `endNight`, and by `prepare` during a night. `.userEnded` is added first if the last estimate is at most 60 seconds old and had `signalOK`; otherwise not.
+7. Nothing waits for the store: not the night, not the study sound, not the next start. Only `endNight` returns after its save was tried, as iOS may stop the app after it. Saves run one at a time, so an older record
+   never replaces a newer one, and cancelling a caller doesn't cancel a save.
+8. A record that couldn't be saved is kept in memory, and every start reads it in place of the stored one of the same `night`. It is tried again with the next save, a minute later during a night, and at `prepare`.
+   Trying again after the night without a new start is task 11.
+9. If `play` returns only after the end, that cue still goes into its record, which is saved again; but not once the next night has begun.
+Acceptance tests: `SavingTests.swift` (new), five new ones under "Before a cue" in `RunningNightTests.swift`, and `aWholeNight` now expects exactly 180 cues and a saved record. `DayBench` has a slow store and gives `now` from
+its clock. All pass on a throwaway version, since deleted; 18 faults planted in that were all caught. Your benches may use the shared helpers.
+Rejected: a timer for the saves, as nothing changes without an estimate or event; and End without waiting for the save, as iOS may suspend the app as soon as the sound is off.
+
+### Task 10a, round 1: ACCEPTED at 1d6cb28 (2026-12-24)
+Verifier: 357/357, the night's 129 tests thirty times, ten times on a full processor and in another time zone, no data race, 7/7, scripts and lint pass. Reviewer PASS on all items. Audit of ba95161..1d6cb28: 0 critical, 0 high,
+1 medium, 5 low, no privacy finding.
+- **An engine call that hangs holds up a stop for stirring** (audit 1, medium; review 2): owner ws2, in its brief. **The real engine isn't connected before that is tested.** Rejected: a time limit in the coordinator, as it would go on
+  without knowing whether the cue sounds.
+- **An old `play` or `lowerCeiling` can reach the next night** (review 1, medium): owner ws2, in its brief, with the same condition. The coordinator can't take a call back.
+- Audit 2 to 5, review 3 to 5 (all low): task 10b. A clock that runs away from the levels' times (audit 4): also ws2's brief.
+- A race in my test helper (audit 6, low): repaired with 10b's tests.
+- The implementer's choices are fine: a `.play` that answers an event is dropped; a restarted evening without cues loses its first onset (accepted, it only shows in the report).
 
 ### Task 10a: the running night
 Brief: ws0-foundation.md, Phase B. Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log. Saving the record during the night and the end after 12 hours are the next tasks.

@@ -14,30 +14,33 @@ private let sigA = SignatureID(rawValue: "sig-01")
 private let evening = "2025-06-10T22:00"
 
 /// A controller that answers as the test says.
-private func scripted(_ script: [[CueAction]]) -> @Sendable (NightPlan) -> any CueControlling {
+func scripted(_ script: [[CueAction]]) -> @Sendable (NightPlan) -> any CueControlling {
     { _ in FakeCueController(script: script) }
 }
 
 private let cue = CueAction.play(sigA, level: ceiling)
 
 extension DayBench {
-    fileprivate static func running(
-        _ controller: (@Sendable (NightPlan) -> any CueControlling)? = nil, holdPlay: Hold? = nil
+    static func running(
+        _ controller: (@Sendable (NightPlan) -> any CueControlling)? = nil, holdPlay: Hold? = nil,
+        holdAfterPlay: Hold? = nil, holdSave: Hold? = nil, cueTime: TimeInterval = 1_800
     ) async throws -> DayBench {
-        let bench = DayBench(try at(evening), holdPlay: holdPlay)
+        let bench = DayBench(
+            try at(evening), plannedCueTime: cueTime, holdPlay: holdPlay,
+            holdAfterPlay: holdAfterPlay, holdSave: holdSave)
         bench.setting.withLock { $0.controller = controller }
         try await bench.startAfterACheck()
         return bench
     }
 
     /// The microphone gives a level, and Sensing answers it with this estimate.
-    fileprivate func give(_ estimate: SleepEstimate) {
+    func give(_ estimate: SleepEstimate) {
         setting.withLock { $0.estimates[estimate.time] = estimate }
         engine.send(
             MicLevelSample(time: estimate.time, rms: DBFS(value: -60), cuePlaying: false))
     }
 
-    fileprivate func waitUntilHandled(_ count: Int) async throws {
+    func waitUntilHandled(_ count: Int) async throws {
         while setting.withLock({ $0.handled }) < count {
             try Task.checkCancellation()
             await Task.yield()
@@ -45,7 +48,7 @@ extension DayBench {
     }
 
     /// Lets `seconds` pass, gives an estimate for that moment, and waits until it was handled.
-    fileprivate func sleep(
+    func sleep(
         _ seconds: TimeInterval = 10, onset: Date? = nil, pDeep: Double = 0.9,
         stirring: Bool = false, signalOK: Bool = true
     ) async throws {
@@ -56,16 +59,18 @@ extension DayBench {
                 time: clock.now, sleepOnset: onset, pDeep: pDeep, stirring: stirring,
                 signalOK: signalOK))
         try await waitUntilHandled(handled + 1)
+        // The coordinator answers once it has looked at the clock and called the engine.
+        _ = await coordinator.plan
     }
 
-    fileprivate func hear(_ event: AudioEvent) async throws {
+    func hear(_ event: AudioEvent) async throws {
         let handled = setting.withLock { $0.handled }
         engine.send(event)
         try await waitUntilHandled(handled + 1)
     }
 
     /// Waits until the record says so: an action goes on after the controller has answered.
-    fileprivate func waitFor(_ condition: (NightSummary) -> Bool) async throws {
+    func waitFor(_ condition: (NightSummary) -> Bool) async throws {
         while true {
             if let record = await coordinator.record, condition(record) { return }
             try Task.checkCancellation()
@@ -107,7 +112,10 @@ extension DayBench {
     #expect(record.sleepOnset == onset)
     #expect(record.lightsOut == (try at(evening)))
     #expect(record.plan.cued.map(\.subjectID) == [math.id])
-    #expect(record.cues.count > 100 && record.cues.count <= 180)
+    #expect(record.cues.count == 180)
+    await bench.coordinator.endNight()
+    let saved = try #require(await bench.nights.nights(last: 1).last)
+    #expect(saved.cues.count == 180 && saved.sleepOnset == onset && saved.stops.last == .userEnded)
     #expect(bench.engine.played.count == record.cues.count)
     #expect(record.cues.allSatisfy { $0.level <= ceiling && $0.signatureID == sigA })
     #expect(record.cues.contains { $0.level == DBFS(value: -43) }, "stirring lowered the ceiling")
@@ -317,6 +325,82 @@ private final class Order: Sendable {
     try await bench.sleep()
     try await bench.sleep()
     try await bench.waitFor { $0.cues.count == 1 }
+}
+
+// MARK: Before a cue
+
+/// Something newer already says that the user stirs, or that the microphone is gone.
+@Test(.timeLimit(.minutes(1)), arguments: [(true, true), (false, false), (false, true)])
+func aCueLooksAtTheEstimatesThatWait(_ stirring: Bool, _ signalOK: Bool) async throws {
+    let hold = Hold()
+    let bench = try await DayBench.running(scripted([[cue], [cue], []]), holdPlay: hold)
+    try await bench.sleep()
+    await hold.untilSomeoneWaits()
+    bench.engine.failNext(with: NightAudioError.cuesBlocked)
+    let start = bench.clock.now
+    bench.clock.advance(by: 3)
+    for (second, stirs, isOK) in [(1.0, false, true), (2, stirring, signalOK)] {
+        bench.give(
+            SleepEstimate(
+                time: start + second, sleepOnset: nil, pDeep: 0.9, stirring: stirs, signalOK: isOK))
+    }
+    // Both have to arrive before the engine goes on. No step shows it.
+    try await Task.sleep(for: .milliseconds(100))
+    await hold.open()
+    try await bench.waitUntilHandled(3)
+    _ = await bench.coordinator.plan
+    #expect(bench.engine.played.count == (stirring || !signalOK ? 0 : 1))
+}
+
+/// The controller counts from estimate to estimate, and one can be late. A second of haste is allowed.
+@Test(.timeLimit(.minutes(1)), arguments: [(10.0, 2), (9, 2), (8, 1), (5, 1)])
+func cuesKeepTheirDistanceInRealTime(_ distance: Double, _ count: Int) async throws {
+    let bench = try await DayBench.running(scripted([[cue], [cue], [cue]]))
+    try await bench.sleep()
+    try await bench.waitFor { $0.cues.count == 1 }
+    try await bench.sleep(distance)
+    // From the last one that played, not from one that was dropped.
+    try await bench.sleep(10)
+    try await bench.waitFor { $0.cues.last?.time == bench.clock.now }
+    #expect(await bench.coordinator.record?.cues.count == count + 1)
+}
+
+/// A clock that was set back doesn't silence the night.
+@Test(.timeLimit(.minutes(1))) func aClockSetBackDoesNotStopTheCues() async throws {
+    let bench = try await DayBench.running(scripted([[cue], [cue]]))
+    try await bench.sleep()
+    try await bench.sleep(-3_600)
+    try await bench.waitFor { $0.cues.count == 2 }
+}
+
+@Test(.timeLimit(.minutes(1))) func anEstimateWithoutATimePlaysNothing() async throws {
+    let bench = try await DayBench.running(scripted([[cue], [cue]]))
+    let nan = Date(timeIntervalSinceReferenceDate: .nan)
+    // The bench finds an estimate by the time of its level.
+    bench.setting.withLock {
+        $0.estimates[bench.clock.now] = SleepEstimate(
+            time: nan, sleepOnset: nil, pDeep: 0.9, stirring: false, signalOK: true)
+    }
+    bench.engine.send(
+        MicLevelSample(time: bench.clock.now, rms: DBFS(value: -60), cuePlaying: false))
+    try await bench.waitUntilHandled(1)
+    try await bench.sleep()
+    try await bench.waitFor { $0.cues.count == 1 }
+    #expect(bench.engine.played.count == 1)
+}
+
+/// The controller also counts cues that were dropped. The record says "all used" only if they played.
+@Test(.timeLimit(.minutes(1)), arguments: [(20.0, true), (30, false)])
+func theRecordSaysCapReachedOnlyIfItWas(_ cueTime: Double, _ isWritten: Bool) async throws {
+    let bench = try await DayBench.running(
+        scripted([[cue], [cue], [.stopCues(.capReached)], [.stopCues(.stirring)]]),
+        cueTime: cueTime)
+    for _ in 0..<4 { try await bench.sleep() }
+    try await bench.waitFor { $0.stops.last == .stirring }
+    #expect(
+        await bench.coordinator.record?.stops
+            == (isWritten ? [.capReached, .stirring] : [.stirring]))
+    #expect(bench.stopCount == 2)
 }
 
 // MARK: Several starts: what the first cue changes in the record
