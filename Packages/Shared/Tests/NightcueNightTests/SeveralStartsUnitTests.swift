@@ -1,0 +1,319 @@
+import Foundation
+import NightcueCore
+import NightcueNight
+import NightcueTestSupport
+import Synchronization
+import Testing
+
+// Several starts of one night, with a planner whose plans can be told apart.
+
+private let sigA = SignatureID(rawValue: "sig-01")
+private let ceiling = DBFS(value: -40)
+private let ten = Date(timeIntervalSince1970: 1_749_592_800)  // 2025-06-10, 22:00 UTC
+private let hour = 3_600.0
+
+/// Numbers its plans in `cueWindow`, and gives each the cue time that the test set.
+private final class NumberedPlanner: NightPlanning {
+    let made = Mutex(0)
+    let cueTime = Mutex<TimeInterval>(1_800)
+    /// The sessions it was given last.
+    let sessions = Mutex<[StudySession]>([])
+
+    func plan(
+        night: Date, sessions: [StudySession], subjects: [Subject], history: [NightSummary],
+        ceiling: DBFS
+    ) -> NightPlan {
+        self.sessions.withLock { $0 = sessions }
+        let number = made.withLock {
+            $0 += 1
+            return $0
+        }
+        return NightPlan(
+            night: night, cued: [], uncuedControl: nil, isAdaptationNight: false,
+            controlSignature: sigA, cueWindow: Double(number)...10_800, cueInterval: 10,
+            maxCueTime: cueTime.withLock { $0 }, ceiling: ceiling)
+    }
+}
+
+private final class Memory: Sendable {
+    let sleep: Mutex<SleepStart?>
+    let isFull = Mutex(false)
+    let saves = Mutex(0)
+    init(_ sleep: SleepStart? = nil) { self.sleep = Mutex(sleep) }
+    func save(_ new: SleepStart) throws {
+        saves.withLock { $0 += 1 }
+        if isFull.withLock({ $0 }) { throw CocoaError(.fileWriteOutOfSpace) }
+        sleep.withLock { $0 = new }
+    }
+}
+
+private final class ZoneBox: Sendable {
+    let value = Mutex(TimeZone.gmt)
+}
+
+private final class Starts: Sendable {
+    let clock = FakeClock(now: ten)
+    let engine = FakeNightAudioEngine()
+    let planner = NumberedPlanner()
+    let sessions = FakeStudySessionStore()
+    let nights: FakeNightLogStore
+    let memory: Memory
+    let zone: ZoneBox
+    let coordinator: NightCoordinator
+
+    init(memory: Memory = Memory(), nights: FakeNightLogStore = FakeNightLogStore()) {
+        self.memory = memory
+        self.nights = nights
+        let zone = ZoneBox()
+        self.zone = zone
+        coordinator = NightCoordinator(
+            engine: engine, hearingCheck: FakeHearingCheck(levelWhenHeard: ceiling, engine: engine),
+            studySound: FakeStudySoundPlayer(), microphoneIsAllowed: { true },
+            studyData: StudyData(
+                settle: {},
+                usableSessions: { [sessions] in try await sessions.sessions(from: $0, to: $1) },
+                subjects: FakeSubjectStore(), nights: nights),
+            planner: planner, maxCueTime: { 1_800 }, clock: clock,
+            sleepMemory: SleepMemory(
+                load: { memory.sleep.withLock { $0 } }, save: { try memory.save($0) }),
+            calendar: {
+                var calendar = Calendar(identifier: .gregorian)
+                calendar.timeZone = zone.value.withLock { $0 }
+                return calendar
+            })
+    }
+
+    /// Starts `hours` after 22:00, and returns the number of the plan.
+    @discardableResult
+    func start(_ hours: Double) async throws -> Int {
+        clock.set(ten + hours * hour)
+        try await coordinator.prepare()
+        try await coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+        _ = try await coordinator.hearingCheck.heard()
+        try await coordinator.startNight(noiseLevel: DBFS(value: -50))
+        return Int(try #require(await coordinator.plan).cueWindow.lowerBound)
+    }
+
+    /// Ends the night, and saves its record as the running night will: a plan enters it with its first cue.
+    func end(cues: Int) async throws {
+        var record = try #require(await coordinator.record)
+        let plan = try #require(await coordinator.plan)
+        await coordinator.endNight()
+        if cues > 0 { record.plan = plan }
+        for _ in 0..<cues {
+            record.cues.append(
+                CueEvent(
+                    time: clock.now + 1_800, signatureID: sigA, level: DBFS(value: -50), pDeep: 0.9)
+            )
+        }
+        record.stops += [.stirring, .userEnded]
+        try await nights.save(record)
+    }
+
+    func study(_ hours: Double) async throws {
+        let session = try await sessions.begin(app: .paper, mode: .alone, at: ten + hours * hour)
+        try await sessions.finish(session.id, at: session.start + 600, confirmed: true)
+    }
+}
+
+/// Saving the memory failed in the evening, and then the app was closed: it only remembers the night before.
+@Test func aRecordNewerThanTheMemoryStandsForTheSleep() async throws {
+    let first = Starts()
+    try await first.start(-24)
+    try await first.end(cues: 1)
+    first.memory.isFull.withLock { $0 = true }
+    try await first.start(0)
+    #expect(await first.coordinator.isNightRunning)
+    let evening = await first.coordinator.plan?.night
+    try await first.end(cues: 6)
+
+    let second = Starts(memory: first.memory, nights: first.nights)
+    // 04:30, in the next study day.
+    try await second.start(6.5)
+    #expect(await second.coordinator.plan?.night == evening)
+    #expect(await second.coordinator.plan?.maxCueTime == 1_740)
+}
+
+@Test func aClockSetBackBeginsAnotherSleep() async throws {
+    let night = Starts()
+    try await night.start(0)
+    try await night.end(cues: 1)
+    #expect(try await night.start(-1) == 2)
+    #expect(night.memory.sleep.withLock { $0?.start } == ten - hour)
+    // The record of that study day goes on all the same.
+    #expect(await night.coordinator.record?.cues.count == 1)
+}
+
+@Test func aFailedStartLeavesTheMemoryAlone() async throws {
+    let night = Starts()
+    try await night.start(0)
+    try await night.end(cues: 1)
+    let before = night.memory.sleep.withLock { $0 }
+    night.engine.failNext(with: CocoaError(.featureUnsupported))
+    await #expect(throws: CocoaError.self) { try await night.start(14) }
+    #expect(night.memory.sleep.withLock { $0 } == before)
+    #expect(night.memory.saves.withLock { $0 } == 1)
+    // Still the first sleep, and not the one that failed at 12:00.
+    try await night.start(11)
+    #expect(night.memory.sleep.withLock { $0 } == before)
+}
+
+/// Other stops tell what happened. Only the earlier end is none any more.
+@Test func onlyTheEarlierEndLeavesTheRecord() async throws {
+    let night = Starts()
+    try await night.start(0)
+    try await night.end(cues: 1)
+    try await night.start(1)
+    #expect(await night.coordinator.record?.stops == [.stirring])
+    #expect(await night.coordinator.record?.lightsOut == ten)
+    await night.coordinator.endNight()
+    #expect(await night.coordinator.record == nil)
+}
+
+/// A damaged record must not add cue time.
+@Test(arguments: [TimeInterval.nan, -10]) func aBadIntervalLeavesNoCueTime(
+    _ interval: TimeInterval
+) async throws {
+    let night = Starts()
+    try await night.start(0)
+    try await night.end(cues: 6)
+    var record = try #require(try await night.nights.nights(last: 1).first)
+    record.plan.cueInterval = interval
+    try await night.nights.save(record)
+    try await night.start(1)
+    #expect(await night.coordinator.plan?.maxCueTime == 0)
+    #expect(await night.coordinator.isNightRunning)
+}
+
+/// Planned again at 04:00, the sleep is still as old as its first start.
+@Test func planningAgainMakesTheSleepNoLonger() async throws {
+    let night = Starts()
+    try await night.start(0)
+    let first = await night.coordinator.plan?.night
+    try await night.end(cues: 0)
+    try await night.start(6)
+    #expect(await night.coordinator.plan?.night == first)
+    try await night.end(cues: 0)
+    try await night.start(13)
+    #expect(await night.coordinator.plan?.night == first.map { $0 + 24 * hour })
+}
+
+/// After 04:00, and after a flight in which 22:00 became 07:00 of the next day.
+@Test(arguments: ["later", "flight"])
+func theSameSleepReadsTheDayItBeganIn(_ change: String) async throws {
+    let night = Starts()
+    try await night.study(-5)
+    try await night.start(0)
+    try await night.end(cues: 0)
+    if change == "flight" {
+        let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        night.zone.value.withLock { $0 = tokyo }
+    }
+    night.planner.sessions.withLock { $0 = [] }
+    #expect(try await night.start(change == "later" ? 6.5 : 1) == 2)
+    #expect(night.planner.sessions.withLock { $0.count } == 1)
+}
+
+@Test func moreCuesThanTheCueTimeLeaveNone() async throws {
+    let night = Starts()
+    night.planner.cueTime.withLock { $0 = 100 }
+    try await night.start(0)
+    try await night.end(cues: 12)
+    try await night.start(1)
+    #expect(await night.coordinator.plan?.maxCueTime == 0)
+}
+
+/// The report shows the plan that played, so a new one enters the record only with its first cue.
+@Test func aNewPlanIsNotInTheRecordYet() async throws {
+    let night = Starts()
+    try await night.start(0)
+    try await night.end(cues: 1)
+    try await night.study(0.5)
+    #expect(try await night.start(1) == 2)
+    #expect(await night.coordinator.record?.plan.cueWindow.lowerBound == 1)
+}
+
+/// An evening without cues leaves the morning's lights-out in the record. Then only the memory knows that
+/// 04:30 belongs to that evening.
+@Test func aClosedAppRemembersAnEveningWithoutCues() async throws {
+    let first = Starts()
+    try await first.start(-17)
+    try await first.end(cues: 6)
+    try await first.start(0)
+    let evening = await first.coordinator.plan?.night
+    try await first.end(cues: 0)
+    let second = Starts(memory: first.memory, nights: first.nights)
+    try await second.start(6.5)
+    #expect(await second.coordinator.plan?.night == evening)
+    #expect(await second.coordinator.plan?.maxCueTime == 1_740)
+}
+
+/// The planner may give less than the contract's 1,800 s. Each start counts from that again, not from what
+/// the start before had left.
+@Test func everyStartCountsFromThePlannersOwnCueTime() async throws {
+    let night = Starts()
+    night.planner.cueTime.withLock { $0 = 600 }
+    for left in [600.0, 480, 360] {
+        try await night.start((600 - left) / 120)
+        #expect(await night.coordinator.plan?.maxCueTime == left)
+        try await night.end(cues: 12)
+    }
+}
+
+/// Only known from its record: the same 12 hours, and the same 8 hours on one day.
+@Test(arguments: [(0.0, 11.9, true), (0, 12, false), (-9.5, -1.6, true), (-9.5, -1.5, false)])
+func aSleepKnownOnlyFromItsRecordEndsTheSameWay(
+    _ first: Double, _ later: Double, _ goesOn: Bool
+) async throws {
+    let before = Starts()
+    try await before.start(first)
+    try await before.end(cues: 1)
+    let after = Starts(nights: before.nights)
+    try await after.start(later)
+    let start = after.memory.sleep.withLock { $0?.start }
+    #expect(start == ten + (goesOn ? first : later) * hour)
+}
+
+/// A remembered start that is no number is as good as none.
+@Test func aDamagedMemoryIsIgnored() async throws {
+    let first = Starts()
+    try await first.start(0)
+    try await first.end(cues: 1)
+    let nan = Date(timeIntervalSince1970: .nan)
+    let second = Starts(memory: Memory(SleepStart(night: ten, start: nan)), nights: first.nights)
+    try await second.start(6.5)
+    #expect(await second.coordinator.plan?.night == ten - 4 * hour)
+}
+
+/// A nap at 12:30, a start at 21:00 that failed, and one at 04:30: no sleep began at 21:00.
+@Test func aStartThatFailedBeganNoSleep() async throws {
+    let night = Starts()
+    try await night.start(-9.5)
+    let nap = try #require(await night.coordinator.plan?.night)
+    try await night.end(cues: 1)
+    night.engine.failNext(with: CocoaError(.featureUnsupported))
+    await #expect(throws: CocoaError.self) { try await night.start(-1) }
+    try await night.start(6.5)
+    #expect(await night.coordinator.plan?.night == nap + 24 * hour)
+}
+
+/// After travel, one study day can hold two records. The latest one goes on.
+@Test func theLatestRecordOfTheDayGoesOn() async throws {
+    let before = Starts()
+    try await before.start(-17)
+    let plan = try #require(await before.coordinator.plan)
+    await before.coordinator.endNight()
+    for (date, cues) in [(ten - 10 * hour, 1), (ten - 4 * hour, 2)] {
+        var own = plan
+        own.night = date
+        let cue = CueEvent(time: date, signatureID: sigA, level: DBFS(value: -50), pDeep: 0.9)
+        try await before.nights.save(
+            NightSummary(
+                plan: own, lightsOut: ten - 17 * hour, sleepOnset: nil,
+                cues: Array(repeating: cue, count: cues), stops: [], healthStages: []))
+    }
+    let after = Starts(nights: before.nights)
+    try await after.start(0)
+    #expect(await after.coordinator.plan?.night == ten - 4 * hour)
+    #expect(await after.coordinator.plan?.maxCueTime == 1_780)
+}

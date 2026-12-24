@@ -35,8 +35,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 29 | Privacy check: UUIDs in documents, `.DS_Store`, git's own warnings | accepted at 0d68144 (round 1) |
 | 9a | NightCoordinator: start and end a night, with a new hearing check every time, and no study sound around it | accepted at 21ce849 (round 2) |
 | 9c | A hearing check's level grows old, and no noise starts after someone went back | accepted at 5c0f8ea (round 1) |
-| 9b | NightCoordinator: which sessions count, and the plan of one night | sent 2026-12-24 |
-| 9d | NightCoordinator: several starts in a day | proposed, after 9b |
+| 9b | NightCoordinator: which sessions count, and the plan of one night | accepted at fd90090 (round 1) |
+| 9d | NightCoordinator: several starts in a day | sent 2026-12-24 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
@@ -2281,6 +2281,99 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 9d, round 1 at 36fd8e5: CHANGES REQUESTED (2026-12-24)
+Verifier: 313/313, the night's 85 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer: item 4 fails after travel (medium), the rest passes; 4 low. Audit of c8cd594..36fd8e5:
+0 critical, 0 high, 1 medium, 3 low. The implementer's (b) and (c) are right and stay; (a) was right too, but goes with item 1.
+1. **Plan again at every start** (audit 1, review 4). Keeping a plan needed ever more memory, and still missed a corrected subject. `NightPlanner` gives the same plan for the same data, and ignores tonight's own
+   record: new `SamePlanTests.swift` proves it with the real planner. So no kept plan, and `SleepStart` is only `init(night:start:)`. The cue time: the lower of the plan's own and the setting, minus the
+   record's cues x `cueInterval`, never below 0. The acceptance target needs `NightcuePolicy` as a dependency in `Package.swift`.
+2. **After travel** (review 1, audit 4): another sleep continues the latest record whose `plan.night` lies in the current study day, and takes over its date. Without one, 18:00 as before.
+3. **A nap doesn't split the night** (review 2, a gap in my rule): a start 8 hours or more after the sleep's first start, and still in the same study day, begins another sleep, with its own first start.
+   This also holds for a sleep that is only known from its record.
+4. **A remembered start in the future is ignored** (review 3), also when it is compared with a record.
+Tests: `SeveralStartsTests.swift`, "Round 2", and `everyStartIsPlannedFromTheDataAsItIsNow`. 47/47 on a throwaway fix, since deleted. A test of yours: the 12 hours for a sleep known only from its record.
+Logged: after a flight of 10 hours or more to the east, last evening's date can lie in the new study day. Then both nights share a record and a cue time, so there are fewer cues, never more: accepted, the safe
+side. `SleepStart` in README, and the coordinator in the order of "Delete everything" (audit 2 and 3): done, tasks 12 and 15 build it. Task 10: read the streams before waiting for `sleepMemory.save`.
+Task 12: saving it must not stop when the screen's task is cancelled.
+Rejected for 1: remembering each session's subject and end as well, as that stores more and proves less.
+
+**Plan (implementer), round 1.** A sleep is now the same small value everywhere, a `SleepStart`: remembered, taken from a record, or new. One question, `goesOn`, holds the 12 hours, the 8 hours and the clock that
+was set back, for a remembered sleep and for a record alike. "The same study day" in item 3 is the day of the sleep's `plan.night`, as for its sessions. My tests of kept plans go.
+
+**Report (implementer), round 1, code at b5fc7cc.** All four items are done. Files: `Package.swift` (the one dependency), `SleepMemory.swift`, `StudyData.swift`, `Tonight.swift`, `NightCoordinator.swift`,
+`SeveralStartsUnitTests.swift`, this log. The test for a sleep known only from its record is `aSleepKnownOnlyFromItsRecordEndsTheSameWay`: its 12 hours, and its 8 on one day.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 317 of 317; the 89 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 31 faults planted in a scratch copy, one at a time, with a limit from outside | 29 caught at first; the other 2 after 2 new tests of mine. No test helper was left running |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real stores.
+
+Known gaps: of those in the first report, the ones for travel and for a kept plan are gone, and the others stay. New: if an evening has no cues and its memory is lost, its record can still have the nap's
+lights-out. A start after 04:00 can then begin a new night, with the full cue time.
+
+### Task 9d: several starts in a day
+Brief: ws0-foundation.md, Phase B item 7. The running night, saving its record, and putting a new plan into the record at its first cue are task 10. Owned: `Packages/Shared/Sources/NightcueNight`,
+`Tests/NightcueNightTests`, your part of this log. **No real night, and no saved summary, before this is accepted** (audit of fd90090, 2).
+1. **What is remembered.** `public struct SleepStart: Codable, Equatable, Sendable` with `night`, `start`, `sessions: Set<UUID>` and `plannedCueTime`: the sleep's `plan.night`, its first start, the sessions its plan was
+   made from, and the planner's `maxCueTime` before anything was taken off. `public struct SleepMemory: Sendable` with `init(load:save:)`, async throwing closures. The initializer gets `sleepMemory:` right after `clock:`. The coordinator also keeps it in memory. It is saved
+   after a start that worked, never after one that failed. Saving or loading that throws never stops a night.
+2. **The same sleep:** a start less than 12 hours after that sleep's first start; a start in between doesn't make it longer. It keeps the sleep's `plan.night`, never worked out again (D55), and reads the sessions
+   of the study day in which the sleep began, also after 04:00. If nothing is remembered, the latest record with lights-out in the last 12 hours stands for the sleep.
+   A clock set back to before the first start makes it another sleep.
+3. **Its plan** is kept, with the new ceiling, if the record has a cue and no usable session was added since the plan was made. Otherwise the planner is asked again. If the sleep is only known from its record, a
+   session counts as added if it ended after lights-out.
+4. **Another sleep in the same study day** is planned again and continues the same record.
+5. **The cue time:** the lower of the planner's own (for a kept plan, `plannedCueTime`; if the sleep is only known from its record, 1,800, the contract's default) and the setting, minus cues x `cueInterval` of that record, never below 0. With 0 left the night still starts.
+6. **`record`**, public and read-only: the running night's `NightSummary` so far; nil without a night. An earlier record of that `plan.night` goes on: its cues, other stops, lights-out, onset and plan stay, and
+   `.userEnded` is removed. Without one it is new: tonight's plan, and lights-out now.
+7. **The second `settle()` goes** (review 2 and audit 1 of 9b): it could end a session that began during the night. The tracker saves a kept end by itself.
+8. **From 9b's review:** the doc of `startNight` names the errors instead of counting them. Tests of yours: End and `leave` while a start is reading; a study day in a time zone where midnight is skipped.
+Acceptance tests: new `SeveralStartsTests.swift`; changes in the other two files. Tried on a throwaway version, since deleted: 42/42.
+Add a test of your own for a kept plan whose planner gave less than 1,800: the throwaway version didn't have `plannedCueTime`.
+9. **Waiting loops in tests** also check for cancellation, or a time limit can't end them: planted faults left test runs going for an hour, which disturbed ws2 (2026-12-24). The acceptance tests are
+   repaired. Runs with planted faults also get a limit from outside that ends the test helper.
+Privacy: `SleepStart` holds a date and random ids, no names. Task 12 keeps it with the app's settings, outside backups, and "Delete everything" removes it.
+Rejected: finding the sleep from the record alone, as an evening without cues keeps the morning's lights-out, and a start at 04:30 would then begin a new night with the full cue time.
+
+**Plan (implementer).** `SleepMemory.swift` (the two public types), `Tonight.swift` (pure: from what was read, whether the plan is kept, the cue time that is left, the record and what to remember);
+`StudyData` reads the earlier nights first, as they can tell which sleep this is and so which day's sessions to read. Three things that the criteria leave open:
+- **One more field, `cuesBefore`:** how many cues the record had when the plan was made. A record can have a cue of another plan: the nap's, or the one before a new plan that played nothing. Going only by
+  "the record has a cue" would then bring the old plan back, without what was studied since. The plan is kept only if the record has more cues than that.
+- A record with a later lights-out than the remembered start also stands for the sleep: then the last save of the memory failed, and what is remembered is an earlier sleep.
+- The study day of a sleep is found from its `plan.night`, not from its first start: after a flight 22:00 can be past 04:00 in the new zone.
+
+**Report (implementer), code at a72e985.** All nine items are done. Files: new `SleepMemory.swift` and `Tonight.swift`, `StudyData.swift`, `NightCoordinator.swift`, `NightCoordinatorTests.swift`,
+new `SeveralStartsUnitTests.swift`, this log. The test for a planner that gave less than 1,800 is `aKeptPlanKeepsThePlannersOwnCueTime`.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 313 of 313; the 85 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 28 faults planted in a scratch copy, one at a time, with a limit from outside | 20 caught at first; the other 8 after 7 new tests of mine. No test helper was left running |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real stores and ws4's real planner.
+
+Known gaps
+- **For task 10:** the cue time and the kept plan come from the saved record. If a night's record couldn't be saved, the next start knows nothing of its cues and gets the full cue time again.
+- **For task 12:** the coordinator also keeps the last sleep in its own memory. "Delete everything" must replace the coordinator, or it needs a way to forget; there is none yet.
+- Another sleep in the same study day, but after a change of time zone, gets a date of its own, and so a new record and the full cue time. Item 2 keeps the date only for the same sleep.
+- A kept plan isn't checked against the subjects: one that was deleted or got another sound since is still cued as before, until the next new plan.
+- A `save` of the memory that never returned would hold up every call behind it. The night runs by then, and End still tells the engine at once.
+- The 12 hours are counted by the phone's clock, so a clock that was changed by hand makes a sleep longer or shorter.
+
+### Task 9b, round 1: ACCEPTED at fd90090 (2026-12-24)
+Verifier: 288/288, the night's 60 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer PASS on all eight items and the extra rule, 4 low. Audit of 3e21e3f..fd90090: 0 critical, 0 high,
+0 medium, 2 low, no privacy finding. The second `settle()` (review 2, audit 1), the doc and the missing tests (review 1, 3): task 9d. No real night before 9d (audit 2): there. Timing in tests (review 4): there is
+no step to wait for; watched in CI. Whether `Calendar.current` follows a flight at once: device runbook, task 16.
+CI passed. Pull request 19 merged into main as c8cd594, identical to the audited fd90090, so the audit covers main.
 
 ### Task 9b: which sessions count, and the plan of one night
 Brief: ws0-foundation.md, Phase B item 2 and item 6 ("When the store fails", "ws1's `SessionTracker`"). Several starts in a day are task 9d; the running night and saving it are task 10. Owned:

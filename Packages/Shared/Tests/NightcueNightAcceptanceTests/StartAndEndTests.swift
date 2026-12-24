@@ -45,6 +45,7 @@ private final class Bench: Sendable {
                 subjects: FakeSubjectStore(), nights: FakeNightLogStore()),
             planner: FakeNightPlanner(plan: silentPlan), maxCueTime: { 1_800 },
             clock: FakeClock(now: Date(timeIntervalSince1970: 1_750_000_000)),
+            sleepMemory: SleepMemory(load: { nil }, save: { _ in }),
             now: { time.now })
     }
 
@@ -375,7 +376,10 @@ func aLoopWaitingForHeadphonesIsOver(_ step: String) async throws {
     await hold.untilSomeoneWaits()
     let end = Task { await bench.coordinator.endNight() }
     // The engine may already play the noise, so End doesn't wait for the start to return.
-    while !bench.engine.calls.contains(.endNight) { await Task.yield() }
+    while !bench.engine.calls.contains(.endNight) {
+        try Task.checkCancellation()
+        await Task.yield()
+    }
     await hold.open()
     await end.value
     _ = await start.result
@@ -509,7 +513,10 @@ func goingBackDuringTheStartLeavesNoNight(_ way: String) async throws {
     await settle()
     if way != "cancel" {
         // The engine may already play the noise, so leaving doesn't wait for the start to return.
-        while !bench.engine.calls.contains(.endNight) { await Task.yield() }
+        while !bench.engine.calls.contains(.endNight) {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
     }
     #expect(!(await bench.studySoundStarts()), "the start isn't over yet")
     await hold.open()
@@ -578,7 +585,10 @@ func aLevelCountsForHalfAnHour(_ minutes: Int) async throws {
     await hold.untilSomeoneWaits()
     await bench.steps.clear()
     let again = Task { try await bench.coordinator.prepare() }
-    while !(await bench.steps.all.contains("check cancel")) { await Task.yield() }
+    while !(await bench.steps.all.contains("check cancel")) {
+        try Task.checkCancellation()
+        await Task.yield()
+    }
     await hold.open()
     try await again.value
     await #expect(throws: (any Error).self) { try await late.value }
@@ -603,7 +613,10 @@ func afterGoingBackTheEngineIsNotStarted(_ way: String, _ held: String) async th
         if way == "leave" { await bench.coordinator.leave() }
     }
     if way == "end" {
-        while !(await bench.steps.all.contains("night end")) { await Task.yield() }
+        while !(await bench.steps.all.contains("night end")) {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
     }
     if way == "leave" { await settle() }
     await hold.open()
