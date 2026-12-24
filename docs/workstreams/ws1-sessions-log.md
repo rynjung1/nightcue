@@ -1273,6 +1273,45 @@ Criteria, agreed with ws0 (2026-12-24):
 - `erase` on a full 20 MB APFS image, the store left open by a process that ended: with 0 (three times) and 16 KB left the mark was refused (640), and all went, the main file first, the `-wal` file last. With 100 KB and 1 MB left it went with the mark. Each time no file was left, a new store opened empty while the disk was still full, and with room again no file held a name.
 - Not run: anything on the simulator, and the measurement there.
 
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `Folder.swift`, `StoreFile.swift` (`open`, `erase`), `NightcueStores.swift` (documentation), `EraseTests.swift` (7 new tests), `StudyIntentsTests.swift` (one access for the whole test); this log.
+
+*Commands* (95ca52b, on NC-ws1, one at a time; lowest free space 17,955,956 KB)
+- Sessions tests only: exit 0, 131 unit and 112 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 249 tests: these 243 and 6 placeholders.
+- `EraseTests`, `StoreTests`, `EraseCutShort…` and `DamagedStoreAcceptanceTests` with `-test-iterations 30`: exit 0, 1,080 unit and 270 acceptance tests.
+- `SubjectStore…` and `SessionStoreAcceptanceTests` with `-test-iterations 30`: **exit 65,** 450 tests, one failure: `aDamagedStoreThrowsAndIsNotReplaced`, once in 30. See below.
+- `swift format lint`: clean. `check-privacy.sh`: 79 files, `check-imports.sh`: 53 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- Not run: the Nightcue scheme, `swift test` for Packages/Shared and Tools/replay (nothing there changed).
+
+*The measurement* (iOS 26.5 simulator, a full 20 MB APFS image, `erase` in a process of its own, the store left as by a process that iOS ended)
+| Left | The mark | Result |
+| --- | --- | --- |
+| 0 (three times), 16 KB | refused, 640 (no space) | all gone: the main file, sync, `-shm`, `-wal`, sync |
+| 100 KB, 1 MB | written | all gone, in the order of today |
+
+Each time no file was left in the folder, a new store opened empty while the disk was still full and again with room, and no file held a name. The same on the Mac. Before this task `erase` threw 640 there (task 9a).
+
+*Do the new tests fail without the change?* Run on the Mac with the erasing logic of before, and only the steps made replaceable:
+- Fail: `withoutRoomForTheMarkTheMainFileIsIt`, `cutShortWithoutAMarkIsFinishedLater`, `halfAMarkDoesNotStay`, `anOldMarkStaysIfNothingCanBeRemoved`.
+- Pass, as they hold what must not change: `ifNothingCanBeRemovedEitherTheStoreIsAsBefore`, `withRoomTheMarkComesFirstAndGoesLast`, `severalOpeningsFindARest`.
+- `halfAMarkDoesNotStay` shows an old fault that is gone now: if the mark was made but its sync failed, `erase` threw, and the next opening erased the store all the same.
+
+*The tests that failed now and then*
+- **`aDamagedStoreThrowsAndIsNotReplaced`: the test is wrong, not the store.** It overwrites the store's file while the store may still be closing, and closing writes to that file. Tried on the Mac: overwritten while surely open, the file changed in 50 of 50; the way of the test, 8 of 4,000; after waiting until it is closed, 0 of 4,000. Not changed by me, as it is an acceptance test. What it needs, before `damaged.write`: `try await Task.sleep(for: .seconds(1))`, as in `EraseCutShortAcceptanceTests`.
+- **`theFolderIsLeftOutOfBackupsAtEveryOpening`: not explained.** It failed once, on the Mac, with 73 other tests beside it: `SubjectStoreAcceptanceTests.swift:46: Expectation failed: (values.isExcludedFromBackup → false) == true`. The code that sets the mark didn't change. It passed in 14 later runs on the Mac and in all 32 on the simulator.
+- `sessionsFollowTheContract` over 3 s: not on the simulator, 32 of 32 passed.
+
+*Night edge cases:* 10 (full disk) is what this is about. 6 (iOS ends the app): cut short after each file, the next opening and a second `erase` both finish it. Nothing else changed.
+
+*Known gaps*
+- `deleteAll()` of one store still needs its mark, so on a full phone it deletes nothing (out of scope).
+- If the sync of the folder fails after the main file has gone, `erase` throws, with the rest still there; the next opening or call goes on.
+- A power cut can't be tried; that the order holds then rests on `F_FULLFSYNC`.
+
+*Not verified:* the iPhone, where iOS may free space by itself and files are protected (9b).
+
 ### Task 6c: a start that hangs or comes late (not handed out; after 3d)
 From ws0's review and audit of pull request 29 (2026-12-24): one medium, one low. **A condition for ws0's task 14.** Criteria, tests follow with the task:
 1. The tracker waits at most 5 s for `player.start`, and 2 s for `player.stop`. After that the session goes on as a silent one, and the tracker is free for the next call: `stop`, `check()` with the 2-hour limit, and `settle()`.
