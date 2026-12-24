@@ -1,6 +1,6 @@
 # ws1-sessions log
 
-Status (2026-12-24): store, session rules and the tracker without the lock are built; the first pull request comes after task 5c. The lock rule waits for S1's trial 5 on Ryan's iPhone. See the table.
+Status (2026-12-24): store, session rules and the tracker without the lock are built; the first pull request is open. The lock rule waits for S1's trial 5 on Ryan's iPhone. See the table.
 
 ## Tasks
 
@@ -18,7 +18,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
 | 5a | Session tracker without the lock: start, continue, stop, 2-hour limit, unobserved end, settling at Start Night | accepted at fda56a6 and audited |
-| 5c | Session tracker: Ryan's answers (the end, the subject), and the fixes from the audit of 5a | handed out 2026-12-24 |
+| 5c | Session tracker: Ryan's answers (the end, the subject), and the fixes from the audit of 5a | accepted at 9e94dd7 and audited |
 | 5b | Session tracker: the lock rule, and what calls `check()` in the app (takes in what was task 4) | proposed; waits for S1 trial 5 |
 | 6 | App Intents: start, stop, confirm subject | proposed |
 | 7 | Widget and Control Center control, without subject names | proposed |
@@ -26,7 +26,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first waits for 5c, round 2, the second for 5b to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is open since 2026-12-24, the second for 5b to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -1370,6 +1370,21 @@ Auditor, origin/main...5233989: 0 critical, 0 high, 1 medium, 4 low; no privacy 
 | A second, impossible answer can remove a valid one that waits for room (review, low) | logged: two refused saves and a time that ws5's screen doesn't offer |
 | A test of the manager's proved less than it said (review, low) | `aStartRefusedAtNightIsRecordedAndSilent` now chooses the subject after 9 minutes |
 | A continued session keeps a deleted subject's id if nothing can be guessed (review, low) | told ws0 for ws5: an unknown subject id counts as "no subject" |
+
+### Task 5c: ACCEPTED at 9e94dd7, round 2 (2026-12-24)
+- Verifier at 9e94dd7: Shared 317, replay 7, Features 193, Nightcue 2 (2 need an iPhone), the tracker's 68 tests 20 times, all passed; lint, privacy, imports and all CI scripts, with the Debug and Release builds, exit 0; no compiler warnings. No second reviewer: the manager read the
+  24 changed lines, and the auditor read the whole tracker again. Paths: only the module, its tests and this log.
+- Most likely way it is still wrong: everything about sound and headphones is tested with fakes. The real player and the real store together with the tracker come in 5b.
+
+### Audit before the first pull request, 9e94dd7 (2026-12-24)
+0 critical, 0 high, 0 medium, 4 low. Privacy: no finding. The medium finding of round 1 is fixed. Only this log changed after 9e94dd7.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | A GoodNotes or paper session that begins while Start Night is already open, ends, and is continued within 2 minutes loses its confirmed end just before the night starts | logged, owner ws1, 5b: correct the text at `settle()`. Told ws0: the screen can say that a session is still running. Safe side: Ryan is asked later |
+| 2 | low | No test refuses the save of a stop after a new start of the app itself | ws1, 5b: `refusedEnds: 3` in the manager's test |
+| 3 | low | An impossible answer that waits for room keeps `settle()` from ending that session | ws1, 5b: the same condition as in `stop` |
+| 4 | low, suspected | The tracker may call the player's `stop()` during a night. If that switched off the shared audio, the night's sound and microphone would end | asked ws2: `stop()` during a night changes nothing, with a test. **Before the player is connected to the tracker** |
 
 ## Needs Ryan
 
