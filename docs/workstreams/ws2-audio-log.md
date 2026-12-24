@@ -1048,6 +1048,26 @@ warnings. Two runaway test processes of another session used about 3 cores meanw
 
 **Not run in this round:** the app's tests, Shared, Tools/replay, a Release build, the iPhone.
 
+#### Review of task 7d2 at b3f3b5d (manager, 2026-12-24): CHANGES REQUESTED, round 2
+Reviewer: PASS, no findings, one missing test. Auditor: 0 critical, 0 high, 0 medium, 2 low, no privacy finding.
+**Verifier: 1 failure in 4 audio runs** (153 tests each): `theOwnerPlaysOnThePhone(.call)`, "sounded". Everything else passed: all Features 159, S4 64,
+app 2 and 1 for the iPhone only, Shared 228, replay 7, Release and all checks without warnings.
+The likely cause, from reading: `muted.forget()` comes right after the call, while the 10 ms fade may still be rendered. After a call nothing can start
+the loop again, because `stops` has grown. Not shown by a run yet.
+
+**To fix**
+1. *Tests must be reliable.* Show the cause of that failure, as with the other two, and fix the test. Look for the same mistake in all audio unit tests:
+   listening right after a loss that fades.
+2. *Criterion 1, USB* (audit 1). A loop moves to USB only from USB, because the speakers of a dock or monitor look like USB headphones. Allowed are:
+   anything to wired, Bluetooth to Bluetooth, USB to USB. Rejected: only logging it, as nobody asked for the sound there, the same as in round 1. The
+   price: whoever changes from AirPods to USB earbuds starts the sound again. A start that the user asks for still plays in USB outputs (7d1).
+3. *Test for round 1, item 3* (reviewer). A loop that is let out late in its first move, after about 1.5 s, and is then lost again, still has 2 s.
+
+**Done by the manager** (audit 2): `Heard.recognise` compares the loudest 0.1 s instead of the last, the second look in `heard()` is gone, and a loop that
+has moved must be steady. The implementer was right: my reason for the "unknown" failure was wrong.
+
+Accepted from the implementer's report: an activation that keeps failing ends a waiting start with `noHeadphones`; after a halt alone the loop stays silent.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:

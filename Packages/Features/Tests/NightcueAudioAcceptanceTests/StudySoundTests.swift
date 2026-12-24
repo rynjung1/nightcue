@@ -578,16 +578,25 @@ import Testing
         #expect(ContinuousClock.now - begin < .seconds(2.3))
         let heard = hardware.heard()
         #expect(heard.map(\.signature) == [first])
+        #expect(heard.first?.isSteady == true)
         #expect(try abs(#require(heard.first).gain - gain) < 0.001)
         #expect(hardware.soundCount == 1)
     }
 
-    /// Whoever pulls out wired earbuds may have a Bluetooth loudspeaker connected, which looks like headphones.
-    @Test(.timeLimit(.minutes(1)), arguments: [AVAudioSession.Port.headphones, .usbAudio])
-    func fromACableItNeverMovesToBluetooth(port: AVAudioSession.Port) async throws {
-        hardware.change(to: Self.port(port))
+    /// Bluetooth and USB loudspeakers look like headphones, and nobody asked for the sound there: one may be
+    /// connected when wired earbuds are pulled out, or sit in the dock that the iPhone is plugged into.
+    @Test(
+        .timeLimit(.minutes(1)),
+        arguments: [
+            (AVAudioSession.Port.headphones, AVAudioSession.Port.bluetoothA2DP),
+            (.usbAudio, .bluetoothA2DP), (.bluetoothA2DP, .usbAudio), (.headphones, .usbAudio),
+        ])
+    func itNeverMovesToWhatMayBeALoudspeaker(
+        from old: AVAudioSession.Port, to new: AVAudioSession.Port
+    ) async throws {
+        hardware.change(to: [AudioOutput(type: old.rawValue, id: "old")])
         try await player.start(signature: first, mode: .overMusic)
-        hardware.change(to: FakeAudioHardware.earbuds)
+        hardware.change(to: [AudioOutput(type: new.rawValue, id: "new")])
         // For the fade.
         try await Task.sleep(for: .milliseconds(200))
         hardware.forgetSounds()

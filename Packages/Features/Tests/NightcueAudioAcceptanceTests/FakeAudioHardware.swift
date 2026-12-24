@@ -227,14 +227,8 @@ final class FakeAudioHardware: AudioHardware {
         return output
     }
 
-    /// What is heard now, in half a second: each signature with its gain. A sound that begins or ends just
-    /// then can't be recognised, so one that isn't known gets a second look.
+    /// What is heard now, in half a second: each signature with its gain.
     func heard() -> [Heard] {
-        let heard = listen()
-        return heard.contains { $0.isUnknown } ? listen() : heard
-    }
-
-    private func listen() -> [Heard] {
         renderEach(frames: Int(0.5 * Self.rate)).compactMap { first, output in
             // Leave out the soft start.
             let output = Array(output.dropFirst(1_000))
@@ -252,9 +246,6 @@ struct Heard {
     /// Whether the gain was the same all the time.
     let isSteady: Bool
 
-    private static let unknown = SignatureID(rawValue: "unknown")
-    var isUnknown: Bool { signature == Self.unknown }
-
     /// Made once, because that takes a while.
     private static let sounds: [(id: SignatureID, samples: [Float])] =
         (SignatureCatalog.subjects + [SignatureCatalog.control]).compactMap { id in
@@ -267,22 +258,36 @@ struct Heard {
             let fit = fit(output[...], samples, at: position)
             if fit.error < 0.001 { return Heard(signature: id, gain: fit.gain, isSteady: true) }
         }
-        // The end, where a rising sound is loudest.
-        let end = output.suffix(4_800)
+        // The loudest piece: a signature is almost silent in places, where any would fit.
+        let length = min(4_800, output.count)
+        let loudest = stride(from: 0, through: output.count - length, by: 480).max {
+            energy(output[$0..<$0 + length]) < energy(output[$1..<$1 + length])
+        }
+        let piece = output[(loudest ?? 0)..<(loudest ?? 0) + length]
         var best: (error: Double, id: SignatureID, samples: [Float], position: Int)?
         for (id, samples) in sounds {
-            let position = bestPosition(of: Array(end), in: samples)
-            let error = fit(end, samples, at: position).error
+            let position = bestPosition(of: Array(piece), in: samples)
+            let error = fit(piece, samples, at: position).error
             if error < best?.error ?? 0.01 { best = (error, id, samples, position) }
         }
         guard let best else {
-            return Heard(signature: unknown, gain: 0, isSteady: false)
+            return Heard(signature: SignatureID(rawValue: "unknown"), gain: 0, isSteady: false)
         }
         let count = best.samples.count
-        let start = ((best.position - (output.count - end.count)) % count + count) % count
-        return Heard(
-            signature: best.id, gain: fit(end, best.samples, at: best.position).gain,
-            isSteady: fit(output[...], best.samples, at: start).error < 0.001)
+        let start = ((best.position - piece.startIndex) % count + count) % count
+        // A tone that comes twice fits in two places. All of the output fits in one, if it is steady.
+        for start in [start, bestPosition(of: output, in: best.samples)] {
+            let all = fit(output[...], best.samples, at: start)
+            if all.error < 0.001 { return Heard(signature: best.id, gain: all.gain, isSteady: true) }
+        }
+        let end = output.suffix(length)
+        let last = fit(end, best.samples, at: start + end.startIndex)
+        let gain = last.error < 0.01 ? last.gain : fit(piece, best.samples, at: best.position).gain
+        return Heard(signature: best.id, gain: gain, isSteady: false)
+    }
+
+    private static func energy(_ piece: ArraySlice<Float>) -> Double {
+        piece.reduce(0) { $0 + Double($1) * Double($1) }
     }
 
     /// The gain that explains the output best, and the part of its energy that is left over.
