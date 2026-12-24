@@ -701,6 +701,14 @@ Rules for the player:
 Tests of our own, as the shared suite can't check them: level and fade after a switch of headphones; nothing from the speaker; a hearing check or a night
 ends the wait for headphones; `isPlaying` after a call, a services reset, and an engine that stops without a notice.
 
+**Added by ws0 on 2026-12-24.** PR 11 is merged: main at 6b17629 holds CCR-11, CCR-12 and CCR-13, with fakes and suites. We merge it as the first
+step of 7d, not before: nothing here compiles in between.
+- The player passes the suite rules `player.isPlaying`, `player.headphones` and `player.otherHeadphones`.
+- Rig: `heard()` keeps the samples per signature and doesn't make them on every call.
+- Tests: a fade-in longer than allowed, and a loop that goes on in the middle of the sound, are each recognised as what they are, not reported as
+  an unknown sound.
+- Task 8 still can't be accepted before ws0's task 19.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
