@@ -16,19 +16,25 @@ private struct Night: Sendable {
     let microphone = Switch()
     let coordinator: NightCoordinator
 
-    init(player held: HeldPlayer? = nil) {
+    init(player held: HeldPlayer? = nil, check heldCheck: HeldCheck? = nil) {
         check = FakeHearingCheck(levelWhenHeard: ceiling, engine: engine)
         coordinator = NightCoordinator(
-            engine: engine, hearingCheck: check, studySound: held ?? player,
-            microphoneIsAllowed: { [microphone] in await microphone.isOn })
+            engine: engine, hearingCheck: heldCheck ?? check, studySound: held ?? player,
+            microphoneIsAllowed: { [microphone] in await microphone.answer() })
     }
 
     func start() async throws {
-        try await coordinator.startNight(source: .earbuds, ceiling: ceiling, noiseLevel: quiet)
+        try await coordinator.startNight(noiseLevel: quiet)
+    }
+
+    func hearIt() async throws {
+        try await coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+        _ = try await coordinator.hearingCheck.heard()
     }
 
     func begin() async throws {
         try await coordinator.prepare()
+        try await hearIt()
         try await start()
     }
 
@@ -42,6 +48,16 @@ private struct Night: Sendable {
 private actor Switch {
     private(set) var isOn = true
     func turnOff() { isOn = false }
+
+    private(set) var isAsked = false
+    private var hold: Switch?
+    func hold(until off: Switch) { hold = off }
+    func answer() async -> Bool {
+        isAsked = hold != nil
+        while await hold?.isOn ?? false { await Task.yield() }
+        hold = nil
+        return isOn
+    }
 }
 
 /// A player whose starts wait until the test lets them go on, all at once.
@@ -65,7 +81,51 @@ private actor HeldPlayer: StudySoundPlayer {
     }
 }
 
+/// A check whose `begin` waits until the test lets it go on. Its level tells which source it plays on.
+private actor HeldCheck: HearingCheck {
+    private(set) var sounding: SoundSource?
+    private(set) var cancels = 0
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    var begins: Int { waiting.count }
+
+    func begin(signature: SignatureID, source: SoundSource) async throws {
+        await withCheckedContinuation { waiting.append($0) }
+        sounding = source
+    }
+    func heard() async throws -> DBFS {
+        guard let source = sounding else { throw HearingCheckError.notRunning }
+        sounding = nil
+        return DBFS(value: source == .earbuds ? -60 : -30)
+    }
+    func cancel() async {
+        cancels += 1
+        sounding = nil
+    }
+    func letOneGo() async {
+        while waiting.isEmpty { await Task.yield() }
+        waiting.removeFirst().resume()
+    }
+}
+
 private struct SomeError: Error {}
+
+/// Makes the calls one by one while a `prepare` is still going, so that they queue behind it.
+private func whileBusy(
+    _ night: Night, _ calls: [@Sendable () async -> Void]
+) async {
+    let wait = Switch()
+    await night.microphone.hold(until: wait)
+    let busy = Task { try await night.coordinator.prepare() }
+    while !(await night.microphone.isAsked) { await Task.yield() }
+    var queued: [Task<Void, Never>] = []
+    for call in calls {
+        queued.append(Task { await call() })
+        for _ in 0..<100 { await Task.yield() }
+    }
+    await wait.turnOff()
+    _ = await busy.result
+    for call in queued { await call.value }
+}
 
 /// The ceiling belongs to the night before, and nobody has asked for the microphone.
 @Test(arguments: ["new", "ended", "left"])
@@ -113,7 +173,7 @@ func aStartWithoutPreparingIsRefused(_ before: String) async throws {
 @Test func endingDuringTheCheckSilencesItBeforeStudying() async throws {
     let night = Night()
     try await night.coordinator.prepare()
-    try await night.check.begin(signature: sigA, source: .earbuds)
+    try await night.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
     await night.coordinator.endNight()
     #expect(night.check.sounding == nil)
     try await night.coordinator.studySound.start(signature: sigA, mode: .alone)
@@ -122,11 +182,13 @@ func aStartWithoutPreparingIsRefused(_ before: String) async throws {
 @Test(.timeLimit(.minutes(1))) func streamsOfOthersFinishAfterARefusedStart() async throws {
     let night = Night()
     try await night.coordinator.prepare()
+    try await night.hearIt()
     let levels = night.engine.micLevels()
     night.engine.failNext(with: SomeError())
     await #expect(throws: SomeError.self) { try await night.start() }
     for await _ in levels {}
     #expect(!(await night.coordinator.isNightRunning))
+    try await night.hearIt()
     try await night.start()
     #expect(await night.coordinator.isNightRunning)
 }
@@ -184,10 +246,11 @@ func theCoordinatorAndTheEngineAgree(_ round: Int) async throws {
     await withTaskGroup(of: Void.self) { group in
         for step in 0..<12 {
             group.addTask {
-                switch (step * 7 + round) % 5 {
+                switch (step * 7 + round) % 6 {
                 case 0: try? await night.coordinator.prepare()
                 case 1, 2: try? await night.start()
-                case 3: await night.coordinator.leave()
+                case 3: try? await night.hearIt()
+                case 4: await night.coordinator.leave()
                 default: await night.coordinator.endNight()
                 }
             }
@@ -203,4 +266,118 @@ func theCoordinatorAndTheEngineAgree(_ round: Int) async throws {
     await night.coordinator.endNight()
     #expect(night.engine.ceiling == nil)
     try await night.coordinator.studySound.start(signature: sigA, mode: .alone)
+}
+
+/// Tapped, but not begun: another call is still going when the user goes back or ends.
+@Test(.timeLimit(.minutes(1)), arguments: ["leave", "end"])
+func aStartThatWaitsForItsTurnIsGivenUpToo(_ way: String) async throws {
+    let night = Night()
+    try await night.coordinator.prepare()
+    await whileBusy(
+        night,
+        [
+            { await #expect(throws: CancellationError.self) { try await night.start() } },
+            {
+                if way == "leave" {
+                    await night.coordinator.leave()
+                } else {
+                    await night.coordinator.endNight()
+                }
+            },
+        ])
+    #expect(night.nights == 0)
+    #expect(!(await night.coordinator.isNightRunning))
+    try await night.coordinator.studySound.start(signature: sigA, mode: .alone)
+}
+
+/// A dismissal counts only for starts before it.
+@Test func aNightCanStartAfterAnEarlierOneWasLeftAndEnded() async throws {
+    let night = Night()
+    try await night.coordinator.prepare()
+    await night.coordinator.leave()
+    await night.coordinator.endNight()
+    try await night.begin()
+    #expect(await night.coordinator.isNightRunning)
+}
+
+/// A level from the earbuds is no ceiling for a speaker.
+@Test(.timeLimit(.minutes(1))) func twoChecksAtOnceNeverMixLevelAndSource() async throws {
+    let check = HeldCheck()
+    let night = Night(check: check)
+    let speaker = SoundSource.speaker(distanceMeters: 2)
+    try await night.coordinator.prepare()
+    let hearing = night.coordinator.hearingCheck
+    let first = Task { try await hearing.begin(signature: sigA, source: .earbuds) }
+    while await check.begins == 0 { await Task.yield() }
+    let second = Task { try await hearing.begin(signature: sigA, source: speaker) }
+    for _ in 0..<1000 { await Task.yield() }
+    #expect(await check.begins == 1)
+    await check.letOneGo()
+    try await first.value
+    await check.letOneGo()
+    try await second.value
+    #expect(try await hearing.heard() == DBFS(value: -30))
+    try await night.start()
+    let begin = FakeNightAudioEngine.Call.beginNight(
+        source: speaker, noiseLevel: quiet, ceiling: DBFS(value: -30))
+    #expect(night.engine.calls.contains(begin))
+}
+
+@Test(.timeLimit(.minutes(1))) func cancellingACheckOnItsWaySilencesIt() async throws {
+    let check = HeldCheck()
+    let night = Night(check: check)
+    try await night.coordinator.prepare()
+    let hearing = night.coordinator.hearingCheck
+    let begin = Task { try await hearing.begin(signature: sigA, source: .earbuds) }
+    while await check.begins == 0 { await Task.yield() }
+    await hearing.cancel()
+    await check.letOneGo()
+    await #expect(throws: CancellationError.self) { try await begin.value }
+    #expect(await check.sounding == nil)
+}
+
+/// The screen of the check cancels when it closes, after the answer.
+@Test func cancellingAfterTheAnswerKeepsTheLevel() async throws {
+    let night = Night()
+    try await night.coordinator.prepare()
+    try await night.hearIt()
+    await night.coordinator.hearingCheck.cancel()
+    try await night.start()
+    #expect(night.engine.ceiling == ceiling)
+}
+
+@Test(.timeLimit(.minutes(1))) func aStartCancelledBeforeItsTurnTouchesNothing() async throws {
+    let night = Night()
+    try await night.coordinator.prepare()
+    try await night.hearIt()
+    let start = Task {
+        while !Task.isCancelled { await Task.yield() }
+        try await night.start()
+    }
+    start.cancel()
+    await #expect(throws: CancellationError.self) { try await start.value }
+    #expect(night.nights == 0)
+    try await night.start()
+    #expect(await night.coordinator.isNightRunning)
+}
+
+/// The study sound is allowed after `leave`, so the check must be silent by then.
+@Test(.timeLimit(.minutes(1))) func leavingWaitsForACheckOnItsWay() async throws {
+    let check = HeldCheck()
+    let night = Night(check: check)
+    try await night.coordinator.prepare()
+    let hearing = night.coordinator.hearingCheck
+    let begin = Task { try await hearing.begin(signature: sigA, source: .earbuds) }
+    while await check.begins == 0 { await Task.yield() }
+    let isWaiting = Switch()
+    let left = Task {
+        await night.coordinator.leave()
+        await isWaiting.turnOff()
+    }
+    for _ in 0..<1000 { await Task.yield() }
+    #expect(await isWaiting.isOn)
+    await check.letOneGo()
+    await left.value
+    #expect(await check.sounding == nil)
+    await #expect(throws: NightCoordinatorError.hearingCheckNotAllowed) { try await begin.value }
 }
