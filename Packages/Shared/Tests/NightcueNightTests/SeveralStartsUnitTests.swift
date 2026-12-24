@@ -76,6 +76,8 @@ private final class Starts: Sendable {
             planner: planner, maxCueTime: { 1_800 }, clock: clock,
             sleepMemory: SleepMemory(
                 load: { memory.sleep.withLock { $0 } }, save: { try memory.save($0) }),
+            sleepSignal: FakeSleepSignalSource(script: []),
+            makeController: { FakeCueController(plan: $0) },
             calendar: {
                 var calendar = Calendar(identifier: .gregorian)
                 calendar.timeZone = zone.value.withLock { $0 }

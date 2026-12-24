@@ -13,7 +13,7 @@ public enum NightCoordinatorError: Error, Equatable, Sendable {
     case studyDataUnreadable
 }
 
-/// Starts and ends a night, and keeps every other sound silent around it.
+/// Starts, runs and ends a night, and keeps every other sound silent around it.
 ///
 /// Only the coordinator may call `beginNight`. The way through Start Night is ``prepare()``, a check with
 /// ``hearingCheck``, then ``startNight(noiseLevel:)`` or ``leave()``. Calls that come at the same time are
@@ -48,20 +48,21 @@ public actor NightCoordinator {
     private let calendar: @Sendable () -> Calendar
 
     private let sleepMemory: SleepMemory
+    private let sleepSignal: any SleepSignalSource
+    private let makeController: @Sendable (NightPlan) -> any CueControlling
 
-    /// The plan of the night that runs; nil without one.
-    public private(set) var plan: NightPlan?
+    /// The plan of the night that runs, with the cue time that was left at its start; nil without a night.
+    public var plan: NightPlan? { night?.plan }
     /// The record of the night that runs, so far; nil without one. It goes on from earlier starts of the same
-    /// night, and keeps their plan and lights-out.
-    public private(set) var record: NightSummary?
+    /// study day, and tells of their plan and times until this night has played a cue.
+    public var record: NightSummary? { night?.summary }
+    private var night: RunningNight?
     /// The last sleep that a night was started for, as far as it is known here.
     private var sleep: SleepStart?
 
     private var phase = Phase.idle
     /// `beginNight` was called and hasn't answered yet.
     private var isBeginning = false
-    /// Opened before the night, so that nothing is missed. The running night reads them.
-    private var streams: (events: AsyncStream<AudioEvent>, levels: AsyncStream<MicLevelSample>)?
 
     /// How often someone left or ended. A start that sees this change is given up.
     private var dismissals = 0
@@ -80,6 +81,8 @@ public actor NightCoordinator {
     ///     plan's own.
     ///   - clock: Tells which day it is.
     ///   - sleepMemory: Where the last sleep is remembered, so that a later start can continue it.
+    ///   - sleepSignal: Makes sleep estimates from the night's microphone levels.
+    ///   - makeController: Makes the controller of one night, from its plan with the cue time that is left.
     ///   - calendar: Asked each time, so that a new time zone counts.
     ///   - now: The time by which a level grows old. It must also run while the phone sleeps.
     public init(
@@ -88,7 +91,8 @@ public actor NightCoordinator {
         microphoneIsAllowed: @escaping @Sendable () async -> Bool,
         studyData: StudyData, planner: any NightPlanning,
         maxCueTime: @escaping @Sendable () async -> TimeInterval, clock: any NightcueClock,
-        sleepMemory: SleepMemory,
+        sleepMemory: SleepMemory, sleepSignal: any SleepSignalSource,
+        makeController: @escaping @Sendable (NightPlan) -> any CueControlling,
         calendar: @escaping @Sendable () -> Calendar = { .current },
         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
     ) {
@@ -101,6 +105,8 @@ public actor NightCoordinator {
         self.maxCueTime = maxCueTime
         self.clock = clock
         self.sleepMemory = sleepMemory
+        self.sleepSignal = sleepSignal
+        self.makeController = makeController
         self.calendar = calendar
     }
 
@@ -199,7 +205,9 @@ public actor NightCoordinator {
         }
 
         var failure: (any Error)?
-        streams = (engine.events(), engine.micLevels())
+        // Opened before the night, so that nothing is missed.
+        let events = engine.events()
+        let levels = engine.micLevels()
         isBeginning = true
         do {
             try await engine.beginNight(
@@ -216,8 +224,7 @@ public actor NightCoordinator {
             await checkGate.open()
             throw failure
         }
-        plan = tonight.plan
-        record = tonight.record
+        run(tonight, events: events, levels: levels)
         sleep = reading.sleep
         phase = .running
         try? await sleepMemory.save(reading.sleep)
@@ -238,10 +245,13 @@ public actor NightCoordinator {
         await closeStartNight()
     }
 
-    /// Ends the night, and Start Night if it is open. Always tells the engine, even if no night runs, and
+    /// Ends the night, and Start Night if it is open. No cue is asked for or played after this call, and one
+    /// that the engine is still busy with isn't waited for. Always tells the engine, even if no night runs, and
     /// doesn't wait for another call to do so. Then the study sound is allowed again, but not started.
     public func endNight() async {
         dismissals += 1
+        // Before the engine is told: from here on nothing is asked or played.
+        night?.stop()
         // The engine may already play while a start is going.
         let isBusy = turns.isBusy
         async let atOnce: Void = Self.end(engine, if: isBusy)
@@ -258,10 +268,9 @@ public actor NightCoordinator {
     }
 
     private func endOnEngine() async {
+        night?.stop()
         await engine.endNight()
-        streams = nil
-        plan = nil
-        record = nil
+        night = nil
         phase = .idle
     }
 
@@ -269,6 +278,22 @@ public actor NightCoordinator {
         await checkGate.close()
         phase = .idle
         await studyGate.open()
+    }
+
+    // MARK: The running night
+
+    private func run(
+        _ tonight: Tonight, events: AsyncStream<AudioEvent>, levels: AsyncStream<MicLevelSample>
+    ) {
+        let night = RunningNight(
+            tonight, engine: engine, clock: clock, controller: makeController(tonight.plan))
+        let estimates = sleepSignal.estimates(mic: levels, lightsOut: tonight.lightsOut)
+        night.keep([
+            Task { await night.read(events, isolation: self) },
+            Task { await night.read(estimates, isolation: self) },
+            Task { await night.work(isolation: self) },
+        ])
+        self.night = night
     }
 
     // MARK: The study data

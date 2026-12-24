@@ -36,6 +36,8 @@ private struct Night: Sendable {
                 subjects: FakeSubjectStore(), nights: FakeNightLogStore()),
             planner: planner, maxCueTime: { 1_800 }, clock: clock,
             sleepMemory: SleepMemory(load: { nil }, save: { _ in }),
+            sleepSignal: FakeSleepSignalSource(script: []),
+            makeController: { FakeCueController(plan: $0) },
             calendar: { sampleCalendar(zone) },
             now: { [time] in time.now })
     }
