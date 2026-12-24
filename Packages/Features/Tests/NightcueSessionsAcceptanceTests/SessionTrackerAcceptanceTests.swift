@@ -8,6 +8,34 @@ private let minute = 60.0
 private let hour = 3_600.0
 private struct Refused: Error {}
 
+/// Refuses to save the first ends, as with full storage. All else goes on to the store.
+private actor FullStore: StudySessionStore {
+    private let store: FakeStudySessionStore
+    private var refusals: Int
+
+    init(_ store: FakeStudySessionStore, refusals: Int) {
+        self.store = store
+        self.refusals = refusals
+    }
+    func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession {
+        try await store.begin(app: app, mode: mode, at: time)
+    }
+    func finish(_ id: UUID, at time: Date, confirmed: Bool) async throws {
+        if refusals > 0 {
+            refusals -= 1
+            throw Refused()
+        }
+        try await store.finish(id, at: time, confirmed: confirmed)
+    }
+    func assign(subject: SubjectID, to session: UUID, confirmed: Bool) async throws {
+        try await store.assign(subject: subject, to: session, confirmed: confirmed)
+    }
+    func sessions(from: Date, to: Date) async throws -> [StudySession] {
+        try await store.sessions(from: from, to: to)
+    }
+    func deleteAll() async throws { try await store.deleteAll() }
+}
+
 /// A tracker with fakes, a wall clock that can be set, and a time since the start that can't.
 private final class Rig: Sendable {
     let nine = Date(timeIntervalSince1970: 1_700_000_000)
@@ -24,7 +52,8 @@ private final class Rig: Sendable {
     /// With `knowsSubject`, an older session of each app makes the guess.
     init(
         knowsSubject: Bool = true, open: [StudySession] = [],
-        player other: (any StudySoundPlayer)? = nil
+        player other: (any StudySoundPlayer)? = nil,
+        refusedEnds: Int = 0
     ) {
         let (nine, math) = (nine, math)
         let old = StudyApp.allCases.map {
@@ -39,7 +68,8 @@ private final class Rig: Sendable {
         self.real = real
         let zero = ContinuousClock.now
         tracker = SessionTracker(
-            subjects: subjects, sessions: sessions, player: other ?? player, clock: clock,
+            subjects: subjects, sessions: FullStore(sessions, refusals: refusedEnds),
+            player: other ?? player, clock: clock,
             uptime: { zero.advanced(by: .seconds(real.now.timeIntervalSince(nine))) },
             calendar: Calendar(identifier: .gregorian))
     }
@@ -641,13 +671,59 @@ private actor SlowPlayer: StudySoundPlayer {
         let stored = try await rig.all()
         #expect(stored.count == 2 && stored.first?.end == rig.nine + 10 * minute)
         #expect(stored.last?.id == cards.id && stored.last?.end == nil)
-        try await rig.run(10 * minute)
+        try await rig.run(9 * minute)
         #expect(rig.player.playing == nil)
         // The answer to the open question at night: saved, and still silent.
         rig.player.failNext(with: Refused())
         try await rig.tracker.confirm(subject: rig.math.id, for: cards.id)
         #expect(rig.player.playing == nil)
         #expect(try await rig.all().last?.subjectConfirmed == true)
+    }
+
+    /// Ryan closes Docs, opens Start Night, and looks at Docs again: the minutes stay in the plan.
+    @Test func afterSettlingNothingIsContinued() async throws {
+        for stopped in [true, false] {
+            let rig = Rig()
+            let first = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            try await rig.run(30 * minute)
+            if stopped { try await rig.tracker.stop(app: .googleDocs) }
+            try await rig.tracker.settle()
+            let before = try await rig.all()
+            rig.pass(minute)
+            rig.player.failNext(with: Refused())
+            let second = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            #expect(second.id != first.id, "\(stopped)")
+            #expect(rig.player.playing == nil)
+            #expect(try await rig.all().first == before.first, "\(stopped)")
+            let overview = try await rig.tracker.overview(from: rig.nine, to: rig.nine + hour)
+            #expect(overview.usable.map(\.id) == (stopped ? [first.id] : []))
+            // Later, a session that began after settling is continued as always.
+            try await rig.tracker.stop(app: .googleDocs)
+            rig.pass(minute)
+            let third = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            #expect(third.id == second.id, "\(stopped)")
+        }
+    }
+
+    /// Storage is full after a new start of the app: the answer about one session can't be saved,
+    /// and neither can the stop of another. Both are kept.
+    @Test func aStopIsKeptAlsoIfAnEarlierAnswerCannotBeSaved() async throws {
+        let nine = Date(timeIntervalSince1970: 1_700_000_000)
+        let docs = Rig.openSession(.googleDocs, start: nine - 3 * hour)
+        let notes = Rig.openSession(.goodNotes, start: nine - 40 * minute)
+        let rig = Rig(open: [docs, notes], refusedEnds: 2)
+        await #expect(throws: (any Error).self) {
+            try await rig.tracker.confirmEnd(of: docs.id, at: nine - 2 * hour)
+        }
+        let waiting = try await rig.tracker.overview(from: nine - 24 * hour, to: nine + hour)
+        #expect(waiting.usable.contains { $0.id == docs.id && $0.end == nine - 2 * hour })
+        await #expect(throws: (any Error).self) { try await rig.tracker.stop(app: .goodNotes) }
+        rig.pass(hour)
+        try await rig.tracker.check()
+        let all = try await rig.sessions.sessions(from: .distantPast, to: .distantFuture)
+        let ends = [docs.id, notes.id].map { id in all.first { $0.id == id } }
+        #expect(ends.map { $0?.end } == [nine - 2 * hour, nine])
+        #expect(ends.allSatisfy { $0?.endConfirmed == true })
     }
 
     /// The store refused the end, but the tracker knows it.

@@ -1,7 +1,6 @@
 # ws1-sessions log
 
-Status: Ryan approved the plan on 2026-12-23. Task 1, part A is accepted and audited. Task 1a is accepted and audited at 9365e2c.
-The spike is on Ryan's iPhone: their trials are next (task 1, part B).
+Status (2026-12-24): store, session rules and the tracker without the lock are built; the first pull request comes after task 5c. The lock rule waits for S1's trial 5 on Ryan's iPhone. See the table.
 
 ## Tasks
 
@@ -27,7 +26,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first waits for 5c, the second for 5b to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first waits for 5c, round 2, the second for 5b to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -1343,6 +1342,23 @@ Everything else is accepted: reading whole rows (criterion 2) with the times mea
 | 10 | low (review) | A confirmed end can be up to 60 s over 2 hours if the clock was set | 5c, criterion 6 |
 | 11 | low (review) | `settle` leaves older open sessions if the first save fails | 5c, criterion 7 |
 | 12 | low (review) | The order of two calls that arrive at the same moment isn't promised by Swift | task 6: intents call the tracker at one priority |
+
+### Task 5c, round 1 at 6d15319: CHANGES REQUESTED (2026-12-24)
+Verifier, on 5233989 (this code with main merged): Shared 317, replay 7, Features 188, Nightcue 2 (2 need an iPhone), the tracker's 63 tests 20 times, all passed; lint, privacy, imports and the CI scripts without a build exit 0. Reviewer: PASS on all nine criteria, 5 low.
+Auditor, origin/main...5233989: 0 critical, 0 high, 1 medium, 4 low; no privacy finding. Three items for this round:
+1. **After `settle()` no session from before it is continued** (audit, medium). Else a look at Docs within 2 minutes of closing it, with Start Night open, takes confirmed minutes out of the night's plan. Test: `afterSettlingNothingIsContinued`. The rule lasts only for this start of the app; say so in the report.
+2. **`stop` after a new start of the app notes its end before it saves any other** (review, low). Else full storage loses that stop. Test: `aStopIsKeptAlsoIfAnEarlierAnswerCannotBeSaved`.
+3. **A valid answer about a session that isn't running, refused once, is saved by the next call:** the code does it, no test did. The same test covers it, and `overview` in between. Nothing to do in the code.
+
+| Other finding | What is done |
+| --- | --- |
+| One night that can't be decoded stops every later Start Night, as the plan reads 365 nights (audit, low; follows from D11) | told ws0; ws0 and ws5 decide with Ryan what the screen offers. Not skipped in silence |
+| Two sessions can overlap if Ryan gives an end after the start of the next one: minutes count twice (audit, low) | told ws0 for ws5's screen: no end later than the start of the next session |
+| Reading 365 nights was never measured, only 30 (audit, low) | ws1, task 9b, on the iPhone |
+| This log didn't show 5c's review (audit, low) | done here |
+| A second, impossible answer can remove a valid one that waits for room (review, low) | logged: two refused saves and a time that ws5's screen doesn't offer |
+| A test of the manager's proved less than it said (review, low) | `aStartRefusedAtNightIsRecordedAndSilent` now chooses the subject after 9 minutes |
+| A continued session keeps a deleted subject's id if nothing can be guessed (review, low) | told ws0 for ws5: an unknown subject id counts as "no subject" |
 
 ## Needs Ryan
 
