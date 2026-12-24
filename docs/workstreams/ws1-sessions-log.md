@@ -24,14 +24,14 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5d | Session tracker: the lock rule (takes in what was task 4) | proposed; waits for S1 trial 5 |
 | 5f | Session tracker: small repairs | proposed; goes with 5d |
 | 3d | Store: "Delete everything" works on a full phone too | proposed; next after 6a |
-| 6a | App Intents: start and stop; wording of the setup guide | round 1 at d13e7b2: changes requested |
+| 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24); 5e goes alone too; the last waits for 5d to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; the last waits for 5d to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -1247,6 +1247,7 @@ Criteria, agreed with ws0 (2026-12-24):
   says that freed space can be used at once. An Apple engineer says only that APFS keeps space back so that deleting works (forum thread 807771). Rejected too: a rename or an extended attribute as the mark, as both may fail for lack of space (their man pages).
 
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
+0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
 1. An end that was noted, whose row is damaged before the save, no longer makes every start throw until the app is started again. The tracker has to tell a damaged row from full storage (ws0's review of pull request 25).
 2. The documentation of `overview` says that a session after the range, as when the date was set back, isn't shown (audit of 5e).
 - Decided, not done: comparing a stored start with the one in the content. It would show damaged start bytes that still give a date, but decodes every row at every read. The sentence that they "can't be told from good ones" holds only if the content is damaged too.
@@ -1778,6 +1779,19 @@ The suite now runs one test at a time, and no other suite sets an access. In the
 
 *Not verified:* everything on the iPhone; that iOS hands over two actions in the order in which the apps were opened and closed.
 
+### Task 6a: ACCEPTED at 978a7dc, round 3 (2026-12-24)
+- Verifier: Features 238, Nightcue 31 (3 need an iPhone), 109 tests of the actions and the tracker 20 times, all passed; Shared 432 at 8ed99b5, unchanged since; lint, privacy and imports exit 0; no compiler warnings. No second reviewer: the manager read the changed lines, and the auditor checked both fixes.
+  Paths: only the module, its tests and this log. Bringing in main (e29c5c5) changed no file.
+- Most likely way it is still wrong: an automation on Ryan's iPhone doesn't run the action by itself. No simulator showed one doing so. It needs a trial app on the iPhone, with Ryan's OK, before anyone relies on it.
+
+### Audit of task 6a, 8ed99b5..978a7dc (2026-12-24)
+0 critical, 0 high, 0 medium, 2 low. Privacy: no finding. The two low findings of round 2 are fixed.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | The tests that no action keeps the tracker make a new access for each run, so they wouldn't see the access itself keeping it. Today's code doesn't | with task 3d: one access for the whole test, also in the manager's |
+| 2 | low | A stop that worked can still report an unrelated older end that can't be saved | task 5f, point 0 |
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
@@ -1846,6 +1860,7 @@ settling call ends it, and so does a silent one in an app. "Started" doesn't cou
 
 ## Open with ws0
 
+- **For task 14, from task 6a (2026-12-24):** make one `TrackerAccess`, keep it in a constant and register that; two of them don't wait for each other. Before ws0's 12d is on main, it may only throw. No Nightcue build on Ryan's iPhone before task 14.
 - **For the log, from ws0 (2026-12-24):** the 2-hour limit on a locked iPhone with the real player is ws0's task 14. Until it is shown, Ryan uses the study sound only for tests. ws0 keeps one tracker while the app runs.
 - **For ws0's composition root, from task 5a (2026-12-24):** only one `SessionTracker` in the app. Start Night calls `settle()`: if it throws, the sound is off all the same; it must not stop the night. It isn't called again (corrected 2026-12-24): the tracker saves the ends that are left with its next call. Between `settle()`
   and the hearing check only ws0's action refuses a new study sound. "Delete everything": refuse new starts, `settle()`, go on if it throws, let go of the tracker, then `erase(folder:)`.
