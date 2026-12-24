@@ -738,13 +738,42 @@ locked. Ryan: noise and screen as described. Lines 5 to 13 and the tests of the 
 | C1 | Goes on when songs are skipped in Spotify. No engine change in the record. Apple Music not tried | Ryan and record |
 | C2 | **Only partly.** Ryan: goes on while locked. But the run lasted 43 s, with under 3 s between the notices "locked" and "unlocked", so not twice a minute | Record |
 | Buffer | 10 ms with the app open. Locked: not measured | Record |
-| A1 to A4 | **Not done.** Ryan said that all works, but the record has no run after block 1 | Record |
+| A1 to A4 | **Ryan's word: "they all work"** (said twice). Not measured: the record has no run after block 1, checked twice | Ryan |
 | B1 to B3 | Not done, nobody could call | |
 
 **D14, settled for now:** a normal mix at -5 dBFS over music, music untouched; neither way of lowering it is needed, so E2 and E3 are dropped.
 This replaces the plan of -14, which came from listening to files. To confirm: no distortion at -5.
-**Still open before 7d's wait for headphones and `isPlaying` are settled:** C2, A1 to A4, B1 to B3. Until then `isPlaying` stays unproven for ws1.
-S4 stays on the iPhone for that; no automation exists. It is deleted before any night with S2.
+**Decided by the manager, as Ryan wants to move on:** no second S4 session is a condition for 7d. The numbers for C2, A1 to A4 and B1 to B3 are
+missing, so 7d is built on cautious values that are right without them, and the same cases are checked once with the finished study sound.
+Rejected: holding 7d until S4 has measured them, or counting them as measured. Until that check `isPlaying` stays unproven for ws1.
+S4 can be deleted from the iPhone. It must be gone before any night with S2.
+
+### Task 7d1: headphones only, `isPlaying`, and the level over music (written 2026-12-24; not handed out yet)
+7d is more than half a day, so it is split. 7d2: the loop goes on in other headphones (CCR-13 allows that and doesn't demand it; until then the loop
+stops for good). 7d3: numbered engines, a failed engine kept for a second, the owner together with `PhoneAudio`.
+**The study sound isn't connected to the app shell before all three are accepted.**
+
+**Goal.** The study sound is heard only in headphones, clearly over music, and the app can ask whether it plays.
+
+**Acceptance criteria**
+1. First step: merge main. After the task all Shared and Features tests pass, without warnings; the suite rules `player.*` too.
+2. Headphones are output types on a list: wired, Bluetooth A2DP, Bluetooth LE and USB. Everything else is refused, also AirPlay, HDMI, a car, a
+   type we don't know, and headphones together with any other output.
+3. Without headphones `start` waits at most 3 s, in digital silence. If they come and stay for 0.5 s, the loop starts on them. If not, it throws,
+   and nothing plays, also no loop from before. The 3 s and the 0.5 s are two named constants.
+4. A stop, a claim, a call, a services reset or a newer start ends the wait at once, and the waiting start throws.
+5. No sample other than 0 is ever rendered while the output isn't on the list.
+6. `start` returns only once the loop is being rendered. `isPlaying` is then true.
+7. `isPlaying` is true only if the loop isn't over, its outputs, read again, are the same headphones, and sound was rendered in the last 0.5 s.
+   Otherwise false, also if the engine stops without a notice. Asking changes nothing.
+8. Over music: -5 dBFS. Alone: -26 as before.
+
+**Acceptance tests** (manager, before the handout): the rig with headphones connected, `unplugHeadphones()` and `switchHeadphones()`; one test each for 2 to 8;
+`heard()` with kept samples; ws0's two tests on recognising a fade and a loop in the middle.
+**Out of scope:** 7d2, 7d3, hearing check, night, app shell, spikes.
+**Main risk.** The iPhone reports its speaker until the AirPods have switched, and digital silence alone doesn't make them switch. Then every such
+start is refused after 3 s: silent, never on the speaker. The check with the finished sound shows it, and the constant or the way of waiting is changed then.
+**Decided.** Refuse when in doubt. Rejected: starting on the speaker and moving over, as others would hear it.
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
