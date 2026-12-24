@@ -1,3 +1,4 @@
+import AppIntents
 import NightcueCore
 import NightcueSessions
 import Testing
@@ -11,15 +12,29 @@ import Testing
             ])
     }
 
-    /// Only the wanted trigger is left on, whatever was on before.
-    @Test func eachAutomationTurnsOneTriggerOnAndTheOtherOff() {
+    /// Shortcuts begins with "Is Opened" on, so only "Is Closed" needs a change.
+    @Test func onlyIsClosedNeedsTheTriggersChanged() {
         for one in SetupGuide.automations {
-            let isOpened = one.trigger == .opened
-            let on = one.steps.filter { $0.hasPrefix("Turn on ") }
-            let off = one.steps.filter { $0.hasPrefix("Turn off ") }
-            #expect(on.count == 1 && off.count == 1)
-            #expect(on.first?.contains(isOpened ? "Is Opened" : "Is Closed") == true)
-            #expect(off.first?.contains(isOpened ? "Is Closed" : "Is Opened") == true)
+            let turned = one.steps.filter { $0.hasPrefix("Turn ") }
+            if one.trigger == .opened {
+                #expect(turned.isEmpty, "\(one.id)")
+            } else {
+                #expect(turned.count == 2, "\(one.id)")
+                #expect(turned.first?.hasPrefix("Turn on Is Closed") == true, "\(one.id)")
+                #expect(turned.last?.hasPrefix("Turn off Is Opened") == true, "\(one.id)")
+            }
+        }
+    }
+
+    /// The word in the step is the one that the action shows.
+    @Test func theStepNamesTheParameterAndTheChoice() {
+        for one in SetupGuide.automations {
+            let choice = StudyAppChoice.allCases.first { $0.app == one.app }
+            let name = choice.flatMap { StudyAppChoice.caseDisplayRepresentations[$0]?.title }
+            let shown = name.map { String(localized: $0) } ?? "none"
+            let parameter = String(localized: StartStudySession().$app.title)
+            #expect(parameter == String(localized: StopStudySession().$app.title))
+            #expect(one.steps.contains("In the action, tap \(parameter) and choose \(shown)."))
         }
     }
 

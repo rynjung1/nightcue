@@ -44,6 +44,15 @@ public enum SetupGuide {
         automation(.quizlet, named: "Quizlet", .closed),
     ]
 
+    /// To show beside the list of automations: Shortcuts keeps one that was left before the end.
+    public static let unfinishedAutomation =
+        "If the list in Shortcuts shows an automation with \"No actions\", it was never finished. "
+        + "Delete it and create it again."
+
+    /// Who needs the steps in ``airPodsOnIPad``. To show above them.
+    public static let airPodsCondition =
+        "Only if your AirPods switch between the iPhone and the iPad by themselves."
+
     /// Keeps the iPad from taking the AirPods while the iPhone plays the study sound. It is done on
     /// the iPad, and only needed for AirPods that switch between devices by themselves.
     public static let airPodsOnIPad: [String] = [
@@ -59,7 +68,14 @@ public enum SetupGuide {
         _ app: StudyApp, named name: String, _ trigger: Automation.Trigger
     ) -> Automation {
         let isOpened = trigger == .opened
-        let (wanted, other) = isOpened ? ("Is Opened", "Is Closed") : ("Is Closed", "Is Opened")
+        // Shortcuts begins with a checkmark at Is Opened only, and keeps it if Is Closed gets one.
+        let triggers =
+            isOpened
+            ? ["Make sure Is Opened has a checkmark."]
+            : [
+                "Turn on Is Closed, so that it has a checkmark.",
+                "Turn off Is Opened, so that it has no checkmark.",
+            ]
         let title = isOpened ? startActionTitle : stopActionTitle
         return Automation(
             id: "\(app.rawValue)-\(trigger.rawValue)", app: app, trigger: trigger,
@@ -70,15 +86,13 @@ public enum SetupGuide {
                 "Search for App and tap it.",
                 "Tap Choose, then tap \(name).",
                 "Tap the blue checkmark at the top.",
-                "Turn on \(wanted), so that it has a checkmark.",
-                "Turn off \(other), so that it has no checkmark.",
+            ] + triggers + [
                 "Tap Run Immediately.",
                 "Tap Next.",
                 "Tap Create New Shortcut.",
                 "Tap Search Actions, type \(title) and tap that action.",
-                isOpened
-                    ? "In the action, choose \(name). Then tap the blue checkmark at the top."
-                    : "Tap the blue checkmark at the top.",
+                "In the action, tap Study App and choose \(name).",
+                "Tap the blue checkmark at the top.",
             ])
     }
 }

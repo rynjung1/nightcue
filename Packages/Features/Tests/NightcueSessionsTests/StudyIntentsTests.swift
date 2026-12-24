@@ -1,0 +1,138 @@
+import AppIntents
+import Foundation
+import NightcueCore
+import NightcueSessions
+import NightcueTestSupport
+import Synchronization
+import Testing
+
+private struct Refused: Error {}
+private let nine = Date(timeIntervalSince1970: 1_700_000_000)
+private let math = Subject(
+    id: UUID(), name: "Made-up", signatureID: SignatureID(rawValue: "sig-a"), studyApps: [],
+    schedule: [])
+
+private struct Rig {
+    let sessions = FakeStudySessionStore(sessions: [
+        StudySession(
+            id: UUID(), app: .googleDocs, subjectID: math.id, subjectConfirmed: true, mode: .alone,
+            start: nine - 90_000, end: nine - 89_000, endConfirmed: true)
+    ])
+    let player = FakeStudySoundPlayer()
+    let clock = FakeClock(now: nine)
+
+    func tracker() -> SessionTracker {
+        let zero = ContinuousClock.now
+        return SessionTracker(
+            subjects: FakeSubjectStore(subjects: [math]), sessions: sessions, player: player,
+            clock: clock,
+            uptime: { [clock] in zero + .seconds(clock.now.timeIntervalSince(nine)) },
+            calendar: Calendar(identifier: .gregorian))
+    }
+    func today() async throws -> [StudySession] {
+        try await sessions.sessions(from: nine, to: .distantFuture)
+    }
+}
+
+/// Holds nothing, and tells whether anyone else does.
+private struct Weak {
+    weak var tracker: SessionTracker?
+}
+
+@Suite(.timeLimit(.minutes(1))) struct StudyIntentsTests {
+    /// As iOS runs them: the access comes from what the app has registered. The only test that
+    /// registers one, as it stays for the whole run of the tests.
+    @Test func theActionsFindTheRegisteredAccess() async throws {
+        let rig = Rig()
+        let tracker = rig.tracker()
+        let access = TrackerAccess { tracker }
+        AppDependencyManager.shared.add(dependency: access)
+        _ = try await StartStudySession(app: .googleDocs).perform()
+        #expect(rig.player.playing == math.signatureID)
+        rig.clock.advance(by: 600)
+        _ = try await StopStudySession(app: .googleDocs).perform()
+        #expect(rig.player.playing == nil)
+        #expect(try await rig.today().map(\.end) == [nine + 600])
+    }
+
+    /// The store refuses, not only its opening.
+    @Test func anErrorOfTheTrackerIsReplacedToo() async throws {
+        let rig = Rig()
+        let tracker = rig.tracker()
+        let access = TrackerAccess { tracker }
+        rig.sessions.failNext(with: Refused())
+        await #expect(throws: StudyIntentError.notStarted) {
+            try await StartStudySession(app: .googleDocs).run(with: access)
+        }
+        #expect(rig.player.playing == nil)
+        try await StartStudySession(app: .googleDocs).run(with: access)
+        rig.sessions.failNext(with: Refused())
+        await #expect(throws: StudyIntentError.notStopped) {
+            try await StopStudySession(app: .googleDocs).run(with: access)
+        }
+        #expect(rig.player.playing == nil)
+    }
+
+    @Test func silenceIsNoFailure() async throws {
+        let rig = Rig()
+        let tracker = rig.tracker()
+        let access = TrackerAccess { tracker }
+        // Without headphones, and then without a subject to guess.
+        rig.player.failNext(with: Refused())
+        try await StartStudySession(app: .googleDocs).run(with: access)
+        #expect(rig.player.playing == nil)
+        try await StartStudySession(app: .paper).run(with: access)
+        #expect(rig.player.playing == nil)
+        let sessions = try await rig.today()
+        #expect(sessions.map(\.app).sorted { $0.rawValue < $1.rawValue } == [.googleDocs, .paper])
+        #expect(sessions.first { $0.app == .paper }?.subjectID == nil)
+    }
+
+    /// After "Delete everything" the old tracker has to go, as it holds the old stores.
+    @Test func noActionKeepsTheTracker() async throws {
+        let rig = Rig()
+        let last = LastTracker(rig: rig)
+        let start = StartStudySession(app: .googleDocs)
+        let stop = StopStudySession(app: .googleDocs)
+        try await start.run(with: last.access)
+        // The time limit fails the test if it is never let go.
+        while last.isHeld { try await Task.sleep(for: .milliseconds(1)) }
+        try await stop.run(with: last.access)
+        while last.isHeld { try await Task.sleep(for: .milliseconds(1)) }
+        // Both actions still exist here, so they hold none.
+        _ = (start, stop)
+    }
+
+    /// Shortcuts keeps these in what Ryan has set up.
+    @Test func theChoicesAreStoredUnderTheSameNamesForEver() {
+        #expect(
+            StudyAppChoice.allCases.map(\.rawValue) == [
+                "goodNotes", "googleDocs", "quizlet", "paper",
+            ])
+        for choice in StudyAppChoice.allCases {
+            #expect(choice.app.rawValue == choice.rawValue)
+        }
+    }
+
+    @Test func eachErrorSaysWhatDidNotWork() {
+        let (start, stop) = (StudyIntentError.notStarted, StudyIntentError.notStopped)
+        #expect(String(localized: start.localizedStringResource).contains("started"))
+        #expect(String(localized: stop.localizedStringResource).contains("stopped"))
+    }
+}
+
+/// Gives a new tracker each time, and only knows whether the last one is still there.
+private final class LastTracker: Sendable {
+    private let rig: Rig
+    private let last = Mutex(Weak())
+
+    init(rig: Rig) { self.rig = rig }
+    var isHeld: Bool { last.withLock { $0.tracker != nil } }
+    var access: TrackerAccess {
+        TrackerAccess {
+            let tracker = self.rig.tracker()
+            self.last.withLock { $0.tracker = tracker }
+            return tracker
+        }
+    }
+}

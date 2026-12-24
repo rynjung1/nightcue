@@ -1182,6 +1182,18 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 - Forum only, no Apple answer: a protocol type as dependency isn't found (762113); on the iOS 26.5 simulator an `AppEnum` from a package is lost in widget and control buttons (827414). Task 7 must test that.
 - **Only the iPhone can show it, before Ryan relies on the actions:** app force-quit and phone locked, Release build, several runs: does the app's `init` come before `perform()`, does the store open, does the sound start; which process a control uses; what an automation does when no app was chosen. Task 9b.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** new `TrackerAccess.swift`, `StudyAppChoice.swift`, `StudyIntents.swift`, `StudyIntentsTests.swift`; changed `SetupGuide.swift`, `SetupGuideTests.swift`. No contract change and no file outside my paths.
+- **The titles are written out in the actions,** not taken from the constants of `SetupGuide` (criterion 5). Tried on the Mac with Xcode's `appintentsmetadataprocessor`: with a constant it stops with "'LocalizedStringResource' must be initialized with a call to its initializer or a string literal" and writes nothing.
+  Your `bothAreWhatTheSetupGuideSays` compares both texts, so they can't drift apart.
+- **Errors:** `StudyIntentError` has two cases, not started and not stopped, and keeps nothing of the error beneath.
+- **The guide:** for "opened" there is no step about Is Closed, as it has no checkmark at first (seen in task 8). In the action it says "tap Study App and choose Google Docs": Study App is the title of the parameter. That Shortcuts shows it like this is not seen yet.
+- **The names of the choices** (`googleDocs` and so on) are kept in what Ryan sets up in Shortcuts, so a test holds them fixed.
+- **What could go wrong:** the main risk. `perform()` in a test may end the process if a dependency can't be read there; then all tests of that bundle stop, and I take the test out and say so.
+
+**State (2026-12-24):** compiled on the Mac against the simulator's SDK, with all unit and acceptance tests of the module; **no test has been run.** `appintentsmetadataprocessor`, run by hand on the module, wrote both actions with title, required app, summary, background mode and policy, and the four choices.
+Open: the test runs, and the look at Shortcuts on NC-ws1.
+
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 1. An end that was noted, whose row is damaged before the save, no longer makes every start throw until the app is started again. The tracker has to tell a damaged row from full storage (ws0's review of pull request 25).
 2. The documentation of `overview` says that a session after the range, as when the date was set back, isn't shown (audit of 5e).
