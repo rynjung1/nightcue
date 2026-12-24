@@ -49,7 +49,7 @@ Simulator: `NC-ws1`
        `subjectConfirmed`. ws5's screens get this through the app shell.
      - A session without an end counts as running only if its loop is playing, or if it is silent, on paper or in GoodNotes on the iPad, and then only up to 2 hours.
        Otherwise it is returned as one whose end needs confirming, whatever `from` is, if it starts within 12 weeks before it. Test it with a session whose loop stopped unseen.
-4. **App Intents:** `StartStudySession(app:)` (AudioPlaybackIntent; starts the study loop via
+4. **App Intents** (since 2026-12-24 one start and one stop action for each study app, such as `StartGoogleDocsSession`, as an action with a chosen app still asked for it; the names below mean these)**:** `StartStudySession(app:)` (AudioPlaybackIntent; starts the study loop via
    `StudySoundPlayer`), `StopStudySession`, `ConfirmSubject(session:subject:)`. They run without
    opening the app.
 5. **Widget and Control Center control views** with Start/Stop buttons that run the intents

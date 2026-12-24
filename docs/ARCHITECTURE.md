@@ -48,11 +48,11 @@ so it is tested on the simulator.
 
 ## Day flow
 1. A Shortcuts automation "When GoodNotes / Google Docs / Quizlet is opened" runs the
-   `StartStudySession` App Intent (an `AudioPlaybackIntent`), which runs without opening Nightcue.
+   start action of that app, such as `StartGoogleDocsSession` (an App Intent, `AudioPlaybackIntent`), which runs without opening Nightcue.
 2. Sessions records the session, guesses the subject (class schedule, else last subject for that
    app), and asks Audio to start the subject's signature loop (`.playback` + `.mixWithOthers`, so
    Spotify or Apple Music keeps playing).
-3. "When ... is closed" runs `StopStudySession`. Because that trigger is unreliable on recent iOS,
+3. "When ... is closed" runs the app's stop action, such as `StopGoogleDocsSession`. Because that trigger is unreliable on recent iOS,
    Sessions also ends a session on device lock (after a 2-minute grace), merges a reopen within
    2 minutes, drops sessions under 5 minutes, and asks to confirm sessions over 2 hours.
    A widget and a Control Center control give manual Start and Stop.

@@ -2310,7 +2310,8 @@ I read the diff. Review PASS, 2 low; audit 0 critical, 0 high, 0 medium, 1 low. 
 **For task 14, which makes the app's real `AppData`:**
 - `NightParts.extraTime` is `ExtraTime(UIApplication.shared).ask`, and gets no default, so that leaving it out doesn't compile (audit 1).
 - The expiration handler is passed on as it is, without a closure around it: that closure checks for the main thread and would crash the app if iOS ever called it elsewhere (review 1). iOS promises the main thread, so there is no fault today.
-- `StartStudySession(app:)` isn't fixed yet: on the simulator an action with a chosen app still asks which one (ws1, 6a). `TrackerAccess` stays.
+- ws1's actions take no parameter: one start and one stop action for each study app, as on the simulator one with a chosen app still asked "Which one?", in Debug and Release (ws1, 6a). `TrackerAccess` is registered in the app's `init`.
+- Reading a missing dependency ends the process (ws1's tests). So from 6a on main until task 14, no Nightcue build goes on Ryan's iPhone. The spike apps may.
 **For task 16, on the iPhone:** let a request run out in the background without giving it back, and see that the app isn't ended; measure how long `ask()` takes there, as the sound is on meanwhile (review 2, audit). `SleepFileOnPhoneTests` with ws1's 9b, if that comes first.
 
 ### Task 12c: extra time from iOS (2026-12-24)

@@ -55,8 +55,8 @@ Simulator: `NC-ws0`
    `NightSummary.stops` only if the estimate before didn't give the same reason. Test an estimate that gives two reasons each time.
    Give `NightPlanner` at least `nights(last: 365)`: it works out from them whose turn it is to stay uncued. Use ws4's modules only once
    they are in main.
-3. Wire App Intents dependencies so `StartStudySession` can reach the real `StudySoundPlayer`
-   (researcher: confirm the current App Intents dependency-injection API).
+3. Wire App Intents dependencies so ws1's start and stop actions, two for each study app, can reach the real `StudySoundPlayer`: register ws1's `TrackerAccess`
+   in the app's `init` with `AppDependencyManager`. Without it, an action ends the app, so no build with the actions goes on Ryan's iPhone before that.
    Add no `AppIntentsPackage` declaration for NightcueSessions without checking what the system really lists: in S1 it made iOS on the
    simulator refuse the intents of the whole app, while the built metadata looked complete (ws1-sessions-log.md, task 1b).
 4. Host ws1's widget and Control Center control in the extension.
