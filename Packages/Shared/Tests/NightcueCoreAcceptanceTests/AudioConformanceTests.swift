@@ -349,10 +349,15 @@ private final class StreamBox: @unchecked Sendable {
     await rig.endInterruption()
     await rig.feedMicrophone(.silence)
     await rig.engine.endNight()
+    // The end of a night finishes its streams, so only a new one could get a sample now.
+    let later = rig.engine.micLevels()
     await rig.feedMicrophone(.fullScale)
+    try await rig.engine.beginNight(source: .earbuds, noiseLevel: level(-50), ceiling: level(-40))
+    await rig.engine.endNight()
     var heard: [Double] = []
     for await sample in mic { heard.append(sample.rms.value) }
     #expect(heard == [-160, -160])
+    for await sample in later { Issue.record("heard \(sample) after the night") }
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: EngineFault.allCases)

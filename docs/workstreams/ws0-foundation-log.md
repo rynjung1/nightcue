@@ -2234,6 +2234,17 @@ Verifier: 227/227 three times, 7/7 replay, lint, imports, privacy and contracts 
 machine, no check that a source recovers after silence, and two outdated comments go to task 26; `estimates()` has 3 s of its own, which is fine; `pDeep` in silence is in
 ws3's own criteria.
 
+### Task 20, round 1 at 4eee16a: CHANGES REQUESTED (2026-12-24)
+Reviewer: task 28 PASS; task 20 fails criterion 5 narrowly and 7 in part. Audit of 78d91b6..4eee16a: 0 critical, 0 high, 0 medium, 2 low. Both are below.
+1. **Criterion 5.** An identifier right after a hex letter or digit (`udid...`, `device...`) passes, and in a file name it can be printed. Refused and masked also when joined to a word.
+2. **Criterion 3**, extended: the three keys also as `<key>...</key>` and in single quotes.
+3. **Criterion 4**, extended: a date of 2026 or later in the name of a file in `Fixtures/nights/`, also with `_`.
+4. **Exit 2** when a tracked file can't be read, as in a plain folder. A tracked file that is deleted on disk is no error.
+5. **Criterion 7.** The header names what still gets through: raw samples as numbers in Swift, a night in another notation (YAML, Swift's `dump`), and a part of a night
+   without the three keys, such as sleep stages alone or a study session.
+Tests: five more in `NightData`. The rig's test in `AudioConformanceTests.swift` now really looks after the night (audit, finding 2).
+Not repaired: other spellings of a late date. Core writes numbers, and a list of spellings never ends. SVG, PDF and other new kinds of files are refused on purpose: whoever needs one asks ws0.
+
 ### Task 28: read at aa43643, no objection (2026-12-24)
 Three lines, read by the manager against criterion 1. The independent run and review come with the pull request that also holds task 20, on its final commit; until then
 it isn't accepted. Rejected: a round of its own for three lines, with another CI run.

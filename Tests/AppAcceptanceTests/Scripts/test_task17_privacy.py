@@ -393,6 +393,60 @@ class NightData(Repo):
                     self.assertNotIn(text, self.assertCaught(path, 2))
                     target.unlink()
 
+    def test_an_identifier_joined_to_a_word_is_caught_and_never_printed(self):
+        for word in ["udid", "device", "0"]:
+            with self.subTest(word):
+                target = self.write("docs/log.md", f"\n{word}{IPHONE}\n")
+                self.assertNotIn(IPHONE, self.assertCaught("docs/log.md", 2))
+                target.unlink()
+                # The bytes break a second rule, whose message names the file.
+                target = self.write(f"docs/{word}{IPHONE}.md", "\1\n")
+                result = self.check()
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn(IPHONE, result.stdout + result.stderr)
+                target.unlink()
+
+    def test_an_identifier_in_a_commit_message_is_caught_and_never_printed(self):
+        self.commit_all()
+        self.git(
+            "-c", "user.name=t", "-c", "user.email=t@example.com",
+            "commit", "-q", "--allow-empty", "-m", f"ran on device{IPHONE}",
+        )  # fmt: skip
+        result = self.check("--commit", "HEAD", str(self.root))
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertNotIn(IPHONE, output)
+
+    def test_a_saved_night_is_caught_in_other_forms(self):
+        for key in ["healthStages", "pDeep", "cuePlaying"]:
+            for path, text in [
+                ("Spikes/S3/night.plist", f"<key>{key}</key>"), ("docs/log.md", f"<key>{key}</key>"),
+                ("docs/log.md", f"{{'{key}': 1}}"),
+            ]:  # fmt: skip
+                with self.subTest(path, text=text):
+                    target = self.write(path, "\n" + text + "\n")
+                    self.assertCaught(path, 2)
+                    target.unlink()
+
+    def test_a_late_date_in_a_made_up_nights_name_is_refused(self):
+        for name in ["2026-12-24", "night-20261224", "2027_01_02"]:
+            with self.subTest(name):
+                path = f"Fixtures/nights/{name}.json"
+                target = self.write(path, NIGHT % "700000000")
+                self.assertCaught(path, 1)
+                target.unlink()
+        self.write("Fixtures/nights/2023-03-09.json", NIGHT % "700000000")
+        self.assertEqual(self.check().returncode, 0)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read everything")
+    def test_a_tracked_file_that_cannot_be_read_is_no_pass(self):
+        self.write("docs/log.md", "a\n")
+        self.commit_all()
+        folder = self.root / "docs"
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o755)
+        self.assertEqual(self.check().returncode, 2)
+
     def test_another_repo_inside_this_one_is_refused(self):
         self.commit_all()
         head = subprocess.run(
