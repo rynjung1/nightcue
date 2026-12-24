@@ -21,12 +21,17 @@ public actor SessionTracker {
     private static let longestGap: Duration = .seconds(60)
     /// A loop that changes headphones is silent for less than this (`StudySoundPlayer`).
     private static let longestSilence: Duration = .seconds(2)
+    /// A session that began in silence gets no sound from this long after its start. Its end may have
+    /// been missed, and a question answered in bed must not start a sound.
+    private static let latestFirstSound: Duration = .seconds(10 * 60)
 
     /// The session that this start of the app has begun or continued.
     private struct Running {
         var session: StudySession
         /// How it was started this time. The store keeps how it was started first.
         let mode: ListeningMode
+        /// When it was started this time.
+        let started: ContinuousClock.Instant
         /// Whether its sound started. Without it nothing keeps the app awake to see a lock.
         var hasLoop = false
         /// Whether all of it was watched before this part, if it was continued.
@@ -148,7 +153,8 @@ public actor SessionTracker {
 
     /// Saves the subject that Ryan chose, and plays its sound if the session is running.
     ///
-    /// A loop that has stopped by itself doesn't come back. Without headphones nothing plays, and that
+    /// A session that began in silence gets its sound only in the first 10 minutes after its last
+    /// start. A loop that has stopped by itself doesn't come back. Without headphones nothing plays, and that
     /// is no error. Throws `StoreError.notFound` for a subject or session that doesn't exist. If it
     /// throws, nothing has changed.
     public func confirm(subject: SubjectID, for session: UUID) async throws {
@@ -210,8 +216,8 @@ public actor SessionTracker {
         }
 
         var new = Running(
-            session: session, mode: mode, wasWatched: wasWatched, seen: look.time,
-            checked: look.uptime)
+            session: session, mode: mode, started: look.uptime, wasWatched: wasWatched,
+            seen: look.time, checked: look.uptime)
         if let subject = subjects.first(where: { $0.id == session.subjectID }) {
             // Without headphones it throws, and then nothing is playing.
             new.hasLoop =
@@ -316,7 +322,9 @@ public actor SessionTracker {
         let isOther = now.session.subjectID != id
         now.session.subjectID = id
         now.session.subjectConfirmed = true
-        if !now.hasLoop || (isOther && look.isPlaying) {
+        let isFirstInTime =
+            !now.hasLoop && look.uptime - now.started < Self.latestFirstSound
+        if isFirstInTime || (isOther && look.isPlaying) {
             let isPlaying =
                 (try? await player.start(signature: subject.signatureID, mode: now.mode)) != nil
             now.hasLoop = now.hasLoop || isPlaying

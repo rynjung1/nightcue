@@ -507,6 +507,24 @@ private final class Rig: Sendable {
         #expect(stored.end == nine + 420 && stored.endConfirmed)
     }
 
+    /// The 10 minutes count from the last start, and the clock on the wall has no say.
+    @Test func theFirstSoundIsTimedFromTheLastStart() async throws {
+        for (minutes, plays) in [(9, true), (10, false)] {
+            let rig = Rig()
+            rig.player.failNext(with: Refused())
+            let first = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            try await rig.watch(minutes: 30)
+            rig.player.failNext(with: Refused())
+            let again = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            #expect(again.id == first.id)
+            try await rig.watch(minutes: minutes)
+            rig.clock.advance(by: plays ? 3_600 : -3_600)
+            try await rig.tracker.confirm(subject: math.id, for: first.id)
+            #expect((rig.player.playing != nil) == plays, "\(minutes)")
+            #expect(try await rig.only().subjectConfirmed)
+        }
+    }
+
     @Test func aChoiceThatCannotBeSavedChangesNothing() async throws {
         for refused in 1...2 {
             let rig = Rig()

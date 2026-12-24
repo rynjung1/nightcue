@@ -974,7 +974,7 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
   - A silent session with regular checks can get a certain end once its sound plays, however long it was silent: before the choice only the 60 s count.
   - "The mode the session was started in" is that of the last start, if it was continued.
   - If the running session was deleted from the store, `confirmEnd` stops the sound and doesn't throw.
-- **What could go wrong:** the main risk. A session that began silent and is still open gets its sound when its subject is chosen, for up to 2 hours, also in bed. That is criterion 2; only `settle` at Start Night, or the lock in 5b, ends it before.
+- **What could go wrong:** the main risk. Changed at 31f40b9: a session that began silent gets its first sound only within 10 minutes of its last start, by `uptime`. What is left is a question answered in bed within those 10 minutes.
 - No contract change and no file outside my paths needed.
 
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
