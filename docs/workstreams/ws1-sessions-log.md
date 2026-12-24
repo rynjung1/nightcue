@@ -1735,6 +1735,19 @@ Tests: `StudyIntentsAcceptanceTests` and `SetupGuideAcceptanceTests`, changed; t
 
 *Not verified:* everything on the iPhone, real sound, controls and widgets. The text of a failed stop was not seen on the screen.
 
+### Task 6a, round 2 at 8ed99b5: CHANGES REQUESTED (2026-12-24)
+Verifier: Shared 432, Features 235, Nightcue 31 (3 need an iPhone), 105 tests 20 times, all passed; the built app holds the eight actions, none with a parameter; lint, privacy and imports exit 0. Reviewer: PASS on all criteria, 4 low. Auditor, 4a82706..8ed99b5: 0 critical, 0 high, 1 medium, 2 low; no privacy finding.
+1. **Actions run one after the other, in the order in which they came** (audit, low; also the open point 12 of the audit of 5a). While the store is opening, a stop can overtake the start before it, and the loop plays on without the app. `TrackerAccess` gives each run its turn, from asking for the tracker to the end of the call. Test: `aStopNeverOvertakesTheStartBeforeIt`.
+2. **A stop that has nothing to stop reports no old end that can't be saved** (audit, low). It stays noted, and the next call or the watch tries again. A stop that can't read the last hours still throws. Test: `aStopWithNothingToStopReportsNoOldEnd`.
+3. **A unit test calls `perform()` of all eight actions** (review, low). It is what iOS calls, and only the Google Docs pair was covered.
+
+| Other finding | What is done |
+| --- | --- |
+| **Medium: after iOS ends the app in a night, a start action can play the study loop beside a sleeping person,** as the refusal is only kept in memory | ws0, its task 12d: the sleep file says that a night is open. **A condition for ws0's task 14: before it, nothing registers an access that gives a real tracker** |
+| No access is registered yet, so an action in a Nightcue build should end the app (review, low) | ws0 registers one that only throws once 6a is on main; no Nightcue build on the iPhone before task 14 |
+| The descriptions promise a sound also without headphones (review, low) | accepted: the setup guide and ws5's screens are the place to say it |
+| Old action names in ARCHITECTURE.md and ws0's brief (review, low) | told ws0, which has noted it |
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.

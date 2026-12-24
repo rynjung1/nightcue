@@ -792,6 +792,32 @@ private actor SlowPlayer: StudySoundPlayer {
         }
     }
 
+    /// The phone is full, and another app's end still waits. The user stopped nothing, so there is
+    /// nothing to report; the end isn't lost either.
+    @Test func aStopWithNothingToStopReportsNoOldEnd() async throws {
+        let rig = Rig(refusedEnds: 2)
+        let past = try await rig.sessions.sessions(from: .distantPast, to: nine)
+        let old = try #require(past.first { $0.app == .paper })
+        try await rig.tracker.start(app: .quizlet, mode: .alone)
+        let answer = nine - 46.5 * hour
+        await #expect(throws: (any Error).self) {
+            try await rig.tracker.confirmEnd(of: old.id, at: answer)
+        }
+        try await rig.tracker.stop(app: .googleDocs)
+        #expect(rig.player.playing != nil)
+        try await rig.tracker.check()
+        let after = try await rig.sessions.sessions(from: .distantPast, to: nine)
+        #expect(after.first { $0.id == old.id }?.end == answer)
+
+        // After Start Night no session is running at all.
+        let night = Rig(refusedEnds: 2)
+        try await night.tracker.start(app: .googleDocs, mode: .alone)
+        await #expect(throws: (any Error).self) { try await night.tracker.settle() }
+        try await night.tracker.stop(app: .quizlet)
+        try await night.tracker.check()
+        #expect(try await night.all().allSatisfy { $0.end != nil })
+    }
+
     /// Which session to end can't be known then. One that is running is known, and ends.
     @Test func aDamagedSessionOfTheLastHoursStopsOnlyABlindStop() async throws {
         let left = Rig.openSession(.googleDocs, start: nine - 30 * minute)

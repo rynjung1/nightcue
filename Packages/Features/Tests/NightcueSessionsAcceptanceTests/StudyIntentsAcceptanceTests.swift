@@ -50,6 +50,24 @@ private final class Host: Sendable {
     }
 }
 
+/// Holds back whoever comes first, as a store that is still opening does.
+private actor Door {
+    private var isOpen = false
+    private(set) var hasSomeone = false
+    private var waiting: CheckedContinuation<Void, Never>?
+
+    func pass() async {
+        guard !isOpen, !hasSomeone else { return }
+        hasSomeone = true
+        await withCheckedContinuation { waiting = $0 }
+    }
+    func open() {
+        isOpen = true
+        waiting?.resume()
+        waiting = nil
+    }
+}
+
 /// An error whose text must never reach the screen.
 private struct LoudError: Error, LocalizedError {
     var errorDescription: String? { "Zanzibar Studies" }
@@ -110,6 +128,27 @@ private typealias Run = @Sendable (TrackerAccess) async throws -> Void
             #expect(!text.isEmpty && !text.contains("Zanzibar"))
             #expect(!String(reflecting: error).contains("Zanzibar"))
         }
+    }
+
+    /// Docs is opened while Nightcue isn't running, and closed again before the store is open. Else the
+    /// stop finds nothing, and the loop goes on without the app.
+    @Test func aStopNeverOvertakesTheStartBeforeIt() async throws {
+        let host = Host()
+        let door = Door()
+        let access = TrackerAccess {
+            await door.pass()
+            return host.tracker
+        }
+        let start = Task { try await StartGoogleDocsSession().run(with: access) }
+        while await !door.hasSomeone { try await Task.sleep(for: .milliseconds(1)) }
+        let stop = Task { try await StopGoogleDocsSession().run(with: access) }
+        try await Task.sleep(for: .milliseconds(100))
+        await door.open()
+        try await start.value
+        try await stop.value
+        #expect(host.player.playing == nil)
+        let sessions = try await host.today()
+        #expect(sessions.count == 1 && sessions.first?.end != nil)
     }
 
     @Test func eachActionIsForItsOwnApp() async throws {
