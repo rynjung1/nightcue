@@ -2257,6 +2257,31 @@ it isn't accepted. Rejected: a round of its own for three lines, with another CI
 **Decided.** A list of allowed kinds. Rejected: a longer list of forbidden ones, which always lacks the next. And "before 2026" as the mark of a made-up night. Rejected: a word such as
 "synthetic" in the file, which anyone can add to a real one. Still unseen: real values pasted into a Swift test, or a night with changed key names. The audits look for those.
 
+**Plan (implementer).** Written after the first version of the code, not before it as the process asks. Only `scripts/check-privacy.sh`: one list of known
+kinds (`$known`) next to the rules for sounds and data; a check of the raw bytes; the night's keys, an iPhone's identifier and late times as searches; other
+repos from git's index, from its list of new files, and from a `.git` in a plain folder. What could go wrong: a rule that refuses honest files, so I try
+allowed cases too, and the three workstream branches.
+
+**Report (implementer), code at b8c3641: ONE ACCEPTANCE TEST FAILS, and so will CI, until the manager changes the test file**
+`test_this_repo_is_clean` fails, because `test_task17_privacy.py` itself has a night's key written as JSON on lines 25, 370 and 410. Criterion 3 lets only Swift
+tests and `Fixtures/nights` do that. I didn't loosen the rule or edit the test. Proposal: split the three keys, as the file does with the team ID.
+
+| Check | Result |
+| --- | --- |
+| `test_task17_privacy.py` | 33 of 34 pass, the one above fails |
+| The same in a scratch copy with those three keys split | 34 of 34 pass |
+| `test_task2_contracts.py`, `test_task7_ci.py` | 4 of 4, 11 of 11 |
+| `check-privacy.sh` on this folder | exit 1: only those three lines |
+| `check-privacy.sh --commit` on main, and the ws1, ws2 and ws4 branches on GitHub | exit 0 each |
+| My own 27 cases, each as a folder, a checkout and a commit; then messages and other repos | as expected, after one repair: a new, not yet added repo gave exit 2 |
+| `check-imports.sh`, strict lint with `Tools` | exit 0 each |
+
+Not run: `test_task1_packages.py` and `test_task6_project.py`, which `xcodebuild` or CI covers; `swift test`, as no Swift changed; the script on Linux.
+
+Known gaps, also in the script's header: real values in a Swift test or as a table in a document; other key names, or base64; what a sound or an image
+holds; an older iPhone's identifier (40 hex digits, like a commit); names of branches and tags. Late times are only looked for in `Fixtures/nights/*.json`.
+The check before each push runs the main folder's script, so it follows these rules only once main there is up to date.
+
 ### Task 28: an engine that starts the night but refuses every cue
 **Goal.** Findings 5 and 6 of task 27. No contract change.
 
