@@ -2245,6 +2245,25 @@ Reviewer: task 28 PASS; task 20 fails criterion 5 narrowly and 7 in part. Audit 
 Tests: five more in `NightData`. The rig's test in `AudioConformanceTests.swift` now really looks after the night (audit, finding 2).
 Not repaired: other spellings of a late date. Core writes numbers, and a list of spellings never ends. SVG, PDF and other new kinds of files are refused on purpose: whoever needs one asks ws0.
 
+**Plan (implementer), round 1.** Only `scripts/check-privacy.sh`. The identifier's pattern loses its limits on both sides, so also what follows it doesn't matter.
+The file's name goes through the same search for late dates as the text. A listed file that is gone is skipped, any other failure to look at it stops the script.
+What could go wrong: the wider pattern may hit long hashes with a hyphen, so I check the three branches again.
+
+**Report (implementer), round 1, code at 25b2a61.** All five items are done, in `scripts/check-privacy.sh` only.
+
+| Check | Result |
+| --- | --- |
+| `test_task17_privacy.py` | 39 of 39 |
+| `test_task2_contracts.py`, `test_task7_ci.py` | 4 of 4, 11 of 11 |
+| `check-privacy.sh` on this folder; `--commit` on main and the ws1, ws2 and ws4 branches on GitHub | exit 0 each |
+| My own 37 cases, each as a folder, a checkout and a commit | as expected |
+| By hand in a checkout: a deleted file, a folder that is now a file, an unreadable file | skipped, skipped, exit 2 |
+| Shared tests with warnings as errors, once | 228 of 228, with the changed `theFakeRigFeedsOnlyACapturingEngine` |
+| `check-imports.sh`, strict lint with `Tools` | exit 0 each |
+
+Not run: `test_task1_packages.py`, `test_task6_project.py` and the Features and app builds (left to CI), replay tests, the script on Linux.
+Known gaps: those in the script's header. Also, an identifier is now found inside any longer run of hex digits with a hyphen, so a rare hash may be refused.
+
 ### Task 28: read at aa43643, no objection (2026-12-24)
 Three lines, read by the manager against criterion 1. The independent run and review come with the pull request that also holds task 20, on its final commit; until then
 it isn't accepted. Rejected: a round of its own for three lines, with another CI run.
