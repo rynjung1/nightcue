@@ -743,6 +743,14 @@ step of 7d, not before: nothing here compiles in between.
 - **"No call hangs"** (new rule in our brief on ws0's branch, dab158e). Each needs a test of our own:
   1. Task 8: after `cancel()`, a `begin` or `heard()` of the hearing check that is still on its way returns soon.
   2. Task 9: `beginNight` returns or throws within a fixed time, and ends without a night if `endNight` comes while it is going.
+- **Three more rules for the night engine** (our brief on ws0's branch, 31b4340; we merge them with main). The real engine isn't connected to the
+  coordinator before the tests for 1 and 2 pass. All in tasks 9 and 10, each as an acceptance test on our pretend iPhone:
+  1. `play`, `lowerCeiling` and `stopCues` return or throw within 1 s, also when a call to iOS stalls. `play` returns when the cue starts.
+  2. One that is still on its way at `endNight` does nothing afterwards. `play` and `lowerCeiling` throw. The test begins a new night before the old
+     call goes on, and then checks that nothing sounds, that the new ceiling is unchanged and that the new night's cue isn't stopped. So each call
+     remembers its night from the moment it is made, as a start of the study sound remembers the stops.
+  3. `MicLevelSample.time` follows the phone's clock, also after that was changed: read it for every sample, rather than counting on from the start
+     of the night. Our own test moves a pretend clock forward and back during a night.
 - **Is the microphone allowed?** ws0's task 12 needs a public function of NightcueAudio that only reads the permission and never asks for it.
   Small, goes with task 8.
 - The brief names `Fixtures/private/` now. S2 stays on hold: ws0 hasn't confirmed the main folder yet.
