@@ -1007,6 +1007,17 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 
 *Not verified:* the real player, the real store together with the tracker, and the iPhone. All tracker tests use the fakes.
 
+**Report on round 1 (implementer, 2026-12-24): ready for review**
+- **1.** The tracker remembers which sessions began since the last `settle()`, and continues only those. It doesn't compare times, so a clock that is set changes nothing, and it holds also if `settle` throws. **It lasts only for this start of the app:** after a relaunch, a start within
+  2 minutes of the end continues the session, as before.
+- **2.** Without a running session, `stop` now reads the sessions first, notes the end, and then saves all ends. A session whose own end still waits to be saved doesn't count as open. If the sessions can't be read, the waiting ends are saved all the same.
+- **3.** Nothing changed for it; its test passes.
+- *Files:* `SessionTracker.swift`, `SessionTrackerTests.swift` (3 new tests: `settlingEndsAllContinuing`, `aStopPassesOverASessionThatHasItsAnswer`, `aStopThatCannotReadStillSavesWhatWaits`), this log.
+- *Commands* (on 2eb3294 with these changes, NC-ws1, one at a time; lowest free space 17,603,432 KB): Sessions tests only: exit 0, 102 unit and 85 acceptance tests. All of Features-Package: exit 0, 193 tests (these 187 and 6 placeholders). The tracker's six suites, 30 times: exit 0,
+  900 unit and 1,140 acceptance tests passed (30 and 38 each time). Lint clean; `check-privacy.sh` 69 files and `check-imports.sh` 47 files, no violations; `test_task17_privacy.py` 43 OK.
+- *Not run:* the Nightcue scheme (not needed, says the manager), Shared and replay; the new tests against the old code.
+- *Known gap that stays:* if the sessions can't be read at a stop after a relaunch, that stop is lost, as nobody knows which session it is for. The session then ends at its start, not confirmed.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.

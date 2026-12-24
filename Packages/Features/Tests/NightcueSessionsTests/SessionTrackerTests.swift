@@ -394,6 +394,65 @@ private final class Rig: Sendable {
         }
     }
 
+    /// Also if the session is from before this start of the app, or settling fails.
+    @Test func settlingEndsAllContinuing() async throws {
+        for refused in [nil, 1, 2] {
+            let rig = Rig()
+            let old = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            let tracker = rig.relaunched()
+            rig.pass(30)
+            await rig.refusal.refuse(refused)
+            if refused == nil {
+                try await tracker.settle()
+            } else {
+                await #expect(throws: Refused.self) { try await tracker.settle() }
+            }
+            await rig.refusal.refuse(nil)
+            rig.pass(30)
+            // It ended at its start, a minute ago.
+            let new = try await tracker.start(app: .googleDocs, mode: .alone)
+            #expect(new.id != old.id, "\(String(describing: refused))")
+            #expect(try await rig.today().first?.end == nine)
+        }
+    }
+
+    // MARK: Stopping after a relaunch
+
+    /// The session whose answer waits for room has its end, so the stop is for the one before it.
+    @Test func aStopPassesOverASessionThatHasItsAnswer() async throws {
+        let rig = Rig()
+        let paper = try await rig.sessions.begin(app: .paper, mode: .alone, at: nine)
+        let notes = try await rig.sessions.begin(app: .goodNotes, mode: .alone, at: nine + 60)
+        rig.pass(600)
+        await rig.refusal.refuse(1)
+        await #expect(throws: Refused.self) {
+            try await rig.tracker.confirmEnd(of: notes.id, at: nine + 300)
+        }
+        // Call 1 reads the sessions, call 2 saves the answer.
+        await rig.refusal.refuse(2)
+        await #expect(throws: Refused.self) { try await rig.tracker.stop(app: nil) }
+        await rig.refusal.refuse(nil)
+        rig.pass(600)
+        try await rig.tracker.check()
+        let ends = try await rig.today()
+        #expect(ends.map(\.id) == [paper.id, notes.id])
+        #expect(ends.map(\.end) == [nine + 600, nine + 300])
+        #expect(ends.allSatisfy { $0.endConfirmed })
+    }
+
+    /// If the sessions can't be read, a waiting answer is saved all the same.
+    @Test func aStopThatCannotReadStillSavesWhatWaits() async throws {
+        let rig = Rig()
+        let notes = try await rig.sessions.begin(app: .goodNotes, mode: .alone, at: nine)
+        await rig.refusal.refuse(1)
+        await #expect(throws: Refused.self) {
+            try await rig.tracker.confirmEnd(of: notes.id, at: nine + 300)
+        }
+        await rig.refusal.refuse(1)
+        await #expect(throws: Refused.self) { try await rig.tracker.stop(app: nil) }
+        #expect(try await rig.only().end == nine + 300)
+    }
+
     // MARK: Answers
 
     @Test func anAnsweredSessionIsNotContinued() async throws {

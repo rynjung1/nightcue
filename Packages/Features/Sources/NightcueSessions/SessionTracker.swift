@@ -80,6 +80,9 @@ public actor SessionTracker {
     private var unsaved: [End] = []
     /// The sessions that Ryan gave the end of. None of them is continued.
     private var answered: Set<UUID> = []
+    /// The sessions begun since the last ``settle()``; nil before the first. Only these are continued
+    /// after it, as the plan for the night may already count the others.
+    private var begunSinceSettling: Set<UUID>?
     /// What only this start of the app knows of its sessions: when each first started, on the clock
     /// that nobody can set, and whether all of it was watched.
     private var known: [UUID: (start: ContinuousClock.Instant, wasWatched: Bool)] = [:]
@@ -138,6 +141,9 @@ public actor SessionTracker {
 
     /// Stops the loop and ends every open session, none of them confirmed. For Start Night. It tries
     /// each one, and then throws the first error; the sound is off in any case.
+    ///
+    /// No session from before is continued after it, also if it throws: a start begins a new one, so
+    /// the plan for the night stays true. That lasts until the app is started again.
     public func settle() async throws {
         try await turns.run { try await self.settleNow() }
     }
@@ -188,13 +194,15 @@ public actor SessionTracker {
         var isNew = false
         var wasWatched = true
         if let last = SessionRules.sessionToContinue(app: app, at: look.time, in: earlier),
-            !isOver(last.id, at: look.uptime), !answered.contains(last.id)
+            !isOver(last.id, at: look.uptime), !answered.contains(last.id),
+            begunSinceSettling?.contains(last.id) != false
         {
             session = last
             wasWatched = last.endConfirmed || known[last.id]?.wasWatched == true
         } else {
             session = try await sessions.begin(app: app, mode: mode, at: look.time)
             isNew = true
+            begunSinceSettling?.insert(session.id)
         }
         // Also for a continued one, if its subject was deleted or never known.
         if !subjects.contains(where: { $0.id == session.subjectID }),
@@ -235,15 +243,26 @@ public actor SessionTracker {
         }
         // No session of this start of the app is running, so no loop belongs to one.
         await player.stop()
-        try await saveEnds()
-        let open = try await allSessions().filter { $0.end == nil }
+        let all: [StudySession]
+        do {
+            all = try await allSessions()
+        } catch {
+            try await saveEnds()
+            throw error
+        }
+        // One that has its end already, but not in the store, isn't open.
+        let open = all.filter { session in
+            session.end == nil
+                && !unsaved.contains { $0.id == session.id && $0.time >= session.start }
+        }
         guard let last = open.max(by: StudySession.startsEarlier),
             app == nil || app == last.app
-        else { return }
+        else { return try await saveEnds() }
         let now = clock.now
         let age = now.timeIntervalSince(last.start)
         let isConfirmed = last.app.isAwayFromPhone && (0..<SessionRules.limit).contains(age)
         let end = isConfirmed ? now : last.start
+        // Before any other end is saved: if that fails, this one must not be lost.
         note(End(id: last.id, start: last.start, time: end, isConfirmed: isConfirmed))
         try await saveEnds()
     }
@@ -261,6 +280,7 @@ public actor SessionTracker {
     }
 
     private func settleNow() async throws {
+        begunSinceSettling = []
         await endRunning(await lookNow(), isStop: false)
         var firstError: (any Error)?
         do {
