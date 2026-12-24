@@ -61,18 +61,22 @@ public actor NightCoordinator {
     /// The record of the night that runs, so far; nil without one. It goes on from earlier starts of the same
     /// study day, and tells of their plan and times until this night has played a cue.
     public var record: NightSummary? { night?.summary }
+    /// The `plan.night` of each record that isn't saved yet, also while it is being saved. After a night each is
+    /// tried again every minute.
+    public var unsavedNights: Set<Date> { saver.unsavedNights }
     private var night: RunningNight?
     private let saver: RecordSaver
     /// Ends the night that runs after ``longestNight``.
     private var lastEnd: Task<Void, Never>?
-    /// Nil for the continuous clock.
-    private let wait: (@Sendable (Duration) async throws -> Void)?
+    private let timer: NightTimer
     /// The last sleep that a night was started for, as far as it is known here.
     private var sleep: SleepStart?
 
     private var phase = Phase.idle
     /// `beginNight` was called and hasn't answered yet.
     private var isBeginning = false
+    /// A start saves the sleep memory. Its night runs already, but the start still has the turn.
+    private var isRemembering = false
 
     /// How often someone left or ended. A start that sees this change is given up.
     private var dismissals = 0
@@ -97,8 +101,9 @@ public actor NightCoordinator {
     ///   - calendar: Asked each time, so that a new time zone counts.
     ///   - now: The time by which a level grows old, and by which a night saves its record at most once a
     ///     minute. It must also run while the phone sleeps.
-    ///   - wait: Returns after that time, and throws if the task is cancelled. A night ends by itself with it.
-    ///     It must also count while the phone sleeps. Without one, the continuous clock counts.
+    ///   - wait: Returns after that time, and throws if the task is cancelled. A night ends by itself with it,
+    ///     and an unsaved record is tried again. It must also count while the phone sleeps. Without one, the
+    ///     continuous clock counts.
     public init(
         engine: any NightAudioEngine, hearingCheck: any HearingCheck,
         studySound: any StudySoundPlayer,
@@ -118,7 +123,8 @@ public actor NightCoordinator {
         studyGate = StudySoundGate(player: studySound)
         self.microphoneIsAllowed = microphoneIsAllowed
         self.studyData = studyData
-        saver = RecordSaver(store: studyData.nights, now: now)
+        timer = NightTimer(wait: wait)
+        saver = RecordSaver(store: studyData.nights, now: now, timer: timer)
         self.planner = planner
         self.maxCueTime = maxCueTime
         self.clock = clock
@@ -126,7 +132,12 @@ public actor NightCoordinator {
         self.sleepSignal = sleepSignal
         self.makeController = makeController
         self.calendar = calendar
-        self.wait = wait
+    }
+
+    /// Returns the latest nights, oldest first and at most `count`, with a record that isn't saved yet in place
+    /// of the store's. Throws what the store throws, so an empty list means that there are no nights.
+    public func nights(last count: Int) async throws -> [NightSummary] {
+        try await saver.nights(last: count, isolation: self)
     }
 
     /// Whether a night runs.
@@ -141,7 +152,8 @@ public actor NightCoordinator {
     /// closed then, and a night that ran has ended. Throws `CancellationError`, and changes nothing, if the
     /// task was cancelled before the first change. A later cancellation has no effect, unless it makes the
     /// reading fail: then this throws `CancellationError` too, and Start Night is closed. Throws
-    /// ``NightCoordinatorError/closed`` after ``close()``, also if that comes meanwhile.
+    /// ``NightCoordinatorError/closed`` after ``close()``, also if that comes meanwhile and early enough. If it
+    /// comes in the last moment, this returns, but Start Night is closed all the same.
     public func prepare() async throws {
         await turns.take()
         defer { turns.pass() }
@@ -185,7 +197,8 @@ public actor NightCoordinator {
     /// sleep belongs to the study day it began in, and all sleeps of a study day share one record and one cue
     /// time: this night gets what the earlier cues have left, and with none left it starts all the same.
     ///
-    /// - Throws ``NightCoordinatorError/closed`` after ``close()``, also if that comes before the night had begun.
+    /// - Throws ``NightCoordinatorError/closed`` after ``close()``, also if that comes meanwhile and early enough.
+    ///   If it comes in the last moment, this returns, but the night is ended all the same.
     /// - Throws `NightAudioError.alreadyRunning`, and leaves the night alone, if one runs. This comes before
     ///   every error below.
     /// - Throws `CancellationError` if ``leave()`` or ``endNight()`` was called, or the task cancelled, after
@@ -256,12 +269,14 @@ public actor NightCoordinator {
         run(tonight, events: events, levels: levels)
         sleep = reading.sleep
         phase = .running
+        isRemembering = true
         try? await sleepMemory.save(reading.sleep)
+        isRemembering = false
     }
 
     /// Leaves Start Night without a night: cancels the check and allows the study sound, but starts
     /// nothing. A start that is still going is given up, and the engine is told at once if it is already
-    /// starting. Does nothing once the night runs.
+    /// starting. Does nothing once the night runs. After ``close()`` the study sound stays refused.
     public func leave() async {
         dismissals += 1
         let isBeginning = isBeginning
@@ -277,10 +292,13 @@ public actor NightCoordinator {
     /// Ends the night, and Start Night if it is open. No cue is asked for after this call. What
     /// the engine already has isn't waited for, and what becomes of it is the engine's part. Always tells the
     /// engine, even if no night runs, and doesn't wait for another call to do so. Then the study sound is
-    /// allowed again, but not started. A night calls this by itself 12 hours after its start.
+    /// allowed again, but not started. A night ends by itself 12 hours after its start.
     ///
     /// Returns once the record was saved or couldn't be, as iOS may stop the app when the sound is off. Nothing
-    /// else waits for that: another start, for example, needn't. What couldn't be saved is kept.
+    /// else waits for that: another start, for example, needn't. What couldn't be saved is kept, and tried again
+    /// every minute until it is saved or the next night begins.
+    ///
+    /// After ``close()`` nothing is saved, and the study sound stays refused.
     public func endNight() async {
         dismissals += 1
         // Before the engine is told: from here on nothing is asked or played.
@@ -292,7 +310,8 @@ public actor NightCoordinator {
     /// Closes the coordinator for good, before everything is deleted. Ends the night without saving it, stops
     /// every sound, and drops what couldn't be saved. From now on it refuses every start, check and study
     /// sound, and saves nothing. Returns once a save that was on its way is over, as that one would otherwise
-    /// land after the deletion. For a new night the app makes a new coordinator.
+    /// land after the deletion. Work that the engine still holds can keep the stores open for a moment after
+    /// that. For a new night the app makes a new coordinator.
     public func close() async {
         isClosed = true
         saver.close()
@@ -360,11 +379,7 @@ public actor NightCoordinator {
 
     private func endAfterLongestNight(_ night: RunningNight) async {
         do {
-            if let wait {
-                try await wait(Self.longestNight)
-            } else {
-                try await Task.sleep(for: Self.longestNight, clock: .continuous)
-            }
+            try await timer.sleep(for: Self.longestNight)
         } catch {
             // Cancelled, so the night is over.
             return
@@ -372,7 +387,15 @@ public actor NightCoordinator {
         guard !night.isOver else { return }
         // Or the end would cancel this task, which has to finish it.
         lastEnd = nil
-        await endNight()
+        stopNight()
+        // A memory that hangs would keep the turn, and the noise on.
+        if isRemembering { await engine.endNight() }
+        await turns.take()
+        defer { turns.pass() }
+        // Someone may have ended it meanwhile, and opened Start Night or begun another night.
+        guard self.night === night else { return }
+        await endOnEngine()
+        await closeStartNight()
     }
 
     // MARK: The study data

@@ -41,8 +41,11 @@ final class Report: Sendable {
     /// How long one call, or one wait for a stream, may take. If the whole process stands still, that
     /// counts as one ``tick`` at most.
     static let timeLimit: TimeInterval = 3
-    /// How long making a new subject may take. The first audio session or database is slow.
-    static let makeTimeLimit: TimeInterval = 10
+    /// How long making a new subject may take. The first audio session or database is slow, and a busy test
+    /// machine can stand still for a while. The limit is only there to end a hang.
+    static let makeTimeLimit: TimeInterval = 60
+    /// How long a cue controller may take for one made-up night, which is thousands of calls.
+    static let nightTimeLimit: TimeInterval = 10
     /// The step in which time limits are counted.
     static let tick: TimeInterval = 0.1
     /// How far apart two levels may be and still count as equal, in decibels. Real engines convert
