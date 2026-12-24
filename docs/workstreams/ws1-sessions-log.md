@@ -770,9 +770,9 @@ the app only breaks ties (rejected: only subjects marked for the app, which leav
 - No contract change and no file outside my paths needed.
 
 **Report (implementer, 2026-12-24)**
-- **Files:** `SessionRules.swift`, `SessionOverview.swift`, `SubjectGuess.swift`, `SessionRulesTests.swift` (14 tests), `StoreTests.swift` (1 test for criterion 5).
+- **Files:** `SessionRules.swift`, `SessionOverview.swift`, `SubjectGuess.swift`, `SessionRulesTests.swift` (13 tests), `StoreTests.swift` (1 test for criterion 5).
 - **Run on the final code,** on NC-ws1: the Sessions tests: exit 0 at the first run, 119 tests. `-scheme Features-Package`: exit 0, 125 tests, 47 of them the acceptance tests, no compiler warnings. The Sessions tests
-  10 times, without `ByteSearchTests` and the deletion experiment of task 2a: exit 0, 111 tests each time, no failure. `-scheme Nightcue`: exit 0; `SessionsStoreOnPhoneTests` compiles, its two tests are skipped on
+  10 times, without `ByteSearchTests` and the deletion experiment of task 2a: exit 0, 111 tests each time, no failure. `-scheme Nightcue`: exit 0, 4 tests; `SessionsStoreOnPhoneTests` compiles, its two tests are skipped on
   the simulator. `swift format lint` with Tools, `check-privacy.sh`, `check-imports.sh`: exit 0; `test_task17_privacy.py`: OK. Not run: Shared and `Tools/replay`, as nothing there changed.
 - **Criteria 1 to 5:** done. A session of a deleted subject is skipped, as decided.
 - **Criterion 5:** `begin`, and `finish` and `assign` on a running and on an ended session, refused by SQLite, throw with the step `write`; the sessions stay the same, also after opening again, and a good `finish` works.
