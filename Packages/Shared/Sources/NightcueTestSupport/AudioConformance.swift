@@ -98,6 +98,10 @@ public protocol AudioConformanceRig: Sendable {
     /// Feeds the input through the engine's microphone path for long enough that the engine measures
     /// at least one whole 100 ms window of it. Returns once every whole window has been reported. At most
     /// 1 second of audio time may pass.
+    ///
+    /// Feed it in where the hardware would, not straight into the code that measures. If the engine isn't
+    /// capturing, for example because it didn't start again after an interruption, no sample may arrive.
+    /// Return all the same.
     func feedMicrophone(_ input: MicrophoneInput) async
 
     /// Lets this much audio time pass, in seconds. Returns once the engine has handled everything that
@@ -244,6 +248,7 @@ public enum NightAudioEngineConformance {
         ("engine.stopBeforeReport", cuesStopBeforeARouteChangeIsReported),
         ("engine.stopBeforeReport", cuesStopBeforeAnInterruptionIsReported),
         ("engine.routeBlocks", aRouteChangeBlocksCuesForTheNight),
+        ("engine.routeBlocks", aRouteChangeDuringACallIsNoticed),
         ("engine.noise", noisePlaysUntilTheNightEnds),
         ("engine.noise", aRouteChangeStopsTheNoiseForTheNight),
         ("engine.noise", aRouteChangeDuringACallStopsTheNoiseToo),
@@ -621,10 +626,14 @@ public enum NightAudioEngineConformance {
 
     private static func noiseIsLimited(_ bench: Bench) async throws {
         let rule = "engine.noiseLevel"
-        for (asked, isAllowed) in [(-50.0, true), (-30, true), (-10, false), (0, false)] {
-            try await bench.begin(rule, noise: asked, ceiling: -40)
+        let levels = [(-50.0, true), (-30, true), (-10, false), (0, false)]
+        let speaker = SoundSource.speaker(distanceMeters: 1.5)
+        for (source, asked, isAllowed) in levels.map({ (SoundSource.earbuds, $0.0, $0.1) })
+            + levels.map({ (speaker, $0.0, $0.1) })
+        {
+            try await bench.begin(rule, source: source, noise: asked, ceiling: -40)
             let got = try await bench.noise(rule)
-            let what = "the pink noise when asked for \(asked)"
+            let what = "the pink noise when asked for \(asked) on \(source)"
             if isAllowed {
                 bench.report.expectLevel(rule, what, got, asked)
             } else {
@@ -646,10 +655,12 @@ public enum NightAudioEngineConformance {
             try await bench.playAndHear(rule, signature)
             try await bench.passAudioTime(rule, 5.1)
             try await bench.expectSilence(rule, "5.1 s after \(cue)")
-            try await bench.expectNoise(rule, "5.1 s after \(cue)", true)
+            bench.report.expectLevel(
+                rule, "the pink noise 5.1 s after \(cue)", try await bench.noise(rule), -50)
             try await bench.passAudioTime(rule, 3)
             try await bench.expectSilence(rule, "8.1 s after \(cue)")
-            try await bench.expectNoise(rule, "8.1 s after \(cue)", true)
+            bench.report.expectLevel(
+                rule, "the pink noise 8.1 s after \(cue)", try await bench.noise(rule), -50)
         }
     }
 
@@ -673,6 +684,29 @@ public enum NightAudioEngineConformance {
         try await bench.begin(rule, ceiling: -40)
         try await bench.play(rule, sigA, -45)
         try await bench.expectSounding(rule, "a cue on the night after a route change", -45)
+    }
+
+    /// An engine that misses the change would play cues on the new output, perhaps the speaker, at a level
+    /// that was set for the old one.
+    private static func aRouteChangeDuringACallIsNoticed(_ bench: Bench) async throws {
+        let rule = "engine.routeBlocks"
+        let what = "after the output changed during an interruption"
+        let events = try await bench.events(rule)
+        try await bench.begin(rule, ceiling: -40)
+        try await bench.playAndHear(rule)
+        try await bench.beginInterruption(rule)
+        try await bench.changeOutputDevice(rule)
+        try await bench.endInterruption(rule)
+        try await bench.expectSilence(rule, "\(what) and it ended")
+        try await bench.refusePlay(rule, "play \(what) and it ended", -50, .cuesBlocked)
+        try await bench.expectSilence(rule, "\(what) and a refused cue")
+        try await bench.end(rule)
+        let reported = try await bench.collect(rule, "events() to finish", events)
+        bench.report.expect(
+            rule, "the events \(what)", reported.count { $0 == .routeChanged } == 1,
+            "routeChanged once", got: reported)
+        try await bench.refuseBegin(
+            rule, "the next beginNight \(what)", -50, -40, .hearingCheckNeeded)
     }
 
     private static func anInterruptionBlocksCuesUntilItEnds(_ bench: Bench) async throws {
