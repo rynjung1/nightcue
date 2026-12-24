@@ -2304,6 +2304,21 @@ Not to change, logged with owners:
 - The folder's mark and the file's protection on a real iPhone: 12b adds them to the tests that run there.
 - Missing test (review): `close()` while an end waits for its save: 12b, with "Delete everything".
 
+**Report (implementer), round 1, code at 914b27a.** Done, and nothing else changed. Files: `SleepMemory.swift`, `RunningNightUnitTests.swift`, this log. A new test of mine, on macOS only, takes away the right to mark the folder but not
+to write in it: `save` throws and no file appears.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 432 of 432 |
+| The 204 tests of `NightcueNight` together, twenty times more | all pass |
+| Replay tests | 7 of 7 |
+| 9 faults planted in `SleepMemory.swift`, in a scratch copy | all caught |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+After the twenty runs, the replay tests, the faults and the scripts I only moved a `var` into the part for Apple's systems, as Linux would warn about it. The Shared tests, lint, imports and privacy, and the three tests of the mark, each alone, ran
+again. Not run: Linux, the thread sanitizer, `test_task1_packages.py`, the app build, `test_task6_project.py`, Features, an iPhone.
+
 ### Task 12a: extra time at a night's end, and the last sleep's file
 Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
 1. **`NightCoordinator.init` gets a last parameter `extraTime: (@Sendable () -> @Sendable () -> Void)? = nil`.** The coordinator calls it when a night ends, through `endNight()` or by itself after 12 hours, before the engine is told, so while
