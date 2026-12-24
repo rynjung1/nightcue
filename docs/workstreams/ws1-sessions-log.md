@@ -813,6 +813,51 @@ the app only breaks ties (rejected: only subjects marked for the app, which leav
 - **What could go wrong:** APFS frees space late, so "full" may not be full; cases in one process may influence each other. The plain write and the repeats alone show the first and the second.
 - No contract change and no file outside my paths needed.
 
+**Report (implementer, 2026-12-24): ready for review**
+
+**Answer.** On the simulator (iOS 26.5) a full disk never ended the process. Every failure was thrown, and nothing that was saved before was lost. But on a full disk an open store often can't be *read* either until there
+is room again, and a closed one can't be opened.
+
+*Files changed:* this log only. The experiment is in the scratch folder (test code and results are still there for the review; image, build files and copy of the packages are deleted).
+
+*1. The disk was full.* Shown first: a simulator test can use the image, and a plain write there gives `ENOSPC`. 324 cases in all, three passes in one process each, and 15 cases each in a process of its own. Of the 185 cases that
+save, 167 went on until a save failed (after 0 to 2,655 saves), and 18 with 4.4 to 5 MB left never failed in 3,000 saves. In 33 of the 167 a plain write of 64 KB still worked right after the failure. So I checked SQLite's own
+lines: each of the 2,649 errors "disk is full" (13) in the logs has a failed write with `ENOSPC` before it.
+
+*2. Saves.* Subject, session, night and score: the very first in an empty store, a new row, and a change of a row; and `finish`. All thrown as `NightcueStoresError(.write)`, with code 13 (56 times) or 256 (111 times; SQLite's
+code below it, where I looked, is 4618: the index file can't be made). 20 more tries after each failure: thrown in the same way, or saved where some room had come back.
+
+*3. After a failure.* In all 167: with room again, the same open store has exactly what was saved before (a save that threw is not there), saves again, and has the same after opening it anew. While the disk is full, reading
+threw `.read` code 256 in 133 of the 167: after some errors Core Data opens its connection again, and that needs 32 KB for the index file. No new opening is needed afterwards.
+
+*4. Opening and deleting,* with 0 to 1 MB left. Whatever failed was thrown, and with room again everything was right:
+| | with the least room | with a little more |
+|---|---|---|
+| open an existing store, also as a kill leaves it | thrown, `.excludeFromBackup` 640 | opens, or `.open` 1 |
+| open a new store | `.makeFolder` or `.excludeFromBackup` 640 | `.open` 1, then opens |
+| `deleteAll()` | `.noteCleanUp` 640 or `.write` 256: all rows are still there | `.cleanUp` 256, 13 or 10: the rows are gone, the clean-up stays due, and the next opening with room removes the text; then done |
+| `erase` | `.erase` 640: nothing is erased | done |
+
+The amounts are no limits to rely on: an existing store opened with 160 to 400 KB left, but not with 600 or 700 KB (tried twice for 700). Such a small APFS disk gives space out in its own way.
+
+*5. Logged.* Made-up names, ids, dates, scores and levels, searched as text and as hex bytes (ids also as base64) in the system log and the test output: nothing, also no lengths. The few hits were clock times of the log itself, looked at one by one. The path of
+the store is logged, as with every error.
+
+*6. Nothing ended the process,* so no proposal against that is needed. Checking the free space before a save would not have helped: writes failed while the system reported free space. Two things for you to decide, no change made:
+- **Whoever uses the store at night has to expect that reading throws too,** not only saving, and must go on without it. That is for the callers (ws4, ws5, ws0's composition root).
+- **Opening stops at the backup mark** although the folder has had it since the first opening. Setting it only when it isn't set might let an existing store open with a little less room. Not tried.
+
+*Commands*
+- `xcodebuild build-for-testing` and `test-without-building -only-testing:'NightcueSessionsTests/FullDisk/…'` in the scratch copy, on NC-ws1, one at a time: exit 0, except the first build (my compile error) and 12 single runs which
+  ended in a mistake of the experiment itself (it read its case file wrongly) before any case began; run again after the correction. Their 12 crash reports are deleted. Lowest free space 18,589,588 KB.
+- The first pass is not counted: the space "left" wasn't really there, and reading hid what the save did. Both corrected.
+- `scripts/check-privacy.sh` and `test_task17_privacy.py`: results in the handoff message. The Verify tests: not run, as no code changed.
+
+*Not verified, known gaps*
+- The iPhone: iOS may free space or warn, and files are protected there. 9b decides.
+- The side file never grew past what fits on 20 MB, so an index file of more than 32 KB on a full disk was not seen.
+- Two saves at the same time, and the app being killed while the disk is full: not tried.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
