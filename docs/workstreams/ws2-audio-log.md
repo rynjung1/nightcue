@@ -709,6 +709,16 @@ step of 7d, not before: nothing here compiles in between.
   an unknown sound.
 - Task 8 still can't be accepted before ws0's task 19.
 
+### Tasks 8 to 10: the rig after ws0's task 19 (2026-12-24, checked against its spec at d8a15f0; no objection)
+- *Engine suite:* audio time passes only in `passAudioTime`, and by at most 1 s in `feedMicrophone`. Our pretend iPhone already renders only when asked.
+  But `heard()` renders 0.5 s on every call, so this rig needs a way to read signature and total gain that moves no audio time.
+  It reads the gain really set, not the level asked for.
+- *Fades:* `end()` in `AudioOwner` waits for its fade by the real clock, up to `longestFade`, and then halts. With audio time standing still it
+  still ends in silence. A cue that stops while the noise goes on has no halt to end it: task 9 has to settle that.
+- *Hearing suite:* time passes by itself, so that rig renders in real time.
+- *Microphone denied:* `beginNight` throws and starts nothing. A night begun during a call may start without noise, or throw.
+- *Noise:* at most -30 dBFS, and off after an interruption until the next night. Both are already in the brief.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
