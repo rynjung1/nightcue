@@ -789,6 +789,35 @@ the middle; tried on the Mac. The tests themselves were only typechecked, agains
 start is refused after 3 s: silent, never on the speaker. The check with the finished sound shows it, and the constant or the way of waiting is changed then.
 **Decided.** Refuse when in doubt. Rejected: starting on the speaker and moving over, as others would hear it.
 
+#### Report for task 7d1 (implementer, 2026-12-24)
+**How it works**
+- *Headphones* are the port types `Headphones`, `BluetoothA2DPOutput`, `BluetoothLE` and `USBAudio`, and every output of the moment must be one.
+- *The gate* (`SoundGate`, new): an engine starts with it closed and renders digital silence. It opens only if the outputs, read again, are headphones
+  and nothing has changed since; after that the outputs are read once more. So nothing sounds while the engine starts, also with headphones in.
+- *The wait* is on the owner's queue and looks every 20 ms. A stop, a claim, a call, a services reset or a newer start ends it. Headphones that come and go
+  don't; the half second then starts again. The 3 s count from the start of the first silent engine (`headphoneWait`, `steadyTime`).
+- *A halted engine* during the wait gets a successor after 0.2 s at the earliest, with the new rate. So does one that fails to start. The half second also
+  counts from the new engine, as iOS may halt more than once (learned with S4). So headphones that come after about 2.5 s are refused.
+- *`start` returns* once a piece with more than silence in it was taken; each signature begins with 10 to 20 ms of digital silence. After 1 s without that
+  it throws.
+- *A start called right after headphones went without a notice* waits for headphones now, instead of throwing at once.
+
+**Beyond the task:** two loops in `SignatureSynth` are `while` instead of `for`. Without optimization, `for` looked up a type for every sample behind a
+lock, which made tests in parallel too slow. All nine sounds are the same bit for bit, at 44.1 and 48 kHz.
+
+**Checked at de77b79**
+- NC-ws2: audio tests 108 of 108, twice (once with all Features tests); the app's 3. No compiler warnings. Shared on the Mac: 222.
+- On the Mac, without `PhoneAudio`: 95 tests, 10 complete runs, no failure.
+- 22 planted faults, all caught in the end. Three got through at first and have a test now.
+- Lint, privacy and import checks: clean. Build files deleted, NC-ws2 off.
+
+**The one failure of `headphonesThatComeInTimeGetTheSound`** came before the suite was serialized. Its pause of 0.3 s ends late on a busy Mac, and then the
+headphones come too late for the 3 s. With a pause of 2.8 s all six expectations fail in the same way. That the pause was so long in that run is
+likely (the test took 4.5 s), not measured.
+
+**Not run:** the owner with the real engine and session in one test, as it could be heard on the Mac if headphones are in; anything on the iPhone.
+**Open for the iPhone:** whether digital silence makes the AirPods come over from the iPad at all, and whether 3 s are enough.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
