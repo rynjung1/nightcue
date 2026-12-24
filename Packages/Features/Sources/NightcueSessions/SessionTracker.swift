@@ -394,7 +394,7 @@ public actor SessionTracker {
     private func overviewNow(from: Date, to: Date) async throws -> SessionOverview {
         let look = await lookNow()
         var all = try await sessions.sessions(from: from, to: to)
-        all += await sessionsBefore(from).found
+        all += await sessionsBefore(from, latestApart: true).found
         for index in all.indices {
             guard let end = waitingEnd(of: all[index]) else { continue }
             all[index].end = end.time
@@ -571,22 +571,24 @@ public actor SessionTracker {
     /// The sessions of the 12 weeks before a time, without each step that can't be read. Only for
     /// guessing a subject and for finding sessions without an end.
     ///
-    /// Reads them all at once, and only if that fails week by week: each read costs time. The last
-    /// hours of the first week are a step of their own, as a session that is still going on may have
-    /// begun there. A range has its beginning but not its end, so none is here twice.
+    /// Reads them all at once, and only if that fails week by week: each read costs time. A range has
+    /// its beginning but not its end, so none is here twice.
     ///
+    /// - Parameter latestApart: Whether the last hours are a step of their own. For a time that may lie
+    ///   in the middle of a session that is still going on.
     /// - Returns: The sessions, and the time from which none is left out.
     private func sessionsBefore(
-        _ time: Date
+        _ time: Date, latestApart: Bool = false
     ) async -> (found: [StudySession], completeFrom: Date) {
         let first = time - Double(Self.weeksBefore) * Self.week
         if let all = try? await sessions.sessions(from: first, to: time) { return (all, first) }
-        let weeks = (1...Self.weeksBefore).map { time - Double($0) * Self.week }
+        var starts = (1...Self.weeksBefore).map { time - Double($0) * Self.week }
+        if latestApart { starts.insert(time - Self.latest, at: 0) }
         var found: [StudySession] = []
         var completeFrom = time
         var isComplete = true
         var end = time
-        for start in [time - Self.latest] + weeks {
+        for start in starts {
             if let step = try? await sessions.sessions(from: start, to: end) {
                 found += step
                 if isComplete { completeFrom = start }

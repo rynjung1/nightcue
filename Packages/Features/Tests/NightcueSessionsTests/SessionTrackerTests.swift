@@ -742,10 +742,10 @@ private final class Rig: Sendable {
         }
     }
 
-    /// Call 2 reads the 12 weeks, 3 the hours before the strict part, 4 the rest of that week, and 5
-    /// the week before. The last choice was made 25 hours ago.
+    /// Call 2 reads the 12 weeks, 3 the last of them, 4 the one before, and 14 the first. The last
+    /// choice was made 25 hours ago.
     @Test func aGuessNeedsAllThatCameAfterIt() async throws {
-        for (refused, hasGuess) in [(3, false), (4, false), (5, true), (15, true)] {
+        for (refused, hasGuess) in [(3, false), (4, true), (14, true)] {
             for hasClass in [false, true] {
                 let rig = Rig()
                 if hasClass {
