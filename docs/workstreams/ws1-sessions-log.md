@@ -1188,12 +1188,49 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 - **The titles are written out in the actions,** not taken from the constants of `SetupGuide` (criterion 5). Tried on the Mac with Xcode's `appintentsmetadataprocessor`: with a constant it stops with "'LocalizedStringResource' must be initialized with a call to its initializer or a string literal" and writes nothing.
   Your `bothAreWhatTheSetupGuideSays` compares both texts, so they can't drift apart.
 - **Errors:** `StudyIntentError` has two cases, not started and not stopped, and keeps nothing of the error beneath.
-- **The guide:** for "opened" there is no step about Is Closed, as it has no checkmark at first (seen in task 8). In the action it says "tap Study App and choose Google Docs": Study App is the title of the parameter. That Shortcuts shows it like this is not seen yet.
+- **The guide:** for "opened" there is no step about Is Closed, as it has no checkmark at first (seen in task 8). In the action it says "tap Study App and choose Google Docs": Study App is the title of the parameter. Seen on NC-ws1 since, see the report.
 - **The names of the choices** (`googleDocs` and so on) are kept in what Ryan sets up in Shortcuts, so a test holds them fixed.
 - **What could go wrong:** the main risk. `perform()` in a test may end the process if a dependency can't be read there; then all tests of that bundle stop, and I take the test out and say so.
 
-**State (2026-12-24):** compiled on the Mac against the simulator's SDK, with all unit and acceptance tests of the module; **no test has been run.** `appintentsmetadataprocessor`, run by hand on the module, wrote both actions with title, required app, summary, background mode and policy, and the four choices.
-Open: the test runs, and the look at Shortcuts on NC-ws1.
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* new `TrackerAccess.swift`, `StudyAppChoice.swift`, `StudyIntents.swift`, `StudyIntentsTests.swift` (6 tests); changed `SetupGuide.swift`, `SetupGuideTests.swift` (4 tests); this log.
+
+*Commands* (80e0503, with the corrected acceptance test of 79d83a0, on NC-ws1, one at a time; lowest free space 18,346,224 KB)
+- Sessions tests only: at 93c9d89 exit 65. `stopEndsTheSessionOfItsApp` failed (test corrected by the manager), and my test that read a registered `@Dependency` ended the process. On the code of 80e0503, before a last change to one comment: exit 0, 124 unit and 106 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 236 tests: these 230 and 6 placeholders.
+- 15 suites (tracker, watch, day, actions, setup guide) with `-test-iterations 30`: exit 0, 1,650 unit and 1,920 acceptance tests passed. `RealSleepTests` not repeated.
+- `xcodebuild test -scheme Nightcue`: exit 0, 4 tests ran, 2 skipped (need an iPhone). The metadata in the built Nightcue app holds both actions and the enum.
+- `swift format lint`: clean. `check-privacy.sh`: 76 files, `check-imports.sh`: 54 files, no violations, `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- `swift test` for Packages/Shared and Tools/replay: not run, nothing there changed.
+
+*The look at Shortcuts* (NC-ws1, iOS 26.5; a throwaway app with the real module, the real store and a silent player, which registers a `TrackerAccess` in its `init`)
+
+| Question | Debug | Release |
+| --- | --- | --- |
+| Both actions are listed, without an `AppShortcutsProvider` | yes | yes |
+| `StartStudySession` with Google Docs chosen, run with the play button of the editor | asks "Which one?" | asks "Which one?" |
+| The same after answering Google Docs | not shown | the session is recorded |
+| Trial with an enum of its own, intent and enum in the app | asks | asks |
+| Trial with an entity | asks | not tried |
+| Trial with a text | runs with the text chosen | not tried |
+| **Trials without a parameter, one for start and one for stop** | not tried | **both run without a question, with the app not running before** |
+
+- **`perform()` gets the registered `TrackerAccess`** (Release): the two trials without a parameter read it with `@Dependency`, after iOS had started the app, and called `run(with:)` of the real actions.
+- **The fault isn't in our package:** the trial enum in the app asks too. So on this simulator the chosen value is lost for an enum and for an entity.
+- **Reports of others, none from Apple:** forum 827414, an enum lost in widget and control buttons since 26.5; one reply sees it on the simulator but not on an iPhone. GitHub memrynote/memry 4933, 26.5 simulator: the enum arrives as nil and `perform()` never runs, while numbers work; fine on 27.2. **Neither is about an automation, and whether Ryan's iPhone (26.5.2) has the fault is not known.**
+- **The words of the guide fit:** the field reads "Study App", and its menu has GoodNotes, Google Docs, Quizlet, Paper and "Ask Each Time". An automation can be saved without choosing an app; run like that, it asks (Debug).
+- **Not shown:** an automation that runs by itself. With both saved, opening and closing Maps started nothing (Debug, with the enum). The cause isn't known.
+
+*Night edge cases:* 6 (iOS ends the app): an action starts the app again and the tracker then works from the store; nothing starts without an action. 7 (locked): not verified. 10 (full disk): the action fails with a general text; the tracker keeps what it did before. 2, 3 (another app, earbuds): a start without headphones is recorded and silent. 1, 4, 5, 8, 9, 11, 12: nothing in the actions depends on them.
+
+*Known gaps*
+- **If the iPhone has the fault, the actions as specified are useless in an automation.** Then one action for each app, without a parameter, is the shape that ran here.
+- **Until ws0's task 14 registers the access, running an action in a build of Nightcue should end the app:** reading a dependency that isn't there did that in my test. No such build should go on the iPhone.
+- No unit test covers that iOS fills in the access; only the look above does.
+- "Ask Each Time" in the menu can't be removed as far as I know. Whoever chooses it gets a question every time.
+
+*Not verified:* everything on the iPhone (locked, force-quit, before the first unlock, the 30 s), real sound, controls and widgets.
 
 ### Task 3d: "Delete everything" on a full phone (not handed out; next after 6a)
 Medium, from ws0's audit of its task 12b (2026-12-24). On a full phone `erase(folder:)` can't write its mark, so it deletes nothing, and after a restart of the app the old data opens again. ws0 tried it on a full 30 MB APFS image on a Mac: an empty file can't be written, removing files works, and after that it can.
