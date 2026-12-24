@@ -22,7 +22,8 @@ iPhone is used only overnight (D1).
 | 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app **accepted** 2026-12-23, at ed3b599; audited |
 | 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | **accepted** 2026-12-23, at 15c16bd; audited |
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
-| 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (app code **accepted 2026-12-24** at e679b69, one test left). **The study sound isn't connected to the app shell before it is accepted** |
+| 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
+| 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | handed out 2026-12-24. **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1119,6 +1120,48 @@ verified. No new round for the app code, as it doesn't change, apart from one co
 - The comment on `StudyLoop.start` names the rule: wired ones, or the same kind. Nothing else in Sources changed.
 - NC-ws2: audio tests 154 of 154, three times, no compiler warnings. Lint, privacy and import checks: clean. Build files deleted, NC-ws2 off.
 - **Not run:** all Features tests together, S4, the app, Shared, complete Mac runs, a Release build, the iPhone.
+
+#### Review of task 7d2 at be78191 (manager, 2026-12-24): ACCEPTED
+Since e679b69 only tests, the log and one comment changed, so the reviews of e679b69 hold for the app code. Verifier: Features 160, audio 154 twice
+more, all green, no warnings, lint and both scripts clean. The planted fault (the waiting engine lets the loop out) is caught, by the implementer's
+report. Main at 2ad985c is merged afterwards; the next verifier run covers that.
+
+### Task 7e: the finished study sound for the app shell, and in S4 for the iPhone (handed out 2026-12-24)
+**Goal.** The app can reach the study sound, and Ryan can try exactly this sound on his iPhone.
+
+**Acceptance criteria**
+1. *Open to the app.* `AudioServices.shared.studySound` is public and an `any StudySoundPlayer`: `StudyLoop` on one `AudioOwner` on one `PhoneAudio` for
+   the whole process. No other way to make one is public. The hearing check and the night engine join it later, on the same owner. Making it
+   activates no session, starts no engine and asks for no permission.
+2. *S4 plays that sound.* It uses the package's module, and has no engine, level or rule of its own. Its old kinds of start, both ways of lowering the
+   music and their tests are removed.
+3. *Buttons:* the sound (all nine), "over music" or "alone", Start, "Start in 15 s" (time to lock the iPhone or take a call), Stop. The screen shows
+   whether it plays, and the error if a start throws. Actions for Shortcuts: "S4: start" and "S4: stop", which run on a locked iPhone and name no subject.
+4. *Record,* as now: a text file outside backups, default file protection, seconds since the start of the run. Rows: start called, returned or threw
+   and after how long; stop; every change of `isPlaying`, read four times a second as long as the app runs; every notice of iOS with its reason and
+   the types of the outputs; locked and unlocked; the buffer length once it plays; once a minute "still running" with `isPlaying`.
+5. *For D1:* after each change of outputs, whether an output has the same id as one before. Only "same" or "other", never an id or a name.
+6. *Quiet by itself:* S4 never starts a sound without a button or an action, also not after a relaunch. "Start in 15 s" can be stopped, and is dropped
+   if the app is closed.
+7. Nothing else in the module's behaviour changes. No team in any file. No warnings, Release too.
+
+**Acceptance tests.** `AudioServicesTests` (manager), without `@testable`. S4's own tests by the implementer: 3 to 6, on a pretend player.
+**Out of scope.** The app shell, widgets, sessions; installing on the iPhone (the manager does that with Ryan, after the acceptance); changes to levels.
+**Main risk.** S4 behaves differently from the later app, so the check proves too little. So it uses the module as it is, `.playback` and the background
+mode `audio` like the app, and an `AudioPlaybackIntent` like the later start from Shortcuts. **Rejected:** a new project, as S4 has the record, the notices
+and the actions already; and trying it in the app shell, because the sound isn't to be connected there before this check.
+
+**The check on the iPhone after it (manager and Ryan, about 30 minutes)**
+
+| Case | What | Known so far |
+| --- | --- | --- |
+| E1 | -5 dBFS over Spotify: clear, without distortion? A click at Stop? | Level clear with S4; distortion open |
+| C2 | Two full minutes locked, with and without music | 43 s only |
+| A1 to A4 | AirPods in use at the iPad, silent and with a video: start on the iPhone, also locked. Then the iPad takes them back. Are 3 s enough? | Ryan's word, not measured |
+| B1 to B3 | Start while it rings and during a call; a call while it plays. With wired headphones too, if there are some | Open. If it plays over a call: a new task, before anything is connected |
+| D1 | AirPods to other headphones, also locked: goes on within 2 s, nothing from the speaker? Same earbuds, same id? | Open |
+| D2 | AirPods into the case, with a Bluetooth speaker or a cable to speakers connected, if there is one | Known limit |
+| Speaker | Earbuds out of the ears and into the case while it plays: anything from the iPhone's speaker, however short? | Open |
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
