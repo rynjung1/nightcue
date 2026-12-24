@@ -698,3 +698,13 @@ func aStudyDayWhereMidnightIsSkipped(_ day: Int, _ hour: Int, _ first: Int) asyn
     #expect(await night.data.days == [expected, expected])
     #expect(try await night.coordinator.plan?.night == at(first, 18))
 }
+
+/// After closing, everything is being deleted: a refused call must not touch the study data any more.
+@Test func nothingIsReadOrSettledAfterClosing() async throws {
+    let night = Night()
+    await night.coordinator.close()
+    await #expect(throws: NightCoordinatorError.closed) { try await night.coordinator.prepare() }
+    await #expect(throws: NightCoordinatorError.closed) { try await night.start() }
+    #expect(await night.data.settled == 0)
+    #expect(await night.data.days.isEmpty)
+}

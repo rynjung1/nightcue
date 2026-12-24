@@ -78,12 +78,21 @@ private final class Script: SleepSignalSource {
     }
 }
 
+/// What the test does while the engine begins, and what it sees when the engine ends.
+private final class Hooks: Sendable {
+    let onBegin = Mutex<@Sendable () async -> Void>({})
+    /// For each end, whether the task that asked for it was cancelled.
+    let cancelledEnds = Mutex<[Bool]>([])
+}
+
 /// The fake engine, whose cues and lowered ceilings can be held after they were done.
 private struct HeldEngine: NightAudioEngine {
     let base: FakeNightAudioEngine
     let gate: Gate?
+    let hooks: Hooks
     func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws {
         try await base.beginNight(source: source, noiseLevel: noiseLevel, ceiling: ceiling)
+        await hooks.onBegin.withLock { $0 }()
     }
     func play(signature: SignatureID, level: DBFS) async throws {
         try await base.play(signature: signature, level: level)
@@ -94,7 +103,10 @@ private struct HeldEngine: NightAudioEngine {
         return try await base.lowerCeiling(byDecibels: decibels)
     }
     func stopCues() async { await base.stopCues() }
-    func endNight() async { await base.endNight() }
+    func endNight() async {
+        hooks.cancelledEnds.withLock { $0.append(Task.isCancelled) }
+        await base.endNight()
+    }
     func events() -> AsyncStream<AudioEvent> { base.events() }
     func micLevels() -> AsyncStream<MicLevelSample> { base.micLevels() }
 }
@@ -103,7 +115,7 @@ private struct HeldEngine: NightAudioEngine {
 private final class HeldStore: NightLogStore {
     let base: FakeNightLogStore
     let onSave = Mutex<@Sendable () async throws -> Void>({})
-    let onRead = Mutex<@Sendable () async -> Void>({})
+    let onRead = Mutex<@Sendable () async throws -> Void>({})
     init(_ base: FakeNightLogStore) { self.base = base }
     func save(_ summary: NightSummary) async throws {
         try await onSave.withLock { $0 }()
@@ -111,11 +123,13 @@ private final class HeldStore: NightLogStore {
     }
     func nights(last count: Int) async throws -> [NightSummary] {
         let nights = try await base.nights(last: count)
-        await onRead.withLock { $0 }()
+        try await onRead.withLock { $0 }()
         return nights
     }
     func deleteAll() async throws { try await base.deleteAll() }
 }
+
+private func longSleep(_ duration: Duration) async throws { try await Task.sleep(for: duration) }
 
 private struct Running {
     let clock = FakeClock(now: ten)
@@ -123,18 +137,20 @@ private struct Running {
     let script = Script()
     let nights: FakeNightLogStore
     let store: HeldStore
+    let hooks = Hooks()
     let coordinator: NightCoordinator
 
     init(
         nights saved: [NightSummary] = [], plan: NightPlan = plan(), subjects: [Subject] = [],
         gate: Gate? = nil, sleep: SleepStart? = nil,
-        save: @escaping @Sendable (SleepStart) async throws -> Void = { _ in }
+        save: @escaping @Sendable (SleepStart) async throws -> Void = { _ in },
+        wait: @escaping @Sendable (Duration) async throws -> Void = longSleep
     ) {
         nights = FakeNightLogStore(nights: saved)
         store = HeldStore(nights)
         let begin = ContinuousClock.now
         coordinator = NightCoordinator(
-            engine: HeldEngine(base: engine, gate: gate),
+            engine: HeldEngine(base: engine, gate: gate, hooks: hooks),
             hearingCheck: FakeHearingCheck(levelWhenHeard: ceiling, engine: engine),
             studySound: FakeStudySoundPlayer(), microphoneIsAllowed: { true },
             studyData: StudyData(
@@ -147,7 +163,7 @@ private struct Running {
                 var calendar = Calendar(identifier: .gregorian)
                 calendar.timeZone = .gmt
                 return calendar
-            }, now: { [clock] in begin + .seconds(clock.now.timeIntervalSince(ten)) })
+            }, now: { [clock] in begin + .seconds(clock.now.timeIntervalSince(ten)) }, wait: wait)
     }
 
     func start(_ answers: [[CueAction]]) async throws {
@@ -626,4 +642,119 @@ func anOnsetIsSavedOnceTheRecordShowsIt(_ isNew: Bool) async throws {
     try await start.value
     #expect(await night.coordinator.plan?.maxCueTime == 1_790)
     await saving.open()
+}
+
+// MARK: The last end, and closing
+
+/// The night that ends itself must not be cut short: the engine and the record need a task that goes on.
+@Test(.timeLimit(.minutes(1))) func theNightIsNotEndedByACancelledTask() async throws {
+    let gate = Gate()
+    let night = Running(wait: { _ in await gate.pass() })
+    try await night.start([])
+    try await night.waitUntil { await gate.waiting.count == 1 }
+    await gate.open()
+    try await night.waitUntil { await !night.coordinator.isNightRunning }
+    #expect(night.hooks.cancelledEnds.withLock { $0 } == [false])
+}
+
+/// A wait that fails by itself says nothing about the time.
+@Test(.timeLimit(.minutes(1))) func aWaitThatFailsDoesNotEndTheNight() async throws {
+    let failures = Mutex(0)
+    let night = Running(wait: { _ in
+        failures.withLock { $0 += 1 }
+        throw Full()
+    })
+    try await night.start([])
+    try await night.waitUntil { failures.withLock { $0 } == 1 }
+    await settle()
+    #expect(await night.coordinator.isNightRunning)
+}
+
+/// Whatever is on its way when the coordinator is closed ends as closed, and in silence.
+@Test(.timeLimit(.minutes(1)), arguments: ["prepare", "failing prepare", "start", "beginning"])
+func closingWhileSomethingIsOnItsWay(_ what: String) async throws {
+    let gate = Gate()
+    let night = Running()
+    if what == "start" || what == "beginning" {
+        try await night.coordinator.prepare()
+        try await night.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+        _ = try await night.coordinator.hearingCheck.heard()
+    }
+    let fails = what == "failing prepare"
+    if what == "beginning" {
+        night.hooks.onBegin.withLock { $0 = { await gate.pass() } }
+    } else {
+        night.store.onRead.withLock {
+            $0 = {
+                await gate.pass()
+                if fails { throw Full() }
+            }
+        }
+    }
+    let call = Task {
+        if what.hasSuffix("prepare") {
+            try await night.coordinator.prepare()
+        } else {
+            try await night.coordinator.startNight(noiseLevel: DBFS(value: -50))
+        }
+    }
+    try await night.waitUntil { await !gate.waiting.isEmpty }
+    let closing = Task { await night.coordinator.close() }
+    await settle()
+    #expect(what != "beginning" || night.engine.calls.last == .endNight, "at once")
+    await gate.open()
+    await #expect(throws: NightCoordinatorError.closed) { try await call.value }
+    await closing.value
+    #expect(night.engine.ceiling == nil)
+    #expect(await !night.coordinator.isNightRunning)
+    #expect(night.saved.isEmpty)
+    await #expect(throws: NightCoordinatorError.hearingCheckNotAllowed) {
+        try await night.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+    }
+    await #expect(throws: NightCoordinatorError.studySoundNotAllowed) {
+        try await night.coordinator.studySound.start(signature: sigA, mode: .alone)
+    }
+}
+
+/// The memory of the last sleep is deleted too, so closing waits until it is written.
+@Test(.timeLimit(.minutes(1))) func closingWaitsForTheMemory() async throws {
+    let gate = Gate()
+    let isWritten = Mutex(false)
+    let night = Running(save: { _ in
+        await gate.pass()
+        isWritten.withLock { $0 = true }
+    })
+    let start = Task { try await night.start([]) }
+    try await night.waitUntil { await !gate.waiting.isEmpty }
+    let closing = Task {
+        await night.coordinator.close()
+        return isWritten.withLock { $0 }
+    }
+    try await night.waitUntil { night.engine.calls.last == .endNight }
+    night.give(estimate(night.clock.now))
+    await settle()
+    #expect(night.asked == 0, "the night stops at once")
+    await gate.open()
+    #expect(await closing.value)
+    try await start.value
+}
+
+/// Two nights couldn't be saved, and the first of them is being tried when the coordinator is closed.
+@Test(.timeLimit(.minutes(1))) func closingDropsWhatWaitsBehindASave() async throws {
+    let gate = Gate()
+    let night = Running()
+    night.store.onSave.withLock { $0 = { throw Full() } }
+    for day in 0..<2 {
+        night.clock.set(ten + Double(day) * 24 * hour)
+        try await night.start([])
+        await night.coordinator.endNight()
+    }
+    night.store.onSave.withLock { $0 = { await gate.pass() } }
+    try await night.coordinator.prepare()
+    try await night.waitUntil { await gate.waiting.count == 1 }
+    let closing = Task { await night.coordinator.close() }
+    await settle()
+    await gate.open()
+    await closing.value
+    #expect(night.saved.count == 1)
 }

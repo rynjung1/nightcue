@@ -2,7 +2,7 @@ import Foundation
 import NightcueCore
 
 /// Saves the records of the nights, one save at a time, and keeps what couldn't be saved. It belongs to one
-/// actor and is only used there. Only ``finish(isolation:)`` waits for the store.
+/// actor and is only used there. Only ``finish(isolation:)`` waits for a save.
 final class RecordSaver {
     /// How long a night waits before it asks the store again.
     private static let pause = Duration.seconds(60)
@@ -23,6 +23,7 @@ final class RecordSaver {
     /// Goes through the unsaved records, and once more if someone asked meanwhile.
     private var task: Task<Void, Never>?
     private var isAsked = false
+    private var isClosed = false
 
     init(store: any NightLogStore, now: @escaping @Sendable () -> ContinuousClock.Instant) {
         self.store = store
@@ -41,9 +42,9 @@ final class RecordSaver {
     }
 
     /// Saves this version as soon as the store is free, and keeps it until then. Does nothing once a later
-    /// night has begun: that one may go on with the same record.
+    /// night has begun, as that one may go on with the same record, or after ``close()``.
     func save(_ summary: NightSummary, ofNight night: Int, isolation: isolated any Actor) {
-        guard night == nightCount else { return }
+        guard !isClosed, night == nightCount else { return }
         versionCount += 1
         unsaved[summary.plan.night] = Version(summary: summary, number: versionCount)
         tryAgain(isolation: isolation)
@@ -70,6 +71,13 @@ final class RecordSaver {
             }
         }
         task = nil
+    }
+
+    /// Drops what isn't saved, and saves nothing from now on. A save that is on its way can't be stopped:
+    /// ``finish(isolation:)`` waits for it.
+    func close() {
+        isClosed = true
+        unsaved = [:]
     }
 
     /// Waits until everything that was asked for so far has been tried.

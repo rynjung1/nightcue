@@ -41,8 +41,8 @@ final class RunningNight {
 
     /// The engine's current ceiling. It only goes down.
     private var ceiling: DBFS
-    /// False once the ceiling couldn't be lowered: any further cue could be too loud. A cue that the engine
-    /// already has isn't affected.
+    /// False once the ceiling couldn't be lowered: any further cue could be too loud. One that sounds then is
+    /// stopped.
     private var mayPlay = true
     /// How many cues have played tonight, and when the last one began, by the clock.
     private var cueCount = 0
@@ -134,7 +134,10 @@ final class RunningNight {
             while !isOver {
                 if !events.isEmpty {
                     let actions = controller.handle(events.removeFirst())
+                    let changes = record.changeCount
                     record.add(stopsOfEvent: reasons(in: actions))
+                    // At once: iOS may stop the app during a call.
+                    if record.changeCount != changes { save(isolation: isolation) }
                     await perform(actions, for: nil, isolation: isolation)
                 } else if !estimates.isEmpty {
                     let estimate = estimates.removeFirst()
