@@ -36,7 +36,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 9a | NightCoordinator: start and end a night, with a new hearing check every time, and no study sound around it | accepted at 21ce849 (round 2) |
 | 9c | A hearing check's level grows old, and no noise starts after someone went back | accepted at 5c0f8ea (round 1) |
 | 9b | NightCoordinator: which sessions count, and the plan of one night | accepted at fd90090 (round 1) |
-| 9d | NightCoordinator: several starts in a day | sent 2026-12-24 |
+| 9d | NightCoordinator: several starts in a day | accepted at 151d15f (round 2) |
+| 9e | A nap and the evening, and a restart after a flight | sent 2026-12-24, before 10 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
@@ -2281,6 +2282,26 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 9e: a nap and the evening, and a restart after a flight
+From round 2's review and the audit of pull request 20. Brief: ws0-foundation.md, Phase B item 7. Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
+**No real night before this is accepted.**
+1. **The evening replaces the 8 hours.** A start less than 12 hours after the sleep's first start continues it, unless the sleep began before its `night` (18:00) and this start is at or after `night`. Then another
+   sleep begins, with its own first start. This also holds for a sleep that is only known from its record.
+2. **The sessions of a sleep that goes on** are those of the study day in which it began, also after a flight. If `night` isn't 18:00 in the calendar of this moment, the day runs from 14 hours before `night` to 10
+   hours after it. An hour's error on a night when the clocks change, and only after a flight, is accepted.
+3. The doc of `startNight` says it as it is: a sleep belongs to the study day it began in, and all sleeps of a study day share one record and one cue time.
+Acceptance tests: `SeveralStartsTests.swift` (`aNapDoesNotSplitTheNight` changed; `anEarlyBedtimeIsOneSleep` and `aFlightDoesNotChangeTheSessions` new) and a stronger `SamePlanTests.swift`. All pass on a throwaway fix,
+since deleted. Of yours, one row of `aSleepKnownOnlyFromItsRecordEndsTheSameWay` still expects the 8 hours.
+Rejected: more hours, or counting from the last end, as every number of hours splits some nap or some early bedtime.
+
+### Task 9d, round 2: ACCEPTED at 151d15f (2026-12-24)
+Verifier: 317/317, the night's 89 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer PASS on all items, 2 medium, 5 low. Audit of c8cd594..151d15f: 0 critical, 0 high, 1 medium,
+1 low, no privacy finding. The errors are on the safe side: fewer cues, never louder. The app can't run a night yet.
+- **A nap less than 8 hours before the evening still split the night** (both, medium), and an early bedtime counted as a nap (both, low): task 9e, item 1. The 8 hours were my rule.
+- **A restart after a flight read other sessions** (review 2, medium): 9e, item 2. The doc sentence (review 5) and the weak test (review 6): 9e.
+- A studied subject can become the control after it was cued, if another was studied in the night (review 3): task 10, which clears the control in the record; test it.
+- An evening without cues whose memory is lost (review 7), and cues recorded under a wrong clock: accepted. The first needs three failures at once, the second a clock changed by hand.
 
 ### Task 9d, round 1 at 36fd8e5: CHANGES REQUESTED (2026-12-24)
 Verifier: 313/313, the night's 85 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer: item 4 fails after travel (medium), the rest passes; 4 low. Audit of c8cd594..36fd8e5:

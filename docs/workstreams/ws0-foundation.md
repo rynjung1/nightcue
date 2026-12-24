@@ -88,8 +88,8 @@ Simulator: `NC-ws0`
    - Nothing in the app may start a study loop before ws1's task 5b is in main: only then does something call `check()`, which ends a session after 2 hours.
 7. More than one start:
    - Every start is planned again from the data as it is now: the same data gives the same plan, and a corrected subject counts at once.
-   - **The same sleep:** a start less than 12 hours after that sleep's first start, however it ended, also after 04:00. But still before that 04:00, 8 hours or more after the first start, another
-     sleep begins: otherwise a nap at 12:30 would split the night at 04:30. It uses the sessions of the
+   - **The same sleep:** a start less than 12 hours after that sleep's first start, however it ended, also after 04:00. But if the sleep began before its evening, which is 18:00 or
+     `plan.night`, a start from then on begins another sleep: otherwise a nap would split the night at 04:30. It uses the sessions of the
      study day in which the sleep began, and continues its record, with its first lights-out time and onset; Sensing and CueController get the
      new start.
    - **Another sleep in the same study day:** a start later than that. As the store keeps one record for each `night`, the record
