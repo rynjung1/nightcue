@@ -46,7 +46,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 11 | A night that can't be saved | accepted at 24491e6 (round 1) |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 12a | Extra time at a night's end, and the file that remembers the last sleep | accepted at 180c1b0 (round 2) |
-| 12b | Composition root: the real store and tracker with the coordinator, "Delete everything"; no fakes in Release | waits for ws1's task 5b on main |
+| 12b | Composition root: the real store and tracker with the coordinator, and "Delete everything" | in progress |
+| 12c | The app shell's extra time from iOS, and the sleep file on a real iPhone; no fakes in Release | after 12b |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
@@ -2288,6 +2289,35 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 12b: the app's data, and "Delete everything" (2026-12-24)
+**Goal.** One place in the app opens the real store and joins it to ws1's `SessionTracker` and our `NightCoordinator`, and can delete everything. Sound and sensing are passed in, so tests give fakes, and nothing of ws2 or ws3 is needed yet.
+
+**Interface** (in `App/`, internal; the tests use it through `@testable import Nightcue`)
+- `struct NightParts: Sendable`, with a memberwise initializer in this order: `engine`, `hearingCheck`, `studySound`, `microphoneIsAllowed: @Sendable () -> Bool`, `planner`, `maxCueTime: @Sendable () async -> TimeInterval`, `sleepSignal`,
+  `makeController: @Sendable (NightPlan) -> any CueControlling`, `clock`, `uptime: @Sendable () -> ContinuousClock.Instant` (default `{ .now }`), `extraTime: (@Sendable () -> @Sendable () -> Void)?`.
+- `actor AppData`: `init(folder: URL, parts: NightParts)`, which opens nothing; `tracker()`, `coordinator()`, `subjects()`, `selfChecks()`, all `async throws`, which open the store if it isn't open; `deleteEverything() async throws`.
+
+**Criteria**
+1. `folder` holds the store in a folder of its own, the sleep file in another folder of its own, and the mark of a deletion.
+2. There is one store, one tracker and one coordinator at a time, also when several callers ask at once. The tracker's player is `coordinator.studySound`; the tracker gets `uptime`, and so does the coordinator as `now`.
+3. The coordinator's `settle` and `usableSessions` go to the tracker. If there is no tracker, both throw; never an empty list. No cycle keeps the store open after the app has let go of it.
+4. An opening that fails throws, deletes nothing, and the next call tries again. No fallback to another store.
+5. `deleteEverything()` follows the brief's order in point 6: write the mark; `close()`; `settle()`, and go on if it throws; let go of the store, tracker and coordinator; `erase(folder:)`, tried again for a few seconds while it says `stillOpen`; delete the
+   sleep file's whole folder; remove the mark. If the mark can't be written because the phone is full, it goes on all the same. Calls that come meanwhile wait, and then get new objects.
+6. If the deletion fails, it throws and the mark stays. From then on, also after a new start of the app, nothing opens before the deletion is finished.
+7. No subject's name, file content or error value in a log, `print` or crash text. No force unwrap, no `try!`.
+8. The app doesn't make an `AppData` yet, as there is no real engine. No fakes and no `NightcueTestSupport` in the app target; the app's test targets may link it. Privacy manifest: say in the report whether these files need an entry for a "required reason" API, with Apple's page as the source.
+
+**Tests.** `Tests/AppAcceptanceTests/AppDataTests.swift`, 9 tests. Your unit tests add: a deletion while a start of the study sound is held by the player; one while `endNight()` waits for a save that is held (the wait ends, and nothing is saved afterwards); the tracker let go after at least one of its own
+watch checks, then `erase` works; every save fails, then everything is deleted, saving works again, and the store stays empty. For the last two, what can't be reached through the app's interface may be tested on the store's own types.
+
+**Checked before handing out.** I ran the 9 tests on the Mac with the real store and a throwaway solution: six runs in a row pass, in 13 seconds each, and no folder stays behind. Planted faults that are caught: no `close()`, no mark, only the sleep file deleted, no second try, erasing when an opening
+fails, no turns, the store kept after a failed deletion, the player past the coordinator. Not caught: `settle()` left out, as `close()` already stops the sound. The reviewer checks that by reading.
+
+**Rejected.** An actor that opens everything when the app starts: before the first unlock the store can't open, and the app would have to be restarted. Deleting through the stores' `deleteAll()`: it needs a store that opens, and four calls can be cut short between two of them.
+
+**Build turn.** ws1 has it now, for task 5e; ws0 is next. Write the code and check it on the Mac until then: the app's files can be built in a scratch package with `NightcueSessions`, as plain `swift build`. No `xcodebuild` before I give the turn.
 
 ### Task 12a, round 2: ACCEPTED at 180c1b0 (2026-12-24)
 Verifier: 432/432, the night's 204 tests twenty times and each on its own three times, 7/7, scripts and lint pass; the tests leave no folder behind. Audit of e88a393..180c1b0: 0 critical, 0 high, 0 medium, 2 low, both in documents and
