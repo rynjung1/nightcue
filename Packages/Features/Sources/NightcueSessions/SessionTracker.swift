@@ -136,7 +136,7 @@ public actor SessionTracker {
         self.clock = clock
         self.uptime = uptime
         self.calendar = calendar
-        self.sleep = sleep ?? { try await Task.sleep(for: $0, clock: .continuous) }
+        self.sleep = sleep ?? Self.realSleep
     }
 
     // MARK: Calls
@@ -419,11 +419,21 @@ public actor SessionTracker {
         isWatching = true
         Task { [weak self, sleep] in
             repeat {
-                // Nothing cancels this task. If a sleep fails all the same, one check too many is
-                // better than a loop without a limit.
-                try? await sleep(Self.checkInterval)
+                do {
+                    try await sleep(Self.checkInterval)
+                } catch {
+                    // The loop has to keep its limit, so the watch goes on, and without a pause it
+                    // would never rest. This sleep only fails in a cancelled task, and nothing
+                    // cancels this one.
+                    try? await Self.realSleep(Self.checkInterval)
+                }
             } while await self?.checkAndGoOn() == true
         }
+    }
+
+    /// Waits on the clock that goes on while the phone sleeps.
+    @Sendable private static func realSleep(_ time: Duration) async throws {
+        try await Task.sleep(for: time, clock: .continuous)
     }
 
     /// One check of the watch, and whether another is needed.

@@ -1116,6 +1116,8 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 
   Each measured once. Not measured on an iPhone (9b).
 - **Corrected after a0ab3f1:** `settle` read the old weeks first, so an error of the first read was left out instead of thrown. It reads the last 3 hours first now.
+- **Two additions from ws0's review of 5b** (2026-12-24): after an injected sleep that throws, the watch waits with the real one, so there is always a pause between two checks. One test has a sleep that always throws; the one with a
+  sleep that throws once now takes 15 s, so it is in `RealSleepTests`. The comment at `isAwayFromPhone` no longer reads as if GoodNotes had no loop.
 - **What could go wrong:** the main risk. My tests put sessions on both sides of the edges of the steps.
 - No contract change and no file outside my paths needed.
 

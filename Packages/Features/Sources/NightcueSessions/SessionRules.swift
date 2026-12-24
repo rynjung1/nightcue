@@ -33,8 +33,8 @@ public enum SessionRules {
 }
 
 extension StudyApp {
-    /// Whether it is studied away from this phone, which may then be locked meanwhile, and without
-    /// a sound. The one place that says so.
+    /// Whether it is studied away from this phone, which may then be locked meanwhile. Such a
+    /// session goes on also when no sound is playing. The one place that says so.
     var isAwayFromPhone: Bool { self == .paper || self == .goodNotes }
 }
 
