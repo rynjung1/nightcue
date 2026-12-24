@@ -41,7 +41,9 @@ let package = Package(
         ),
         .testTarget(
             name: "NightcueNightAcceptanceTests",
-            dependencies: ["NightcueCore", "NightcueNight", "NightcueTestSupport"]
+            dependencies: [
+                "NightcueCore", "NightcueNight", "NightcuePolicy", "NightcueTestSupport",
+            ]
         ),
     ]
 )

@@ -148,10 +148,10 @@ public actor NightCoordinator {
     /// ``prepare()``. Cancels a check that still runs, and stops the study sound. A level counts for 30
     /// minutes, and is used up once a start has taken it, also if that start then fails.
     ///
-    /// Less than 12 hours after the first start of the last sleep, this continues that sleep and its record.
-    /// Its plan is kept if it has played a cue and nothing was studied since. Otherwise the night is planned
-    /// from the study data as it is now. The cue time is what the night's earlier cues have left; with none
-    /// left the night starts all the same.
+    /// Every start is planned from the study data as it is now. Less than 12 hours after the first start of
+    /// the last sleep it continues that sleep, unless that is 8 hours or more ago on the same study day, as
+    /// after a nap. All starts of a study day share one record and one cue time: this night gets what the
+    /// earlier cues have left, and with none left it starts all the same.
     ///
     /// - Throws `NightAudioError.alreadyRunning`, and leaves the night alone, if one runs. This comes before
     ///   every other error.
@@ -218,9 +218,9 @@ public actor NightCoordinator {
         }
         plan = tonight.plan
         record = tonight.record
-        sleep = tonight.sleep
+        sleep = reading.sleep
         phase = .running
-        try? await sleepMemory.save(tonight.sleep)
+        try? await sleepMemory.save(reading.sleep)
     }
 
     /// Leaves Start Night without a night: cancels the check and allows the study sound, but starts

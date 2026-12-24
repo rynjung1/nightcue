@@ -1,27 +1,16 @@
 import Foundation
 
-/// What the ``NightCoordinator`` remembers of the last sleep, to tell whether the next start continues it.
+/// A sleep that nights were started for. The last one is remembered, to tell whether the next start continues it.
 public struct SleepStart: Codable, Equatable, Sendable {
     /// The sleep's `plan.night`.
     public var night: Date
     /// When its first night started.
     public var start: Date
-    /// The sessions that its plan was made from.
-    public var sessions: Set<UUID>
-    /// The planner's own cue time for that plan, before anything was taken off.
-    public var plannedCueTime: TimeInterval
-    /// How many cues the night's record had when that plan was made. Only with more has it played one.
-    public var cuesBefore: Int
 
-    /// Creates a memory from its parts.
-    public init(
-        night: Date, start: Date, sessions: Set<UUID>, plannedCueTime: TimeInterval, cuesBefore: Int
-    ) {
+    /// Creates a sleep from its parts.
+    public init(night: Date, start: Date) {
         self.night = night
         self.start = start
-        self.sessions = sessions
-        self.plannedCueTime = plannedCueTime
-        self.cuesBefore = cuesBefore
     }
 }
 

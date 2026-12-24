@@ -116,45 +116,6 @@ private final class Starts: Sendable {
     }
 }
 
-/// The planner may give less than the contract's 1,800 s, and a kept plan must not get more than that.
-@Test func aKeptPlanKeepsThePlannersOwnCueTime() async throws {
-    let night = Starts()
-    night.planner.cueTime.withLock { $0 = 600 }
-    try await night.start(0)
-    try await night.end(cues: 12)
-    #expect(try await night.start(1) == 1)
-    #expect(await night.coordinator.plan?.maxCueTime == 480)
-    try await night.end(cues: 12)
-    // Counted from the planner's own again, not from what the start before had left.
-    #expect(try await night.start(2) == 1)
-    #expect(await night.coordinator.plan?.maxCueTime == 360)
-}
-
-/// The nap's plan knows nothing of the afternoon, so its cues don't bring it back.
-@Test func theCuesOfAnEarlierSleepKeepNoPlan() async throws {
-    let night = Starts()
-    #expect(try await night.start(-17) == 1)
-    try await night.end(cues: 6)
-    try await night.study(-10)
-    #expect(try await night.start(0) == 2)
-    try await night.end(cues: 0)
-    #expect(try await night.start(1) == 3)
-    try await night.end(cues: 1)
-    #expect(try await night.start(2) == 3)
-}
-
-/// The same within one sleep: a new plan that played nothing doesn't hand over to the one before it.
-@Test func aPlanThatWasReplacedDoesNotComeBack() async throws {
-    let night = Starts()
-    #expect(try await night.start(0) == 1)
-    try await night.end(cues: 6)
-    try await night.study(0.5)
-    #expect(try await night.start(1) == 2)
-    try await night.end(cues: 0)
-    #expect(try await night.start(1.5) == 3)
-    #expect(await night.coordinator.plan?.maxCueTime == 1_740)
-}
-
 /// Saving the memory failed in the evening, and then the app was closed: it only remembers the night before.
 @Test func aRecordNewerThanTheMemoryStandsForTheSleep() async throws {
     let first = Starts()
@@ -171,18 +132,6 @@ private final class Starts: Sendable {
     try await second.start(6.5)
     #expect(await second.coordinator.plan?.night == evening)
     #expect(await second.coordinator.plan?.maxCueTime == 1_740)
-}
-
-/// Only known from its record: a session that ended after lights-out is new.
-@Test(arguments: [(-1.0, true), (0.5, false)])
-func withoutAMemoryTheEndOfASessionDecides(_ hours: Double, _ isKept: Bool) async throws {
-    let first = Starts()
-    try await first.start(0)
-    try await first.end(cues: 1)
-    let second = Starts(nights: first.nights)
-    second.planner.made.withLock { $0 = 10 }
-    try await second.study(hours)
-    #expect(try await second.start(1) == (isKept ? 1 : 11))
 }
 
 @Test func aClockSetBackBeginsAnotherSleep() async throws {
@@ -204,7 +153,9 @@ func withoutAMemoryTheEndOfASessionDecides(_ hours: Double, _ isKept: Bool) asyn
     await #expect(throws: CocoaError.self) { try await night.start(14) }
     #expect(night.memory.sleep.withLock { $0 } == before)
     #expect(night.memory.saves.withLock { $0 } == 1)
-    #expect(try await night.start(11) == 1, "still the first sleep")
+    // Still the first sleep, and not the one that failed at 12:00.
+    try await night.start(11)
+    #expect(night.memory.sleep.withLock { $0 } == before)
 }
 
 /// Other stops tell what happened. Only the earlier end is none any more.
@@ -263,27 +214,6 @@ func theSameSleepReadsTheDayItBeganIn(_ change: String) async throws {
     #expect(night.planner.sessions.withLock { $0.count } == 1)
 }
 
-@Test func aRecordWithoutACueKeepsNoPlan() async throws {
-    let first = Starts()
-    try await first.start(0)
-    try await first.end(cues: 0)
-    let second = Starts(nights: first.nights)
-    second.planner.made.withLock { $0 = 10 }
-    #expect(try await second.start(1) == 11)
-}
-
-/// The earbuds may sit differently now: the level heard before says nothing.
-@Test func aKeptPlanGetsTheNewCeiling() async throws {
-    let night = Starts()
-    try await night.start(0)
-    try await night.end(cues: 1)
-    var record = try #require(try await night.nights.nights(last: 1).first)
-    record.plan.ceiling = DBFS(value: -20)
-    try await night.nights.save(record)
-    #expect(try await night.start(1) == 1)
-    #expect(await night.coordinator.plan?.ceiling == ceiling)
-}
-
 @Test func moreCuesThanTheCueTimeLeaveNone() async throws {
     let night = Starts()
     night.planner.cueTime.withLock { $0 = 100 }
@@ -316,4 +246,74 @@ func theSameSleepReadsTheDayItBeganIn(_ change: String) async throws {
     try await second.start(6.5)
     #expect(await second.coordinator.plan?.night == evening)
     #expect(await second.coordinator.plan?.maxCueTime == 1_740)
+}
+
+/// The planner may give less than the contract's 1,800 s. Each start counts from that again, not from what
+/// the start before had left.
+@Test func everyStartCountsFromThePlannersOwnCueTime() async throws {
+    let night = Starts()
+    night.planner.cueTime.withLock { $0 = 600 }
+    for left in [600.0, 480, 360] {
+        try await night.start((600 - left) / 120)
+        #expect(await night.coordinator.plan?.maxCueTime == left)
+        try await night.end(cues: 12)
+    }
+}
+
+/// Only known from its record: the same 12 hours, and the same 8 hours on one day.
+@Test(arguments: [(0.0, 11.9, true), (0, 12, false), (-9.5, -1.6, true), (-9.5, -1.5, false)])
+func aSleepKnownOnlyFromItsRecordEndsTheSameWay(
+    _ first: Double, _ later: Double, _ goesOn: Bool
+) async throws {
+    let before = Starts()
+    try await before.start(first)
+    try await before.end(cues: 1)
+    let after = Starts(nights: before.nights)
+    try await after.start(later)
+    let start = after.memory.sleep.withLock { $0?.start }
+    #expect(start == ten + (goesOn ? first : later) * hour)
+}
+
+/// A remembered start that is no number is as good as none.
+@Test func aDamagedMemoryIsIgnored() async throws {
+    let first = Starts()
+    try await first.start(0)
+    try await first.end(cues: 1)
+    let nan = Date(timeIntervalSince1970: .nan)
+    let second = Starts(memory: Memory(SleepStart(night: ten, start: nan)), nights: first.nights)
+    try await second.start(6.5)
+    #expect(await second.coordinator.plan?.night == ten - 4 * hour)
+}
+
+/// A nap at 12:30, a start at 21:00 that failed, and one at 04:30: no sleep began at 21:00.
+@Test func aStartThatFailedBeganNoSleep() async throws {
+    let night = Starts()
+    try await night.start(-9.5)
+    let nap = try #require(await night.coordinator.plan?.night)
+    try await night.end(cues: 1)
+    night.engine.failNext(with: CocoaError(.featureUnsupported))
+    await #expect(throws: CocoaError.self) { try await night.start(-1) }
+    try await night.start(6.5)
+    #expect(await night.coordinator.plan?.night == nap + 24 * hour)
+}
+
+/// After travel, one study day can hold two records. The latest one goes on.
+@Test func theLatestRecordOfTheDayGoesOn() async throws {
+    let before = Starts()
+    try await before.start(-17)
+    let plan = try #require(await before.coordinator.plan)
+    await before.coordinator.endNight()
+    for (date, cues) in [(ten - 10 * hour, 1), (ten - 4 * hour, 2)] {
+        var own = plan
+        own.night = date
+        let cue = CueEvent(time: date, signatureID: sigA, level: DBFS(value: -50), pDeep: 0.9)
+        try await before.nights.save(
+            NightSummary(
+                plan: own, lightsOut: ten - 17 * hour, sleepOnset: nil,
+                cues: Array(repeating: cue, count: cues), stops: [], healthStages: []))
+    }
+    let after = Starts(nights: before.nights)
+    try await after.start(0)
+    #expect(await after.coordinator.plan?.night == ten - 4 * hour)
+    #expect(await after.coordinator.plan?.maxCueTime == 1_780)
 }
