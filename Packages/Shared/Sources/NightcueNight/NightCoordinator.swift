@@ -47,12 +47,17 @@ public actor NightCoordinator {
     private let clock: any NightcueClock
     private let calendar: @Sendable () -> Calendar
 
+    private let sleepMemory: SleepMemory
+
     /// The plan of the night that runs; nil without one.
     public private(set) var plan: NightPlan?
+    /// The record of the night that runs, so far; nil without one. It goes on from earlier starts of the same
+    /// night, and keeps their plan and lights-out.
+    public private(set) var record: NightSummary?
+    /// The last sleep that a night was started for, as far as it is known here.
+    private var sleep: SleepStart?
 
     private var phase = Phase.idle
-    /// The last `settle()` threw, so it is tried once more after the night.
-    private var needsSettling = false
     /// `beginNight` was called and hasn't answered yet.
     private var isBeginning = false
     /// Opened before the night, so that nothing is missed. The running night reads them.
@@ -74,6 +79,7 @@ public actor NightCoordinator {
     ///   - maxCueTime: The user's setting for the cue time of a night, in seconds. It can only lower the
     ///     plan's own.
     ///   - clock: Tells which day it is.
+    ///   - sleepMemory: Where the last sleep is remembered, so that a later start can continue it.
     ///   - calendar: Asked each time, so that a new time zone counts.
     ///   - now: The time by which a level grows old. It must also run while the phone sleeps.
     public init(
@@ -82,6 +88,7 @@ public actor NightCoordinator {
         microphoneIsAllowed: @escaping @Sendable () async -> Bool,
         studyData: StudyData, planner: any NightPlanning,
         maxCueTime: @escaping @Sendable () async -> TimeInterval, clock: any NightcueClock,
+        sleepMemory: SleepMemory,
         calendar: @escaping @Sendable () -> Calendar = { .current },
         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
     ) {
@@ -93,6 +100,7 @@ public actor NightCoordinator {
         self.planner = planner
         self.maxCueTime = maxCueTime
         self.clock = clock
+        self.sleepMemory = sleepMemory
         self.calendar = calendar
     }
 
@@ -122,16 +130,12 @@ public actor NightCoordinator {
         phase = .prepared
         await studyGate.close()
         await checkGate.close()
-        do {
-            try await studyData.settle()
-            needsSettling = false
-        } catch {
-            // The sound is off all the same, and an unfinished session doesn't count.
-            needsSettling = true
-        }
+        // If this throws, the sound is off all the same, and an unfinished session doesn't count. Not again
+        // later: that could end a session which began meanwhile.
+        try? await studyData.settle()
         do {
             // Only to know before the check that it works. The start reads again.
-            _ = try await studyData.read(today())
+            _ = try await readStudyData()
         } catch {
             let isCancelled = Task.isCancelled
             await closeStartNight()
@@ -141,9 +145,13 @@ public actor NightCoordinator {
     }
 
     /// Starts the night at the level and on the source of the last completed ``hearingCheck`` since
-    /// ``prepare()``, with a new plan from the study data as it is now. Cancels a check that still runs, and
-    /// stops the study sound. A level counts for 30 minutes, and is used up once a start has taken it, also
-    /// if that start then fails.
+    /// ``prepare()``. Cancels a check that still runs, and stops the study sound. A level counts for 30
+    /// minutes, and is used up once a start has taken it, also if that start then fails.
+    ///
+    /// Less than 12 hours after the first start of the last sleep, this continues that sleep and its record.
+    /// Its plan is kept if it has played a cue and nothing was studied since. Otherwise the night is planned
+    /// from the study data as it is now. The cue time is what the night's earlier cues have left; with none
+    /// left the night starts all the same.
     ///
     /// - Throws `NightAudioError.alreadyRunning`, and leaves the night alone, if one runs. This comes before
     ///   every other error.
@@ -152,7 +160,8 @@ public actor NightCoordinator {
     /// - Throws ``NightCoordinatorError/studyDataUnreadable`` if a part of the data can't be read. Nothing
     ///   has started then, and the level still counts.
     /// - Throws `NightAudioError.hearingCheckNeeded`, and starts nothing, without such a level.
-    /// - Otherwise throws what the engine throws. That can be the first or the third error too.
+    /// - Otherwise throws what the engine throws. That can be
+    ///   `alreadyRunning` or `hearingCheckNeeded` too.
     ///
     /// Unless a night was already running, none runs after an error. If Start Night was open it stays open,
     /// unless it was left or ended, and the check can be repeated.
@@ -171,7 +180,7 @@ public actor NightCoordinator {
         // Again, before the level is taken: an answer may have come since `prepare`, or a new day begun.
         let reading: StudyData.Reading
         do {
-            reading = try await studyData.read(today())
+            reading = try await readStudyData()
         } catch {
             throw isGivenUp() ? CancellationError() : NightCoordinatorError.studyDataUnreadable
         }
@@ -180,7 +189,8 @@ public actor NightCoordinator {
         guard let check = await checkGate.closeForNight() else {
             throw isGivenUp() ? CancellationError() : NightAudioError.hearingCheckNeeded
         }
-        let tonight = makePlan(reading, ceiling: check.ceiling, cueTimeLimit: cueTimeLimit)
+        let tonight = Tonight(
+            reading, planner: planner, ceiling: check.ceiling, cueTimeLimit: cueTimeLimit)
         await studyGate.close()
         // Again, with no `await` until the engine is called: nothing may sound after someone went back.
         if isGivenUp() {
@@ -206,8 +216,11 @@ public actor NightCoordinator {
             await checkGate.open()
             throw failure
         }
-        plan = tonight
+        plan = tonight.plan
+        record = tonight.record
+        sleep = tonight.sleep
         phase = .running
+        try? await sleepMemory.save(tonight.sleep)
     }
 
     /// Leaves Start Night without a night: cancels the check and allows the study sound, but starts
@@ -248,35 +261,20 @@ public actor NightCoordinator {
         await engine.endNight()
         streams = nil
         plan = nil
+        record = nil
         phase = .idle
     }
 
     private func closeStartNight() async {
         await checkGate.close()
-        if needsSettling {
-            // Once more, and before a new study sound can start: that one's session must stay.
-            needsSettling = false
-            try? await studyData.settle()
-        }
         phase = .idle
         await studyGate.open()
     }
 
-    // MARK: The plan
+    // MARK: The study data
 
-    private func today() -> StudyDay {
-        StudyDay(containing: clock.now, calendar: calendar())
-    }
-
-    private func makePlan(
-        _ reading: StudyData.Reading, ceiling: DBFS, cueTimeLimit: TimeInterval
-    ) -> NightPlan {
-        var plan = planner.plan(
-            night: reading.day.night, sessions: reading.sessions, subjects: reading.subjects,
-            history: reading.history, ceiling: ceiling)
-        // Only ever lowered. A setting that is no number allows no cues.
-        let limit = cueTimeLimit.isNaN ? 0 : max(cueTimeLimit, 0)
-        if !(plan.maxCueTime <= limit) { plan.maxCueTime = limit }
-        return plan
+    private func readStudyData() async throws -> StudyData.Reading {
+        if sleep == nil { sleep = try? await sleepMemory.load() }
+        return try await studyData.read(at: clock.now, calendar: calendar(), remembered: sleep)
     }
 }
