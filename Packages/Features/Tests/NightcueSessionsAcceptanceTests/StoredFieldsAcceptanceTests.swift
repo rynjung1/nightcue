@@ -11,6 +11,8 @@ private func columns(under folder: URL) throws -> [(name: String, type: String)]
     let file = try database(under: folder)
     try #require(
         sqlite3_open_v2(file.path, &connection, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+    // An opening that was just let go may still be closing.
+    sqlite3_busy_timeout(connection, 2_000)
     var query: OpaquePointer?
     defer { sqlite3_finalize(query) }
     let text = """
