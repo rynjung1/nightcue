@@ -22,7 +22,7 @@ iPhone is used only overnight (D1).
 | 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app **accepted** 2026-12-23, at ed3b599; audited |
 | 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | **accepted** 2026-12-23, at 15c16bd; audited |
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
-| 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (handed out) and then 7d2. **The study sound isn't connected to the app shell before it is accepted** |
+| 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (handed out). **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -924,6 +924,41 @@ S4: only the call of `play` (always number 0) and the notice were adapted.
 **Not run:** `swift test` for Tools/replay, a Release build, anything on the iPhone.
 **Limits:** "order of the calls" means the order in which the calls begin to run. For two tasks that start at the same moment, Swift decides that. A claim
 that is cancelled after the handover is the caller's to give back.
+
+#### Review of task 7d3 at 0629535 (manager, 2026-12-24): ACCEPTED
+Verifier: Features 134 passed, the audio tests (128) twice more, S4 64, app 2 and 1 for the iPhone only, Shared 222, Release without warnings.
+Reviewer: PASS (1 medium that needed a decision, 2 low). Auditor: 0 critical, 0 high, 0 medium, 3 low. No way found for sound to reach the speaker.
+
+| Source | Finding | Decision |
+| --- | --- | --- |
+| review 1, medium | A halt of the engine that is being replaced cancels the newer start, as my own older test asked | My test was wrong. 7d2, 5 |
+| review 2, audit 1, low | A claim cancelled while it waits for its turn still holds the audio for a moment, so the next call can be refused | 7d2, 6 |
+| audit 2, low | A start whose task is cancelled still plays | 7d2, 7 |
+| review 3, low | No test: the latest start fails, then an older one has its turn | 7d2, unit test |
+| audit 3, low | The brief still names the old folder for recorded nights | ws0's text; told |
+
+### Task 7d2: the loop goes on in other headphones (CCR-13; handed out 2026-12-24)
+**Goal.** Ryan changes headphones while studying, and the signature goes on without a tap. Never from the speaker, never after something ended it.
+
+**Acceptance criteria**
+1. The output moves from the headphones of the loop to others: the loop is silent at once, as after any loss, and `isPlaying` is false. It sounds
+   again within 2 s of the first sign of the move, with a new engine, at its old level, with the 10 ms fade. Then `isPlaying` is true.
+2. The move may lead over the speaker or over no output, and the engine may halt before or after it. In between only digital silence is rendered.
+   The others must have stayed for a named, short time first, as in 7d1.
+3. No others after 2 s: silent for good, no engine, session inactive. **The same headphones that come back get nothing:** the exception in invariant 8 is
+   for others only. A halt without a move also stays silent.
+4. A stop, a claim, a call, a services reset or a new start ends the wait at once and for good. A claim or a new start doesn't wait behind it.
+5. A halt of an engine that is being replaced doesn't cancel the newer start.
+6. A claim that is cancelled before its turn never takes the audio.
+7. A start whose task is cancelled before it returns throws, and its loop isn't heard, or ends at once if it already sounds.
+8. A loss during a start still ends that start, as in 7d1 (4). Everything else from 7d1 and 7d3 holds. No warnings.
+
+**Acceptance tests:** "Other headphones" in `StudySoundTests.swift`, `aHaltOfTheOldEngineDoesNotStopTheNextLoop`, `aCancelledStartIsNeverHeard`, the suite's
+`player.otherHeadphones`, and all older ones. Only parsed, not run.
+**Out of scope:** a start during a call, what the iPhone reports during a real change (D1), hearing check, night.
+**Main risk.** The loop comes back although something had ended it, or on the speaker. Second: without an engine the locked app is suspended during the
+wait, and comes back late or never. So the silent engine starts at once.
+**Decided.** Same headphones: stay silent. Rejected: bringing the loop back in them too, as taking earbuds out for a moment is how one stops a sound.
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 

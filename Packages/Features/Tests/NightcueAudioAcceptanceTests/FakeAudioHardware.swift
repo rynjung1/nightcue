@@ -135,6 +135,11 @@ final class FakeAudioHardware: AudioHardware {
     /// Whether anything but digital silence was rendered since the start of the test.
     var hasSounded: Bool { state.withLock { $0.hasSounded } }
 
+    /// From here on `hasSounded` counts anew.
+    func forgetSounds() {
+        rendering.withLock { _ in state.withLock { $0.hasSounded = false } }
+    }
+
     /// The engine stops asking for sound, and nobody says so.
     func stall() {
         state.withLock { $0.isStalled = true }

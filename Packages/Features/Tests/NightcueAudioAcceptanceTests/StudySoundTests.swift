@@ -93,8 +93,8 @@ import Testing
     enum Loss: CaseIterable {
         case earbudsGone, earbudsNew, call, engineHalted, servicesReset
 
-        /// New earbuds are no loss yet: the sound may simply start on them.
-        static let beforeTheStart = allCases.filter { $0 != .earbudsNew }
+        /// Other earbuds are no loss: the sound starts on them, or goes on in them.
+        static let forGood = allCases.filter { $0 != .earbudsNew }
     }
 
     private func cause(_ loss: Loss) {
@@ -108,7 +108,7 @@ import Testing
     }
 
     /// Silent before the notice returns, not some time later: iOS doesn't do it for us.
-    @Test(arguments: Loss.allCases) func aLossSilencesAtOnceAndForGood(loss: Loss) async throws {
+    @Test(arguments: Loss.forGood) func aLossSilencesAtOnceAndForGood(loss: Loss) async throws {
         try await player.start(signature: first, mode: .overMusic)
         _ = hardware.render(seconds: 0.5)
         cause(loss)
@@ -117,7 +117,8 @@ import Testing
         #expect(hardware.render(seconds: 0.1).dropFirst(fade).allSatisfy { $0 == 0 })
         hardware.send(.interruptionEnded)
         hardware.change(to: FakeAudioHardware.earbuds)
-        try await Task.sleep(for: .milliseconds(200))
+        // The same ones. For others the loop may still wait, but only for 2 s.
+        try await Task.sleep(for: .seconds(2.3))
         #expect(isSilent)
         #expect(
             hardware.soundCount == 0, "the sound is let go, so that nothing can render it again")
@@ -137,9 +138,8 @@ import Testing
     }
 
     /// Earbuds that drop while the subject changes must not move the new loop to the speaker.
-    @Test(arguments: Loss.beforeTheStart) func aLossBetweenTwoLoopsStopsTheNext(loss: Loss)
-        async throws
-    {
+    @Test(arguments: [Loss.earbudsGone, .call, .servicesReset])
+    func aLossBetweenTwoLoopsStopsTheNext(loss: Loss) async throws {
         try await player.start(signature: first, mode: .overMusic)
         hardware.onceDuringHalt { cause(loss) }
         await #expect(throws: (any Error).self) {
@@ -330,6 +330,15 @@ import Testing
         #expect(isSilent)
     }
 
+    /// The new loop has an engine of its own, so the end of the old one is no reason to cancel it.
+    @Test func aHaltOfTheOldEngineDoesNotStopTheNextLoop() async throws {
+        try await player.start(signature: first, mode: .overMusic)
+        hardware.onceDuringHalt { [hardware] in hardware.reportHalt() }
+        try await player.start(signature: second, mode: .overMusic)
+        #expect(await player.isPlaying)
+        #expect(hardware.heard().map(\.signature) == [second])
+    }
+
     /// For example, our own change of category.
     @Test func aNoticeWithoutAChangeChangesNothing() async throws {
         try await player.start(signature: first, mode: .overMusic)
@@ -512,6 +521,95 @@ import Testing
         }
         #expect(ContinuousClock.now - begin < .seconds(1.5))
         #expect(!hardware.hasSounded)
+    }
+
+    /// Nobody waits for it any more, so nobody would stop it.
+    @Test(.timeLimit(.minutes(1))) func aCancelledStartIsNeverHeard() async throws {
+        hardware.change(to: FakeAudioHardware.speaker)
+        let start = Task { [player, first] in
+            try await player.start(signature: first, mode: .overMusic)
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        start.cancel()
+        hardware.change(to: FakeAudioHardware.earbuds)
+        await #expect(throws: (any Error).self) { try await start.value }
+        try await Task.sleep(for: .seconds(1))
+        #expect(!hardware.hasSounded)
+        #expect(hardware.soundCount == 0)
+        #expect(!hardware.isActive)
+    }
+
+    // MARK: Other headphones (task 7d2)
+
+    enum Move: CaseIterable { case atOnce, overTheSpeaker, haltFirst, haltAfter }
+
+    /// Returns once the output is in the other earbuds. Nothing may be heard on the way.
+    private func move(_ move: Move) async throws {
+        if move == .haltFirst { hardware.reportHalt() }
+        if move == .overTheSpeaker {
+            hardware.change(to: FakeAudioHardware.speaker)
+            hardware.forgetSounds()
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!hardware.hasSounded, "nothing from the speaker")
+        }
+        hardware.change(to: FakeAudioHardware.otherEarbuds)
+        if move == .haltAfter { hardware.reportHalt() }
+    }
+
+    /// 2 s are allowed. The rest is for a busy Mac.
+    @Test(.timeLimit(.minutes(1)), arguments: Move.allCases)
+    func theLoopGoesOnInOtherHeadphones(move: Move) async throws {
+        try await player.start(signature: first, mode: .overMusic)
+        let gain = try #require(hardware.heard().first).gain
+        let begin = ContinuousClock.now
+        try await self.move(move)
+        #expect(await !player.isPlaying)
+        while await !player.isPlaying, ContinuousClock.now - begin < .seconds(4) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(ContinuousClock.now - begin < .seconds(2.3))
+        let heard = hardware.heard()
+        #expect(heard.map(\.signature) == [first])
+        #expect(try abs(#require(heard.first).gain - gain) < 0.001)
+        #expect(hardware.soundCount == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func otherHeadphonesThatComeTooLateGetNothing() async throws {
+        try await player.start(signature: first, mode: .overMusic)
+        hardware.change(to: FakeAudioHardware.speaker)
+        hardware.forgetSounds()
+        try await Task.sleep(for: .seconds(2.3))
+        #expect(hardware.soundCount == 0)
+        #expect(!hardware.isActive)
+        hardware.change(to: FakeAudioHardware.otherEarbuds)
+        try await Task.sleep(for: .seconds(1))
+        #expect(!hardware.hasSounded)
+        #expect(await !player.isPlaying)
+    }
+
+    /// Whatever ends the loop also ends its wait, for good.
+    @Test(.timeLimit(.minutes(1)), arguments: EndOfWait.allCases)
+    func aLoopThatWaitsForOtherHeadphonesCanBeEnded(end: EndOfWait) async throws {
+        try await player.start(signature: first, mode: .overMusic)
+        hardware.change(to: FakeAudioHardware.otherEarbuds)
+        let begin = ContinuousClock.now
+        switch end {
+        case .stop: await player.stop()
+        case .claim: _ = try await owner.claim(.night)
+        case .call: hardware.send(.interruptionBegan)
+        case .servicesReset: hardware.send(.servicesReset)
+        case .newStart: try await player.start(signature: second, mode: .overMusic)
+        }
+        #expect(ContinuousClock.now - begin < .seconds(1.5), "not only after the wait")
+        hardware.forgetSounds()
+        try await Task.sleep(for: .seconds(2.3))
+        if end == .newStart {
+            #expect(hardware.heard().map(\.signature) == [second])
+        } else {
+            #expect(!hardware.hasSounded)
+            #expect(hardware.soundCount == 0)
+            #expect(!hardware.isActive)
+        }
     }
 
     // MARK: isPlaying (task 7d1, criteria 6 and 7)
