@@ -104,7 +104,7 @@ private actor Switch {
     func hold(until off: Switch) { hold = off }
     func answer() async -> Bool {
         isAsked = hold != nil
-        while await hold?.isOn ?? false { await Task.yield() }
+        while await hold?.isOn ?? false, !Task.isCancelled { await Task.yield() }
         hold = nil
         return isOn
     }
@@ -155,12 +155,20 @@ private actor HeldCheck: HearingCheck {
         sounding = nil
     }
     func letOneGo() async {
-        while waiting.isEmpty { await Task.yield() }
-        waiting.removeFirst().resume()
+        while waiting.isEmpty, !Task.isCancelled { await Task.yield() }
+        if !waiting.isEmpty { waiting.removeFirst().resume() }
     }
 }
 
 private struct SomeError: Error {}
+
+/// Waits for a step of another task. A time limit only cancels the test, so every wait must look for that.
+private func waitUntil(_ isTrue: () async -> Bool) async throws {
+    while !(await isTrue()) {
+        try Task.checkCancellation()
+        await Task.yield()
+    }
+}
 
 /// Lets other tasks reach the point where they wait, where no step shows it.
 private func settle() async {
@@ -171,11 +179,11 @@ private func settle() async {
 /// Makes the calls one by one while a `prepare` is still going, so that they queue behind it.
 private func whileBusy(
     _ night: Night, _ calls: [@Sendable () async -> Void]
-) async {
+) async throws {
     let wait = Switch()
     await night.microphone.hold(until: wait)
     let busy = Task { try await night.coordinator.prepare() }
-    while !(await night.microphone.isAsked) { await Task.yield() }
+    try await waitUntil { await night.microphone.isAsked }
     var queued: [Task<Void, Never>] = []
     for call in calls {
         queued.append(Task { await call() })
@@ -278,13 +286,13 @@ func aStartWithoutPreparingIsRefused(_ before: String) async throws {
             try await coordinator.studySound.start(signature: signature, mode: .alone)
         }
     }
-    while await player.starts < 2 { await Task.yield() }
+    try await waitUntil { await player.starts == 2 }
     let isWaiting = Switch()
     let prepared = Task {
         try await night.coordinator.prepare()
         await isWaiting.turnOff()
     }
-    while await player.stops == 0 { await Task.yield() }
+    try await waitUntil { await player.stops > 0 }
     await #expect(throws: NightCoordinatorError.studySoundNotAllowed) {
         try await night.coordinator.studySound.start(signature: sigA, mode: .alone)
     }
@@ -332,7 +340,7 @@ func theCoordinatorAndTheEngineAgree(_ round: Int) async throws {
 func aStartThatWaitsForItsTurnIsGivenUpToo(_ way: String) async throws {
     let night = Night()
     try await night.coordinator.prepare()
-    await whileBusy(
+    try await whileBusy(
         night,
         [
             { await #expect(throws: CancellationError.self) { try await night.start() } },
@@ -367,7 +375,7 @@ func aStartThatWaitsForItsTurnIsGivenUpToo(_ way: String) async throws {
     try await night.coordinator.prepare()
     let hearing = night.coordinator.hearingCheck
     let first = Task { try await hearing.begin(signature: sigA, source: .earbuds) }
-    while await check.begins == 0 { await Task.yield() }
+    try await waitUntil { await check.begins > 0 }
     let second = Task { try await hearing.begin(signature: sigA, source: speaker) }
     await settle()
     #expect(await check.begins == 1)
@@ -388,7 +396,7 @@ func aStartThatWaitsForItsTurnIsGivenUpToo(_ way: String) async throws {
     try await night.coordinator.prepare()
     let hearing = night.coordinator.hearingCheck
     let begin = Task { try await hearing.begin(signature: sigA, source: .earbuds) }
-    while await check.begins == 0 { await Task.yield() }
+    try await waitUntil { await check.begins > 0 }
     await hearing.cancel()
     await check.letOneGo()
     await #expect(throws: CancellationError.self) { try await begin.value }
@@ -427,14 +435,14 @@ func aStartThatWaitsForItsTurnIsGivenUpToo(_ way: String) async throws {
     try await night.coordinator.prepare()
     let hearing = night.coordinator.hearingCheck
     let begin = Task { try await hearing.begin(signature: sigA, source: .earbuds) }
-    while await check.begins == 0 { await Task.yield() }
+    try await waitUntil { await check.begins > 0 }
     let isWaiting = Switch()
     let cancels = await check.cancels
     let left = Task {
         await night.coordinator.leave()
         await isWaiting.turnOff()
     }
-    while await check.cancels == cancels { await Task.yield() }
+    try await waitUntil { await check.cancels > cancels }
     await settle()
     #expect(await isWaiting.isOn)
     await check.letOneGo()
@@ -579,7 +587,7 @@ func aCancelledReadIsNoUnreadableData(_ step: String) async throws {
             try await night.coordinator.prepare()
         }
     }
-    while await isReading.isOn { await Task.yield() }
+    try await waitUntil { await !isReading.isOn }
     call.cancel()
     await #expect(throws: CancellationError.self) { try await call.value }
     #expect(night.nights == 0)
@@ -603,10 +611,10 @@ func aStartGivenUpWhileReadingSaysSo(_ hasLevel: Bool) async throws {
     let goOn = Switch()
     await night.data.whenReading {
         await isReading.turnOff()
-        while await goOn.isOn { await Task.yield() }
+        while await goOn.isOn, !Task.isCancelled { await Task.yield() }
     }
     let start = Task { try await night.start() }
-    while await isReading.isOn { await Task.yield() }
+    try await waitUntil { await !isReading.isOn }
     start.cancel()
     await goOn.turnOff()
     await #expect(throws: CancellationError.self) { try await start.value }
@@ -632,10 +640,10 @@ func aStartGivenUpWhileReadingSaysSo(_ hasLevel: Bool) async throws {
     let goOn = Switch()
     await check.whenCancelled {
         await isCancelling.turnOff()
-        while await goOn.isOn { await Task.yield() }
+        while await goOn.isOn, !Task.isCancelled { await Task.yield() }
     }
     let start = Task { try await night.start() }
-    while await isCancelling.isOn { await Task.yield() }
+    try await waitUntil { await !isCancelling.isOn }
     start.cancel()
     await goOn.turnOff()
     await #expect(throws: CancellationError.self) { try await start.value }
