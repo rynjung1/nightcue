@@ -2280,6 +2280,23 @@ On the simulator a really full disk never ended the app or lost saved data, but 
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
 
+### Task 9a, round 1 at 002458a: CHANGES REQUESTED (2026-12-24)
+Verifier at 4809673: 250/250, the night's 22 tests ten times, 7/7, all scripts pass. Reviewer PASS on all ten criteria, 1 medium, 5 low. Audit of f572ad3..4809673: 0 critical, 0 high,
+2 medium, 4 low, no privacy finding. The rule beyond the criteria (no start without `prepare`) is right and stays. The mediums are fixed before the merge:
+1. **The hearing check comes only from the coordinator** (audit 1), through a gate like the study sound's: `coordinator.hearingCheck`. Its `begin` throws `.hearingCheckNotAllowed` unless Start Night
+   is open, so also while a night starts or runs. One on its way when the gate closes ends in silence, with the same error.
+2. **The ceiling and the source come from that check** (audit 2): `startNight(noiseLevel:)`. The level must be from a `heard()` since the last `prepare`, and is used once, also if the start fails.
+   A new `begin` drops the old level. Without one: `.hearingCheckNeeded`, and nothing is touched.
+3. **Going back during a start** (review 1, audit 4): `leave`, or a cancelled task, while `startNight` is going leaves no night and throws `CancellationError`. A cancelled `prepare` changes nothing.
+   `leave` once the night runs still does nothing.
+4. **End doesn't wait** (audit 3): if another call is going, `endNight` tells the engine at once, and again when it is its turn.
+5. **A `prepare` that throws `.microphoneNotAllowed` always closes Start Night** (review 4): the check is cancelled and the study sound allowed.
+Tests: 8 new and the old ones changed to the new names. Tried on a throwaway fix, since deleted: 22/22, five times.
+Rejected for 2: comparing the caller's ceiling with the remembered one, as there is no reason to pass it at all.
+Logged: a late `leave` can undo a newer `prepare` (review 2): ws5 waits for `leave`, in its brief. The microphone closure only reads the permission and never asks (review 5): task 12. Nobody reads
+the night's streams before task 10, so no real engine is connected before it (audit 5). README is corrected; the layout in CLAUDE.md waits for Ryan's OK (audit 6). Low Power Mode and the 12-hour end by
+elapsed time belong to task 10 (audit's table).
+
 ### Task 9a: the coordinator starts and ends a night
 **Goal.** An actor `NightCoordinator` that alone calls `beginNight`, and that lets no other sound play around a night. Which sessions count, the plan and several starts are task 9b. The
 running night is task 10.

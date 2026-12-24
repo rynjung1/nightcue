@@ -19,25 +19,32 @@ private final class Bench: Sendable {
     let microphone: Microphone
     let coordinator: NightCoordinator
 
-    init(microphone allowed: Bool = true, playerStart: Hold? = nil, nightStart: Hold? = nil) {
+    init(
+        microphone allowed: Bool = true, playerStart: Hold? = nil, nightStart: Hold? = nil,
+        checkBegin: Hold? = nil
+    ) {
         check = FakeHearingCheck(levelWhenHeard: ceiling, engine: engine)
         microphone = Microphone(allowed)
         coordinator = NightCoordinator(
             engine: LoggedEngine(base: engine, steps: steps, hold: nightStart),
-            hearingCheck: LoggedCheck(base: check, steps: steps),
+            hearingCheck: LoggedCheck(base: check, steps: steps, hold: checkBegin),
             studySound: LoggedPlayer(base: player, steps: steps, hold: playerStart),
             microphoneIsAllowed: { [microphone] in await microphone.isAllowed })
     }
 
     func start() async throws {
-        try await coordinator.startNight(source: .earbuds, ceiling: ceiling, noiseLevel: quiet)
+        try await coordinator.startNight(noiseLevel: quiet)
+    }
+
+    func hearIt() async throws {
+        try await coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+        #expect(try await coordinator.hearingCheck.heard() == ceiling)
     }
 
     /// The way Start Night goes on the screen.
     func startAfterACheck() async throws {
         try await coordinator.prepare()
-        try await check.begin(signature: sigA, source: .earbuds)
-        _ = try await check.heard()
+        try await hearIt()
         try await start()
     }
 
@@ -114,8 +121,10 @@ private struct LoggedPlayer: StudySoundPlayer {
 private struct LoggedCheck: HearingCheck {
     let base: FakeHearingCheck
     let steps: Steps
+    let hold: Hold?
     func begin(signature: SignatureID, source: SoundSource) async throws {
         await steps.add("check begin")
+        await hold?.wait()
         try await base.begin(signature: signature, source: source)
     }
     func heard() async throws -> DBFS { try await base.heard() }
@@ -192,6 +201,7 @@ private struct LoggedEngine: NightAudioEngine {
     try await bench.coordinator.prepare()
     #expect(bench.player.playing == nil)
     #expect(!(await bench.studySoundStarts()), "before the check")
+    try await bench.hearIt()
     try await bench.start()
     #expect(!(await bench.studySoundStarts()), "during the night")
     await #expect(throws: NightCoordinatorError.studySoundNotAllowed) {
@@ -205,7 +215,7 @@ private struct LoggedEngine: NightAudioEngine {
 @Test(.timeLimit(.minutes(1))) func leavingStartNightAllowsTheStudySound() async throws {
     let bench = Bench()
     try await bench.coordinator.prepare()
-    try await bench.check.begin(signature: sigA, source: .earbuds)
+    try await bench.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
     await bench.coordinator.leave()
     #expect(bench.check.sounding == nil)
     #expect(bench.player.playing == nil, "nothing starts by itself")
@@ -241,8 +251,9 @@ private struct LoggedEngine: NightAudioEngine {
 @Test(.timeLimit(.minutes(1))) func otherSoundsStopBeforeTheNightBegins() async throws {
     let bench = Bench()
     try await bench.coordinator.prepare()
+    try await bench.hearIt()
+    // Past the gates, so that only the start itself can end them.
     try await bench.check.begin(signature: sigA, source: .earbuds)
-    // Past the gate, so that only the stop at the start can end it.
     try await bench.player.start(signature: sigA, mode: .alone)
     await bench.steps.clear()
     try await bench.start()
@@ -262,14 +273,14 @@ private struct LoggedEngine: NightAudioEngine {
 @Test(.timeLimit(.minutes(1))) func aRefusedStartCanBeRepeated() async throws {
     let bench = Bench()
     try await bench.coordinator.prepare()
+    try await bench.hearIt()
     bench.engine.send(.routeChanged)
     await #expect(throws: NightAudioError.hearingCheckNeeded) { try await bench.start() }
     await bench.expectNight(false, "after a refused start")
     // `endNight` finishes the streams that were opened for the night.
     #expect(bench.engine.calls.last == .endNight)
     #expect(!(await bench.studySoundStarts()), "the check comes again")
-    try await bench.check.begin(signature: sigA, source: .earbuds)
-    _ = try await bench.check.heard()
+    try await bench.hearIt()
     try await bench.start()
     await bench.expectNight(true, "after a new check")
 }
@@ -300,7 +311,10 @@ private struct LoggedEngine: NightAudioEngine {
 @Test(.timeLimit(.minutes(1)), arguments: ["prepare", "night"])
 func aLoopWaitingForHeadphonesIsOver(_ step: String) async throws {
     let bench = Bench()
-    if step == "night" { try await bench.coordinator.prepare() }
+    if step == "night" {
+        try await bench.coordinator.prepare()
+        try await bench.hearIt()
+    }
     try await bench.player.start(signature: sigA, mode: .alone)
     bench.player.switchHeadphones()
     if step == "night" { try await bench.start() } else { try await bench.coordinator.prepare() }
@@ -312,10 +326,12 @@ func aLoopWaitingForHeadphonesIsOver(_ step: String) async throws {
     let hold = Hold()
     let bench = Bench(nightStart: hold)
     try await bench.coordinator.prepare()
+    try await bench.hearIt()
     let start = Task { try await bench.start() }
     await hold.untilSomeoneWaits()
     let end = Task { await bench.coordinator.endNight() }
-    for _ in 0..<50 { await Task.yield() }
+    // The engine may already play the noise, so End doesn't wait for the start to return.
+    while !bench.engine.calls.contains(.endNight) { await Task.yield() }
     await hold.open()
     await end.value
     _ = await start.result
@@ -327,6 +343,7 @@ func aLoopWaitingForHeadphonesIsOver(_ step: String) async throws {
     let hold = Hold()
     let bench = Bench(nightStart: hold)
     try await bench.coordinator.prepare()
+    try await bench.hearIt()
     let first = Task { try await bench.start() }
     await hold.untilSomeoneWaits()
     let second = Task { try await bench.start() }
@@ -337,4 +354,146 @@ func aLoopWaitingForHeadphonesIsOver(_ step: String) async throws {
     #expect(!(await bench.studySoundStarts()))
     await bench.coordinator.endNight()
     await bench.expectNight(false, "after one end")
+}
+
+// MARK: Round 2: only tonight's own hearing check counts, and none sounds during a night
+
+@Test(.timeLimit(.minutes(1))) func aHearingCheckRunsOnlyWhileStartNightIsOpen() async throws {
+    let bench = Bench()
+    func expectRefused(_ when: Comment) async {
+        await #expect(throws: NightCoordinatorError.hearingCheckNotAllowed, when) {
+            try await bench.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+        }
+        #expect(bench.check.sounding == nil, when)
+    }
+    await expectRefused("before Start Night")
+    try await bench.startAfterACheck()
+    await expectRefused("during the night")
+    await bench.expectNight(true, "after a refused check")
+    await bench.coordinator.endNight()
+    await expectRefused("after the night")
+    try await bench.coordinator.prepare()
+    await bench.coordinator.leave()
+    await expectRefused("after leaving")
+}
+
+@Test(.timeLimit(.minutes(1))) func aCheckDuringTheStartIsRefused() async throws {
+    let hold = Hold()
+    let bench = Bench(nightStart: hold)
+    try await bench.coordinator.prepare()
+    try await bench.hearIt()
+    let start = Task { try await bench.start() }
+    await hold.untilSomeoneWaits()
+    await #expect(throws: NightCoordinatorError.hearingCheckNotAllowed) {
+        try await bench.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+    }
+    await hold.open()
+    try await start.value
+    #expect(bench.check.sounding == nil)
+}
+
+@Test(.timeLimit(.minutes(1))) func aCheckOnItsWayEndsInSilence() async throws {
+    let hold = Hold()
+    let bench = Bench(checkBegin: hold)
+    try await bench.coordinator.prepare()
+    let late = Task { [coordinator = bench.coordinator] in
+        try await coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+    }
+    await hold.untilSomeoneWaits()
+    let left = Task { await bench.coordinator.leave() }
+    for _ in 0..<50 { await Task.yield() }
+    await hold.open()
+    await left.value
+    await #expect(throws: NightCoordinatorError.hearingCheckNotAllowed) { try await late.value }
+    #expect(bench.check.sounding == nil)
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: ["none", "not answered", "used", "before", "again"])
+func withoutALevelFromThisStartNightThereIsNoNight(_ check: String) async throws {
+    let bench = Bench()
+    try await bench.coordinator.prepare()
+    switch check {
+    case "not answered":
+        try await bench.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+    case "used":
+        try await bench.hearIt()
+        struct Broken: Error {}
+        bench.engine.failNext(with: Broken())
+        await #expect(throws: Broken.self) { try await bench.start() }
+    case "before":
+        try await bench.hearIt()
+        try await bench.coordinator.prepare()
+    case "again":
+        try await bench.hearIt()
+        try await bench.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+        await bench.coordinator.hearingCheck.cancel()
+    default: break
+    }
+    let calls = (bench.engine.calls, bench.check.calls)
+    await #expect(throws: NightAudioError.hearingCheckNeeded) { try await bench.start() }
+    #expect(bench.engine.calls == calls.0, "a start without a level touches nothing")
+    #expect(bench.check.calls == calls.1, "a start without a level touches nothing")
+    await bench.expectNight(false, "without a level")
+    try await bench.hearIt()
+    try await bench.start()
+    await bench.expectNight(true, "after a new check")
+}
+
+@Test(.timeLimit(.minutes(1))) func theNightGetsTheChecksOwnLevelAndSource() async throws {
+    let bench = Bench()
+    let source = SoundSource.speaker(distanceMeters: 2)
+    try await bench.coordinator.prepare()
+    try await bench.coordinator.hearingCheck.begin(signature: sigA, source: source)
+    _ = try await bench.coordinator.hearingCheck.heard()
+    try await bench.start()
+    let begin = FakeNightAudioEngine.Call.beginNight(
+        source: source, noiseLevel: quiet, ceiling: ceiling)
+    #expect(bench.engine.calls.contains(begin))
+}
+
+/// The user goes back, or the screen closes, before the night has begun. No screen would show it.
+@Test(.timeLimit(.minutes(1)), arguments: ["leave", "cancel", "both"])
+func goingBackDuringTheStartLeavesNoNight(_ way: String) async throws {
+    let hold = Hold()
+    let bench = Bench(nightStart: hold)
+    try await bench.coordinator.prepare()
+    try await bench.hearIt()
+    let start = Task { try await bench.start() }
+    await hold.untilSomeoneWaits()
+    if way != "leave" { start.cancel() }
+    let left = Task { if way != "cancel" { await bench.coordinator.leave() } }
+    for _ in 0..<50 { await Task.yield() }
+    #expect(!(await bench.studySoundStarts()), "the start isn't over yet")
+    await hold.open()
+    await left.value
+    await #expect(throws: CancellationError.self) { try await start.value }
+    await bench.expectNight(false, "after going back")
+    #expect(bench.engine.calls.last == .endNight)
+    await bench.coordinator.leave()
+    #expect(await bench.studySoundStarts())
+}
+
+@Test(.timeLimit(.minutes(1))) func aCancelledPrepareChangesNothing() async throws {
+    let bench = Bench()
+    try await bench.coordinator.studySound.start(signature: sigA, mode: .alone)
+    let prepared = Task {
+        while !Task.isCancelled { await Task.yield() }
+        try await bench.coordinator.prepare()
+    }
+    prepared.cancel()
+    await #expect(throws: CancellationError.self) { try await prepared.value }
+    #expect(bench.player.playing == sigA)
+    #expect(await bench.studySoundStarts())
+}
+
+@Test(.timeLimit(.minutes(1))) func aRefusedPrepareAlwaysClosesStartNight() async throws {
+    let bench = Bench()
+    try await bench.coordinator.prepare()
+    try await bench.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+    await bench.microphone.set(false)
+    await #expect(throws: NightCoordinatorError.microphoneNotAllowed) {
+        try await bench.coordinator.prepare()
+    }
+    #expect(bench.check.sounding == nil)
+    #expect(await bench.studySoundStarts())
 }

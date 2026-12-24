@@ -63,16 +63,16 @@ Sound plays near a sleeping person, so the night audio is designed with four lay
 3. If the output changes (earbuds fall out, Bluetooth drops), all sound stops at once and stays off for the rest of the night.
 4. The ceiling comes from tonight's hearing check only, never from a saved value, and it's tied to the device it was measured on.
 
-Conformance tests check most of this, and every real implementation must pass them before it's accepted. The rest, such as a new hearing check every night, will be tested in the app shell, which isn't built yet. The cue policy is also replayed against made-up nights.
+Conformance tests check most of this, and every real implementation must pass them before it's accepted. The rest, such as a new hearing check every night, is tested in NightcueNight, which isn't finished yet. The cue policy is also replayed against made-up nights.
 
 **Not solved yet:** the phone's volume buttons. Turning the volume up after the hearing check makes every sound louder. No real night with cues runs before that is settled.
 
 ## Architecture
 
-Six modules that meet only through one contract module, so each can be built and tested on its own, against fakes, and then wired together in the app.
+Modules that meet only through one contract module, so each can be built and tested on its own, against fakes, and then wired together in the app.
 
 ```
-                    App shell (composition root, NightCoordinator)
+             App shell (composition root), with NightcueNight
         ┌────────────┬────────────┬────────────┬────────────┐
      Sessions      Audio       Sensing       Policy         UI
         └────────────┴────────────┴─────┬──────┴────────────┘
@@ -84,6 +84,7 @@ Six modules that meet only through one contract module, so each can be built and
 | **NightcueCore** | Shared types and protocols, frozen and versioned (`v0-contracts`) | Foundation only |
 | **NightcueTestSupport** | A fake for every protocol, plus conformance suites every real implementation must pass | Foundation only |
 | **NightcuePolicy** | All decisions about *when* and *how loud* to cue, as pure logic with no clock, randomness or I/O of its own, plus a replay simulator for logged nights | Foundation only |
+| **NightcueNight** | The night coordinator: starts, runs and ends a night, and keeps other sounds silent around it | Foundation only |
 | **NightcueSessions** | Subjects, study sessions, night logs, self-checks; App Intents for Shortcuts; widgets | SwiftData, App Intents, WidgetKit |
 | **NightcueAudio** | The single owner of the audio session: study sound, hearing check, night engine, mic levels | AVFoundation |
 | **NightcueSensing** | Sleep estimates from mic levels and phone use; optional Health sleep stages | HealthKit |

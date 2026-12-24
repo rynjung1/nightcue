@@ -51,7 +51,9 @@ script enforces it.
    The app shell says whether the microphone is allowed, before the hearing check: the audio contract has no error for it.
 
 ## From the app shell, through initializers
-- Actions to start and end a night (source, ceiling, noise level), and to start and stop a study session.
+- Actions to open Start Night, start a night (noise level only), leave Start Night and end a night, and to start and stop a study session. The app shell keeps the source and
+  the level of the hearing check itself, so an old level can't be used. The hearing check comes from it too: a check is refused unless Start Night is open.
+- Going back while a night is starting ends that start: it throws `CancellationError`, and no night runs. Wait for `leave` to return before opening Start Night again.
 - The usable sessions of a range, those whose end needs confirming, the running one, and an action to confirm an end.
 - Whether the phone was seen to lock during the last night: yes, no or unknown.
 - The list of signature IDs, and ws1's Shortcuts setup content.
@@ -71,8 +73,8 @@ protection: it would also change files that the extension makes (Apple's text on
   who handles it.
 - A test with an unusual subject name proves that no part of a notification contains it (title, text, button titles), with the setting off and on.
 - Previews for every screen in light and dark mode with fake data.
-- UI test: complete the Start Night flow with fakes; the hearing-check level reaches the injected
-  start-night action as the ceiling. The UI never calls `beginNight` itself: ws0's coordinator does.
+- UI test: complete the Start Night flow with fakes; the start-night action is called once,
+  after `heard()` returned a level, and never without one. The UI never calls `beginNight` itself: ws0's coordinator does.
 - Dynamic Type up to the largest accessibility size without clipping on the night screens;
   VoiceOver labels on every control.
 - The report never claims a cue was in deep sleep without Health stages.
