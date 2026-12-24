@@ -18,15 +18,15 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 2b | Store, part 2: StudySessionStore | accepted at da891e5 and audited |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
-| 4 | The other session rules: lock, 2-hour limit, unobserved end | proposed; waits for S1 trial 5 |
-| 5 | Session tracker: starts, stops, resumes and ends sessions on lock, with store, player and clock injected | proposed |
+| 5a | Session tracker without the lock: start, continue, stop, 2-hour limit, unobserved end, settling at Start Night | handed out 2026-12-24 |
+| 5b | Session tracker: the lock rule, and what calls `check()` in the app (takes in what was task 4) | proposed; waits for S1 trial 5 |
 | 6 | App Intents: start, stop, confirm subject | proposed |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6 |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
-| 9a | The real store with a full disk, on the simulator | handed out 2026-12-24 |
-| 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked, full storage if 9a leaves doubt | proposed; needs Ryan's OK to install |
-| 9 | The pull request to main | waits for 9a and 9b |
+| 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
+| 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
+| 9 | The pull request to main | waits for 5 to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -858,6 +858,37 @@ the store is logged, as with every error.
 - The side file never grew past what fits on 20 MB, so an index file of more than 32 KB on a full disk was not seen.
 - Two saves at the same time, and the app being killed while the disk is full: not tried.
 
+### Task 5a: the session tracker, without the lock (handed out 2026-12-24)
+
+**Goal.** One place that starts, continues and ends sessions and their sound. The App Intents (task 6) and ws0's two calls use it. The lock rule follows in 5b, after S1's trial 5.
+**Interface.** `public actor SessionTracker` with `init(subjects:sessions:player:clock:uptime:calendar:)`, where `uptime` is `@Sendable () -> ContinuousClock.Instant` and is `ContinuousClock.now` by default. The four stores and the player come in as Core protocols.
+`start(app:mode:) async throws -> StudySession` · `stop(app: StudyApp?) async throws` · `check() async throws` · `settle() async throws` · `overview(from:to:) async throws -> SessionOverview` · `static let checkInterval` (15 s).
+**Acceptance criteria**
+1. **Start.** Ends every session that is open, stopping its loop first, then continues the last one (`SessionRules.sessionToContinue`) or begins a new one, and saves the guess as not confirmed. A continued session keeps its subject, and its old end is saved as not confirmed.
+   It plays the subject's signature in the given mode. Without a subject, or if `player.start` throws, the session runs silently and `start` doesn't throw.
+2. **Stop.** With an app that isn't the running session's: changes nothing. Else it ends the session, with or without a loop. Without any open session it still calls the player's `stop()`.
+3. **A confirmed end** comes only from `stop`, under 2 hours, and in an app on this phone only if the loop is playing at that moment and was watched the whole time: no two checks more than 60 s apart, and never found silent twice 2 s or more apart.
+   For `paper` and `goodNotes` the stop itself is enough, also for a silent session, and for one from before iOS ended the app.
+4. **An end that isn't confirmed** is the last moment at which the session was observed, never later: the last check before a gap or before the loop was found silent; for a session from before this start of the app, its start. Never before the start, also with the clock set back.
+5. **2 hours,** measured with `uptime` for a session of this start of the app (a continued one has already used the time since its first start): `check()` stops the loop and ends the session, not confirmed. After it the next start is a new session, also with a clock that was set back.
+6. **Settle** stops the loop and ends every open session, none confirmed. **Overview** only reads, from the distant past, and calls neither `stop()` nor `start`.
+7. **The sound stops first.** Every end calls the player's `stop()` before the store, whatever `isPlaying` says (which is read before). If the store throws, the call throws, nothing is playing, and the next `check()`, `stop` or `settle` saves the end that is missing, with the time it had.
+8. **One call after the other,** in the order they come, also while `player.start` waits for headphones. An actor alone doesn't do that: others get in at each `await`.
+9. Unit tests of your own: criterion 3's edges (60 s, 2 s), a store that throws at each of its calls in `start`, and a second start of the same app without a stop.
+
+**Manager's decisions, not in the brief**
+- `stop` takes the app, as iOS may report "Docs closed" after "Quizlet opened", and that would end the new session. Rejected: a stop for whatever runs. Task 6 adds the app to the Stop intent and to the setup steps.
+- Without a subject nothing plays until Ryan chooses one. Rejected: a neutral sound, which would tie a sound to no subject or to the wrong one.
+- An end by opening another app isn't confirmed. If S1 shows that "closed" regularly comes after "opened", task 6 decides whether the late stop confirms it, so that Ryan isn't asked at each change of app.
+- `overview` shows a session as not running in the 2 s in which its loop changes headphones. Rejected: waiting 2 s in a call that a screen makes.
+
+**Tests.** `SessionTrackerStartAcceptanceTests` (7), `SessionTrackerEndAcceptanceTests` (9), `SessionTrackerSettleAcceptanceTests` (4). Type-checked against an empty stand-in, not run.
+**Out of scope.** The lock; whatever calls `check()` in the app; intents; confirming a subject (task 6); notifications.
+**Main risk.** Sound that goes on after its session, or comes back: at night it would lie under the night sound. Hence criteria 7 and 8.
+**Builds.** ws2 has the turn. Write the plan and the code; build when the manager says so.
+**May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
+**Audit:** yes, after acceptance, with task 4a's rules.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
@@ -1161,6 +1192,16 @@ Everything else is accepted: reading whole rows (criterion 2) with the times mea
 - Test to add in task 5: the earlier session is playing while a later one on paper is open.
 - Most likely way it is still wrong: a wrong guess from a class time while Ryan studies something else. It stays a guess until confirmed, but its minutes count for that subject.
 
+### Task 9a: ACCEPTED at c1c29df, round 1 (2026-12-24)
+- The manager counted all 324 cases again from the raw results: every number in the report holds. Reviewer: PASS on all six criteria. No verifier and no audit, as no code changed; the store itself was verified at adac047.
+- **Corrections to the report, from the review** (none changes the answer): two cases of the second pass (`deleteAll` with 65 and 100 KB left) stopped on a read in the experiment before the check with room; both were right in the third pass.
+  Checking the free space first "wouldn't be reliable", rather than "wouldn't have helped". An existing store does open with 160 to 400 KB left. The reviewer searched the logs more widely than the report: nothing of the store's content.
+- **Decided: no test with full storage on Ryan's iPhone.** The simulator has shown the real error with the same frameworks, always thrown. Rejected: filling the iPhone, which touches everything on it, to learn only whether iOS frees space in time.
+  This settles finding 1 of task 2b's audit: that part no longer holds up the pull request.
+- **Decided: the backup mark is set at every opening, as before.** Setting it only if it is missing would open a store in a narrow band of free space at most, and a store without the mark would be in the backups.
+- **For ws4, ws5 and ws0:** see "Open with ws0". Not tried: iOS ending the app while the storage is full, above all during `deleteAll()` or `erase`. Owner: ws1, task 9b, as a test on the simulator's small disk or a reason why not.
+- Most likely way it is still wrong: the small disk behaves in its own way. So no amount of free space from it is used anywhere.
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
@@ -1229,6 +1270,8 @@ settling call ends it, and so does a silent one in an app. "Started" doesn't cou
 
 ## Open with ws0
 
+- **For ws0's composition root, ws4 and ws5, from task 9a (2026-12-24):** with full storage every call to a store may throw, reading too, and an existing store may not open; all of it works again once there is room. So the night goes on
+  without the store, and its summary is kept and saved again later. An opening that failed doesn't mean damage: ws0's rule "no erasing after a failed opening" covers this case too.
 - **For task 5, from task 4a:** if the clock is set back, `SessionOverview` keeps a session running for longer by that much, so that a small correction asks Ryan nothing. So the 2-hour limit of the sound may not rest on the clock on the
   wall: the tracker measures it with a clock that can't be set, and stops the loop with it. Test it with a clock that goes back an hour.
 - **ws0 gave ws1 one more file (2026-12-24):** `Tests/AppAcceptanceTests/SessionsStoreOnPhoneTests.swift`, owned by the ws1 manager, for the iPhone checks of task 9b. It is written, not compiled or run yet, and skipped on the simulator.
