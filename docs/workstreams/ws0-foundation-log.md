@@ -2330,6 +2330,10 @@ fails, no turns, the store kept after a failed deletion, the player past the coo
 
 **Build turn.** ws1 has it now, for task 5e; ws0 is next. Write the code and check it on the Mac until then: the app's files can be built in a scratch package with `NightcueSessions`, as plain `swift build`. No `xcodebuild` before I give the turn.
 
+**Plan (implementer; written down only after the code, which was my mistake).** Three files in `App/`: `NightParts`, `AppFiles` (the folders and the mark) and `AppData`. One opening or deletion at a time, in the order they came. The deletion runs in a task of its
+own, so that a screen that closes doesn't cut it short. The coordinator knows the tracker only through a weak link, set after both are made. A deletion that failed is also remembered in memory, for a phone too full for the mark. My tests go into a new
+target, `AppTests` in `Tests/AppTests`, in the project and the scheme; both test targets link the fakes.
+
 ### Task 12a, round 2: ACCEPTED at 180c1b0 (2026-12-24)
 Verifier: 432/432, the night's 204 tests twenty times and each on its own three times, 7/7, scripts and lint pass; the tests leave no folder behind. Audit of e88a393..180c1b0: 0 critical, 0 high, 0 medium, 2 low, both in documents and
 corrected: the brief's "Delete everything" now names the sleep file's whole folder, and the list below names every finding's number. The medium finding is settled in the code. That iOS leaves a marked folder out of a backup is checked in 12b.
