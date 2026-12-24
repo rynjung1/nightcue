@@ -33,6 +33,8 @@ private enum EngineFault: CaseIterable {
     case microphoneStaysOffAfterAnInterruption
     case startsWithoutMicrophone, playsNoiseWithoutMicrophone
     case cueNeverEnds, cueEndsTooLate, cueComesBack, noiseEndsWithTheCue
+    case noiseStaysMutedAfterACall, cuePlayingStaysTrue, refusedRestartChangesTheNoise
+    case refusedMicrophoneClosesStreams
 
     var rule: String {
         switch self {
@@ -42,12 +44,17 @@ private enum EngineFault: CaseIterable {
         case .goesBelowTheFloor: "engine.floor"
         case .acceptsNegativeReduction: "engine.invalidReduction"
         case .acceptsBadCue, .acceptsBadCeiling: "engine.invalidLevel"
-        case .refusedRestartStopsTheCue, .refusedRestartUnblocksCues: "engine.alreadyRunning"
-        case .refusedRestartClosesStreams: "engine.streamsStayOpen"
+        case .refusedRestartStopsTheCue, .refusedRestartUnblocksCues,
+            .refusedRestartChangesTheNoise:
+            "engine.alreadyRunning"
+        case .refusedRestartClosesStreams, .refusedMicrophoneClosesStreams:
+            "engine.streamsStayOpen"
+        case .cuePlayingStaysTrue: "engine.cuePlaying"
         case .alwaysPlaysTheFirstSound: "engine.signature"
         case .neverPlaysNoise, .noiseSurvivesARouteChange, .noiseSurvivesTheNight,
             .noiseReturnsOnReconnect, .noiseSurvivesAnInterruption,
-            .noiseReturnsAfterAnInterruption, .noiseStartsDuringAnInterruption:
+            .noiseReturnsAfterAnInterruption, .noiseStartsDuringAnInterruption,
+            .noiseStaysMutedAfterACall:
             "engine.noise"
         case .noiseIsNotLimited, .noiseIsLouderThanAsked: "engine.noiseLevel"
         case .microphoneStaysOffAfterAnInterruption: "engine.micAfterInterruption"
@@ -94,6 +101,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
                 await rig.rig?.startNoise(noiseLevel.value)
             } catch is FakeNightAudioEngine.MicrophoneDenied {
                 if fault == .startsWithoutMicrophone { return }
+                if fault == .refusedMicrophoneClosesStreams { streams.finish() }
                 if fault == .playsNoiseWithoutMicrophone {
                     await rig.rig?.startNoise(noiseLevel.value)
                 }
@@ -105,6 +113,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
                 case .refusedRestartStopsTheCue: await rig.rig?.set(nil)
                 case .refusedRestartUnblocksCues: await rig.rig?.unblock()
                 case .refusedRestartClosesStreams: streams.finish()
+                case .refusedRestartChangesTheNoise: await rig.rig?.startNoise(noiseLevel.value)
                 default: break
                 }
                 throw NightAudioError.alreadyRunning
@@ -162,7 +171,8 @@ private actor BrokenEngineRig: AudioConformanceRig {
             switch fault {
             case .sharesOneStream: shared
             case .neverFinishesStreams: AsyncStream { _ in }
-            case .refusedRestartClosesStreams: streams.follow(base.events())
+            case .refusedRestartClosesStreams, .refusedMicrophoneClosesStreams:
+                streams.follow(base.events())
             default: base.events()
             }
         }
@@ -207,6 +217,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
         switch fault {
         case .neverPlaysNoise: noise = nil
         case .noiseIsNotLimited: noise = asked
+        case .noiseStaysMutedAfterACall where hadACall: noise = -160
         case .noiseIsLouderThanAsked: noise = min(asked + 5, -30)
         default: noise = min(asked, -30)
         }
@@ -269,7 +280,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
         base.send(
             MicLevelSample(
                 time: Date(timeIntervalSince1970: 0), rms: DBFS(value: value),
-                cuePlaying: sounding != nil))
+                cuePlaying: fault == .cuePlayingStaysTrue ? lastCue != nil : sounding != nil))
     }
 }
 

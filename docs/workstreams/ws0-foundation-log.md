@@ -2144,6 +2144,21 @@ Known gaps
 - The suite can't see how soon a cue ends before 5.1 s, a microphone whose permission is withdrawn during a night, or an interruption whose end
   iOS never reports. Those need ws2's own tests, or the device test in its brief.
 
+### Task 19: CHANGES REQUESTED at 44832de, round 1 (2026-12-24)
+Verifier: 227/227 three times, 7/7 replay, lint, imports, privacy and contracts pass. Reviewer: criteria 1 to 8 pass; 3 medium, 4 low. To change (four new planted faults in `AudioConformanceTests.swift`, plus one text):
+1. **Criterion 4.** Noise at -160 counts as noise, so a silent next night passes. A level of -160, within the tolerance, is silence in every check
+   for noise or no noise, and `noiseLevel()` says that silence may be nil or -160. Fault: `noiseStaysMutedAfterACall`.
+2. **Safety, `engine.cuePlaying`.** A `cuePlaying` that stays true after a cue has ended by itself hides the sleeper's movements from Sensing, so cues go on.
+   After a cue and 5.1 s, a new microphone stream says only false. Fault: `cuePlayingStaysTrue`.
+3. **Criterion 2.** A call that waits for its own fade-out would hang when audio time stands still. New text: while a call waits for a short fade, the rig
+   may let up to 50 ms of audio time pass. The sounds therefore last from 0.5 to 5 s.
+4. **Contract, `.alreadyRunning` changes nothing.** Also not the noise's level: restart with another one. Fault: `refusedRestartChangesTheNoise`.
+5. **Contract, streams stay open if `beginNight` throws.** Also without the microphone. Fault: `refusedMicrophoneClosesStreams`, rule `engine.streamsStayOpen`.
+
+Not for this task: the suite can't show that the engine cuts a longer sound at 5 s, or that it plays a short one once. ws2's brief now asks for its own test.
+Stricter than criterion 3, and kept: noise asked for at -10 or 0 must be heard. What the noise does after an interruption in which the night began
+stays open in the suite.
+
 ### Audit of pull request 11, 5a759cf..96c0fc7 (2026-12-23)
 0 critical, 0 high, 0 medium, 5 low. No privacy finding; nothing in it can play a sound, raise a ceiling or cue after a stop.
 | # | Severity | Finding | What is done |
