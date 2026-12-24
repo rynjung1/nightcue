@@ -2262,6 +2262,32 @@ Reviewer PASS on criteria 1 to 6, 3 low. Auditor: 0 critical, 0 high, 0 medium, 
 **Acceptance tests.** `AudioConformanceTests.swift`: 2 planted faults. `StoreConformanceTests.swift`: 1. `FakesTests.swift`: one more check.
 **Decided.** An end that is no number counts as "before the start". Rejected: a new error, which the frozen contract doesn't have.
 
+**Plan (implementer).** First I ran the acceptance tests on the old code: the three planted faults go unreported and the fake accepts NaN. Files:
+`AudioConformance.swift`, `FakeAudio.swift` (an internal `isCapturing` for the rig), `SleepConformance.swift` (comment), `FakeStores.swift`,
+`StoreConformance.swift`, and my own `ConformanceSuiteTests.swift`. The stores compare the time between start and end with 0, which NaN fails.
+The suite asks for both bad ends in each state of a session, with both flags.
+What could go wrong: my own correct store with study rules has the same fault and must change; and a suite group that feeds the microphone
+outside a night would now get nothing. My rig that differs from the fake follows the same rule, so both show it.
+
+**Report (implementer), code at 091a9e9**
+
+Files: `AudioConformance.swift`, `FakeAudio.swift`, `SleepConformance.swift` (comment), `FakeStores.swift`, `StoreConformance.swift`,
+`ConformanceSuiteTests.swift`, this log.
+
+| Check | Result |
+| --- | --- |
+| The acceptance tests on the old code | the three planted faults unreported, and the fake store accepted NaN |
+| `swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors` | exit 0, 227/227, twice |
+| `swift test --package-path Tools/replay -Xswiftc -warnings-as-errors` | exit 0, 7/7 |
+| lint with `Tools`, `check-imports.sh`, `check-privacy.sh`, `test_task2_contracts.py` | exit 0 each |
+
+Not run: Features and the app (left to CI), thread sanitizer, anything on an iPhone or with real audio.
+
+Known gaps
+- An end at plus infinity is still accepted, by the fake and by the suite: it is a number, and after the start. A start that is not a number
+  isn't checked either. The contract names neither.
+- `FakeNightAudioEngine.send(_:)` with a sample still delivers it at any time; only the rig follows criterion 3. Tests use it to send what they like.
+
 ### For ws1: the real store on the iPhone (2026-12-24)
 ws1 needs its store in an app on the iPhone, for the protection class and for full storage. The app target already links NightcueSessions, so nothing has to
 change in the project:
