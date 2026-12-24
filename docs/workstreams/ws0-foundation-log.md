@@ -22,13 +22,13 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 8 | Fresh-clone check, contract diff, PR to main; after merge, tag v0-contracts | done: merged as 7586da9, tagged `v0-contracts` |
 | 17 | Privacy check in CI, and a privacy manifest in the app and the widget extension | accepted at de5a467 (round 2) |
 | 18 | Privacy check, second part: what the first audit found missing, and a check before each push | accepted at 41fcb17 (round 2) |
-| 19 | Night engine suite: noise level, noise off and microphone back after an interruption, a cue that ends, a forbidden microphone | sent 2026-12-24 |
+| 19 | Night engine suite: noise level, noise off and microphone back after an interruption, a cue that ends, a forbidden microphone | accepted at 1f0ddfc (round 2) |
 | 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | proposed |
 | 21 | A fake hearing check whose time the test controls (a stall broke CI on pull request 7) | accepted, pull request 8 |
 | 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | accepted at 417444c |
 | 23 | CCR-13: the study loop in other headphones, and three findings of task 22's review | accepted at 07f1196 (round 2) |
 | 24 | `Tools` in strict lint, and the replay tests in CI | accepted at dc4cd56 |
-| 25 | Sleep suite: a silent microphone, and its outer limit; planner suite: a night without subjects | next, before ws3's or ws4's module is accepted |
+| 25 | Sleep suite: a silent microphone, and its outer limit; planner suite: a night without subjects | sent 2026-12-24, before ws3's or ws4's module is accepted |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -2169,6 +2169,29 @@ stays open in the suite.
 With the old suite the four new faults went unreported; now all are caught. Shared tests with warnings as errors: 227/227, twice. Replay: 7/7. Lint,
 imports, privacy and contracts script: exit 0. Not run: as in round 1.
 Known gap: item 5 checks `events()` only. Without the microphone, `micLevels()` has no samples that would show it is still open.
+
+### Task 19: ACCEPTED at 1f0ddfc, round 2 (2026-12-24)
+Verifier: 227/227 three times, 7/7 replay, lint, imports, privacy and contracts pass. Reviewer PASS on all five items, 3 low: (1) the rig's text must say that
+the microphone's clock moves on in `passAudioTime`: task 25; (2) an engine may not keep `cuePlaying` true for a tail after a cue, for example for
+Bluetooth's delay: ws2 is told; if S2 shows that a tail is needed, ws2 asks for it; (3) `micLevels()` after a start without the microphone: ws2's own test.
+The audit runs on the pull request of tasks 19 and 25, before ws2 builds on it.
+
+### Task 25: a silent microphone, and a night without subjects
+**Goal.** The sleep and planner suites check findings 3 and 15 of the first audit. No contract change. Rules: "Digital silence counts as a stall" in ws3's
+brief, and "a night without subjects" in ws4's.
+
+**Acceptance criteria**
+1. The sleep suite gets a night of only -160 dBFS, as when the microphone is forbidden. It must still be answered.
+2. New rule `signal.silence`: 30 s into a stretch of digital silence, and until it ends, `signalOK` is false (the brief says 10 s; the rest is margin). This
+   also covers the silent minute of the restless night. In a night of only silence, `sleepOnset` stays nil.
+3. New rule `signal.hears`: in the calm night at least one estimate has `signalOK` true. Otherwise a source that never trusts anything passes.
+4. The 20 s limit around reading one night becomes 60 s, so that it can't end before the suite's own patience on a slow machine.
+5. The planner suite gets two days without any subject: one without study, and one with a session whose subject was deleted. All its rules apply.
+6. `passAudioTime` in the rig's comment: the microphone's clock moves on as well (review of task 19).
+7. The planner of ws4 passes. All Shared and replay tests pass with warnings as errors; lint, imports, privacy and the contracts script pass.
+
+**Acceptance tests.** `SleepConformanceTests.swift`: 4 planted faults, and the correct source now deals with silence. `PlanConformanceTests.swift`: 2 planted faults.
+**Decided.** 30 s, not 10. Rejected: exactly 10 s, since the contract doesn't say how often estimates come. **Out of scope.** Gaps between samples: ws3's own tests.
 
 ### Audit of pull request 11, 5a759cf..96c0fc7 (2026-12-23)
 0 critical, 0 high, 0 medium, 5 low. No privacy finding; nothing in it can play a sound, raise a ceiling or cue after a stop.
