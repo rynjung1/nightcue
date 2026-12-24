@@ -159,6 +159,7 @@ import Testing
         #expect(muted.hasSounded)
         let engine = try #require(phone.engine)
         #expect(engine.isRunning)
+        let halts = muted.halts
 
         switch loss {
         case .headphonesGone:
@@ -172,8 +173,11 @@ import Testing
                 userInfo: [AVAudioSessionInterruptionTypeKey: type])
         }
         #expect(await !player.isPlaying)
-        // It may wait 2 s for other headphones, with a silent engine.
+        // Until the engine has halted, the fade may still be rendered.
+        for _ in 0..<200 where muted.halts == halts { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(muted.halts > halts)
         muted.forget()
+        // It may wait 2 s for other headphones, with a silent engine.
         for _ in 0..<200 where phone.engine != nil { try await Task.sleep(for: .milliseconds(20)) }
         #expect(phone.engine == nil && !engine.isRunning)
         #expect(!muted.hasSounded)
@@ -193,7 +197,7 @@ import Testing
         let player = StudyLoop(owner: AudioOwner(hardware: muted))
         try await player.start(signature: SignatureID(rawValue: "sig-01"), mode: .overMusic)
         let engine = try #require(phone.engine)
-        muted.present.withLock { $0 = [AudioOutput(type: "USBAudio", id: "others")] }
+        muted.present.withLock { $0 = [AudioOutput(type: "Headphones", id: "others")] }
         let began = ContinuousClock.now
         center.post(name: AVAudioSession.routeChangeNotification, object: nil)
         reportChange(of: engine)
@@ -217,6 +221,7 @@ private final class MutedPhone: AudioHardware {
     let present = Mutex<Set<AudioOutput>>([headphones])
     private let phone: PhoneAudio
     private let sounded = Atomic(false)
+    private let haltCount = Atomic(0)
 
     init(_ phone: PhoneAudio) { self.phone = phone }
 
@@ -236,6 +241,11 @@ private final class MutedPhone: AudioHardware {
             output.update(repeating: 0)
         }
     }
-    func halt() { phone.halt() }
+    /// Counted once the engine has stopped, so that nothing of it is rendered any more.
+    func halt() {
+        phone.halt()
+        haltCount.add(1, ordering: .releasing)
+    }
+    var halts: Int { haltCount.load(ordering: .acquiring) }
     func deactivate() { phone.deactivate() }
 }

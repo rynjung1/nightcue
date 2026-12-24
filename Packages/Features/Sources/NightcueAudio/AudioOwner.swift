@@ -35,8 +35,8 @@ struct AudioClaim: Sendable {
 ///
 /// A loop that plays and loses its headphones or its engine is silent at once. If the output moves to other
 /// headphones soon, it goes on there, behind a new gate and after the same kind of wait. The same headphones
-/// don't bring it back: taking them out for a moment is how one stops a sound. Nor does the loop go from a
-/// cable to Bluetooth, which could be a loudspeaker in the room.
+/// don't bring it back: taking them out for a moment is how one stops a sound. Nor does the loop go to
+/// Bluetooth or USB from another kind of headphones: that could be a loudspeaker in the room or in a dock.
 final class AudioOwner: Sendable {
     /// A stop halts the engine after this long, in seconds, even if the fade was never rendered.
     private static let longestFade = 0.1
@@ -90,10 +90,13 @@ final class AudioOwner: Sendable {
         let old: Set<AudioOutput>
         let start: ContinuousClock.Instant
 
-        /// Headphones, and none of the old ones, whatever type iOS gives them now. After a cable only another
-        /// cable.
+        /// Headphones, and none of the old ones, whatever type iOS gives them now. Wired ones always,
+        /// others only from the same kind.
         func leads(to new: Set<AudioOutput>) -> Bool {
-            let isAllowed = old.allSatisfy(\.isBluetooth) || !new.contains(where: \.isBluetooth)
+            let isAllowed = new.allSatisfy { output in
+                output.connection == .wired
+                    || old.allSatisfy { $0.connection == output.connection }
+            }
             return isAllowed && AudioOwner.areHeadphones(new)
                 && Set(old.map(\.id)).isDisjoint(with: new.map(\.id))
         }

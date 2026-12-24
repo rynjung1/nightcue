@@ -1076,6 +1076,24 @@ has moved must be steady. The implementer was right: my reason for the "unknown"
 
 Accepted from the implementer's report: an activation that keeps failing ends a waiting start with `noHeadphones`; after a halt alone the loop stays silent.
 
+#### Report for task 7d2, round 2 fixes (implementer, 2026-12-24)
+1. *`theOwnerPlaysOnThePhone(.call)`.* The manager's explanation is right. Measured on NC-ws2 with the old order of the test, 120 rounds, half of them
+   next to 14 busy loops: something was heard between the call and the halt of the engine in 1 round, after the halt in none. The test now starts to
+   listen anew only when the engine has halted. Of the other audio unit tests that do so, one relied on a fixed 0.2 s after a fade
+   (`onlyOtherHeadphonesBringItBack`); it waits for the halt too. The others follow a move to the speaker, which has no fade, or a finished halt.
+2. *USB.* `AudioOutput.connection` says how headphones are connected: wired, Bluetooth or USB. A loop moves to wired ones always, and to the others only
+   from the same kind. A start still plays in all of them.
+3. *`aLossAfterALateReturnHasItsOwnTime`:* let out about 1.4 s after the first loss, lost again, and back in the first earbuds more than 2 s after the
+   first loss.
+
+**Checked** (code as in the commit of this report)
+- NC-ws2: audio tests 154 of 154, five times in a row (the last with all Features tests); S4's 64. No compiler warnings.
+- Mac, without `PhoneAudio`: 1 complete run of 138 tests, no failure, with a copy of the acceptance tests that had the manager's later correction.
+- 3 planted faults, all caught: a second move without its own time, USB from anywhere, never USB to USB.
+- Lint, privacy and import checks: clean. Build files deleted, NC-ws2 off.
+
+**Not run in this round:** the app's tests, Shared, Tools/replay, a Release build, the iPhone.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:

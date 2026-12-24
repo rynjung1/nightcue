@@ -844,9 +844,13 @@ private final class Gate: Sendable {
     private static let wired = AudioOutput(type: "Headphones", id: "wired")
     private static let usb = AudioOutput(type: "USBAudio", id: "usb")
 
-    /// Only from a cable to Bluetooth it doesn't go (see the acceptance tests).
-    @Test(arguments: [(earbuds, wired), (wired, usb), (usb, wired)])
-    func theLoopMovesToACable(old: AudioOutput, new: AudioOutput) async throws {
+    /// Where it doesn't go: see the acceptance tests.
+    @Test(arguments: [
+        (earbuds, wired), (usb, wired), (wired, AudioOutput(type: "Headphones", id: "other wired")),
+        (usb, AudioOutput(type: "USBAudio", id: "other usb")),
+        (earbuds, AudioOutput(type: "BluetoothLE", id: "other earbuds")),
+    ])
+    func theLoopMovesToWiredOnesAndToTheSameKind(old: AudioOutput, new: AudioOutput) async throws {
         let player = StudyLoop(owner: AudioOwner(hardware: hardware))
         move(to: old)
         #expect(await start(player))
@@ -878,6 +882,32 @@ private final class Gate: Sendable {
         #expect(hardware.state.withLock { !$0.hadTwoEngines })
     }
 
+    /// It was let out in the last moments of its first move. The second one isn't cut short by that.
+    @Test func aLossAfterALateReturnHasItsOwnTime() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        #expect(await start(player))
+        hardware.state.withLock { $0.isStalled = true }
+        let firstLoss = ContinuousClock.now
+        move(to: Self.speaker)
+        forgetSounds()
+        try await Task.sleep(for: .milliseconds(900))
+        move(to: Self.otherEarbuds)
+        for _ in 0..<500 where hardware.loudest == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+            _ = hardware.samples(480)
+        }
+        #expect(hardware.loudest > 0, "it was let out")
+        #expect(ContinuousClock.now - firstLoss > .milliseconds(1_300))
+        move(to: Self.speaker)
+        forgetSounds()
+        hardware.state.withLock { $0.isStalled = false }
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(hardware.loudest == 0)
+        move(to: Self.earbuds)
+        let back = try #require(try await returnOf(player))
+        #expect(back - firstLoss > .seconds(2), "later than the first move could last")
+    }
+
     enum NoMove: CaseIterable { case sameOnesBack, haltOnly, otherType, otherOnesJoin }
 
     /// None of these is a move to other headphones.
@@ -895,8 +925,8 @@ private final class Gate: Sendable {
             hardware.state.withLock { $0.outputs = [Self.earbuds, Self.otherEarbuds] }
             hardware.send(.outputsMayHaveChanged)
         }
-        // The fade.
-        try await Task.sleep(for: .milliseconds(200))
+        // Until then the fade may still be heard.
+        _ = try await firstHalt()
         forgetSounds()
         #expect(try await returnOf(player) == nil)
         #expect(hardware.loudest == 0 && hardware.isOff)
