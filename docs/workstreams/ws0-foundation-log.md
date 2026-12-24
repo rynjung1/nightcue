@@ -2297,6 +2297,28 @@ From round 2's review and the audit of pull request 18. Brief: ws0-foundation.md
 Acceptance tests: `StartAndEndTests.swift`, "Task 9c". Done when they, the full Shared tests with warnings as errors, lint, `check-imports.sh` and `check-privacy.sh` pass.
 Rejected for 1: a `NightcueClock` (`Date`), as a changed clock or time zone would make an old level young; closing Start Night by itself after a while, as the study sound could then come back unasked.
 
+**Plan (implementer).** `HearingCheckGate` gets the clock, notes the time as `heard()` returns, and hands out no level older than 30 minutes. In `startNight` the question whether a night runs
+comes first, and a second look for a dismissal stands directly before `beginNight`, with no `await` between. My tests: a shared `settle()` that also sleeps, after an observable
+step where there is one. What could go wrong: a dismissal that comes in the moment the engine is being called. Then the look after `beginNight` ends the night, as before.
+
+**Report (implementer), code at 279cfe6.** All five items are done. Files: `HearingCheckGate.swift`, `NightCoordinator.swift`, `NightCoordinatorTests.swift`, this log.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 271 of 271; the 43 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 9 faults planted in a scratch copy, one at a time | all caught |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio. That `ContinuousClock` runs on while an iPhone sleeps
+rests on SE-0329, as the task says; I didn't measure it.
+
+Known gaps
+- A level of exactly 30 minutes still counts. The age is looked at as the start begins, not again when the engine is called.
+- A dismissal in the moment the engine is being called still lets `beginNight` run; the night is then ended, as before.
+- Four of my tests still use a short wait (`settle()`) because no step shows that a call is waiting. On a very slow machine they could pass without proving their point, but not fail.
+
 ### Task 9a, round 2: ACCEPTED at 21ce849 (2026-12-24)
 Verifier: 265/265, the night's 37 tests ten times, 7/7, scripts and lint pass. Reviewer PASS on all items, criteria and the three extra choices; 5 low and a test note. Audit of f572ad3..21ce849: 0 critical,
 0 high, 1 medium, 4 low, no privacy finding. The app doesn't use this code yet, so nothing blocks the merge. Each finding has an owner:
