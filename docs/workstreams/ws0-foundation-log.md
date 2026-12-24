@@ -2294,6 +2294,26 @@ From the audit and the review of 9e. Brief: ws0-foundation.md, Phase B item 7. O
 Acceptance tests, all in `SeveralStartsTests.swift`: `aRestartAfterANapAndAFlight`, `aFlightEastDoesNotMakeBedtimeANap`, `aBedtimeBeforeSixIsNotSplit`. Each fails at cbc0756 and passes on a throwaway fix, since deleted.
 Rejected: accepting it as a rare case, as a restart could cue the subject that was tonight's control. The memory's file doesn't exist yet, so its format is still free.
 
+**Plan (implementer).** `SleepStart` gets `dayStart` and `dayEnd`, both nil if not given. `StudyDay` is made from a whole `SleepStart`: its own day, or else the rule by `night`. `goesOn` compares with the study
+day of this moment. A sleep known only from its record gets its day remembered at the first restart, so that later restarts read the same one, also after a flight.
+
+**Report (implementer), code at dcb7ee5.** All three items are done. Files: `SleepMemory.swift`, `StudyDay.swift`, `StudyData.swift`, `SeveralStartsUnitTests.swift`, this log.
+One part of item 1 isn't in the code as a check of its own: that the nap began in the study day of this start. It always did: a sleep of the day before began before 04:00, and today's 18:00 is more than 12 hours
+later. I had the check at first, and no test could tell whether it was there. A comment says why.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 327 of 327; the 99 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 44 faults planted in a scratch copy, one at a time, with a limit from outside | 35 caught at first. One of the other 9 was that needless check. After 2 new tests and a changed one, all 43 that are left |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+No test helper was left running. Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real stores.
+
+Known gaps: the one of 9e is repaired, those of 9d stay. A sleep known only from its record, after a nap and a flight, still gets the day of the nap's zone. A remembered day is only checked for its order, not for its
+length.
+
 ### Task 9e, round 1: ACCEPTED at cbc0756 (2026-12-24)
 Verifier: 320/320, the night's 92 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer PASS on all items. Audit of 2ad985c..cbc0756: 0 critical, 0 high, 2 medium, 1 low, no privacy finding.
 All findings come from my criteria, not from the code, and none makes a cue louder.
