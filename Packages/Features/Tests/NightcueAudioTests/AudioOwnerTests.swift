@@ -503,6 +503,108 @@ private final class Gate: Sendable {
         #expect(haltedAt - began < .milliseconds(90))
     }
 
+    /// Not even a fade may reach other people. The engine asks only when the test does, so nothing is missed.
+    @Test(arguments: [[speaker], [earbuds, speaker], []] as [Set<AudioOutput>])
+    func withoutHeadphonesTheFirstSampleIsSilent(new: Set<AudioOutput>) async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        try await player.start(signature: sound, mode: .overMusic)
+        hardware.state.withLock { $0.isStalled = true }
+        #expect(hardware.peak() > 0)
+        hardware.state.withLock { $0.outputs = new }
+        hardware.send(.outputsMayHaveChanged)
+        #expect(hardware.samples(4_800).allSatisfy { $0 == 0 })
+    }
+
+    /// In headphones nobody else hears it, and a sudden end would click.
+    @Test func inOtherHeadphonesALossFades() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        try await player.start(signature: sound, mode: .overMusic)
+        hardware.state.withLock { $0.isStalled = true }
+        // Not in one of the short silences of the sound.
+        for _ in 0..<1_000 where (hardware.samples(96).map(abs).min() ?? 0) == 0 {}
+        move(to: Self.otherEarbuds)
+        let rest = hardware.samples(4_800)
+        // The clean-up halts the engine after 100 ms, so a very busy Mac may leave nothing to look at.
+        guard !rest.isEmpty else { return }
+        #expect(rest.prefix(96).contains { $0 != 0 })
+        #expect(rest.dropFirst(481).allSatisfy { $0 == 0 })
+    }
+
+    /// The gate is open, but the start hasn't returned.
+    @Test func aLossBeforeTheStartReturnsIsSilentAtOnce() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        hardware.state.withLock { $0.isStalled = true }
+        let starting = CallThread.call { await start(player) }
+        // It returns once the engine has come back after a piece that isn't silent, and this is the first.
+        for _ in 0..<200 where hardware.loudest == 0 {
+            try await Task.sleep(for: .milliseconds(2))
+            _ = hardware.samples(1_500)
+        }
+        #expect(hardware.loudest > 0)
+        move(to: Self.speaker)
+        #expect(hardware.samples(4_800).allSatisfy { $0 == 0 })
+        #expect(await !starting.value)
+        #expect(hardware.isOff)
+    }
+
+    /// A stop fades out, and the earbuds go before that is over.
+    @Test func aFadeDoesNotMoveToTheSpeaker() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        try await player.start(signature: sound, mode: .overMusic)
+        hardware.state.withLock { $0.isStalled = true }
+        let stopping = CallThread.call { await player.stop() }
+        move(to: Self.speaker)
+        #expect(hardware.samples(4_800).allSatisfy { $0 == 0 })
+        await stopping.value
+        #expect(hardware.isOff)
+    }
+
+    /// There is no fade to wait for, though the engine still runs.
+    @Test func theEndDoesNotWaitWithoutHeadphones() async throws {
+        let owner = AudioOwner(hardware: hardware)
+        let player = StudyLoop(owner: owner)
+        let oldClaim = try await owner.claim(.hearingCheck)
+        await owner.release(oldClaim)
+        #expect(await start(player))
+        hardware.state.withLock { $0.isStalled = true }
+        let began = ContinuousClock.now
+        move(to: Self.speaker)
+        await owner.release(oldClaim)
+        let haltedAt = try #require(hardware.state.withLock { $0.haltedAt })
+        #expect(haltedAt - began < .milliseconds(90))
+    }
+
+    /// The start is called after the claim, but has its turn first. With and without headphones.
+    @Test(arguments: [earbuds, speaker])
+    func aStartThatSlipsInBeforeAClaimGivesWay(output: AudioOutput) async throws {
+        let owner = AudioOwner(hardware: hardware)
+        let player = StudyLoop(owner: owner)
+        move(to: output)
+        owner.announceClaim()
+        let starting = CallThread.call { await start(player) }
+        let began = ContinuousClock.now
+        let claim = try await owner.takeAnnouncedClaim(.night)
+        #expect(ContinuousClock.now - began < .seconds(1.5), "not the 3 s of the wait")
+        #expect(await !starting.value)
+        #expect(hardware.loudest == 0 && hardware.isOff)
+        // Afterwards starts are possible again.
+        await owner.release(claim)
+        move(to: Self.earbuds)
+        #expect(await start(player))
+    }
+
+    /// The same if it waits for headphones already when the claim is called.
+    @Test func aStartThatWaitsGivesWayToAClaim() async throws {
+        let owner = AudioOwner(hardware: hardware)
+        let starting = soundsAfterWait(StudyLoop(owner: owner))
+        try await Task.sleep(for: .milliseconds(100))
+        let began = ContinuousClock.now
+        _ = try await owner.claim(.hearingCheck)
+        #expect(ContinuousClock.now - began < .seconds(1.5))
+        #expect(await !starting.value)
+        #expect(hardware.loudest == 0 && hardware.isOff)
+    }
+
     /// A stop that comes first belongs to what was called before it.
     @Test func aStopDoesNotCancelALaterStart() async throws {
         let player = StudyLoop(owner: AudioOwner(hardware: hardware))

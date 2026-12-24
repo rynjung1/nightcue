@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-/// Between an engine and its sound: digital silence until it is opened. It also notes when it was last
+/// Between an engine and its sound: digital silence unless it is open. It also notes when it was last
 /// asked for sound.
 ///
 /// `render` belongs to the audio thread: it doesn't allocate, lock, or call anything that may wait.
@@ -20,6 +20,9 @@ final class SoundGate: Sendable {
     /// Lets the sound out from now on. After `stop` nothing comes.
     func open() { isOpen.store(true, ordering: .releasing) }
 
+    /// Digital silence from the next piece on, without a fade.
+    func close() { isOpen.store(false, ordering: .releasing) }
+
     /// Fades the sound out for good.
     func stop() { renderer.stop() }
 
@@ -27,7 +30,10 @@ final class SoundGate: Sendable {
     var isHeard: Bool { wasTaken.load(ordering: .acquiring) }
 
     /// Whether a stopped sound may still be on its way out, so that a halt would click.
-    var isFading: Bool { lastRequest.load(ordering: .acquiring) > 0 && !renderer.isFinished }
+    var isFading: Bool {
+        isOpen.load(ordering: .acquiring) && lastRequest.load(ordering: .acquiring) > 0
+            && !renderer.isFinished
+    }
 
     /// Whether the engine has asked for the sound in the last so many seconds.
     func wasRendered(within seconds: Double) -> Bool {

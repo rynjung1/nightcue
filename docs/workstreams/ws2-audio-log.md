@@ -841,6 +841,18 @@ Verifier: Features 114 passed, the audio tests twice more, Shared 222, Release w
 | implementer | 3 s from the first silent engine; 0.5 s also from a new engine; headphones gone before the call: the start waits | Accepted |
 | manager | The sound may reach the speaker between iOS's switch and its notice. No code of ours can prevent that | Listen for it in the check on the iPhone |
 
+#### Report for task 7d1, round 1 fixes (implementer, 2026-12-24)
+1. As soon as a notice or a start sees outputs that aren't all headphones, the gate closes: from the next piece on every sample is 0. This also holds
+   between the opening of the gate and the return of `start`, and for the fade of a stop, if the earbuds go before it is over. `end()` waits for no fade
+   then. In other headphones, and for calls and stops, the fade stays. A piece that is being rendered while the notice comes can't be taken back.
+2. `claim` has two halves: it announces itself, which ends every start whose gate hasn't opened and keeps it closed for later ones; then it takes its
+   turn. The halves are separate functions only so that a test can put a start in between, in that order every time.
+
+- NC-ws2: audio tests 115 of 115, twice (once with all Features tests), no compiler warnings. Mac: 5 complete runs without a failure (101 tests in four,
+  102 in the last), without `PhoneAudio`.
+- 6 planted faults, all caught. "No loss fades any more" got through at first and has a test now.
+- Lint, privacy and import checks: clean. Build files deleted, NC-ws2 off. **Not run:** the app's and the Shared tests again, a Release build, the iPhone.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:

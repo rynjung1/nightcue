@@ -84,6 +84,8 @@ final class AudioOwner: Sendable {
         /// The hearing check or the night that has the audio.
         var claim: AudioClaim?
         var claims = 0
+        /// Claims that were called and haven't had their turn.
+        var claimsOnTheWay = 0
         var sound: Sound?
         /// Grows with every call of a start.
         var starts = 0
@@ -94,15 +96,19 @@ final class AudioOwner: Sendable {
         /// The outputs as last seen by a start or a notice.
         var outputs: Set<AudioOutput> = []
 
-        func isOver(_ ticket: Ticket, isWaiting: Bool) -> Bool {
-            if ticket.stops < stops { return true }
+        /// `hasSounded` is false until the gate opens. Such a start gives way to a claim, whichever was
+        /// called first: a check or a night must not wait behind it.
+        func isOver(_ ticket: Ticket, isWaiting: Bool, hasSounded: Bool) -> Bool {
+            if ticket.stops < stops || (claimsOnTheWay > 0 && !hasSounded) { return true }
             return isWaiting ? ticket.number < starts : ticket.losses < losses
         }
 
         /// Whether the sound was silenced for good, and only waits to be cleaned up.
         var isSoundOver: Bool {
             guard let sound else { return false }
-            return sound.isLost || isOver(sound.ticket, isWaiting: sound.isWaiting)
+            return sound.isLost
+                || isOver(
+                    sound.ticket, isWaiting: sound.isWaiting, hasSounded: sound.outputs != nil)
         }
 
         mutating func loseSound() {
@@ -116,6 +122,8 @@ final class AudioOwner: Sendable {
             let own = isSoundOver ? nil : sound?.outputs
             if AudioOwner.isLoss(from: outputs.union(own ?? []), to: new) { losses += 1 }
             outputs = new
+            // Without a fade, which others would hear. Also if a stop is just fading out.
+            if !AudioOwner.areHeadphones(new) { sound?.gate?.close() }
             // A sound that plays also stops for headphones that join its own.
             guard let own, own != new else { return false }
             loseSound()
@@ -149,9 +157,21 @@ final class AudioOwner: Sendable {
     /// has it already.
     func claim(_ use: AudioUse) async throws -> AudioClaim {
         guard use != .study else { throw AudioRefusal.inUse }
+        announceClaim()
+        return try await takeAnnouncedClaim(use)
+    }
+
+    /// The first half of `claim`: from here until the second half has had its turn, no start is heard.
+    func announceClaim() {
         cancelStudy()
-        return try await run {
+        state.withLock { $0.claimsOnTheWay += 1 }
+    }
+
+    /// The second half. Apart only so that a test can call a start in between.
+    func takeAnnouncedClaim(_ use: AudioUse) async throws -> AudioClaim {
+        try await run {
             let claim: AudioClaim? = self.state.withLock { state in
+                state.claimsOnTheWay -= 1
                 guard state.claim == nil else { return nil }
                 state.claims += 1
                 state.claim = AudioClaim(use: use, id: state.claims)
@@ -180,7 +200,10 @@ final class AudioOwner: Sendable {
         let ticket = takeTicket()
         try await run {
             guard self.state.withLock({ $0.claim == nil }) else { throw AudioRefusal.inUse }
-            guard !self.state.withLock({ $0.isOver(ticket, isWaiting: ticket.mustWait) }) else {
+            let isOver = self.state.withLock {
+                $0.isOver(ticket, isWaiting: ticket.mustWait, hasSounded: false)
+            }
+            guard !isOver else {
                 // A loop that was started later may play by now. It stays.
                 self.endIfOver()
                 throw AudioRefusal.cancelled
