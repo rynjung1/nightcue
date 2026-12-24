@@ -740,6 +740,12 @@ step of 7d, not before: nothing here compiles in between.
 - **No night and no recorded levels with S2 until ws0 says so** (old push check in the main folder). Afterwards copies go only to `Fixtures/private/`.
   The copy of the two-minute try is deleted from the Mac; the one on the iPhone goes with S2's next clean-up.
 - The privacy check in main is stricter: only known kinds of files, no saved night in text, no iPhone identifier.
+- **"No call hangs"** (new rule in our brief on ws0's branch, dab158e). Each needs a test of our own:
+  1. Task 8: after `cancel()`, a `begin` or `heard()` of the hearing check that is still on its way returns soon.
+  2. Task 9: `beginNight` returns or throws within a fixed time, and ends without a night if `endNight` comes while it is going.
+- **Is the microphone allowed?** ws0's task 12 needs a public function of NightcueAudio that only reads the permission and never asks for it.
+  Small, goes with task 8.
+- The brief names `Fixtures/private/` now. S2 stays on hold: ws0 hasn't confirmed the main folder yet.
 - The rig's `feedMicrophone` feeds samples in where the hardware would, so that none arrive while the engine doesn't capture. No test sees that:
   the reviewer of the rig gets it as a point to check.
 
