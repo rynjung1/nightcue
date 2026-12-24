@@ -23,7 +23,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 17 | Privacy check in CI, and a privacy manifest in the app and the widget extension | accepted at de5a467 (round 2) |
 | 18 | Privacy check, second part: what the first audit found missing, and a check before each push | accepted at 41fcb17 (round 2) |
 | 19 | Night engine suite: noise level, noise off and microphone back after an interruption, a cue that ends, a forbidden microphone | accepted at 1f0ddfc (round 2) |
-| 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | proposed |
+| 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | sent 2026-12-24 |
 | 21 | A fake hearing check whose time the test controls (a stall broke CI on pull request 7) | accepted, pull request 8 |
 | 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | accepted at 417444c |
 | 23 | CCR-13: the study loop in other headphones, and three findings of task 22's review | accepted at 07f1196 (round 2) |
@@ -31,7 +31,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 25 | Sleep suite: a silent microphone, and its outer limit; planner suite: a night without subjects | accepted at b8ad72a (round 1), before ws3's or ws4's module is accepted |
 | 26 | What the audit of pull request 12 found: a change of output during a call, noise later in the night and on a speaker, recovery after silence | accepted at 7482d28 (round 1), before ws2's engine is accepted |
 | 27 | A change of output during a call before the night, the microphone after a change during a call, and a session's end that is no number | accepted at 139002e (round 1) |
-| 28 | An engine that starts the night but refuses every cue, and a test for the example rig | next, before ws2's engine is accepted |
+| 28 | An engine that starts the night but refuses every cue, and a test for the example rig | done at aa43643, accepted together with 20; before ws2's engine is accepted |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -2233,6 +2233,29 @@ keeps its caution in the contract, and tasks 9 and 14 rely on neither until ws2 
 Verifier: 227/227 three times, 7/7 replay, lint, imports, privacy and contracts pass. Reviewer PASS, 5 low: a test limit of one minute that is tight on a slow
 machine, no check that a source recovers after silence, and two outdated comments go to task 26; `estimates()` has 3 s of its own, which is fine; `pDeep` in silence is in
 ws3's own criteria.
+
+### Task 28: read at aa43643, no objection (2026-12-24)
+Three lines, read by the manager against criterion 1. The independent run and review come with the pull request that also holds task 20, on its final commit; until then
+it isn't accepted. Rejected: a round of its own for three lines, with another CI run.
+
+### Task 20: privacy check, third part
+**Goal.** Finding 4 of the audit of pull request 4 and finding 1 at line "A real night saved under another file name". Before the first real night is recorded.
+
+**Acceptance criteria**, for `scripts/check-privacy.sh`, in a checkout, a plain folder and with `--commit`
+1. **Kinds of files.** Only the kinds this project uses pass; any other is refused, so also text files, C, Objective-C, JavaScript and `.gitmodules`. The list lies in one place.
+   Sounds and data files stay limited to their folders.
+2. **Bytes.** A file that isn't text is refused, unless it is an image in an asset catalogue or a sound of NightcueAudio.
+3. **A saved night in text.** `"healthStages"`, `"pDeep"` or `"cuePlaying"` as a JSON key is refused in every file, except Swift files in a `Tests` folder and
+   `Fixtures/nights/*.json`. The names alone pass.
+4. **Made-up nights lie before 2026.** In `Fixtures/nights/*.json`, a number of 788,918,400 or more, or a date of 2026 or later as text, is refused.
+5. **An iPhone's identifier** (8 and 16 hex digits with a hyphen) is refused in every file and in commit messages, and never printed.
+6. **Another repo inside this one** is refused, by its path.
+7. The script's header says what it now does and what it still can't see. All script tests pass, this repo is clean, and so are the files of the ws1, ws2 and ws4 branches as
+   they are on GitHub (report the result only).
+
+**Acceptance tests.** `Scripts/test_task17_privacy.py`, class `NightData`: 70 failures on today's script, all for faults that it lets through.
+**Decided.** A list of allowed kinds. Rejected: a longer list of forbidden ones, which always lacks the next. And "before 2026" as the mark of a made-up night. Rejected: a word such as
+"synthetic" in the file, which anyone can add to a real one. Still unseen: real values pasted into a Swift test, or a night with changed key names. The audits look for those.
 
 ### Task 28: an engine that starts the night but refuses every cue
 **Goal.** Findings 5 and 6 of task 27. No contract change.

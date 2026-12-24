@@ -21,6 +21,8 @@ AUDIO = "Packages/Features/Sources/NightcueAudio/Engine.swift"
 # In two halves, so that this file doesn't contain anything that looks like a team ID.
 TEAM = "A1B2C" + "3D4E5"
 LETTERS = "QWERT" + "ZUIOP"
+IPHONE = "00008110-" + "001A2B3C4D5E6F70"
+NIGHT = '{"lightsOut": %s, "cues": [], "stops": [], "healthStages": []}\n'
 
 CLEAN = {
     AUDIO: "import AVFAudio\nlet file = try AVAudioFile(forReading: url)\n",
@@ -140,7 +142,7 @@ ALLOWED = [
 ]
 
 
-class Privacy(unittest.TestCase):
+class Repo(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -166,6 +168,8 @@ class Privacy(unittest.TestCase):
         self.assertIn(f"{path}:{line}", output)
         return output
 
+
+class Privacy(Repo):
     def test_this_repo_is_clean(self):
         result = self.check(ROOT)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -302,6 +306,115 @@ class Privacy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as empty:
             self.assertEqual(self.check(empty).returncode, 2)
             self.assertEqual(self.check(pathlib.Path(empty) / "missing").returncode, 2)
+
+
+class NightData(Repo):
+    """Task 20: a real night must not get in under another name, in text, or as another kind of file."""
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", self.root, *args], check=True, capture_output=True)
+
+    def commit_all(self):
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "work")
+
+    def test_only_known_kinds_of_files_pass(self):
+        for path in [
+            "docs/night.txt", "night.log", "Spikes/S3/levels", "Spikes/S3/night.plist.bak", "App/night.webarchive",
+            "Packages/Shared/Tests/NightcueCoreTests/night.txt", "App/upload.c", "App/upload.m", "App/upload.mm",
+            "App/upload.h", "App/upload.cpp", "App/upload.js", "docs/screen.heic", ".gitmodules",
+        ]:  # fmt: skip
+            with self.subTest(path):
+                target = self.write(path, "a\n")
+                self.assertCaught(path, 1)
+                target.unlink()
+
+    def test_the_kinds_this_project_uses_pass(self):
+        for path in [
+            "README.md", "LICENSE", ".gitignore", ".gitattributes", ".swift-format", ".github/workflows/ci.yml",
+            "scripts/ws.sh", "scripts/hooks/pre-push", "Tests/Scripts/test_a.py", "Config/Base.xcconfig",
+            "App/Info.plist", "App/PrivacyInfo.xcprivacy", "App/Nightcue.entitlements", "App/Text.xcstrings",
+            "Nightcue.xcodeproj/project.pbxproj", "Nightcue.xcodeproj/xcshareddata/xcschemes/Nightcue.xcscheme",
+            "Nightcue.xcodeproj/project.xcworkspace/contents.xcworkspacedata",
+        ]:  # fmt: skip
+            self.write(path, "a\n")
+        (self.root / "App/Assets.xcassets").mkdir(parents=True)
+        (self.root / "App/Assets.xcassets/icon.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0\xff")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_bytes_that_are_no_text_are_refused(self):
+        for path in ["docs/night.md", "App/Info.plist", "Fixtures/nights/calm.json"]:
+            for data in [b"bplist00\0\1\2", b"\x1f\x8b\x08\xff\xfe"]:
+                with self.subTest(path, data=data):
+                    target = self.write(path, "")
+                    target.write_bytes(data)
+                    self.assertCaught(path, 1)
+                    target.unlink()
+
+    def test_a_saved_night_is_caught_in_any_text(self):
+        for path in ["docs/log.md", "App/Night.swift", "Spikes/S3/App.swift", "scripts/ws.sh"]:
+            for key in ["healthStages", "pDeep", "cuePlaying"]:
+                for text in [f'{{"{key}": 1}}', f'{{"{key}" : 1}}', f'let a = "{{\\"{key}\\":1}}"']:
+                    with self.subTest(path, text=text):
+                        target = self.write(path, "\n" + text + "\n")
+                        self.assertCaught(path, 2)
+                        target.unlink()
+
+    def test_made_up_nights_in_tests_and_the_names_alone_pass(self):
+        for path in [
+            "Packages/Shared/Tests/NightcueCoreTests/Some.swift", "Tests/AppAcceptanceTests/Some.swift",
+            "Tools/replay/Tests/ReplayReportTests/Some.swift",
+        ]:  # fmt: skip
+            self.write(path, 'let night = #"{"pDeep": 0.5}"#\n')
+        self.write("docs/log.md", 'A saved night has `pDeep` and "healthStages".\n')
+        self.write("App/Night.swift", "let estimate = SleepEstimate(pDeep: 0.5)\n")
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_night_from_2026_or_later_is_no_made_up_night(self):
+        # Core saves a time as seconds since 2001, which passes 788,918,400 as 2026 begins (UTC).
+        path = "Fixtures/nights/calm.json"
+        for time in ["788918400", "820000000.25", "8.2e8", "1798000000", '"2026-12-24T23:10:00Z"', '"2031-01-01"']:
+            with self.subTest(time):
+                self.write(path, "\n" + NIGHT % time)
+                self.assertCaught(path, 2)
+        for time in ["700000000", "788918399.5", '"2023-03-09T23:10:00Z"']:
+            with self.subTest(time):
+                self.write(path, "\n" + NIGHT % time)
+                self.assertEqual(self.check().returncode, 0)
+
+    def test_an_iphones_identifier_is_caught_and_never_printed(self):
+        for path in ["docs/log.md", "scripts/run.sh", "Packages/Shared/Tests/NightcueCoreTests/Some.swift"]:
+            for text in [IPHONE, IPHONE.lower()]:
+                with self.subTest(path):
+                    target = self.write(path, f"\nid={text}\n")
+                    self.assertNotIn(text, self.assertCaught(path, 2))
+                    target.unlink()
+
+    def test_another_repo_inside_this_one_is_refused(self):
+        self.commit_all()
+        head = subprocess.run(
+            ["git", "-C", self.root, "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+        ).stdout.strip()
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{head},vendor/thing")
+        self.assertIn("vendor/thing", self.assertCaught("vendor/thing", 1))
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "link")
+        result = self.check("--commit", "HEAD", str(self.root))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("vendor/thing", result.stdout + result.stderr)
+
+    def test_a_commit_is_checked_the_same_way(self):
+        self.write("docs/night.txt", "a\n")
+        self.write("docs/log.md", '{"pDeep": 1}\n')
+        self.write("Fixtures/nights/calm.json", NIGHT % "820000000")
+        self.commit_all()
+        result = self.check("--commit", "HEAD", str(self.root))
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        for path in ["docs/night.txt", "docs/log.md", "Fixtures/nights/calm.json"]:
+            self.assertIn(f"{path}:1", output)
 
 
 class BeforeEachPush(unittest.TestCase):
