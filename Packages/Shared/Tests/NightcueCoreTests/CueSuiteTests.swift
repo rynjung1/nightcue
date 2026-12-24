@@ -3,7 +3,7 @@ import NightcueCore
 import NightcueTestSupport
 import Testing
 
-// The manager's acceptance tests plant 19 faults in the cue suite. These add cases they don't reach.
+// The manager's acceptance tests plant faults in the cue suite. These add cases they don't reach.
 
 private struct ChangedController: CueControlling {
     enum Fault: CaseIterable {

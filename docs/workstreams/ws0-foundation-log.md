@@ -23,12 +23,16 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 17 | Privacy check in CI, and a privacy manifest in the app and the widget extension | accepted at de5a467 (round 2) |
 | 18 | Privacy check, second part: what the first audit found missing, and a check before each push | accepted at 41fcb17 (round 2) |
 | 19 | Night engine suite: noise level, noise off and microphone back after an interruption, a cue that ends, a forbidden microphone | accepted at 1f0ddfc (round 2) |
-| 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | proposed |
+| 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | accepted at 46e71a5 (round 2) |
 | 21 | A fake hearing check whose time the test controls (a stall broke CI on pull request 7) | accepted, pull request 8 |
 | 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | accepted at 417444c |
 | 23 | CCR-13: the study loop in other headphones, and three findings of task 22's review | accepted at 07f1196 (round 2) |
 | 24 | `Tools` in strict lint, and the replay tests in CI | accepted at dc4cd56 |
-| 25 | Sleep suite: a silent microphone, and its outer limit; planner suite: a night without subjects | sent 2026-12-24, before ws3's or ws4's module is accepted |
+| 25 | Sleep suite: a silent microphone, and its outer limit; planner suite: a night without subjects | accepted at b8ad72a (round 1), before ws3's or ws4's module is accepted |
+| 26 | What the audit of pull request 12 found: a change of output during a call, noise later in the night and on a speaker, recovery after silence | accepted at 7482d28 (round 1), before ws2's engine is accepted |
+| 27 | A change of output during a call before the night, the microphone after a change during a call, and a session's end that is no number | accepted at 139002e (round 1) |
+| 28 | An engine that starts the night but refuses every cue, and a test for the example rig | accepted at 46e71a5 |
+| 29 | Privacy check: UUIDs in documents, `.DS_Store`, git's own warnings | next, before the first recorded night |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -2221,6 +2225,315 @@ Known gaps
   often estimates come.
 - `estimates()` itself must now return within 3 s, before any sample is fed. It had 20 s together with the reading.
 
+### From ws2: S4 is done, S2's short try passed (2026-12-24)
+The iPhone is free. S2's two-minute try passed, also locked; its evening test is still open, so there is still no night, and CCR-10 still waits. The study
+sound over music is settled (level in ws2's log). Not proven: switching to the iPad, which Ryan saw but S4 didn't record, and calls, which weren't tried. So `isPlaying`
+keeps its caution in the contract, and tasks 9 and 14 rely on neither until ws2 has checked both with the finished study sound.
+
+### Task 25: ACCEPTED at b8ad72a, round 1 (2026-12-24)
+Verifier: 227/227 three times, 7/7 replay, lint, imports, privacy and contracts pass. Reviewer PASS, 5 low: a test limit of one minute that is tight on a slow
+machine, no check that a source recovers after silence, and two outdated comments go to task 26; `estimates()` has 3 s of its own, which is fine; `pDeep` in silence is in
+ws3's own criteria.
+
+### Tasks 20 and 28: ACCEPTED at 46e71a5, 20 in round 2 (2026-12-24)
+Verifier: 228/228 (three times at 4eee16a, once at 46e71a5), 7/7 replay, the script's tests 39/39, lint, imports, privacy and contracts pass. Reviewer PASS on both, 3 low, all left as
+they are:
+1. Git's own warning about a folder that can't be opened shows its name unmasked, and such an untracked folder gives exit 0. Only on this Mac's screen; CI has a fresh checkout. With the
+   next change to the script: catch git's warnings, mask them, exit 2.
+2. A full timestamp or Core's seconds in the name of a made-up night pass. The times inside are checked, and the audits look at new fixtures.
+3. Numbers in such a name can look like a late date. Rename the file: refusing too much is the safe side.
+
+### Pull request 16: MERGED (2026-12-24)
+CI passed on 46e71a5. Main is identical to the audited commit, so it needs no new audit.
+
+### Audit of pull request 16, 78d91b6..46e71a5 (2026-12-24)
+0 critical, 0 high, 0 medium, 4 low, no leak in any commit of any branch.
+| # | Finding | What is done |
+| --- | --- | --- |
+| 1 | The check before each push runs the main folder's script, which is older | Ryan updates that folder right after the merge. **No night, and no levels for S2 or S3, are recorded before that.** Owner ws0 |
+| 2 | `devicectl` may show an iPhone's identifier as an ordinary UUID, which passes | Task 29 |
+| 3 | The brief let the evening's lights-out time stand over a nap's plan and cues | Fixed in the brief: they change together, at the new plan's first cue. Accepted: a subject cued only in the nap may lose its count for whose turn it is. One turn, no risk |
+| 4 | Finder's `.DS_Store` makes the check fail | Task 29: `.gitignore` |
+
+### From ws2 (2026-12-24)
+- Task 7d1 (headphones only, `isPlaying`, the level over music) is accepted at ee6d0c6, audit nothing above low. It stays unconnected until the check on the iPhone, also because a
+  start during a call may be possible with wired headphones.
+- For the next change request, with the end that is no number: a loudspeaker on USB or on a cable may look like headphones too, not only a Bluetooth speaker.
+- Four of its verifier's builds ran at 14.4 to 14.6 GiB, as it read 15 GB as 15,000,000 KB. In `df -k` the limit is 15,728,640 KB. ws0's prompts to verifiers name that number.
+
+### Task 29: small repairs to the privacy check
+**Acceptance criteria**
+1. A UUID is refused in every file, file name and commit message, and never printed. Allowed only in the text of Swift files in a `Tests` folder and of `Fixtures/nights/*.json`, which need
+   made-up ones: today they stand nowhere else, on any branch.
+2. `.gitignore` names `.DS_Store`. One that was added by force is still refused.
+3. If git warns while it lists files, the script stops with exit 2, and prints the warning only masked.
+4. The header says what of this it can't see. All script tests pass; the ws1, ws2 and ws4 branches are checked again.
+
+**Acceptance tests.** Four more in `NightData`. **Rejected.** Refusing UUIDs only in documents: a spike's code could hold one as well.
+
+**Plan (implementer).** `scripts/check-privacy.sh` and `.gitignore`. A UUID gets the same search and mask as an iPhone's identifier, with the places of a saved night
+as its exception. What git writes to its error output is caught for every git command, not only the list of files: anything there stops the script, masked.
+What could go wrong: a harmless warning of git now stops a push too. That is the safe side, and the message says what git wrote.
+
+**Report (implementer), code at a311e1d.** Files: `scripts/check-privacy.sh`, `.gitignore`, this log.
+
+| Check | Result |
+| --- | --- |
+| `test_task17_privacy.py` | 43 of 43 |
+| `test_task2_contracts.py`, `test_task7_ci.py` | 4 of 4, 11 of 11 |
+| `check-privacy.sh` on this folder; `--commit` on main and the ws1, ws2 and ws4 branches on GitHub | exit 0 each |
+| My own 42 cases, each as a folder, a checkout and a commit | as expected |
+| `check-imports.sh`, strict lint with `Tools` | exit 0 each |
+
+Not run: every build and `swift test` (disk space; no Swift changed), `test_task1_packages.py` and `test_task6_project.py` (left to CI), the script on Linux.
+Known gaps, also in the script's header: a real UUID in a Swift test or a made-up night, and one without hyphens. Xcode writes no UUID into our project today;
+if it ever does, for example in a scheme, the check refuses it and ws0 decides.
+
+### Task 20, round 1 at 4eee16a: CHANGES REQUESTED (2026-12-24)
+Reviewer: task 28 PASS; task 20 fails criterion 5 narrowly and 7 in part. Audit of 78d91b6..4eee16a: 0 critical, 0 high, 0 medium, 2 low. Both are below.
+1. **Criterion 5.** An identifier right after a hex letter or digit (`udid...`, `device...`) passes, and in a file name it can be printed. Refused and masked also when joined to a word.
+2. **Criterion 3**, extended: the three keys also as `<key>...</key>` and in single quotes.
+3. **Criterion 4**, extended: a date of 2026 or later in the name of a file in `Fixtures/nights/`, also with `_`.
+4. **Exit 2** when a tracked file can't be read, as in a plain folder. A tracked file that is deleted on disk is no error.
+5. **Criterion 7.** The header names what still gets through: raw samples as numbers in Swift, a night in another notation (YAML, Swift's `dump`), and a part of a night
+   without the three keys, such as sleep stages alone or a study session.
+Tests: five more in `NightData`. The rig's test in `AudioConformanceTests.swift` now really looks after the night (audit, finding 2).
+Not repaired: other spellings of a late date. Core writes numbers, and a list of spellings never ends. SVG, PDF and other new kinds of files are refused on purpose: whoever needs one asks ws0.
+
+**Plan (implementer), round 1.** Only `scripts/check-privacy.sh`. The identifier's pattern loses its limits on both sides, so also what follows it doesn't matter.
+The file's name goes through the same search for late dates as the text. A listed file that is gone is skipped, any other failure to look at it stops the script.
+What could go wrong: the wider pattern may hit long hashes with a hyphen, so I check the three branches again.
+
+**Report (implementer), round 1, code at 25b2a61.** All five items are done, in `scripts/check-privacy.sh` only.
+
+| Check | Result |
+| --- | --- |
+| `test_task17_privacy.py` | 39 of 39 |
+| `test_task2_contracts.py`, `test_task7_ci.py` | 4 of 4, 11 of 11 |
+| `check-privacy.sh` on this folder; `--commit` on main and the ws1, ws2 and ws4 branches on GitHub | exit 0 each |
+| My own 37 cases, each as a folder, a checkout and a commit | as expected |
+| By hand in a checkout: a deleted file, a folder that is now a file, an unreadable file | skipped, skipped, exit 2 |
+| Shared tests with warnings as errors, once | 228 of 228, with the changed `theFakeRigFeedsOnlyACapturingEngine` |
+| `check-imports.sh`, strict lint with `Tools` | exit 0 each |
+
+Not run: `test_task1_packages.py`, `test_task6_project.py` and the Features and app builds (left to CI), replay tests, the script on Linux.
+Known gaps: those in the script's header. Also, an identifier is now found inside any longer run of hex digits with a hyphen, so a rare hash may be refused.
+
+### Task 28: read at aa43643, no objection (2026-12-24)
+Three lines, read by the manager against criterion 1. The independent run and review come with the pull request that also holds task 20, on its final commit; until then
+it isn't accepted. Rejected: a round of its own for three lines, with another CI run.
+
+### Task 20: privacy check, third part
+**Goal.** Finding 4 of the audit of pull request 4 and finding 1 at line "A real night saved under another file name". Before the first real night is recorded.
+
+**Acceptance criteria**, for `scripts/check-privacy.sh`, in a checkout, a plain folder and with `--commit`
+1. **Kinds of files.** Only the kinds this project uses pass; any other is refused, so also text files, C, Objective-C, JavaScript and `.gitmodules`. The list lies in one place.
+   Sounds and data files stay limited to their folders.
+2. **Bytes.** A file that isn't text is refused, unless it is an image in an asset catalogue or a sound of NightcueAudio.
+3. **A saved night in text.** `"healthStages"`, `"pDeep"` or `"cuePlaying"` as a JSON key is refused in every file, except Swift files in a `Tests` folder and
+   `Fixtures/nights/*.json`. The names alone pass.
+4. **Made-up nights lie before 2026.** In `Fixtures/nights/*.json`, a number of 788,918,400 or more, or a date of 2026 or later as text, is refused.
+5. **An iPhone's identifier** (8 and 16 hex digits with a hyphen) is refused in every file and in commit messages, and never printed.
+6. **Another repo inside this one** is refused, by its path.
+7. The script's header says what it now does and what it still can't see. All script tests pass, this repo is clean, and so are the files of the ws1, ws2 and ws4 branches as
+   they are on GitHub (report the result only).
+
+**Acceptance tests.** `Scripts/test_task17_privacy.py`, class `NightData`: 70 failures on today's script, all for faults that it lets through.
+**Decided.** A list of allowed kinds. Rejected: a longer list of forbidden ones, which always lacks the next. And "before 2026" as the mark of a made-up night. Rejected: a word such as
+"synthetic" in the file, which anyone can add to a real one. Still unseen: real values pasted into a Swift test, or a night with changed key names. The audits look for those.
+
+**Plan (implementer).** Written after the first version of the code, not before it as the process asks. Only `scripts/check-privacy.sh`: one list of known
+kinds (`$known`) next to the rules for sounds and data; a check of the raw bytes; the night's keys, an iPhone's identifier and late times as searches; other
+repos from git's index, from its list of new files, and from a `.git` in a plain folder. What could go wrong: a rule that refuses honest files, so I try
+allowed cases too, and the three workstream branches.
+
+**Report (implementer), code at b8c3641: ONE ACCEPTANCE TEST FAILS, and so will CI, until the manager changes the test file**
+`test_this_repo_is_clean` fails, because `test_task17_privacy.py` itself has a night's key written as JSON on lines 25, 370 and 410. Criterion 3 lets only Swift
+tests and `Fixtures/nights` do that. I didn't loosen the rule or edit the test. Proposal: split the three keys, as the file does with the team ID.
+
+| Check | Result |
+| --- | --- |
+| `test_task17_privacy.py` | 33 of 34 pass, the one above fails |
+| The same in a scratch copy with those three keys split | 34 of 34 pass |
+| `test_task2_contracts.py`, `test_task7_ci.py` | 4 of 4, 11 of 11 |
+| `check-privacy.sh` on this folder | exit 1: only those three lines |
+| `check-privacy.sh --commit` on main, and the ws1, ws2 and ws4 branches on GitHub | exit 0 each |
+| My own 27 cases, each as a folder, a checkout and a commit; then messages and other repos | as expected, after one repair: a new, not yet added repo gave exit 2 |
+| `check-imports.sh`, strict lint with `Tools` | exit 0 each |
+
+Not run: `test_task1_packages.py` and `test_task6_project.py`, which `xcodebuild` or CI covers; `swift test`, as no Swift changed; the script on Linux.
+
+Known gaps, also in the script's header: real values in a Swift test or as a table in a document; other key names, or base64; what a sound or an image
+holds; an older iPhone's identifier (40 hex digits, like a commit); names of branches and tags. Late times are only looked for in `Fixtures/nights/*.json`.
+The check before each push runs the main folder's script, so it follows these rules only once main there is up to date.
+
+### Task 28: an engine that starts the night but refuses every cue
+**Goal.** Findings 5 and 6 of task 27. No contract change.
+
+**Acceptance criteria**
+1. `engine.hearingCheckNeeded`, the group with a change of output during a call before the night: after the new check and `beginNight`, a cue plays and is heard at its level.
+2. `theFakeRigFeedsOnlyACapturingEngine` passes: nothing before the night, during an interruption, or after the night.
+3. All Shared and replay tests pass with warnings as errors; lint, imports, privacy and the contracts script pass.
+
+**Acceptance tests.** `AudioConformanceTests.swift`: 1 planted fault, 1 test.
+Run on the old code: the planted fault goes unreported, the rig's test already passes.
+
+**Plan (implementer).** Three lines at the end of that group in `AudioConformance.swift`: play at -45 under a ceiling of -40 and hear it at -45. What could
+go wrong: nothing that I see for a correct engine, as `engine.routeBlocks` already asks for the same after a change during a night.
+
+**Report (implementer), code at 9b749fa.** Files: `AudioConformance.swift`, this log. The planted fault is now caught, and
+`theFakeRigFeedsOnlyACapturingEngine` passes. Shared tests with warnings as errors: 228/228, twice. Replay: 7/7. Lint with `Tools`, imports, privacy and
+contracts script: exit 0 each. Not run: Features and the app (left to CI), thread sanitizer, anything on an iPhone or with real audio. No new known gaps.
+
+### Pull request 15: MERGED (2026-12-24)
+CI passed on 139002e, merged as 78d91b6. Main is identical to the audited commit, so it needs no new audit.
+
+### Task 27: ACCEPTED at 139002e, round 1; audit of pull request 15, 4dc9567..139002e (2026-12-24)
+Verifier: 227/227 three times, 7/7 replay, lint, imports, privacy and contracts pass.
+Reviewer PASS on criteria 1 to 5, 2 low. Auditor: 0 critical, 0 high, 0 medium, 4 low, no privacy leak.
+| # | From | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | audit | ws0's brief gave each half of the decision on a second plan under only one of the two cases | Fixed in the brief: both halves hold for both. Before task 9 |
+| 2 | audit | README's list of what is kept lacks the settings and whether the phone was locked last night | Fixed in README.md |
+| 3 | audit | The suite refuses an end that is no number, but the contract only says "before the start". An end at plus infinity is accepted | Both go with the next change request, for Ryan: "or is not a finite time". Owner ws0. Rejected: a request only for this, as the real store already refuses NaN and real ends come from the clock |
+| 4 | audit | ws1's brief on main still puts the store in the App Group | Already right on ws1's branch, and comes with its pull request. Nobody else builds the store |
+| 5 | review | An engine that remembers a change from before a new check would start the night and refuse every cue. Safe, but the night is lost | Owner ws0: `play` and `expectSounding` at the end of the new group, before ws2's engine is accepted |
+| 6 | review | No test checks that the example rig sends no samples while nothing captures | With 5 |
+
+### Pull request 14: MERGED (2026-12-24)
+CI passed on 7482d28, merged with a merge commit. Main holds exactly the audited contents: 7482d28, plus the two documents as audited in pull request 13. No new audit needed.
+
+### Task 26: ACCEPTED at 7482d28, round 1; audit of pull request 14, 15164b5..7482d28 (2026-12-24)
+Verifier: 227/227 three times, 7/7 replay, lint, imports, privacy and contracts pass.
+Reviewer PASS on criteria 1 to 6, 3 low. Auditor: 0 critical, 0 high, 0 medium, 2 low, no privacy finding.
+| # | From | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | both | A change of output during a call before the night starts is never tested: the check made on earbuds could then count for the speaker | Task 27. **ws2's engine is not accepted before it** |
+| 2 | audit | Nothing checks that the microphone comes back if the output changed during the call. Cues stay blocked, so it is safe, but the record stays empty | Task 27, and ws2's device test |
+| 3 | review | A slow source is given up after 2 s without an estimate, and could then fail `signal.hears` | Look there first if `answersRarelyAndNeverFinishes` ever fails in CI. Rejected: waiting longer, which slows every run |
+| 4 | review | The fake's rig sends samples also while no engine captures; one comment in the sleep suite contradicts itself | Task 27 |
+
+### Task 27: a change of output during a call, the two cases left, and an end that is no number
+**Goal.** Findings 1, 2 and 4 above, and a fault that ws1 found in the fake session store. No contract change.
+
+**Acceptance criteria**
+1. `engine.hearingCheckNeeded`, new group: a completed check, then an interruption, a change of output during it, and its end, all without a night. `beginNight` throws
+   `.hearingCheckNeeded`; after a new check it starts.
+2. `engine.micAfterInterruption`, new group: the same during a night. A stream opened before gets a full-scale sample that is fed after the interruption's end.
+3. `FakeAudioRig.feedMicrophone` sends nothing without a night or during an interruption, as the rig's comment asks, and still returns.
+4. The comment on `SleepSignalSourceConformance` says without contradiction when `signalOK` is checked.
+5. `FakeStudySessionStore.finish` throws `.endBeforeStart` for an end that is not a number, and changes nothing. `session.endBeforeStart` asks every store for the
+   same, with both values of `confirmed`. (`Date`'s `>=` means "not before", so NaN passes it. Checked with Swift 6.3.3.)
+6. All Shared and replay tests pass with warnings as errors; lint, imports, privacy and the contracts script pass.
+
+**Acceptance tests.** `AudioConformanceTests.swift`: 2 planted faults. `StoreConformanceTests.swift`: 1. `FakesTests.swift`: one more check.
+**Decided.** An end that is no number counts as "before the start". Rejected: a new error, which the frozen contract doesn't have.
+
+**Plan (implementer).** First I ran the acceptance tests on the old code: the three planted faults go unreported and the fake accepts NaN. Files:
+`AudioConformance.swift`, `FakeAudio.swift` (an internal `isCapturing` for the rig), `SleepConformance.swift` (comment), `FakeStores.swift`,
+`StoreConformance.swift`, and my own `ConformanceSuiteTests.swift`. The stores compare the time between start and end with 0, which NaN fails.
+The suite asks for both bad ends in each state of a session, with both flags.
+What could go wrong: my own correct store with study rules has the same fault and must change; and a suite group that feeds the microphone
+outside a night would now get nothing. My rig that differs from the fake follows the same rule, so both show it.
+
+**Report (implementer), code at 091a9e9**
+
+Files: `AudioConformance.swift`, `FakeAudio.swift`, `SleepConformance.swift` (comment), `FakeStores.swift`, `StoreConformance.swift`,
+`ConformanceSuiteTests.swift`, this log.
+
+| Check | Result |
+| --- | --- |
+| The acceptance tests on the old code | the three planted faults unreported, and the fake store accepted NaN |
+| `swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors` | exit 0, 227/227, twice |
+| `swift test --package-path Tools/replay -Xswiftc -warnings-as-errors` | exit 0, 7/7 |
+| lint with `Tools`, `check-imports.sh`, `check-privacy.sh`, `test_task2_contracts.py` | exit 0 each |
+
+Not run: Features and the app (left to CI), thread sanitizer, anything on an iPhone or with real audio.
+
+Known gaps
+- An end at plus infinity is still accepted, by the fake and by the suite: it is a number, and after the start. A start that is not a number
+  isn't checked either. The contract names neither.
+- `FakeNightAudioEngine.send(_:)` with a sample still delivers it at any time; only the rig follows criterion 3. Tests use it to send what they like.
+
+### For ws1: the real store on the iPhone (2026-12-24)
+ws1 needs its store in an app on the iPhone, for the protection class and for full storage. The app target already links NightcueSessions, so nothing has to
+change in the project:
+- **Protection class and backup mark:** a test that stays, on ws1's branch, in the new file `Tests/AppAcceptanceTests/SessionsStoreOnPhoneTests.swift`, run only on an iPhone, with a
+  temporary folder. ws0 gives ws1's manager that one path.
+- **Full storage:** a throwaway app of ws1's under `Spikes/`, using the package by its path. First with a limit on file size for that process only, if that works.
+  Really filling Ryan's phone touches everything on it, so it needs Ryan's OK in ws1's session.
+- Installing on the iPhone needs Ryan's OK as well, and a build turn.
+Rejected: merging the store into main first, since a refused insert can end the app; and a screen in the real app for it.
+
+### Pull request 13, README and docs/AGENT-WORKFLOW.md (2026-12-24, asked by Ryan)
+**MERGED** as 703bfee after CI passed on 5d4419a. Main is identical to the audited commit, so it needs no new audit.
+Ryan's drafts, corrected where they didn't match the repo. Round 1 at ed1964a: 1 high, 3 medium in the review (the volume buttons were not named; tests, microphone and signing
+claimed too much), all fixed. At 5d4419a: review PASS, audit 0 critical, 0 high, 0 medium, 4 low. Owner of all: ws0; fixed in README.md with task 27's commit. Rejected:
+fixing them before the merge, since every push starts CI and the audit again. In README.md:
+1. What is kept: also the subjects (name, study apps, class schedule if entered) and, in the night logs, the hearing check's level.
+2. The privacy check finds a lot, but not everything (its own header says so); every merge is also audited.
+3. Not tested yet: also hearing the sleeper stir and estimating deep sleep from the microphone.
+4. A merge without CI passing is possible if Ryan approves it.
+
+### Pull request 12: MERGED (2026-12-24)
+As 15164b5, a merge commit, under D53: review passed, audit 0 critical and 0 high, CI passed on b8ad72a (second try: GitHub had no machine for one job at first).
+Main is identical to that commit, so main as merged is covered.
+
+### Audit of pull request 12, 6b17629..b8ad72a (2026-12-24)
+0 critical, 0 high, 1 medium, 5 low. No privacy finding. Only test support, tests and documents change.
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | No check shows that a change of output during a call is noticed. An engine that misses it plays cues from the speaker after the call | Task 26. **ws2's engine is not accepted before it.** No real engine exists yet |
+| 2 | low | The noise's level is measured only at the start, and its limit only on earbuds | Task 26 |
+| 3 | low | A hearing check that runs goes on when a night starts | Task 9 cancels it before `beginNight`, with a test; ws2's brief: starting a night stops it |
+| 4 | low | ws2's brief names two of the things the suite can't see; there are more | The brief lists them |
+| 5 | low | A rig that feeds the tap directly could hide a microphone that never restarted | Task 26, a sentence in the rig's comment |
+| 6 | low | Task 25's result was not in the log yet | Above |
+
+### Task 26: what the audit of pull request 12 found
+**Goal.** Findings 1, 2 and 5 above, and three small points of task 25's review. No contract change.
+
+**Acceptance criteria**
+1. `engine.routeBlocks`, new group: the output changes during an interruption, once. A stream gets `.routeChanged`. After the interruption's end, `play` throws
+   `.cuesBlocked` and nothing sounds. After `endNight`, `beginNight` throws `.hearingCheckNeeded`.
+2. `engine.cueEnds`: after a cue has ended, the noise is still at the level asked for, -50, both times it is looked at.
+3. `engine.noiseLevel`: all four levels are also asked for on a speaker.
+4. The rig's comment on `feedMicrophone`: if the engine isn't capturing, nothing may arrive.
+5. `signal.hears`: in the restless night, at least one estimate later than 5 minutes after the silence has `signalOK` true.
+6. `signalSuiteJudgesAlso` gets a limit of two minutes, and the numbers of faults in your suites' comments are right or gone.
+7. All Shared and replay tests pass with warnings as errors; lint, imports, privacy and the contracts script pass.
+
+**Acceptance tests.** `AudioConformanceTests.swift`: 3 planted faults. `SleepConformanceTests.swift`: 1 planted fault.
+**Decided.** A pull request of its own. Rejected: adding it to pull request 12, since nothing real is accepted on these suites meanwhile.
+
+**Plan (implementer).** First I ran the four new faults against the old suites: all four go unreported. Files: `AudioConformance.swift`,
+`SleepConformance.swift`, and my own four test files with a number of faults in their comment (the numbers go, as they only get old).
+The new group plays a cue, begins the interruption, changes the output once and ends the interruption. It asks for exactly one `.routeChanged`, and
+not at which moment, as an engine may notice only when the call ends.
+What could go wrong: my odd source that answers every 20 minutes must still pass `signal.hears`: its second answer comes 9 minutes after the
+silence.
+
+**Report (implementer), code at 397138c**
+
+Files: `AudioConformance.swift`, `SleepConformance.swift`; `SleepSuiteTests.swift` (limit of two minutes, comment); the comments of
+`ConformanceSuiteTests.swift`, `PlanSuiteTests.swift` and `CueSuiteTests.swift`; this log.
+
+| Check | Result |
+| --- | --- |
+| The four new faults with the old suites | all four go unreported |
+| `swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors` | exit 0, 227/227, twice; all four are caught |
+| `swift test --package-path Tools/replay -Xswiftc -warnings-as-errors` | exit 0, 7/7 |
+| lint with `Tools`, `check-imports.sh`, `check-privacy.sh`, `test_task2_contracts.py` | exit 0 each |
+
+After the test runs only one comment in `SleepConformance.swift` changed; lint ran again.
+Not run: Features and the app (left to CI), thread sanitizer, anything on an iPhone or with real audio.
+
+Known gaps
+- `engine.routeBlocks` accepts a `.routeChanged` that arrives only when the interruption ends. It must come once: none or two is reported.
+- A source with no estimate in the last 9 minutes of the restless night is reported under `signal.hears`, though the contract doesn't say how
+  often estimates come. Criterion 5 asks for it.
+- Nothing can check that a rig feeds the microphone where the hardware would. The comment asks for it; ws2's review has to look.
+
 ### Audit of pull request 11, 5a759cf..96c0fc7 (2026-12-23)
 0 critical, 0 high, 0 medium, 5 low. No privacy finding; nothing in it can play a sound, raise a ceiling or cue after a stop.
 | # | Severity | Finding | What is done |
@@ -2237,6 +2550,8 @@ notifications; rule 11 and a test for CarPlay; `.userEnded` with a silent microp
 "not cued"; ws3 makes its nights with task 4, without importing NightcuePolicy; a session that nobody ended; where "seen to lock" is kept.
 
 ### Second audit of the brief corrections, at 0a24a15 (2026-12-23)
+**2026-12-24:** 1, 3, 5 and 6 are now in ws0's brief, 4 in ws5's; 2 is CCR-11, done; 7 is with ws4.
+
 0 critical, 0 high, 2 medium, 5 low. Logged, not repaired in the texts, for the reason given at pull request 6. This table goes before the
 briefs until the next pull request with briefs, and no task that depends on a line starts without it.
 

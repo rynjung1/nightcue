@@ -3,7 +3,7 @@ import NightcueCore
 import NightcueTestSupport
 import Testing
 
-// The manager's acceptance tests plant 12 faults in the sleep suites. These add cases they don't reach.
+// The manager's acceptance tests plant faults in the sleep suites. These add cases they don't reach.
 
 private struct OddSource: SleepSignalSource {
     enum Kind: CaseIterable {
@@ -71,7 +71,7 @@ private struct OddSource: SleepSignalSource {
     }
 }
 
-@Test(.timeLimit(.minutes(1)), arguments: OddSource.Kind.allCases)
+@Test(.timeLimit(.minutes(2)), arguments: OddSource.Kind.allCases)
 private func signalSuiteJudgesAlso(_ kind: OddSource.Kind) async {
     let found = await SleepSignalSourceConformance.run { OddSource(kind: kind) }
     if let rule = kind.rule {

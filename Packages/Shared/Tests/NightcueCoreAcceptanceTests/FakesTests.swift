@@ -81,6 +81,11 @@ private func estimate(_ seconds: TimeInterval, stirring: Bool = false) -> SleepE
     await #expect(throws: StoreError.endBeforeStart) {
         try await store.finish(late.id, at: at(99), confirmed: true)
     }
+    // Comparing dates with >= lets this through: an end that is no number is not after the start.
+    await #expect(throws: StoreError.endBeforeStart) {
+        try await store.finish(late.id, at: at(.nan), confirmed: true)
+    }
+    #expect(try await store.sessions(from: at(100), to: at(101)).first?.end == at(150))
     await #expect(throws: StoreError.notFound) {
         try await store.finish(UUID(), at: at(1), confirmed: true)
     }

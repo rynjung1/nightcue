@@ -201,6 +201,9 @@ public final class FakeNightAudioEngine: NightAudioEngine {
     /// Whether the pink noise is playing.
     public var isNoisePlaying: Bool { noiseLevel != nil }
 
+    /// Whether a real engine would hear the microphone now: during a night, except in an interruption.
+    var isCapturing: Bool { state.withLock { $0.night != nil && !$0.interrupted } }
+
     /// The current ceiling; nil if no night is in progress.
     public var ceiling: DBFS? { state.withLock { $0.night?.ceiling } }
 

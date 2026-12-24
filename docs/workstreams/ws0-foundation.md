@@ -15,7 +15,7 @@ Simulator: `NC-ws0`
 
 ## Phase A: foundation (target: about a week of part-time work)
 1. **Repo and project.** Xcode project with the app target and a widget extension. Capabilities:
-   App Group (shared container for SwiftData), Background Modes → Audio, HealthKit (read sleep),
+   App Group (only the widget's small file and the setting for names; the store lies in the app's private folder, D54), Background Modes → Audio, HealthKit (read sleep),
    microphone usage string, Health usage string. iOS 26.5 deployment target, Swift 6 language mode.
 2. **Packages.** `Packages/Shared` (platforms iOS 26.5, macOS 15; targets NightcueCore,
    NightcueTestSupport, NightcuePolicy as an empty target for ws4) and `Packages/Features`
@@ -58,12 +58,13 @@ Simulator: `NC-ws0`
    simulator refuse the intents of the whole app, while the built metadata looked complete (ws1-sessions-log.md, task 1b).
 4. Host ws1's widget and Control Center control in the extension.
 5. Process Contract Change Requests; review and merge workstream PRs; keep main green.
-6. Promises the other briefs rely on: the microphone permission is checked before the hearing check; the study sound is stopped before
+6. Promises the other briefs rely on: the microphone permission is checked before the hearing check; a check that still runs is cancelled before `beginNight`; to end a study loop, `stop()` is
+   always called, never only if `isPlaying` is true; the study sound is stopped before
    the check and refused until the night has ended, or Start Night is left without a night; a running study session is finished before the
    night is planned, and one whose end is unconfirmed is asked about first or left out of the plan; the study day runs from 04:00 to 04:00 local time; ws1's reading call gives the day's sessions, never the store alone, and its settling call is used only at Start Night; starts that belong together follow the
    rules in 7; ws5 is told whether the phone was seen to lock during the last night: yes, no or unknown, kept with the app's settings so that it
-   survives a killed app, and deleted with all data; the summary is saved at the start and through the night; a full phone never makes
-   a night unsafe; one action deletes all data; the setting that shows subject names has one place in the App Group, and is off if missing.
+   survives a killed app, in a file left out of backups, and deleted with all data; the summary is saved at the start and through the night; a full phone never makes
+   a night unsafe; one action deletes all data (D55), and nothing offers or starts erasing because opening the store failed, since a healthy store can fail before the first unlock; the setting that shows subject names has one place in the App Group, and is off if missing.
    Changing that setting, or deleting everything, reloads widgets and controls and removes delivered notifications. A night ends by itself
    12 hours (elapsed time) after its latest start, and Start Night first ends a night that is still running;
    both are saved as `.userEnded` if the last estimate was recent and had `signalOK`; otherwise the last real stop stays, so that the report can say so. After a restart the app never starts sound by itself. ws5 can
@@ -71,11 +72,17 @@ Simulator: `NC-ws0`
    Each night edge case in `.claude/agents/auditor.md` has a test in the coordinator, or a line in the log saying who handles it.
 7. More than one start:
    - **The same sleep:** a start within 12 hours of that sleep's first start, however it ended, also after 04:00. It uses the sessions of the
-     study day in which the sleep began, and continues its record. It keeps the plan if a cue was already played, and otherwise plans again.
+     study day in which the sleep began, and continues its record, with its first lights-out time and onset; Sensing and CueController get the
+     new start. It keeps the plan if a cue was already played and no usable session was added since the plan was made, and otherwise
+     plans again.
    - **Another sleep in the same study day:** a start later than that. It plans again. As the store keeps one record for each `night`, the record
-     takes the new plan, lights-out time and onset, and keeps the earlier cues and stops. It never loses them.
+     keeps the earlier cues and stops, and never loses them.
+   - In both, a new plan replaces the saved one only once it has played a cue. For another sleep, its lights-out time and onset replace the
+     saved ones at that same moment, never earlier. Its `uncuedControl` becomes nil if that subject was already
+     cued in the record.
    - Both take the new ceiling, get only the cue time that is left, and remove an earlier `.userEnded`.
-   - Test 05:00, 22:00, 03:00 and 04:30: two sleeps, one record, and the cue time counted once for all four.
+   - Test 05:00, 22:00, 03:00 and 04:30: two sleeps, one record, and the cue time counted once for all four. Test a nap at 12:30 with cues, study, and
+     23:00: the afternoon's subjects are in the plan, and its control wasn't cued at noon. A nap that used all the cue time leaves the evening silent, as intended.
 8. `docs/DEVICE-RUNBOOK.md`: how Ryan runs a real night and what to check in the morning.
 
 ## Out of scope

@@ -7,7 +7,8 @@ reads Apple Health sleep stages each morning so the system can check itself.
 - `Packages/Features/Sources/NightcueSensing/`
 - `Packages/Features/Tests/NightcueSensingTests/` (implementer)
 - `Packages/Features/Tests/NightcueSensingAcceptanceTests/` (manager)
-- `Spikes/S3-stirring/`, `Fixtures/nights/` (synthetic only)
+- `Spikes/S3-stirring/`, `Fixtures/nights/` (synthetic only, with every time before 2026: the privacy check refuses later ones, as a real
+  night would have)
 - `Fixtures/private/` (gitignored: anything recorded on a real night; never committed)
 - Logs: `docs/workstreams/ws3-sensing-log.md`
 
