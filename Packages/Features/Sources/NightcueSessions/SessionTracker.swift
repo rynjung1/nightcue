@@ -155,6 +155,9 @@ public actor SessionTracker {
 
     /// Ends the session that is running, or else the last one that is open in the store.
     ///
+    /// Throws if its end can't be saved, or if the last hours can't be read. With nothing to end, an
+    /// older end that can't be saved is no error: the next call tries again.
+    ///
     /// - Parameter app: The app that was closed. If the session belongs to another app, nothing
     ///   changes: iOS may tell that one app closed only after the next has opened. Nil ends any.
     public func stop(app: StudyApp?) async throws {
@@ -277,7 +280,11 @@ public actor SessionTracker {
 
     private func stopNow(app: StudyApp?) async throws {
         if let running {
-            if let app, app != running.session.app { return try await saveEnds() }
+            if let app, app != running.session.app {
+                // Nothing to stop, so nothing to report.
+                try? await saveEnds()
+                return
+            }
             await endRunning(await lookNow(), isStop: true)
             return try await saveEnds()
         }
@@ -288,7 +295,7 @@ public actor SessionTracker {
         do {
             all = try await latestSessions(at: now)
         } catch {
-            try await saveEnds()
+            try? await saveEnds()
             throw error
         }
         all += await sessionsBefore(now - Self.latest).found
@@ -296,7 +303,11 @@ public actor SessionTracker {
         let open = all.filter { $0.end == nil && waitingEnd(of: $0) == nil }
         guard let last = open.max(by: StudySession.startsEarlier),
             app == nil || app == last.app
-        else { return try await saveEnds() }
+        else {
+            // Nothing to stop here either.
+            try? await saveEnds()
+            return
+        }
         let age = now.timeIntervalSince(last.start)
         let isConfirmed = last.app.isAwayFromPhone && (0..<SessionRules.limit).contains(age)
         let end = isConfirmed ? now : last.start

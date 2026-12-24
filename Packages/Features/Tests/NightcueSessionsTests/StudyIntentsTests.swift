@@ -61,6 +61,38 @@ private struct Weak {
         await #expect(throws: StudyIntentError.notStopped) { _ = try await stop.perform() }
     }
 
+    @Test func performOfEachActionIsForItsOwnApp() async throws {
+        func perform<Action: AppIntent>(
+            _ action: Action, _ property: ReferenceWritableKeyPath<Action, TrackerAccess>,
+            _ access: TrackerAccess
+        ) async throws {
+            action[keyPath: property] = access
+            _ = try await action.perform()
+        }
+        for app in [StudyApp.googleDocs, .quizlet, .goodNotes, .paper] {
+            let rig = Rig()
+            let tracker = rig.tracker()
+            let access = TrackerAccess { tracker }
+            switch app {
+            case .googleDocs: try await perform(StartGoogleDocsSession(), \.access, access)
+            case .quizlet: try await perform(StartQuizletSession(), \.access, access)
+            case .goodNotes: try await perform(StartGoodNotesSession(), \.access, access)
+            default: try await perform(StartPaperSession(), \.access, access)
+            }
+            #expect(try await rig.today().map(\.app) == [app])
+            #expect(try await rig.today().first?.end == nil, "\(app)")
+            rig.clock.advance(by: 30)
+            switch app {
+            case .googleDocs: try await perform(StopGoogleDocsSession(), \.access, access)
+            case .quizlet: try await perform(StopQuizletSession(), \.access, access)
+            case .goodNotes: try await perform(StopGoodNotesSession(), \.access, access)
+            default: try await perform(StopPaperSession(), \.access, access)
+            }
+            // The stop of another app would have changed nothing.
+            #expect(try await rig.today().first?.end == nine + 30, "\(app)")
+        }
+    }
+
     /// The store refuses, not only its opening.
     @Test func anErrorOfTheTrackerIsReplacedToo() async throws {
         let rig = Rig()

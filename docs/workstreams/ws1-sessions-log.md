@@ -1748,6 +1748,12 @@ Verifier: Shared 432, Features 235, Nightcue 31 (3 need an iPhone), 105 tests 20
 | The descriptions promise a sound also without headphones (review, low) | accepted: the setup guide and ws5's screens are the place to say it |
 | Old action names in ARCHITECTURE.md and ws0's brief (review, low) | told ws0, which has noted it |
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `TrackerAccess.swift`, `StudyIntents.swift`, `SessionTracker.swift` (`stop`), `StudyIntentsTests.swift`. No contract change and no file outside my paths.
+- **1:** `TrackerAccess` has a `Turns`. Copies of one access share it, two accesses don't. `add(dependency:)` takes its argument as an autoclosure, so ws0 has to make the access once, in a constant, and register that. The documentation says so.
+- **2:** the two ways out of `stop` with nothing to end leave out an error of saving. If the last hours can't be read, that error is thrown, as before.
+- **What could go wrong:** an opening that never ends would hold up every later action. The tracker's own turns have the same risk (gap of 5a).
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
