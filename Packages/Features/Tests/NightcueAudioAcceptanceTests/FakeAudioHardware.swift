@@ -278,7 +278,9 @@ struct Heard {
         // A tone that comes twice fits in two places. All of the output fits in one, if it is steady.
         for start in [start, bestPosition(of: output, in: best.samples)] {
             let all = fit(output[...], best.samples, at: start)
-            if all.error < 0.001 { return Heard(signature: best.id, gain: all.gain, isSteady: true) }
+            if all.error < 0.001 {
+                return Heard(signature: best.id, gain: all.gain, isSteady: true)
+            }
         }
         let end = output.suffix(length)
         let last = fit(end, best.samples, at: start + end.startIndex)
