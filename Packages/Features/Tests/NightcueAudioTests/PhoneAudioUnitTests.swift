@@ -159,7 +159,7 @@ import Testing
         #expect(muted.hasSounded)
         let engine = try #require(phone.engine)
         #expect(engine.isRunning)
-        let halts = muted.halts
+        let (halts, deactivations) = (muted.halts, muted.deactivations)
 
         switch loss {
         case .headphonesGone:
@@ -177,10 +177,18 @@ import Testing
         for _ in 0..<200 where muted.halts == halts { try await Task.sleep(for: .milliseconds(5)) }
         #expect(muted.halts > halts)
         muted.forget()
-        // It may wait 2 s for other headphones, with a silent engine.
-        for _ in 0..<200 where phone.engine != nil { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(phone.engine == nil && !engine.isRunning)
+        // Except after a call it now waits 2 s for other headphones, with a silent engine. In between there is
+        // a moment without any engine, so only the session tells when that is over.
+        var waitingEngine: AVAudioEngine?
+        for _ in 0..<400 where muted.deactivations == deactivations {
+            waitingEngine = waitingEngine ?? phone.engine
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(muted.deactivations > deactivations)
+        #expect((waitingEngine != nil) == (loss != .call), "the wait has an engine of its own")
+        #expect(waitingEngine !== engine)
         #expect(!muted.hasSounded)
+        #expect(phone.engine == nil && !engine.isRunning && waitingEngine?.isRunning != true)
 
         muted.present.withLock { $0 = [MutedPhone.headphones] }
         muted.forget()
@@ -222,6 +230,7 @@ private final class MutedPhone: AudioHardware {
     private let phone: PhoneAudio
     private let sounded = Atomic(false)
     private let haltCount = Atomic(0)
+    private let deactivationCount = Atomic(0)
 
     init(_ phone: PhoneAudio) { self.phone = phone }
 
@@ -247,5 +256,9 @@ private final class MutedPhone: AudioHardware {
         haltCount.add(1, ordering: .releasing)
     }
     var halts: Int { haltCount.load(ordering: .acquiring) }
-    func deactivate() { phone.deactivate() }
+    func deactivate() {
+        phone.deactivate()
+        deactivationCount.add(1, ordering: .releasing)
+    }
+    var deactivations: Int { deactivationCount.load(ordering: .acquiring) }
 }

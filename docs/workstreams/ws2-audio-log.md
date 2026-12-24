@@ -1111,6 +1111,15 @@ verified. No new round for the app code, as it doesn't change, apart from one co
 | audit 3, low | Speakers on an audio cable look like wired headphones: AirPods away, and the loop may go on there | **Known limit**, told to Ryan. Without it nobody could change from AirPods to wired earbuds. Owner ws2: check on the iPhone what it reports. The comment on `StudyLoop.start` has to name the rule: wired ones, or the same kind |
 | audit 4, low | Fixed 0.2 s for the fade in two acceptance tests | Fixed by the manager: they wait for the halt |
 
+#### Report for task 7d2, the last test (implementer, 2026-12-24)
+- `theOwnerPlaysOnThePhone` now listens from the old engine's halt until the session is deactivated. Then nothing was let out, no engine is left, and
+  after `.headphonesGone` and `.engineHalted` the wait had an engine of its own.
+- Planted fault: every engine opens its gate, so the waiting one lets the loop out. The test fails for `.headphonesGone` and `.engineHalted`, and only
+  there. A call has no wait.
+- The comment on `StudyLoop.start` names the rule: wired ones, or the same kind. Nothing else in Sources changed.
+- NC-ws2: audio tests 154 of 154, three times, no compiler warnings. Lint, privacy and import checks: clean. Build files deleted, NC-ws2 off.
+- **Not run:** all Features tests together, S4, the app, Shared, complete Mac runs, a Release build, the iPhone.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
