@@ -22,6 +22,9 @@ public struct NightcueStores: Sendable {
     ///
     /// An ``erase(folder:)`` that was cut short is finished before the store is opened.
     ///
+    /// Each opening also writes to the store, to forget old changes. If another process holds the
+    /// store, that can take minutes.
+    ///
     /// - Parameter folder: A folder of its own, for nothing else.
     /// - Throws: ``NightcueStoresError`` if the folder can't be made, if the store is damaged or
     ///   can't be read yet, or if an `erase` that was cut short can't be finished. A store that

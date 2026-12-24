@@ -12,8 +12,8 @@ actor StoreFile {
     /// Data may answer by ending the app. Another process must never open the store.
     private static let writing = NSLock()
 
-    /// Every model in the store. The container is made from this list, and a test checks that none
-    /// has a field that Core Data could log as text.
+    /// Every model in the store. The container is made from this list, and a test checks that every
+    /// field is `Data`, so that Core Data can't log what is in it.
     static var models: [any PersistentModel.Type] {
         [SubjectRecord.self, NightRecord.self, ScoreRecord.self]
     }
@@ -84,7 +84,8 @@ actor StoreFile {
     /// - Parameter isDue: Whether this finishes an earlier erasing. If another opening has finished
     ///   it by the time it is this one's turn, nothing is left to do, and a new store may be open.
     private static func erase(_ folder: StoreFolder, isDue: Bool) async throws {
-        // An opening that was just let go may need a moment to close.
+        // An opening that was just let go may need a moment to close, and SQLite a little longer:
+        // it must not lose its files while it works on them.
         let deadline = ContinuousClock.now + .milliseconds(500)
         while true {
             let isDone = try attempt(.erase) {
@@ -92,7 +93,7 @@ actor StoreFile {
                     if !folder.has(.erase) {
                         guard try !isDue && !folder.storeFiles().isEmpty else { return true }
                     }
-                    guard !isOpen else { return false }
+                    guard !isOpen && !isInUse(folder.database.path) else { return false }
                     try folder.eraseStore()
                     return true
                 }
@@ -117,8 +118,15 @@ actor StoreFile {
             try Self.writing.withLock {
                 let context = ModelContext(container)
                 context.autosaveEnabled = false
-                try work(context)
-                try context.save()
+                do {
+                    try work(context)
+                    try context.save()
+                } catch {
+                    // Without this, SwiftData keeps the store open for good once a later save
+                    // succeeds, and it couldn't be erased before the app starts again.
+                    context.rollback()
+                    throw error
+                }
             }
         }
     }

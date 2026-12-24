@@ -4,18 +4,19 @@ import SwiftData
 
 /// A subject as it is stored.
 ///
-/// No field is text: when two saves collide, Core Data writes the text values of the row to the
-/// system log, but of data only the length.
+/// Every field of every model is `Data`: when a save fails, Core Data can write the values of the
+/// row to the system log, but of data only the length.
 ///
 /// `id` is not marked as unique. With that mark, Core Data can drop a row that breaks a rule of the
 /// database without an error. ``StoreFile`` lets one write run at a time instead.
 @Model final class SubjectRecord {
-    var id: UUID
+    /// The bytes of the subject's id, for finding.
+    var id: Data
     /// The `Subject` in the format of ``RecordCoding``.
     var content: Data
 
     init(_ subject: Subject) throws {
-        id = subject.id
+        id = RecordCoding.bytes(of: subject.id)
         content = try RecordCoding.encode(subject)
     }
 
@@ -24,8 +25,10 @@ import SwiftData
     func subject() throws -> Subject { try RecordCoding.decode(Subject.self, from: content) }
 
     static func with(_ id: SubjectID, in context: ModelContext) throws -> SubjectRecord? {
-        try context.fetch(FetchDescriptor(predicate: #Predicate<SubjectRecord> { $0.id == id }))
-            .first
+        let key = RecordCoding.bytes(of: id)
+        return try context.fetch(
+            FetchDescriptor(predicate: #Predicate<SubjectRecord> { $0.id == key })
+        ).first
     }
 }
 

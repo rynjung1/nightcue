@@ -644,6 +644,26 @@ From the audit of task 3b, finding 1, and small points of its review.
 - **What could go wrong:** SwiftData fetching whole rows although only the keys were asked for (I look at its SQL); a query with thousands of chosen dates; two dates that are equal but have different bytes.
 - No contract change and no file outside my paths needed.
 
+**Interim report (implementer, 2026-12-24): not ready for review.** Builds stopped, as the disk is at its limit.
+- **Your new acceptance test** failed on the old models for the right reason: a night's and a score's date are TIMESTAMP. It can't see an id: a UUID is a BLOB column too, but was logged as its value. My test
+  `everyFieldIsData` covers that.
+- **Criterion 1:** done. **2:** done, but not by reading only the keys. `Data` can't be compared or sorted in a query (compiler). And SwiftData reads whole rows even with `propertiesToFetch`: 40 rows of 1 MB took
+  16 to 18 ms with and without it. So all rows are read, and only the nights asked for are decoded (tested with a broken one among them).
+- **Criterion 3:** a refused insert of a subject, a night and a score: the date and the ids are logged as `<NSData len=8>` and `<NSData len=16>`. No made-up date, id, name or score in the system log or the test's
+  output, as text or as hex bytes. The process still ends.
+- **Criterion 4,** simulator, 365 nights of 180 cues (7.6 MB): `nights(last: 30)` 17 to 18 ms, saving a night again 1.5 to 1.7 ms, a new night 1.3 to 1.5 ms.
+- **Criterion 5 and 7:** done.
+- **Criterion 6: found two things, both changed.**
+  - The warnings came from three tests with a failed save. **After a failed write and then a good one, SwiftData kept the store open for good,** so `erase` was refused until the app started again. A
+    `rollback()` after a failed write ends that: open for more than 1.5 s before, closed at once after, for insert, update, delete and `deleteAll()`.
+  - Once in 20 erasings during simultaneous openings, SQLite still had the store open when `erase` was about to remove the files. `erase` now waits for SQLite too, inside its half second, and else throws `stillOpen`.
+  - Left: the warning came once each in two of the runs with repeats, for the `-shm` file only. Which test isn't known. A run with named folders, with 539 erasings, had none.
+- **Run on this code:** `Features-Package`: exit 0, 83 tests. Lint, privacy, imports: exit 0; `test_task17_privacy.py`: OK. `Nightcue`: exit 0, 3 tests, before the last change, which was in `EraseTests` only.
+- **20 repeats of the store tests: exit 65,** 2 tests failed once each. In both the store was just let go and may still have been closing, under the load of many tests at once; I haven't proved that.
+  - `killedAfterTheDeleteAndBeforeTheCleanUp` (mine) looks into the files at that moment. It has to wait first, as `EraseTests` does now after the same kind of failure.
+  - `openingForgetsOldChangesAndKeepsWhatWasSaved` (yours) got "busy" (5) in `rememberedChanges`. A `sqlite3_busy_timeout` on its connection should do.
+- **Missing:** the wait in my test, the repeats without a failure, `Nightcue` on the final code, and the final report.
+
 ### Task 2b: study sessions in the store (spec, not handed out: waits for CCR-12 in main)
 
 **Goal.** Sessions are kept with everything the rules of task 4 need, and the store stays small over a year of nights.

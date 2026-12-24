@@ -25,6 +25,19 @@ func vacuumAndTruncate(_ path: String) throws(NightcueStoresError) {
     guard code == SQLITE_OK else { throw NightcueStoresError(.cleanUp, code: Int(code)) }
 }
 
+/// Whether another connection has the SQLite file open, also one that is just closing. False for a
+/// file that is missing, damaged or can't be read.
+func isInUse(_ path: String) -> Bool {
+    var database: OpaquePointer?
+    defer { sqlite3_close(database) }
+    guard sqlite3_open_v2(path, &database, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else {
+        return false
+    }
+    // With this mode the first read needs the file for itself.
+    sqlite3_exec(database, "PRAGMA locking_mode = EXCLUSIVE", nil, nil, nil)
+    return sqlite3_exec(database, "SELECT 1 FROM sqlite_master", nil, nil, nil) == SQLITE_BUSY
+}
+
 /// Runs one piece of work after the other, in the order they arrive. Each runs in a task of its own,
 /// so it goes on if its caller is cancelled.
 actor Turns {

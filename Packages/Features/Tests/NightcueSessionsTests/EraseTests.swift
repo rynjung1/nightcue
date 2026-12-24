@@ -23,9 +23,17 @@ private func subject(_ name: String) -> Subject {
     /// which SQLite empties when the store is closed.
     @discardableResult
     private func save(_ mark: Mark, in folder: URL) async throws -> Data {
-        let store = try await NightcueStores(folder: folder).subjects
-        try await store.save(subject(mark.long))
-        return try Data(contentsOf: sideFile(folder))
+        func saveAndLetGo() async throws -> Data {
+            let store = try await NightcueStores(folder: folder).subjects
+            try await store.save(subject(mark.long))
+            return try Data(contentsOf: sideFile(folder))
+        }
+        let side = try await saveAndLetGo()
+        // Under load SQLite may close a moment later, and would then change what a test puts there.
+        let database = StoreFolder(url: folder).database.path
+        for _ in 0..<500 where isInUse(database) { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(!isInUse(database))
+        return side
     }
 
     private func sideFile(_ folder: URL) -> URL { folder.appending(path: "nightcue.store-wal") }

@@ -15,29 +15,25 @@ private func subject(_ name: String, id: SubjectID = UUID()) -> Subject {
         ])
 }
 
-/// What must not be in the store: Core Data can log each of these fields as text.
-@Model final class ModelWithText {
+/// What must not be in the store: Core Data can log the values of all of these but `data`.
+@Model final class ModelWithOtherFields {
     enum Choice: String, Codable { case one }
 
     var id: UUID
     var day: Date?
     var count: Int
     var text: String
-    var maybe: String?
     var choice: Choice
+    var data: Data
 
-    init() { (id, count, text, choice) = (UUID(), 0, "", .one) }
+    init() { (id, count, text, choice, data) = (UUID(), 0, "", .one, Data()) }
 }
 
-/// The fields of the models that are anything but an id, data, a date, a yes or no, or a number.
-private func fieldsThatMayHoldText(in models: [any PersistentModel.Type]) -> [String] {
-    let allowed: [Any.Type] = [
-        UUID.self, Data.self, Date.self, Bool.self, Int.self, Double.self, UUID?.self, Data?.self,
-        Date?.self, Bool?.self, Int?.self, Double?.self,
-    ]
-    return Schema(models).entities.flatMap { entity in
-        entity.attributes.filter { field in !allowed.contains { $0 == field.valueType } }
-            .map(\.name) + entity.relationships.map(\.name)
+/// The fields of the models that are anything but data.
+private func fieldsThatAreNotData(in models: [any PersistentModel.Type]) -> [String] {
+    Schema(models).entities.flatMap { entity in
+        entity.attributes.filter { $0.valueType != Data.self }.map(\.name)
+            + entity.relationships.map(\.name)
     }
 }
 
@@ -67,6 +63,11 @@ private final class Connection {
     }
 
     deinit { sqlite3_close(database) }
+}
+
+private actor Flag {
+    private(set) var isSet = false
+    func set() { isSet = true }
 }
 
 @Suite struct StoreTests {
@@ -155,12 +156,13 @@ private final class Connection {
 
     /// Core Data logs the text values of a row when two saves collide. That can't be tested, as it
     /// also ends the process, so no field may be text.
-    @Test func noFieldIsText() {
+    @Test func everyFieldIsData() {
         #expect(!StoreFile.models.isEmpty)
-        #expect(fieldsThatMayHoldText(in: StoreFile.models) == [])
+        #expect(fieldsThatAreNotData(in: StoreFile.models) == [])
         // The check finds what it is there for.
         #expect(
-            fieldsThatMayHoldText(in: [ModelWithText.self]).sorted() == ["choice", "maybe", "text"])
+            fieldsThatAreNotData(in: [ModelWithOtherFields.self]).sorted()
+                == ["choice", "count", "day", "id", "text"])
     }
 
     @Test func aFailedDeleteIsReportedAndCanBeRepeated() async throws {
@@ -345,9 +347,8 @@ private final class Connection {
                 try await file.noteCleanUpDue()
                 try await file.deleteRows(of: SubjectRecord.self)
             }
-            // The reader stops the clean-up, but not the deleting of the history.
+            // The reader stops the clean-up, but not the deleting of the history after it.
             let stores = try await NightcueStores(folder: folder)
-            #expect(try rememberedChanges(folder) == 0)
             #expect(stores.wasCleanUpDueAtOpening)
             #expect(await stores.isCleanUpDue())
             #expect(try !files(holding: [mark], in: folder).isEmpty)
@@ -359,16 +360,66 @@ private final class Connection {
         try await withFolder { folder in
             let store = try await NightcueStores(folder: folder).subjects
             let saved = (0..<100).map { subject("Name \($0)") }
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                group.addTask { for one in saved { try await store.save(one) } }
-                group.addTask {
-                    for _ in 0..<20 { _ = try await NightcueStores(folder: folder).subjects.all() }
-                }
-                try await group.waitForAll()
+            try await store.save(saved[0])
+            // The saving goes on until an opening has begun and ended in the middle of it.
+            let isOpened = Flag()
+            async let opening: Void = {
+                for _ in 0..<20 { _ = try await NightcueStores(folder: folder).subjects.all() }
+                await isOpened.set()
+            }()
+            var rounds = 0
+            while await !isOpened.isSet || rounds == 0 {
+                for one in saved.dropFirst() { try await store.save(one) }
+                rounds += 1
             }
+            try await opening
             #expect(try await Set(store.all()) == Set(saved))
             let again = try await NightcueStores(folder: folder).subjects
             #expect(try await Set(again.all()) == Set(saved))
+        }
+    }
+
+    // MARK: Erasing
+
+    @Test func aStoreCanBeErasedAfterAFailedSaveAndAGoodOne() async throws {
+        try await withFolder { folder in
+            func failAndGoOn() async throws {
+                let store = try await NightcueStores(folder: folder).subjects
+                let other = try Connection(folder)
+                try other.run(
+                    "CREATE TRIGGER stop BEFORE INSERT ON ZSUBJECTRECORD "
+                        + "BEGIN SELECT abs(-9223372036854775808); END")
+                await #expect(throws: NightcueStoresError.self) {
+                    try await store.save(subject("One"))
+                }
+                try other.run("DROP TRIGGER stop")
+                try await store.save(subject("Two"))
+            }
+            try await failAndGoOn()
+            try await NightcueStores.erase(folder: folder)
+            #expect(try StoreFolder(url: folder).storeFiles().isEmpty)
+        }
+    }
+
+    @Test func erasingWaitsUntilSQLiteHasClosedTheFile() async throws {
+        try await withFolder { folder in
+            let one = subject("One")
+            try await NightcueStores(folder: folder).subjects.save(one)
+            let path = StoreFolder(url: folder).database.path
+            var other: Connection? = try Connection(folder)
+            try other?.run("SELECT * FROM sqlite_master")
+            #expect(isInUse(path))
+            let error = await #expect(throws: NightcueStoresError.self) {
+                try await NightcueStores.erase(folder: folder)
+            }
+            #expect(error?.step == .stillOpen)
+            #expect(!StoreFolder(url: folder).has(.erase))
+            #expect(try await NightcueStores(folder: folder).subjects.all() == [one])
+
+            other = nil
+            try await NightcueStores.erase(folder: folder)
+            #expect(try StoreFolder(url: folder).storeFiles().isEmpty)
+            #expect(!isInUse(path))
         }
     }
 

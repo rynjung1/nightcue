@@ -167,6 +167,113 @@ private func night(at start: Date) -> NightSummary {
         }
     }
 
+    // MARK: Dates and ids as bytes
+
+    @Test func datesAndIdsAsBytes() throws {
+        let id = try #require(UUID(uuidString: "00010203-0405-0607-0809-0A0B0C0D0EFF"))
+        #expect(RecordCoding.bytes(of: id) == Data(Array(0...14) + [255]))
+        let seconds: [Double] = [
+            0, 1, -1, 721_692_800.123456, -86_400.75, .infinity, -.infinity,
+            .leastNonzeroMagnitude, .greatestFiniteMagnitude,
+        ]
+        for date in seconds.map(Date.init(timeIntervalSinceReferenceDate:)) + [.distantPast] {
+            let bytes = RecordCoding.bytes(of: date)
+            #expect(bytes.count == 8)
+            #expect(try RecordCoding.date(from: bytes) == date)
+        }
+        // The first version's format.
+        let one = Date(timeIntervalSinceReferenceDate: 1)
+        #expect(RecordCoding.bytes(of: one) == Data([0x3F, 0xF0, 0, 0, 0, 0, 0, 0]))
+        let (zero, minusZero) = (
+            Date(timeIntervalSinceReferenceDate: 0), Date(timeIntervalSinceReferenceDate: -0.0)
+        )
+        #expect(RecordCoding.bytes(of: zero) == RecordCoding.bytes(of: minusZero))
+        let notANumber = Date(timeIntervalSinceReferenceDate: .nan)
+        #expect(RecordCoding.bytes(of: notANumber) == RecordCoding.bytes(of: .distantPast))
+        for count in [0, 7, 9] {
+            #expect(throws: CocoaError.self) {
+                try RecordCoding.date(from: Data(repeating: 1, count: count))
+            }
+        }
+    }
+
+    @Test func scoresInARangeWithOddDatesAndDatesBefore2001() async throws {
+        try await withFolder { folder in
+            let store = try await NightcueStores(folder: folder).selfChecks
+            let id = UUID()
+            // Shuffled, and around zero, where the bytes of dates sort differently from the dates.
+            let seconds: [Double] = [
+                -.infinity, -1e9, -86_400.5, -1, 0, 0.5, 1, 86_400, 1e9, .infinity,
+            ]
+            func score(_ one: Double) -> SelfCheckScore {
+                SelfCheckScore(
+                    subjectID: id, date: Date(timeIntervalSinceReferenceDate: one), score: 0.5)
+            }
+            for one in seconds.shuffled() { try await store.save(score(one)) }
+            for (from, to) in [(-1.0, 1.0), (-1e9, 0), (0, .infinity), (-.infinity, 1e9), (1, 1)] {
+                let found = try await store.scores(
+                    from: Date(timeIntervalSinceReferenceDate: from),
+                    to: Date(timeIntervalSinceReferenceDate: to))
+                #expect(found == seconds.filter { $0 >= from && $0 < to }.map(score))
+            }
+        }
+    }
+
+    @Test func manyScoresInOneRange() async throws {
+        try await withFolder { folder in
+            let file = try await StoreFile.open(folder)
+            let scores = (0..<2_000).map {
+                SelfCheckScore(
+                    subjectID: UUID(), date: Date(timeIntervalSinceReferenceDate: Double($0) * 60),
+                    score: Double($0))
+            }
+            try await file.write { context in
+                for one in scores.shuffled() { context.insert(try ScoreRecord(one)) }
+            }
+            let found = try await StoredScores(file: file)
+                .scores(from: .distantPast, to: scores[1_999].date)
+            #expect(found == Array(scores.dropLast()))
+        }
+    }
+
+    @Test func aNightSavedManyTimesIsTheSameAfterAnOpeningThatTrims() async throws {
+        try await withFolder { folder in
+            var last = night(at: Date(timeIntervalSinceReferenceDate: 721_692_800))
+            do {
+                let store = try await NightcueStores(folder: folder).nights
+                for number in 1...200 {
+                    last.cues.append(
+                        CueEvent(
+                            time: last.lightsOut + Double(number),
+                            signatureID: SignatureID(rawValue: "sig-01"), level: DBFS(value: -45.5),
+                            pDeep: 0.75))
+                    try await store.save(last)
+                }
+            }
+            let found = try await NightcueStores(folder: folder).nights.nights(last: 2)
+            #expect(try found.map(RecordCoding.encode) == [RecordCoding.encode(last)])
+        }
+    }
+
+    /// So a night that isn't asked for costs little, and can't make the others unreadable.
+    @Test func onlyTheNightsAskedForAreDecoded() async throws {
+        try await withFolder { folder in
+            let file = try await StoreFile.open(folder)
+            let start = Date(timeIntervalSinceReferenceDate: 721_692_800)
+            let nights = (0..<3).map { night(at: start + Double($0) * 86_400) }
+            try await file.write { context in
+                let broken = try NightRecord(nights[0])
+                broken.content = Data("broken".utf8)
+                context.insert(broken)
+            }
+            let store = StoredNights(file: file)
+            for one in nights.dropFirst() { try await store.save(one) }
+            #expect(
+                try await store.nights(last: 2).map(\.plan.night) == nights[1...].map(\.plan.night))
+            await #expect(throws: NightcueStoresError.self) { try await store.nights(last: 3) }
+        }
+    }
+
     // MARK: Odd values and failures
 
     @Test func keepsNightsWithOddDates() async throws {
