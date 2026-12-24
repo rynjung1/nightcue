@@ -2292,6 +2292,7 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
 
 ### Pull request 25 (ws1, task 5e: an old damaged session blocks nothing), checked at 4a82706 (2026-12-24)
+Merged as e29c5c5 from 3d3bad1, which only adds waits to four tests. A trial merge with main was audited first (0 new findings), and main is identical to it. CI passed.
 Review PASS, 3 low; audit 0 critical, 0 high, 0 medium, 1 low. No contract change. CI: still to pass before the merge.
 CI failed on one test of ws1, `aSleepThatFailsEndsNoWatch`: it looks at the player before the check has run. The code is right. Sent back to ws1 for a change of the test only; the difference to 4a82706 is checked before the merge.
 - A damaged start field that still gives a valid date drops a session without an error (review 1): ws1, with its next change; the reviewer calls it unlikely, as the damage must leave a valid date.
@@ -2329,6 +2330,10 @@ tests count the memory's saves (`aFailedStartLeavesTheMemoryAlone`, `aMemoryWith
 **Known gap, accepted.** If the memory can't be written at the start, because the phone is full, a new app doesn't know of the night. Both have to happen in the same night: a full phone and an app that iOS ended, and an automation has to fire.
 
 **For task 14:** the app calls `appWasOpened()` when a scene becomes active, never when iOS starts it for an action.
+
+**Plan (implementer).** The study sound's gate starts out careful: before the first loop it asks the memory, in a task of its own. A start that waits for the answer doesn't count as on its way, and closing the gate refuses it at once: otherwise it would keep the
+tracker's turn, `settle()` would wait for it, and so would Start Night. An answer without an open night, an end, leaving, `appWasOpened()` and an own night make the gate trust for good. The last sleep and all its writes move into a new `SleepKeeper`, one write
+at a time and only the latest, so a late end can't come after a newer start, and a slow write of an end holds no turn. An end only clears a mark that is there; a new app reads the memory for that first. `leave()` now returns once that is written.
 
 ### Pull request 28 (task 12c): merged as e78fc8f (2026-12-24)
 CI passed, with the app's tests. Main is identical to 316122e, which was audited, so that audit covers it.
