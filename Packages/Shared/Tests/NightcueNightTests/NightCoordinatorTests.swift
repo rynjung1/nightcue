@@ -2,6 +2,7 @@ import Foundation
 import NightcueCore
 import NightcueNight
 import NightcueTestSupport
+import Synchronization
 import Testing
 
 private let quiet = DBFS(value: -50)
@@ -15,12 +16,27 @@ private struct Night: Sendable {
     let player = FakeStudySoundPlayer()
     let microphone = Switch()
     let coordinator: NightCoordinator
+    let time = TestTime()
+    let clock = FakeClock(now: Date(timeIntervalSince1970: 1_750_000_000))
+    let planner = FakeNightPlanner(
+        plan: NightPlan(
+            night: .distantPast, cued: [], uncuedControl: nil, isAdaptationNight: false,
+            controlSignature: sigA, cueWindow: 900...10_800, cueInterval: 10, maxCueTime: 1_800,
+            ceiling: ceiling))
+    let data = StudyLog()
 
     init(player held: HeldPlayer? = nil, check heldCheck: HeldCheck? = nil) {
         check = FakeHearingCheck(levelWhenHeard: ceiling, engine: engine)
         coordinator = NightCoordinator(
             engine: engine, hearingCheck: heldCheck ?? check, studySound: held ?? player,
-            microphoneIsAllowed: { [microphone] in await microphone.answer() })
+            microphoneIsAllowed: { [microphone] in await microphone.answer() },
+            studyData: StudyData(
+                settle: { [data] in try await data.settle() },
+                usableSessions: { [data] _, _ in try await data.read() },
+                subjects: FakeSubjectStore(), nights: FakeNightLogStore()),
+            planner: planner, maxCueTime: { 1_800 }, clock: clock,
+            calendar: { utc },
+            now: { [time] in time.now })
     }
 
     func start() async throws {
@@ -43,6 +59,40 @@ private struct Night: Sendable {
             if case .beginNight = $0 { true } else { false }
         }
     }
+}
+
+private var utc: Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    return calendar
+}
+
+/// The study data, with something that the test does while it is settled or read.
+private actor StudyLog {
+    var sessions: [StudySession] = []
+    private(set) var settled = 0
+    private var onSettle: @Sendable () async throws -> Void = {}
+    private var onRead: @Sendable () async throws -> Void = {}
+
+    func set(_ sessions: [StudySession]) { self.sessions = sessions }
+    func whenSettling(_ act: @escaping @Sendable () async throws -> Void) { onSettle = act }
+    func whenReading(_ act: @escaping @Sendable () async throws -> Void) { onRead = act }
+    func settle() async throws {
+        settled += 1
+        try await onSettle()
+    }
+    func read() async throws -> [StudySession] {
+        try await onRead()
+        return sessions
+    }
+}
+
+/// Time that passes only when the test says so.
+private final class TestTime: Sendable {
+    private let passed = Mutex(Duration.zero)
+    private let start = ContinuousClock.now
+    var now: ContinuousClock.Instant { start + passed.withLock { $0 } }
+    func pass(minutes: Int) { passed.withLock { $0 += .seconds(minutes * 60) } }
 }
 
 private actor Switch {
@@ -86,7 +136,9 @@ private actor HeldCheck: HearingCheck {
     private(set) var sounding: SoundSource?
     private(set) var cancels = 0
     private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var onCancel: @Sendable () async -> Void = {}
     var begins: Int { waiting.count }
+    func whenCancelled(_ act: @escaping @Sendable () async -> Void) { onCancel = act }
 
     func begin(signature: SignatureID, source: SoundSource) async throws {
         await withCheckedContinuation { waiting.append($0) }
@@ -99,6 +151,7 @@ private actor HeldCheck: HearingCheck {
     }
     func cancel() async {
         cancels += 1
+        await onCancel()
         sounding = nil
     }
     func letOneGo() async {
@@ -108,6 +161,12 @@ private actor HeldCheck: HearingCheck {
 }
 
 private struct SomeError: Error {}
+
+/// Lets other tasks reach the point where they wait, where no step shows it.
+private func settle() async {
+    for _ in 0..<50 { await Task.yield() }
+    try? await Task.sleep(for: .milliseconds(20))
+}
 
 /// Makes the calls one by one while a `prepare` is still going, so that they queue behind it.
 private func whileBusy(
@@ -120,7 +179,7 @@ private func whileBusy(
     var queued: [Task<Void, Never>] = []
     for call in calls {
         queued.append(Task { await call() })
-        for _ in 0..<100 { await Task.yield() }
+        await settle()
     }
     await wait.turnOff()
     _ = await busy.result
@@ -229,7 +288,7 @@ func aStartWithoutPreparingIsRefused(_ before: String) async throws {
     await #expect(throws: NightCoordinatorError.studySoundNotAllowed) {
         try await night.coordinator.studySound.start(signature: sigA, mode: .alone)
     }
-    for _ in 0..<1000 { await Task.yield() }
+    await settle()
     #expect(await isWaiting.isOn, "prepare was done before the starts were")
     await player.letGo()
     try await prepared.value
@@ -310,7 +369,7 @@ func aStartThatWaitsForItsTurnIsGivenUpToo(_ way: String) async throws {
     let first = Task { try await hearing.begin(signature: sigA, source: .earbuds) }
     while await check.begins == 0 { await Task.yield() }
     let second = Task { try await hearing.begin(signature: sigA, source: speaker) }
-    for _ in 0..<1000 { await Task.yield() }
+    await settle()
     #expect(await check.begins == 1)
     await check.letOneGo()
     try await first.value
@@ -370,14 +429,236 @@ func aStartThatWaitsForItsTurnIsGivenUpToo(_ way: String) async throws {
     let begin = Task { try await hearing.begin(signature: sigA, source: .earbuds) }
     while await check.begins == 0 { await Task.yield() }
     let isWaiting = Switch()
+    let cancels = await check.cancels
     let left = Task {
         await night.coordinator.leave()
         await isWaiting.turnOff()
     }
-    for _ in 0..<1000 { await Task.yield() }
+    while await check.cancels == cancels { await Task.yield() }
+    await settle()
     #expect(await isWaiting.isOn)
     await check.letOneGo()
     await left.value
     #expect(await check.sounding == nil)
     await #expect(throws: NightCoordinatorError.hearingCheckNotAllowed) { try await begin.value }
+}
+
+/// The half hour begins with the answer, not with the check, and its last moment still counts.
+@Test func aLevelsAgeCountsFromTheAnswer() async throws {
+    let night = Night()
+    try await night.coordinator.prepare()
+    let hearing = night.coordinator.hearingCheck
+    try await hearing.begin(signature: sigA, source: .earbuds)
+    night.time.pass(minutes: 20)
+    _ = try await hearing.heard()
+    night.time.pass(minutes: 30)
+    try await night.start()
+    #expect(night.engine.ceiling == ceiling)
+}
+
+/// Every try with an old level is refused, and Start Night stays open for a new check.
+@Test func anOldLevelStaysOld() async throws {
+    let night = Night()
+    try await night.coordinator.prepare()
+    try await night.hearIt()
+    night.time.pass(minutes: 31)
+    for _ in 0..<2 {
+        await #expect(throws: NightAudioError.hearingCheckNeeded) { try await night.start() }
+    }
+    #expect(night.nights == 0)
+    try await night.hearIt()
+    night.time.pass(minutes: 1)
+    try await night.start()
+    #expect(await night.coordinator.isNightRunning)
+}
+
+// MARK: The study data
+
+/// A session that began after the night must not be settled away.
+@Test(arguments: ["end", "leave", "unreadable"])
+func theSecondSettlingComesBeforeStudyingIsAllowed(_ way: String) async throws {
+    let night = Night()
+    let studySound = night.coordinator.studySound
+    await night.data.whenSettling {
+        await #expect(throws: NightCoordinatorError.studySoundNotAllowed) {
+            try await studySound.start(signature: sigA, mode: .alone)
+        }
+        throw SomeError()
+    }
+    switch way {
+    case "end":
+        try await night.begin()
+        await night.coordinator.endNight()
+    case "leave":
+        try await night.coordinator.prepare()
+        await night.coordinator.leave()
+    default:
+        await night.data.whenReading { throw SomeError() }
+        await #expect(throws: NightCoordinatorError.studyDataUnreadable) {
+            try await night.coordinator.prepare()
+        }
+    }
+    #expect(await night.data.settled == 2)
+    await night.coordinator.endNight()
+    #expect(await night.data.settled == 2, "only once more")
+    try await studySound.start(signature: sigA, mode: .alone)
+}
+
+@Test func noCheckBeginsBeforeTheDataIsRead() async throws {
+    let night = Night()
+    let hearing = night.coordinator.hearingCheck
+    let begin: @Sendable () async -> Void = {
+        await #expect(throws: NightCoordinatorError.hearingCheckNotAllowed) {
+            try await hearing.begin(signature: sigA, source: .earbuds)
+        }
+    }
+    await night.data.whenSettling(begin)
+    await night.data.whenReading(begin)
+    try await night.coordinator.prepare()
+    #expect(night.check.calls.allSatisfy { $0 == .cancel })
+    await night.data.whenReading {}
+    try await night.hearIt()
+}
+
+/// The check took until after 04:00.
+@Test func aNewStudyDayBeginsDuringStartNight() async throws {
+    let night = Night()
+    let four = try #require(
+        utc.date(from: DateComponents(year: 2025, month: 6, day: 11, hour: 4)))
+    let late = StudySession(
+        id: UUID(), app: .paper, subjectID: nil, subjectConfirmed: false, mode: .alone, start: four,
+        end: four + 60, endConfirmed: true)
+    var early = late
+    early.start = four - 60
+    await night.data.set([early, late])
+    night.clock.set(four - 1)
+    try await night.coordinator.prepare()
+    try await night.hearIt()
+    night.clock.set(four)
+    try await night.start()
+    guard case .plan(let date, let sessions, _, _, _)? = night.planner.calls.last else {
+        Issue.record("no plan")
+        return
+    }
+    #expect(date == four + 14 * 3_600)
+    #expect(sessions == [late])
+}
+
+@Test func aSessionWhoseStartIsNoNumberDoesNotCount() async throws {
+    let night = Night()
+    let session = StudySession(
+        id: UUID(), app: .paper, subjectID: nil, subjectConfirmed: false, mode: .alone,
+        start: Date(timeIntervalSince1970: .nan), end: night.clock.now, endConfirmed: true)
+    await night.data.set([session])
+    try await night.begin()
+    guard case .plan(_, let sessions, _, _, _)? = night.planner.calls.last else {
+        Issue.record("no plan")
+        return
+    }
+    #expect(sessions.isEmpty)
+}
+
+/// The store gives up because the caller did. That says nothing about the data.
+@Test(.timeLimit(.minutes(1)), arguments: ["prepare", "start"])
+func aCancelledReadIsNoUnreadableData(_ step: String) async throws {
+    let night = Night()
+    if step == "start" {
+        try await night.coordinator.prepare()
+        try await night.hearIt()
+    }
+    let isReading = Switch()
+    await night.data.whenReading {
+        await isReading.turnOff()
+        while !Task.isCancelled { await Task.yield() }
+        throw SomeError()
+    }
+    let call = Task {
+        if step == "start" {
+            try await night.start()
+        } else {
+            try await night.coordinator.prepare()
+        }
+    }
+    while await isReading.isOn { await Task.yield() }
+    call.cancel()
+    await #expect(throws: CancellationError.self) { try await call.value }
+    #expect(night.nights == 0)
+    await night.data.whenReading {}
+    if step == "start" {
+        // The level wasn't taken.
+        try await night.start()
+        #expect(await night.coordinator.isNightRunning)
+    } else {
+        try await night.coordinator.studySound.start(signature: sigA, mode: .alone)
+    }
+}
+
+/// Given up while it read, and there is no level either: the caller hears of the first.
+@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func aStartGivenUpWhileReadingSaysSo(_ hasLevel: Bool) async throws {
+    let night = Night()
+    try await night.coordinator.prepare()
+    if hasLevel { try await night.hearIt() }
+    let isReading = Switch()
+    let goOn = Switch()
+    await night.data.whenReading {
+        await isReading.turnOff()
+        while await goOn.isOn { await Task.yield() }
+    }
+    let start = Task { try await night.start() }
+    while await isReading.isOn { await Task.yield() }
+    start.cancel()
+    await goOn.turnOff()
+    await #expect(throws: CancellationError.self) { try await start.value }
+    #expect(night.nights == 0)
+    if hasLevel {
+        // It wasn't taken yet.
+        try await night.start()
+        #expect(await night.coordinator.isNightRunning)
+    }
+}
+
+/// Given up after the plan was made, but before the engine was called.
+@Test(.timeLimit(.minutes(1))) func aPlanWithoutANightIsNotShown() async throws {
+    let check = HeldCheck()
+    let night = Night(check: check)
+    try await night.coordinator.prepare()
+    let hearing = night.coordinator.hearingCheck
+    async let begin: Void = hearing.begin(signature: sigA, source: .earbuds)
+    await check.letOneGo()
+    try await begin
+    _ = try await hearing.heard()
+    let isCancelling = Switch()
+    let goOn = Switch()
+    await check.whenCancelled {
+        await isCancelling.turnOff()
+        while await goOn.isOn { await Task.yield() }
+    }
+    let start = Task { try await night.start() }
+    while await isCancelling.isOn { await Task.yield() }
+    start.cancel()
+    await goOn.turnOff()
+    await #expect(throws: CancellationError.self) { try await start.value }
+    #expect(await night.coordinator.plan == nil)
+    #expect(night.nights == 0)
+}
+
+/// Only a start that is going makes `leave` tell the engine.
+@Test func aLateLeaveNeverReachesTheEngine() async throws {
+    let night = Night()
+    try await night.begin()
+    let calls = night.engine.calls
+    await night.coordinator.leave()
+    #expect(night.engine.calls == calls)
+    #expect(await night.coordinator.plan != nil)
+}
+
+@Test func aNightThatDoesNotBeginHasNoPlan() async throws {
+    let night = Night()
+    try await night.coordinator.prepare()
+    try await night.hearIt()
+    #expect(await night.coordinator.plan == nil)
+    night.engine.failNext(with: SomeError())
+    await #expect(throws: SomeError.self) { try await night.start() }
+    #expect(await night.coordinator.plan == nil)
 }

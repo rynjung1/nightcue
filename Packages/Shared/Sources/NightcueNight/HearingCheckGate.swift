@@ -7,9 +7,15 @@ actor HearingCheckGate: HearingCheck {
     struct Result {
         var ceiling: DBFS
         var source: SoundSource
+        /// When the answer came.
+        var time: ContinuousClock.Instant
     }
 
+    /// How long a level counts. Later the room or the earbuds may sound different.
+    private static let lifetime = Duration.seconds(30 * 60)
+
     private let check: any HearingCheck
+    private let now: @Sendable () -> ContinuousClock.Instant
     private var isOpen = false
     private var result: Result?
     /// Where the last check that began plays.
@@ -18,8 +24,9 @@ actor HearingCheckGate: HearingCheck {
     /// For `begin` and `heard`, so that a level always goes with the source of its own check.
     private let turns = Turns()
 
-    init(check: any HearingCheck) {
+    init(check: any HearingCheck, now: @escaping @Sendable () -> ContinuousClock.Instant) {
         self.check = check
+        self.now = now
     }
 
     /// Starts a check, and forgets the level of the one before. Throws
@@ -56,7 +63,7 @@ actor HearingCheckGate: HearingCheck {
         defer { turns.pass() }
         let level = try await check.heard()
         guard isOpen, let source else { throw HearingCheckError.notRunning }
-        result = Result(ceiling: level, source: source)
+        result = Result(ceiling: level, source: source, time: now())
         return level
     }
 
@@ -81,10 +88,10 @@ actor HearingCheckGate: HearingCheck {
         turns.pass()
     }
 
-    /// Closes the gate and hands out the level, which can't be used again. Without a level this returns nil
-    /// and does nothing else.
+    /// Closes the gate and hands out the level, which can't be used again. Without a level, or with one that
+    /// is too old, this returns nil and does nothing else.
     func closeForNight() async -> Result? {
-        guard let result else { return nil }
+        guard let result, now() - result.time <= Self.lifetime else { return nil }
         await close()
         return result
     }

@@ -33,8 +33,10 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 27 | A change of output during a call before the night, the microphone after a change during a call, and a session's end that is no number | accepted at 139002e (round 1) |
 | 28 | An engine that starts the night but refuses every cue, and a test for the example rig | accepted at 46e71a5 |
 | 29 | Privacy check: UUIDs in documents, `.DS_Store`, git's own warnings | accepted at 0d68144 (round 1) |
-| 9a | NightCoordinator: start and end a night, with a new hearing check every time, and no study sound around it | sent 2026-12-24 |
-| 9b | NightCoordinator: which sessions count, the plan, and several starts in a day | proposed |
+| 9a | NightCoordinator: start and end a night, with a new hearing check every time, and no study sound around it | accepted at 21ce849 (round 2) |
+| 9c | A hearing check's level grows old, and no noise starts after someone went back | accepted at 5c0f8ea (round 1) |
+| 9b | NightCoordinator: which sessions count, and the plan of one night | sent 2026-12-24 |
+| 9d | NightCoordinator: several starts in a day | proposed, after 9b |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
@@ -2279,6 +2281,108 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 9b: which sessions count, and the plan of one night
+Brief: ws0-foundation.md, Phase B item 2 and item 6 ("When the store fails", "ws1's `SessionTracker`"). Several starts in a day are task 9d; the running night and saving it are task 10. Owned:
+`Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
+1. **What it gets.** `public struct StudyData: Sendable` with `init(settle:usableSessions:subjects:nights:)`: two async throwing closures (`usableSessions` takes `from` and `to`), a `SubjectStore` and a
+   `NightLogStore`. The coordinator's initializer gets, between `microphoneIsAllowed` and `now` and in this order: `studyData:`, `planner:` (`any NightPlanning`), `maxCueTime:` (async closure, the
+   user's setting), `clock:` (`any NightcueClock`), and `calendar:` (closure, by default `.current`, asked each time so that a new time zone counts). Only `calendar` and `now` have defaults.
+2. **The study day** (D47): from 04:00 to 04:00 by the calendar at that moment, also when the clocks change. `plan.night` is 18:00 of the day it begins on: one date for each study day.
+3. **`prepare`:** microphone, end a running night, refuse the study sound, then `settle()`, then a read, and only then may a check begin. A `settle()` that throws stops nothing; it is tried once more
+   when the night ends or Start Night is left, and a second failure is ignored.
+4. **`startNight`** reads again, before the level is used: an answer about a session's end may have come since, or a new study day begun. It plans with the sessions that start in the study day and have
+   a confirmed end, all subjects, at least the last 365 nights, and the check's ceiling. `maxCueTime` is only ever lowered by the setting; NaN or a negative one counts as 0.
+5. **A failed read** throws `NightCoordinatorError.studyDataUnreadable`, never counts as an empty list, and never reaches the planner. In `prepare` it closes Start Night, as without the microphone. In
+   `startNight` nothing starts, and the level still counts.
+6. **`plan`**, public and read-only: the running night's plan, nil without a night.
+7. **From 9c's audit:** `leave()` while `beginNight` is going also tells the engine at once, as End does. Only then: a late `leave` never touches a night that runs.
+8. **From 9c's review:** a start that was given up throws `CancellationError` also when there is no level. The doc says that a level is used up once the start has taken it.
+   Item 7's test is new after the throwaway version, so it wasn't tried on one.
+Acceptance tests: new `StudyDayTests.swift`; `StartAndEndTests.swift` has the new initializer, two waits made firm, and one more hold. Done when they, the full Shared tests with warnings as errors, lint,
+`check-imports.sh` and `check-privacy.sh` pass. Tried on a throwaway version, since deleted.
+Rejected: reading only in `prepare`, as it would miss answers and a new day; reading only in `startNight`, as Ryan would do the check for nothing; importing ws1's types, against the import rule.
+
+**Plan (implementer).** New `StudyData.swift` (what the coordinator reads, and one read of all of it) and `StudyDay.swift` (04:00 to 04:00 and 18:00, from a calendar). In `NightCoordinator.swift`
+the second `settle()` lies in the one function that closes Start Night, before the study sound is allowed again: a session that starts after that must not be settled away.
+What could go wrong: a cancelled task can make a read throw, which isn't unreadable data, so such a call throws `CancellationError`.
+
+**Report (implementer), code at 17b4a6d.** All eight items are done. Files: `NightCoordinator.swift`, new `StudyData.swift` and `StudyDay.swift`, `NightCoordinatorTests.swift`, this log.
+The new wait for item 7 in `goingBackDuringTheStartLeavesNoNight` is right: it passes, and without the code for item 7 the tests hang until their time limit.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 288 of 288; the 60 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 25 faults planted in a scratch copy, one at a time | 24 caught, 3 of them only after I sharpened my tests or the fault. One isn't: see the first gap |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real `SessionTracker` and ws4's real planner.
+
+Known gaps
+- Item 8: a start is asked whether it was given up right before the level is taken, and again if there is none. The second question covers only the short moment between, and no test shows it.
+- A read or a `settle()` that never returned would hold up every call behind it. End still tells the engine at once.
+- If a cancellation makes the read in `prepare` fail, it throws `CancellationError`, but the old night has ended and Start Night is closed. The doc says so.
+- A failed first `settle()` followed by a failed read is tried again right away, as Start Night closes, and not once more later.
+- `Calendar.current` is asked each time. That iOS then gives the new time zone after a flight isn't checked on a device or in a source; the test uses its own calendar.
+- The coordinator trusts the planner to keep the plan's ceiling at the check's. The engine gets the check's own.
+
+### Task 9c, round 1: ACCEPTED at 5c0f8ea (2026-12-24)
+Verifier: 271/271, the night's 43 tests twenty times, 7/7, scripts and lint pass. Reviewer PASS on all five items, 4 low and a wording. Tests that could fail by timing (2) and the missing hold of the study
+sound (4): the manager's, repaired with 9b's tests. The error without a level (3) and the wording (5): task 9b, item 8. The level's age isn't looked at again after the last waits (1): accepted, as these waits
+only stop sounds, and iOS would have to suspend the app within them.
+Audit of 3e21e3f..5c0f8ea: 0 critical, 0 high, 1 medium, 4 low.
+- **An unsaved night could be written back after "Delete everything"** (1, medium, a gap in the brief): the brief now drops it first, with a test. Owner: ws0, tasks 11 and 12. No retry is built before that.
+- A second tap that throws `.alreadyRunning` must not lead to a new check (2): ws5's brief. Noise until `beginNight` returns after going back (3): task 9b, item 7. Tests (4) and wording (5): as in the review.
+
+### ws1's session tracker in the briefs (2026-12-24)
+From "Open with ws0" in ws1's log at c4a38a0: one tracker, answers only through it, the order of "Delete everything", and no study loop in the app before ws1's task 5b. In the briefs of ws0 (item 6) and ws5.
+Decided here: if `settle()` throws, the night still starts; if the sessions can't be read, it doesn't. Rejected: refusing the night for both, as an end that isn't saved only leaves that session out of the plan.
+Tasks: 9b (settling at Start Night), 12 (one tracker, "Delete everything"), 14 (no loop before 5b).
+
+### Task 9c: a level grows old, and nothing starts after someone went back
+From round 2's review and the audit of pull request 18. Brief: ws0-foundation.md, Phase B items 2 and 6. Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
+1. A level counts for 30 minutes after `heard()` returned it. After that, `startNight` throws `.hearingCheckNeeded` and touches nothing. The time comes from a last initializer parameter,
+   `now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }`. This clock also runs while the phone sleeps (Swift proposal SE-0329).
+2. If End, `leave` or a cancellation comes while a start is going but before `beginNight`, `beginNight` isn't called. The start throws `CancellationError`. After only a cancellation, Start Night stays open.
+3. While a night runs, `startNight` always throws `.alreadyRunning`, also from a cancelled task. The doc comment is true for every error.
+4. An answer to a check from before a new `prepare` never counts (the code is right; the test is new).
+5. Your tests that count on a number of `Task.yield()` wait for an observable step where there is one.
+Acceptance tests: `StartAndEndTests.swift`, "Task 9c". Done when they, the full Shared tests with warnings as errors, lint, `check-imports.sh` and `check-privacy.sh` pass.
+Rejected for 1: a `NightcueClock` (`Date`), as a changed clock or time zone would make an old level young; closing Start Night by itself after a while, as the study sound could then come back unasked.
+
+**Plan (implementer).** `HearingCheckGate` gets the clock, notes the time as `heard()` returns, and hands out no level older than 30 minutes. In `startNight` the question whether a night runs
+comes first, and a second look for a dismissal stands directly before `beginNight`, with no `await` between. My tests: a shared `settle()` that also sleeps, after an observable
+step where there is one. What could go wrong: a dismissal that comes in the moment the engine is being called. Then the look after `beginNight` ends the night, as before.
+
+**Report (implementer), code at 279cfe6.** All five items are done. Files: `HearingCheckGate.swift`, `NightCoordinator.swift`, `NightCoordinatorTests.swift`, this log.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 271 of 271; the 43 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 9 faults planted in a scratch copy, one at a time | all caught |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio. That `ContinuousClock` runs on while an iPhone sleeps
+rests on SE-0329, as the task says; I didn't measure it.
+
+Known gaps
+- A level of exactly 30 minutes still counts. The age is looked at as the start begins, not again when the engine is called.
+- A dismissal in the moment the engine is being called still lets `beginNight` run; the night is then ended, as before.
+- Four of my tests still use a short wait (`settle()`) because no step shows that a call is waiting. On a very slow machine three of them
+  could pass without proving their point. The fourth, `aStartThatWaitsForItsTurnIsGivenUpToo`, needs the wait to put its calls in order, so there it could fail.
+
+### Task 9a, round 2: ACCEPTED at 21ce849 (2026-12-24)
+Verifier: 265/265, the night's 37 tests ten times, 7/7, scripts and lint pass. Reviewer PASS on all items, criteria and the three extra choices; 5 low and a test note. Audit of f572ad3..21ce849: 0 critical,
+0 high, 1 medium, 4 low, no privacy finding. The app doesn't use this code yet, so nothing blocks the merge. Each finding has an owner:
+- **A level never grows old** (audit 1, medium): task 9c. **No real night before it is accepted.** Also there: noise after going back (audit 2, review 2), a cancelled second tap (review 3), the missing test (review 1), timing in tests (review 6).
+- Going back just as the night begins (audit 3, review 4), and a new check after every failed start (audit 5): ws5, in its brief.
+- A check or `beginNight` that never returns (review 5, the implementer's first gap): ws2, in its brief, with tests. No real engine is connected before that.
+- A night that begins during a call (audit 4): task 10, in ws0's brief.
+CI passed. Pull request 18 merged into main as 3e21e3f, identical to the audited 21ce849, so the audit covers main.
 
 ### Task 9a, round 1 at 002458a: CHANGES REQUESTED (2026-12-24)
 Verifier at 4809673: 250/250, the night's 22 tests ten times, 7/7, all scripts pass. Reviewer PASS on all ten criteria, 1 medium, 5 low. Audit of f572ad3..4809673: 0 critical, 0 high,
