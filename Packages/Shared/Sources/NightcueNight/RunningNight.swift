@@ -83,6 +83,7 @@ final class RunningNight {
             record.addEndByUser()
         }
         save(isolation: isolation)
+        saver.endNight(isolation: isolation)
         events = []
         estimates = []
         signs.continuation.finish()

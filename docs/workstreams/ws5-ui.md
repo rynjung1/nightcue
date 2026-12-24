@@ -59,7 +59,9 @@ script enforces it.
   runs: show the lights-out screen, and never open Start Night again, as that would end the night. `.studyDataUnreadable` means that the data can't be read: the level still counts, so offer
   Start again. Name a changed sound output only as one possible reason.
 - The usable sessions of a range, those whose end needs confirming, the running one, and actions to confirm an end and a subject. Use only these actions, never the store: ws1's
-  tracker could overwrite an answer saved past it. The screen for an end offers no time in the future.
+  tracker could overwrite an answer saved past it. The screen for an end offers no time in the future, and none later than the start of the next session: the minutes would count for both.
+- A session whose subject isn't in the subject store counts as one without a subject: ask for the subject. The contract can't clear the id.
+- A session that begins while Start Night is open, and is continued within 2 minutes, counts as running when the night starts, so its minutes miss that plan. If a session runs, Start Night says so.
 - Whether the phone was seen to lock during the last night: yes, no or unknown.
 - The list of signature IDs, and ws1's Shortcuts setup content.
 - The pink noise level is chosen here. No contract can play a preview yet, so ws0 brings that to Ryan. The level starts at -50 dBFS and goes up to -30 at most. Ryan can change both.

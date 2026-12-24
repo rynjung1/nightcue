@@ -37,6 +37,10 @@ private actor Gate {
         for waiter in waiting { waiter.resume() }
         waiting = []
     }
+    /// Hands over the first call that waits, and holds the others.
+    func takeFirst() -> CheckedContinuation<Void, Never>? {
+        waiting.isEmpty ? nil : waiting.removeFirst()
+    }
 }
 
 /// What the test sets and sees. Estimates go in by hand, so no microphone level is needed.
@@ -81,6 +85,7 @@ private final class Script: SleepSignalSource {
 /// What the test does while the engine begins, and what it sees when the engine ends.
 private final class Hooks: Sendable {
     let onBegin = Mutex<@Sendable () async -> Void>({})
+    let onMicrophone = Mutex<@Sendable () async -> Void>({})
     /// For each end, whether the task that asked for it was cancelled.
     let cancelledEnds = Mutex<[Bool]>([])
 }
@@ -150,7 +155,11 @@ private struct Running {
         coordinator = NightCoordinator(
             engine: HeldEngine(base: engine, gate: gate, hooks: hooks),
             hearingCheck: FakeHearingCheck(levelWhenHeard: ceiling, engine: engine),
-            studySound: FakeStudySoundPlayer(), microphoneIsAllowed: { true },
+            studySound: FakeStudySoundPlayer(),
+            microphoneIsAllowed: { [hooks] in
+                await hooks.onMicrophone.withLock { $0 }()
+                return true
+            },
             studyData: StudyData(
                 settle: {}, usableSessions: { _, _ in [] },
                 subjects: FakeSubjectStore(subjects: subjects), nights: store),
@@ -757,4 +766,209 @@ func closingWhileSomethingIsOnItsWay(_ what: String) async throws {
     await gate.open()
     await closing.value
     #expect(night.saved.count == 1)
+}
+
+// MARK: After the night
+
+/// Waits that the test ends by their number. A cancelled one throws.
+private final class Timers: Sendable {
+    struct State {
+        var asked: [Duration] = []
+        var over: Set<Int> = []
+        var cancelled: [Int] = []
+    }
+    let state = Mutex(State())
+
+    func wait(_ duration: Duration) async throws {
+        let number = state.withLock {
+            $0.asked.append(duration)
+            return $0.asked.count - 1
+        }
+        while !state.withLock({ $0.over.contains(number) }) {
+            do {
+                try await Task.sleep(for: .milliseconds(1))
+            } catch {
+                state.withLock { $0.cancelled.append(number) }
+                throw error
+            }
+        }
+    }
+    func end(_ number: Int) { state.withLock { _ = $0.over.insert(number) } }
+    var asked: Int { state.withLock { $0.asked.count } }
+    var cancelled: [Int] { state.withLock { $0.cancelled } }
+}
+
+/// The end was saved, and then a cue comes back from the engine that can't be.
+@Test(.timeLimit(.minutes(1))) func aCueAfterTheEndIsTriedAgainToo() async throws {
+    let gate = Gate()
+    let timers = Timers()
+    let night = Running(gate: gate, wait: { try await timers.wait($0) })
+    try await night.start([[cue]])
+    try await night.waitUntil { timers.asked == 1 }
+    try await night.sleep()
+    try await night.waitUntil { await gate.waiting.count == 1 }
+    await night.coordinator.endNight()
+    #expect(await night.coordinator.unsavedNights.isEmpty)
+    night.store.onSave.withLock { $0 = { throw Full() } }
+    await gate.open()
+    try await night.waitUntil { timers.asked == 2 }
+    #expect(await night.coordinator.unsavedNights == [ten - 4 * hour])
+    night.store.onSave.withLock { $0 = {} }
+    timers.end(1)
+    try await night.waitUntil { night.saved.last?.cues.count == 1 }
+}
+
+/// Opening Start Night ends the night. Its record is tried again while Start Night is open, and the wait
+/// ends when another try saves it.
+@Test(.timeLimit(.minutes(1))) func aNightEndedByStartNightIsTriedAgain() async throws {
+    let timers = Timers()
+    let night = Running(wait: { try await timers.wait($0) })
+    try await night.start([])
+    try await night.waitUntil { timers.asked == 1 }
+    night.store.onSave.withLock { $0 = { throw Full() } }
+    try await night.coordinator.prepare()
+    try await night.waitUntil { timers.asked == 2 }
+    timers.end(1)
+    try await night.waitUntil { timers.asked == 3 }
+    night.store.onSave.withLock { $0 = {} }
+    try await night.coordinator.prepare()
+    try await night.waitUntil { timers.cancelled.contains(2) }
+    #expect(await night.coordinator.unsavedNights.isEmpty)
+    await settle()
+    #expect(timers.asked == 3)
+}
+
+/// The next minute begins only once the store has answered.
+@Test(.timeLimit(.minutes(1))) func theMinuteBeginsAfterTheTry() async throws {
+    let gate = Gate()
+    let timers = Timers()
+    let night = Running(wait: { try await timers.wait($0) })
+    try await night.start([])
+    try await night.waitUntil { night.saved.count == 1 && timers.asked == 1 }
+    night.store.onSave.withLock {
+        $0 = {
+            await gate.pass()
+            throw Full()
+        }
+    }
+    let end = Task { await night.coordinator.endNight() }
+    try await night.waitUntil { await gate.waiting.count == 1 }
+    await settle()
+    #expect(timers.asked == 1)
+    await gate.open()
+    await end.value
+    try await night.waitUntil { timers.asked == 2 }
+}
+
+/// A wait that fails at once must not lead to one try after the other.
+@Test(.timeLimit(.minutes(1))) func aWaitThatFailsEndsTheRetries() async throws {
+    let tries = Mutex(0)
+    let night = Running(wait: { _ in throw Full() })
+    try await night.start([])
+    try await night.waitUntil { night.saved.count == 1 }
+    night.store.onSave.withLock {
+        $0 = {
+            tries.withLock { $0 += 1 }
+            throw Full()
+        }
+    }
+    await night.coordinator.endNight()
+    await settle()
+    #expect(tries.withLock { $0 } == 1)
+}
+
+/// A start whose memory hangs has the turn all night. The noise ends after 12 hours all the same.
+@Test(.timeLimit(.minutes(1))) func theLastEndDoesNotWaitForTheMemory() async throws {
+    let gate = Gate()
+    let timers = Timers()
+    let night = Running(
+        save: { _ in await gate.pass() }, wait: { try await timers.wait($0) })
+    let start = Task { try await night.start([]) }
+    try await night.waitUntil { await !gate.waiting.isEmpty }
+    try await night.waitUntil { timers.asked == 1 }
+    timers.end(0)
+    try await night.waitUntil { night.engine.calls.last == .endNight }
+    await gate.open()
+    try await start.value
+    try await night.waitUntil { await !night.coordinator.isNightRunning }
+}
+
+/// Start Night was opened in the moment in which the 12 hours are over: the engine hears of one end only.
+@Test(.timeLimit(.minutes(1))) func theLastEndTellsTheEngineNothingOfAnOldNight() async throws {
+    let gate = Gate()
+    let timers = Timers()
+    let night = Running(wait: { try await timers.wait($0) })
+    try await night.start([])
+    try await night.waitUntil { timers.asked == 1 }
+    let ends = night.hooks.cancelledEnds.withLock { $0.count }
+    // Held in the turn, before it ends the night.
+    night.hooks.onMicrophone.withLock { $0 = { await gate.pass() } }
+    let preparing = Task { try await night.coordinator.prepare() }
+    try await night.waitUntil { await !gate.waiting.isEmpty }
+    timers.end(0)
+    await settle()
+    night.give(estimate(night.clock.now))
+    await settle()
+    #expect(night.asked == 0, "the night stops before its end has its turn")
+    await gate.open()
+    try await preparing.value
+    await settle()
+    #expect(night.hooks.cancelledEnds.withLock { $0.count } == ends + 1)
+    try await night.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+}
+
+/// During a night the night itself asks for each try, also if the one before was still being tried again.
+@Test(.timeLimit(.minutes(1))) func theNextNightTakesOverTheTries() async throws {
+    let timers = Timers()
+    let night = Running(wait: { try await timers.wait($0) })
+    night.store.onSave.withLock { $0 = { throw Full() } }
+    try await night.start([])
+    try await night.waitUntil { timers.asked == 1 }
+    await settle()
+    #expect(timers.asked == 1, "nothing is waited for during the night")
+    await night.coordinator.endNight()
+    try await night.waitUntil { timers.asked == 2 }
+    try await night.start([])
+    try await night.waitUntil { timers.asked == 3 && timers.cancelled.sorted() == [0, 1] }
+    await settle()
+    #expect(timers.asked == 3, "only the 12 hours of the new night")
+}
+
+/// The end couldn't be saved, and then a cue comes back from the engine: one wait is enough for both.
+@Test(.timeLimit(.minutes(1))) func aLateCueAddsNoSecondWait() async throws {
+    let gate = Gate()
+    let timers = Timers()
+    let night = Running(gate: gate, wait: { try await timers.wait($0) })
+    night.store.onSave.withLock { $0 = { throw Full() } }
+    try await night.start([[cue]])
+    try await night.waitUntil { timers.asked == 1 }
+    try await night.sleep()
+    try await night.waitUntil { await gate.waiting.count == 1 }
+    await night.coordinator.endNight()
+    try await night.waitUntil { timers.asked == 2 }
+    await gate.open()
+    try await night.waitUntil {
+        (try? await night.coordinator.nights(last: 1).first?.cues.count) == 1
+    }
+    await settle()
+    #expect(timers.asked == 2)
+}
+
+/// The 12 hours of an old night are over just as they are cancelled. The new night goes on asking.
+@Test(.timeLimit(.minutes(1))) func anOldLastEndLeavesTheNewNightAlone() async throws {
+    let gate = Gate()
+    let night = Running(wait: { _ in await gate.pass() })
+    try await night.start([])
+    try await night.waitUntil { await gate.waiting.count == 1 }
+    await night.coordinator.endNight()
+    // Only the first wait is let go.
+    let first = await gate.takeFirst()
+    try await night.start([])
+    try await night.waitUntil { await gate.waiting.count == 1 }
+    first?.resume()
+    await settle()
+    try await night.sleep()
+    #expect(await night.coordinator.isNightRunning)
+    await gate.open()
+    try await night.waitUntil { await !night.coordinator.isNightRunning }
 }

@@ -12,7 +12,7 @@ private let sigA = SignatureID(rawValue: "sig-01")
 private let cue = CueAction.play(sigA, level: ceiling)
 
 /// Waits that the test ends. One that is cancelled ends by itself, as `Task.sleep` does, unless it is deaf.
-private final class Waits: Sendable {
+final class Waits: Sendable {
     private struct State: Sendable {
         var asked: [Duration] = []
         var cancelled = 0
@@ -51,12 +51,13 @@ private final class Waits: Sendable {
 }
 
 extension DayBench {
-    fileprivate convenience init(_ waits: Waits, holdSave: Hold? = nil, holdAfterPlay: Hold? = nil)
-        throws
-    {
+    convenience init(
+        _ waits: Waits, holdSave: Hold? = nil, holdAfterPlay: Hold? = nil,
+        holdMicrophone: Hold? = nil
+    ) throws {
         self.init(
             try at("2025-06-10T22:00"), holdAfterPlay: holdAfterPlay, holdSave: holdSave,
-            wait: { try await waits.wait($0) })
+            holdMicrophone: holdMicrophone, wait: { try await waits.wait($0) })
     }
 
     fileprivate func waitUntilNoNightRuns() async throws {
@@ -118,6 +119,29 @@ func theTwelveHoursAreOfTheLatestStart(_ isDeaf: Bool) async throws {
     try await bench.waitUntilNoNightRuns()
 }
 
+/// Start Night is opened in the moment in which the 12 hours are over.
+@Test(.timeLimit(.minutes(1))) func theLastEndLeavesANewStartNightOpen() async throws {
+    let waits = Waits()
+    let hold = Hold(isArmed: false)
+    let bench = try DayBench(waits, holdMicrophone: hold)
+    try await bench.startAfterACheck()
+    try await waits.until { $0.asked.count == 1 }
+    await hold.arm()
+    let preparing = Task { try await bench.coordinator.prepare() }
+    await hold.untilSomeoneWaits()
+    waits.end(0)
+    // The end has to queue behind it. No step shows it.
+    try await Task.sleep(for: .milliseconds(50))
+    await hold.open()
+    try await preparing.value
+    try await Task.sleep(for: .milliseconds(50))
+    try await bench.hearIt()
+    await #expect(throws: NightCoordinatorError.studySoundNotAllowed) {
+        try await bench.coordinator.studySound.start(signature: sigA, mode: .alone)
+    }
+    try await bench.start()
+}
+
 @Test(.timeLimit(.minutes(1))) func aStartThatFailsCountsNoHours() async throws {
     let waits = Waits()
     let bench = try DayBench(waits)
@@ -173,6 +197,7 @@ func theTwelveHoursAreOfTheLatestStart(_ isDeaf: Bool) async throws {
     try await checking.coordinator.prepare()
     try await checking.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
     await checking.coordinator.close()
+    #expect(checking.check.calls.last == .cancel)
     await #expect(throws: (any Error).self) { try await checking.coordinator.hearingCheck.heard() }
 }
 
