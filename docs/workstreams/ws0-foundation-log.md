@@ -46,7 +46,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 11 | A night that can't be saved | accepted at 24491e6 (round 1) |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 12a | Extra time at a night's end, and the file that remembers the last sleep | accepted at 180c1b0 (round 2) |
-| 12b | Composition root: the real store and tracker with the coordinator, and "Delete everything" | in progress |
+| 12b | Composition root: the real store and tracker with the coordinator, and "Delete everything" | accepted at 80e4981 (round 2) |
 | 12c | The app shell's extra time from iOS, and the sleep file on a real iPhone; no fakes in Release | after 12b |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
@@ -2300,6 +2300,11 @@ Review PASS, 3 low; audit 0 critical, 0 high, 0 medium, 1 low. No contract chang
 
 **Decision: how an App Intent gets the tracker.** `AppDependencyManager`, registered in the app's `init`, with a concrete struct of ws1's module that holds a closure to `AppData.tracker()`. Apple registers there "as soon as possible" (Creating your first app intent). Rejected: a protocol type, as a developer
 reports that it wasn't found (forum thread 762113); a global variable, as an intent in the extension could then open the store. Not sourced, for ws1's device trials: that `App.init` comes before `perform()` without a scene, and in which process a control's `AudioPlaybackIntent` runs.
+
+### Task 12b, round 2: ACCEPTED at 80e4981 (2026-12-24)
+I read the diff: the three changes and nothing else. My own run on the Mac: 22/22 five times, warnings as errors; lint and imports pass. The app's tests at this commit run in CI, on pull request 26, which also has the audit on its final commit; it isn't merged without both.
+**On a full phone:** ws1's task 3d. If the mark can't be written, `erase` removes the main file first, syncs, then the rest; an opening that finds other store files without the main file finishes the deletion. This replaces the `-shm` file of round 1, as nothing new has to be written then. If the app's own mark
+can't be written either and the app is ended before the sleep file is removed, that file stays, with times of the last sleep and no subject. Low; ws0 looks at it with the test after 3d.
 
 ### Task 12b, round 1 at 129ecd4: CHANGES REQUESTED, 3 items (2026-12-24)
 Verifier: 21/21 ten times on the Mac with the real store, twice with the thread sanitizer, each test alone; scripts and lint pass; no folder stays behind. In the app on NC-ws0: the implementer's run, 25 tests, 2 skipped; CI repeats it. Review: 1 medium, 3 low. Audit: 0 critical, 0 high, 1 medium, 2 low.
