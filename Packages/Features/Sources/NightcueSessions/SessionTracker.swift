@@ -199,7 +199,7 @@ public actor SessionTracker {
 
     /// Sorts the sessions of a range. It only reads: it neither ends a session nor stops a sound.
     /// Throws if a session of the range can't be read. One without an end from before the range is
-    /// left out if its week can't be read.
+    /// left out if its week can't be read, but never the one that this start of the app is running.
     ///
     /// It waits its turn like every call, so it can wait for a start, and that for headphones. Show
     /// a screen without waiting for it.
@@ -218,7 +218,8 @@ public actor SessionTracker {
         await endRunning(look, isStop: false)
         try await saveEnds()
         var earlier = try await latestSessions(at: look.time)
-        earlier += await sessionsBefore(look.time - Self.latest)
+        let before = await sessionsBefore(look.time - Self.latest)
+        earlier += before.found
         noteLeftovers(in: &earlier)
         try await saveEnds()
         let subjects = try await subjects.all()
@@ -237,10 +238,15 @@ public actor SessionTracker {
             isNew = true
             begunSinceSettling?.insert(session.id)
         }
+        // What Ryan chose last may be in a part that can't be read. Silence is better than the sound of
+        // a subject from before it.
+        let complete = earlier.filter {
+            $0.startSeconds >= before.completeFrom.timeIntervalSinceReferenceDate
+        }
         // Also for a continued one, if its subject was deleted or never known.
         if !subjects.contains(where: { $0.id == session.subjectID }),
             let guess = SubjectGuess.subject(
-                for: app, at: look.time, subjects: subjects, sessions: earlier, calendar: calendar)
+                for: app, at: look.time, subjects: subjects, sessions: complete, calendar: calendar)
         {
             try await assign(guess, to: &session, isNew: isNew)
         }
@@ -285,7 +291,7 @@ public actor SessionTracker {
             try await saveEnds()
             throw error
         }
-        all += await sessionsBefore(now - Self.latest)
+        all += await sessionsBefore(now - Self.latest).found
         // One that has its end already, but not in the store, isn't open.
         let open = all.filter { $0.end == nil && waitingEnd(of: $0) == nil }
         guard let last = open.max(by: StudySession.startsEarlier),
@@ -318,7 +324,7 @@ public actor SessionTracker {
         var firstError: (any Error)?
         var all: [StudySession] = []
         do { all = try await latestSessions(at: look.time) } catch { firstError = error }
-        all += await sessionsBefore(look.time - Self.latest)
+        all += await sessionsBefore(look.time - Self.latest).found
         noteLeftovers(in: &all)
         do { try await saveEnds() } catch { firstError = firstError ?? error }
         if let firstError { throw firstError }
@@ -388,7 +394,7 @@ public actor SessionTracker {
     private func overviewNow(from: Date, to: Date) async throws -> SessionOverview {
         let look = await lookNow()
         var all = try await sessions.sessions(from: from, to: to)
-        all += await sessionsBefore(from)
+        all += await sessionsBefore(from).found
         for index in all.indices {
             guard let end = waitingEnd(of: all[index]) else { continue }
             all[index].end = end.time
@@ -401,6 +407,9 @@ public actor SessionTracker {
             if let index = all.firstIndex(where: { $0.id == id }) {
                 all[index].end = nil
                 all[index].endConfirmed = false
+            } else {
+                // From before the range, in a part that can't be read.
+                all.append(running.session)
             }
             if !isOver(id, at: look.uptime) {
                 if !running.hasLoop { silent = [id] } else if look.isPlaying { playing = id }
@@ -559,22 +568,34 @@ public actor SessionTracker {
         try await sessions.sessions(from: now - Self.latest, to: .distantFuture)
     }
 
-    /// The sessions of the 12 weeks before a time, without each week that can't be read. Only for
+    /// The sessions of the 12 weeks before a time, without each step that can't be read. Only for
     /// guessing a subject and for finding sessions without an end.
     ///
-    /// Reads them all at once, and only if that fails week by week: each read costs time. A range has
-    /// its beginning but not its end, so none is here twice.
-    private func sessionsBefore(_ time: Date) async -> [StudySession] {
+    /// Reads them all at once, and only if that fails week by week: each read costs time. The last
+    /// hours of the first week are a step of their own, as a session that is still going on may have
+    /// begun there. A range has its beginning but not its end, so none is here twice.
+    ///
+    /// - Returns: The sessions, and the time from which none is left out.
+    private func sessionsBefore(
+        _ time: Date
+    ) async -> (found: [StudySession], completeFrom: Date) {
         let first = time - Double(Self.weeksBefore) * Self.week
-        if let all = try? await sessions.sessions(from: first, to: time) { return all }
+        if let all = try? await sessions.sessions(from: first, to: time) { return (all, first) }
+        let weeks = (1...Self.weeksBefore).map { time - Double($0) * Self.week }
         var found: [StudySession] = []
+        var completeFrom = time
+        var isComplete = true
         var end = time
-        for _ in 0..<Self.weeksBefore {
-            let start = end - Self.week
-            found += (try? await sessions.sessions(from: start, to: end)) ?? []
+        for start in [time - Self.latest] + weeks {
+            if let step = try? await sessions.sessions(from: start, to: end) {
+                found += step
+                if isComplete { completeFrom = start }
+            } else {
+                isComplete = false
+            }
             end = start
         }
-        return found
+        return (found, completeFrom)
     }
 
     /// Saves a guess. If that fails the start fails, so the session must not stay open: a new one

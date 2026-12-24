@@ -1547,6 +1547,13 @@ Verifier: Shared 413, Features 215, Nightcue 2 (2 need an iPhone), 90 tests of t
 | Damaged start bytes that still give a date can hide a session (review, low) | logged: comparing with the content would decode every row at every read |
 | A damaged session inside the study day stops Start Night until the next study day (audit, for the log) | told ws0, for what the screen says; safe, as nothing plays |
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `SessionTracker.swift`, `SessionTrackerTests.swift`. No contract change and no file outside my paths.
+- **1:** `overview` adds the session the tracker is running if the reads didn't give it. In steps, the first week is read as its last 3 hours and the rest, so the edges of the weeks stay and it is 13 steps.
+- **2:** the function for the older weeks also says from when on nothing is left out. `start` guesses only from sessions since then. Sessions without an end are still found on both sides of a damaged week.
+- **What this costs:** the weeks count back from now, so a damaged session less than a week old hides all that Ryan chose in that week, and there is no guess from the last choice until it is a week old. Class times and choosing by hand still work.
+- **What could go wrong:** a session shown twice, or in a range it isn't in. Both are tested.
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.

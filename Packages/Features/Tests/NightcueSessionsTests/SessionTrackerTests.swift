@@ -11,18 +11,19 @@ private let math = Subject(
     id: UUID(), name: "Made-up", signatureID: SignatureID(rawValue: "sig-a"), studyApps: [],
     schedule: [])
 
-/// Stores that count their calls together, and refuse one of them.
+/// Stores that count their calls together, and refuse some of them.
 private actor Refusal {
     private(set) var calls: [String] = []
-    private var refused: Int?
+    private var refused: Set<Int> = []
 
-    func refuse(_ number: Int?) {
+    func refuse(_ number: Int?) { refuse(all: number.map { [$0] } ?? []) }
+    func refuse(all numbers: Set<Int>) {
         calls = []
-        refused = number
+        refused = numbers
     }
     func pass(_ call: String) throws {
         calls.append(call)
-        if calls.count == refused { throw Refused() }
+        if refused.contains(calls.count) { throw Refused() }
     }
 }
 
@@ -702,14 +703,14 @@ private final class Rig: Sendable {
                 start: start, end: nil)
         }
         // The strict part begins 3 hours ago. The last step begins 12 weeks before that.
-        let edges = [0, 1, 11, 12].map { nine - 3 * hour - $0 * week }
+        let edges = [0, 3 * hour, week, 11 * week, 12 * week].map { nine - 3 * hour - $0 }
         let found = (edges + edges.dropLast().map { $0 - 1 }).map(open)
-        let tooOld = open(edges[3] - 1)
+        let tooOld = open(edges[4] - 1)
         for inSteps in [false, true] {
             let rig = Rig(found + [tooOld])
             await rig.refusal.refuse(inSteps ? 2 : nil)
             let before = try await rig.tracker.overview(from: nine - 3 * hour, to: nine)
-            #expect(await rig.refusal.calls.count == (inSteps ? 14 : 2))
+            #expect(await rig.refusal.calls.count == (inSteps ? 15 : 2))
             #expect(before.needsEnd.map(\.start) == found.map(\.start).sorted())
             await rig.refusal.refuse(inSteps ? 2 : nil)
             try await rig.tracker.settle()
@@ -717,6 +718,49 @@ private final class Rig: Sendable {
             #expect(ends.count == found.count, "\(inSteps)")
             let left = try await rig.sessions.sessions(from: .distantPast, to: .distantFuture)
             #expect(left.filter { $0.end == nil } == [tooOld])
+        }
+    }
+
+    /// Not even the hours before the range can be read, but the tracker knows what it is playing.
+    @Test func theRunningSessionIsShownWithoutTheStore() async throws {
+        for hasSound in [true, false] {
+            let rig = Rig()
+            if !hasSound { rig.player.failNext(with: Refused()) }
+            let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            #expect((rig.player.playing != nil) == hasSound)
+            try await rig.watch(minutes: 20)
+            for refused: Set<Int> in [[], [2, 3]] {
+                await rig.refusal.refuse(all: refused)
+                let day = try await rig.tracker.overview(from: nine + 600, to: nine + 86_400)
+                #expect(day.running == session, "\(hasSound) \(refused)")
+                #expect(day.needsEnd.isEmpty && day.usable.isEmpty)
+                // It isn't in a range that ends before it.
+                await rig.refusal.refuse(all: refused)
+                let before = try await rig.tracker.overview(from: nine - 60, to: nine)
+                #expect(before.running == nil && before.needsEnd.isEmpty)
+            }
+        }
+    }
+
+    /// Call 2 reads the 12 weeks, 3 the hours before the strict part, 4 the rest of that week, and 5
+    /// the week before. The last choice was made 25 hours ago.
+    @Test func aGuessNeedsAllThatCameAfterIt() async throws {
+        for (refused, hasGuess) in [(3, false), (4, false), (5, true), (15, true)] {
+            for hasClass in [false, true] {
+                let rig = Rig()
+                if hasClass {
+                    var inClass = Self.other
+                    inClass.schedule = (1...7).map {
+                        WeeklySlot(weekday: $0, startMinute: 0, endMinute: 24 * 60)
+                    }
+                    try await rig.subjects.save(inClass)
+                }
+                await rig.refusal.refuse(all: [2, refused])
+                let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+                let expected = hasClass ? Self.other.id : hasGuess ? math.id : nil
+                #expect(session.subjectID == expected, "\(refused) \(hasClass)")
+                #expect((rig.player.playing != nil) == (expected != nil))
+            }
         }
     }
 
