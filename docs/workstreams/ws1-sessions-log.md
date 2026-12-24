@@ -24,7 +24,9 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6 |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
-| 9 | Checks of the real store on Ryan's iPhone, then the pull request to main | proposed; needs ws0's app target |
+| 9a | The real store with a full disk, on the simulator | spec written; handed out after 4a |
+| 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked, full storage if 9a leaves doubt | proposed; needs Ryan's OK to install |
+| 9 | The pull request to main | waits for 9a and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -752,6 +754,23 @@ the app only breaks ties (rejected: only subjects marked for the app, which leav
 **Out of scope.** Anything that starts, stops or saves; the lock; the question to Ryan about an end.
 **Main risk.** Minutes that count although nobody knows whether Ryan studied: an estimated end, a lost loop, or the same minutes twice.
 **No audit:** pure functions without data of their own, sound or permission. They are part of the audit of task 5.
+
+### Task 9a: the real store with a full disk (spec, handed out after 4a)
+
+**Goal.** Know whether a full disk ends the app or is thrown, without filling Ryan's iPhone. An experiment: nothing of it goes into the repo, only the result.
+**How.** A simulator app or test can write to a folder of the Mac. Put the store on a small disk image of its own (20 MB at most, made with `hdiutil` in the scratch folder), and fill the rest of it with a file. So the error is the real one,
+`ENOSPC`, and not a trigger. Rejected as the first way: `setrlimit` with `RLIMIT_FSIZE`, as that is another error (`EFBIG`), which SQLite may report differently; and filling the iPhone, which touches everything on it.
+**Acceptance criteria**
+1. First show that the disk is full: a plain write there fails with `ENOSPC`. If the simulator can't use the image, say so and stop.
+2. For each kind (subject, session, night, score) the first save and a later one, and `finish` of a session: thrown or the process ended, with the error's code. Each case in a run of its own if one can end the process.
+   Repeat each with the disk filled at different moments, since the side file may still have room: at least 20 saves in a row until one fails.
+3. After a thrown failure: what was there is still there, and saving works once there is room again.
+4. Opening an existing store, a new store, `deleteAll()` and `erase` on the full disk: the same questions.
+5. What is logged of dates, ids, names and scores in each case: nothing but lengths.
+6. If anything ends the process: which case, and a proposal how the store can avoid it, for example by checking the free space before a save. No change to the code in this task.
+
+**Not shown by it:** the iPhone, where iOS may also free space or warn. 9b decides whether that is still needed.
+**Main risk.** A disk that isn't really full when the save happens, so that everything seems fine. Hence criterion 1, and the repeated saves until one fails.
 
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
