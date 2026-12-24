@@ -713,6 +713,7 @@ private final class Gate: Sendable {
         move(to: Self.speaker)
         gate.open()
         #expect(await !starting.value)
+        #expect(hardware.state.withLock { $0.activations } == 0, "it ends at once")
         #expect(hardware.loudest == 0 && hardware.isOff)
     }
 

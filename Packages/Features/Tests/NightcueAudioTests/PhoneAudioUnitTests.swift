@@ -134,8 +134,8 @@ import Testing
             kept.engine = engine
             throw PhoneAudioError.noOutput
         }
-        try autoreleasepool {
-            #expect(throws: PhoneAudioError.self) { try playSilence(on: phone) }
+        autoreleasepool {
+            _ = #expect(throws: PhoneAudioError.self) { try playSilence(on: phone) }
         }
         #expect(kept.engine != nil, "kept until a notice is surely over")
         #expect(phone.engine == nil)
