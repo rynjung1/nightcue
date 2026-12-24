@@ -40,7 +40,8 @@ script enforces it.
 6. **Settings:** default sound source, max cue time (≤ 30 min; cues × `cueInterval`), delete all data
    (one action from the app shell, after a confirmation; it says so if something could not be deleted). This is the only place that offers
    erasing. If the data can't be opened, say so and offer to try again, never to erase: before the first unlock a healthy store fails too.
-7. **Failures in plain words:** microphone not allowed (Start Night is refused, with the way to Settings); storage full; a night
+7. **Failures in plain words:** microphone not allowed (Start Night is refused, with the way to Settings); storage full (with it, reading can fail too, on
+   every screen: say so and offer to try again; Start Night is refused before the hearing check if the data can't be read; a report that isn't saved yet says so); a night
    that ended unexpectedly ("Nightcue stopped during the night", without a time: the summary has none; the sign is that the last stop isn't `.userEnded` and the app shell says no night is running); more than 8 subjects, so that two share a sound. The Start Night
    screen asks not to change the volume after the hearing check, and to plug in the phone.
    The lights-out screen asks to lock the phone, as there are no cues while it is unlocked, says that this needs a passcode, and never keeps the display on. If a night had

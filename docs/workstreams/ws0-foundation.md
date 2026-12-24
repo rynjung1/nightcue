@@ -70,6 +70,11 @@ Simulator: `NC-ws0`
    both are saved as `.userEnded` if the last estimate was recent and had `signalOK`; otherwise the last real stop stays, so that the report can say so. After a restart the app never starts sound by itself. ws5 can
    ask whether a night is running.
    Each night edge case in `.claude/agents/auditor.md` has a test in the coordinator, or a line in the log saying who handles it.
+   **When the store fails** (with full storage every call can throw, reading too, and an existing store may not open; it all works again once there is room):
+   - At Start Night, if the subjects, the sessions or the earlier nights can't be read, `prepare` throws its own error before the hearing check, and no night starts. A failed read is
+     never passed on as an empty list: `NightPlanner` would take it for the first night ever, and the cue time already used today would be lost.
+   - During the night nothing waits for the store. A summary that can't be saved is kept in memory, and saved again at the next save, at the end, and after the night until it works.
+   - Test each: reading fails at the start; the first save fails; every save fails until the morning; the end is saved late.
 7. More than one start:
    - **The same sleep:** a start within 12 hours of that sleep's first start, however it ended, also after 04:00. It uses the sessions of the
      study day in which the sleep began, and continues its record, with its first lights-out time and onset; Sensing and CueController get the
