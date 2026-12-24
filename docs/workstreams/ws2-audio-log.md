@@ -22,7 +22,7 @@ iPhone is used only overnight (D1).
 | 7c | S4, a throwaway app to measure on the iPhone: AirPods between iPhone and iPad, a start during a call, format changes | app **accepted** 2026-12-23, at ed3b599; audited |
 | 7c2 | S4: goes on waiting when the engine stops during the silence, and complete rows | **accepted** 2026-12-23, at 15c16bd; audited |
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
-| 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (handed out). **The study sound isn't connected to the app shell before it is accepted** |
+| 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (app code **accepted 2026-12-24** at e679b69, one test left). **The study sound isn't connected to the app shell before it is accepted** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1093,6 +1093,23 @@ Accepted from the implementer's report: an activation that keeps failing ends a 
 - Lint, privacy and import checks: clean. Build files deleted, NC-ws2 off.
 
 **Not run in this round:** the app's tests, Shared, Tools/replay, a Release build, the iPhone.
+
+#### Review of task 7d2 at e679b69 (manager, 2026-12-24): app code ACCEPTED, one test to fix
+Verifier: all green. Features 160, audio 154 four times more, on a Mac busy with other sessions' tests, S4 64, app 2 and 1 for the iPhone only, Shared
+228, replay 7, Release and all checks without warnings. Reviewer: no fault in the app; changes needed in one test. Auditor: 0 critical, 0 high, 0 medium,
+4 low, no privacy finding.
+
+**To fix, in the tests only** (reviewer 1, medium; audit 1): `theOwnerPlaysOnThePhone` goes on right after the old engine's halt, in the gap before the
+silent engine of the wait. The `where` loop then passes at once, so for `.headphonesGone` and `.engineHalted` nobody checks the wait on the real engine.
+It has to watch until the session is deactivated, and then show that nothing was let out and no engine is left. The task is closed when that test is
+verified. No new round for the app code, as it doesn't change, apart from one comment (below).
+
+| Source | Finding | Decision |
+| --- | --- | --- |
+| reviewer 2, low | `aLossAfterALateReturnHasItsOwnTime` has under 0.5 s of slack | Logged. A stall that long didn't happen in 10 runs. If it fails: retry inside the test, as in `inOtherHeadphonesALossFades` |
+| audit 2, low | The pretend iPhone reports a loop that ends while it listens as playing | Fixed by the manager: silent at the end counts as unknown |
+| audit 3, low | Speakers on an audio cable look like wired headphones: AirPods away, and the loop may go on there | **Known limit**, told to Ryan. Without it nobody could change from AirPods to wired earbuds. Owner ws2: check on the iPhone what it reports. The comment on `StudyLoop.start` has to name the rule: wired ones, or the same kind |
+| audit 4, low | Fixed 0.2 s for the fade in two acceptance tests | Fixed by the manager: they wait for the halt |
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 

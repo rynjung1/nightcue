@@ -583,6 +583,14 @@ import Testing
         #expect(hardware.soundCount == 1)
     }
 
+    /// Until then a lost loop may still fade out, and that counts as sound.
+    private func untilTheFirstEngineHalts() async throws {
+        for _ in 0..<400 where hardware.haltedAt == nil {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(hardware.haltedAt != nil)
+    }
+
     /// Bluetooth and USB loudspeakers look like headphones, and nobody asked for the sound there: one may be
     /// connected when wired earbuds are pulled out, or sit in the dock that the iPhone is plugged into.
     @Test(
@@ -597,8 +605,7 @@ import Testing
         hardware.change(to: AudioOutput(type: old.rawValue, id: "old"))
         try await player.start(signature: first, mode: .overMusic)
         hardware.change(to: AudioOutput(type: new.rawValue, id: "new"))
-        // For the fade.
-        try await Task.sleep(for: .milliseconds(200))
+        try await untilTheFirstEngineHalts()
         hardware.forgetSounds()
         try await Task.sleep(for: .seconds(2.3))
         #expect(!hardware.hasSounded)
@@ -633,8 +640,7 @@ import Testing
         case .newStart: try await player.start(signature: second, mode: .overMusic)
         }
         #expect(ContinuousClock.now - begin < .seconds(1.5), "not only after the wait")
-        // The old loop may still fade out in the other earbuds. After that, nothing.
-        try await Task.sleep(for: .milliseconds(200))
+        try await untilTheFirstEngineHalts()
         hardware.forgetSounds()
         try await Task.sleep(for: .seconds(2.3))
         if end == .newStart {

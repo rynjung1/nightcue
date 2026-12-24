@@ -270,8 +270,9 @@ struct Heard {
             let error = fit(piece, samples, at: position).error
             if error < best?.error ?? 0.01 { best = (error, id, samples, position) }
         }
+        let unknown = Heard(signature: SignatureID(rawValue: "unknown"), gain: 0, isSteady: false)
         guard let best else {
-            return Heard(signature: SignatureID(rawValue: "unknown"), gain: 0, isSteady: false)
+            return unknown
         }
         let count = best.samples.count
         let start = ((best.position - piece.startIndex) % count + count) % count
@@ -283,6 +284,8 @@ struct Heard {
             }
         }
         let end = output.suffix(length)
+        // It ended, so it isn't heard now.
+        guard end.contains(where: { $0 != 0 }) else { return unknown }
         let last = fit(end, best.samples, at: start + end.startIndex)
         let gain = last.error < 0.01 ? last.gain : fit(piece, best.samples, at: best.position).gain
         return Heard(signature: best.id, gain: gain, isSteady: false)
