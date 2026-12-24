@@ -55,7 +55,9 @@ script enforces it.
   the level of the hearing check itself, so an old level can't be used. The hearing check comes from it too: a check is refused unless Start Night is open.
 - Going back while a night is starting ends that start: it throws `CancellationError`, and no night runs. Wait for `leave` to return before opening Start Night again.
   If the night began just before, `leave` does nothing: after it returns, ask whether a night is running, and show the lights-out screen if one is. Never close Start Night over a running night.
-- A level counts for one start, and for 30 minutes. After any failed start, or if it throws `.hearingCheckNeeded`, run the check again. Name a changed sound output only as one possible reason.
+- A level counts for one start, and for 30 minutes. After a failed start, run the check again, with two exceptions. `.alreadyRunning` means that a night
+  runs: show the lights-out screen, and never open Start Night again, as that would end the night. `.studyDataUnreadable` means that the data can't be read: the level still counts, so offer
+  Start again. Name a changed sound output only as one possible reason.
 - The usable sessions of a range, those whose end needs confirming, the running one, and actions to confirm an end and a subject. Use only these actions, never the store: ws1's
   tracker could overwrite an answer saved past it. The screen for an end offers no time in the future.
 - Whether the phone was seen to lock during the last night: yes, no or unknown.

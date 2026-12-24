@@ -34,8 +34,9 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 28 | An engine that starts the night but refuses every cue, and a test for the example rig | accepted at 46e71a5 |
 | 29 | Privacy check: UUIDs in documents, `.DS_Store`, git's own warnings | accepted at 0d68144 (round 1) |
 | 9a | NightCoordinator: start and end a night, with a new hearing check every time, and no study sound around it | accepted at 21ce849 (round 2) |
-| 9c | A hearing check's level grows old, and no noise starts after someone went back | sent 2026-12-24, before 9b |
-| 9b | NightCoordinator: which sessions count, the plan, and several starts in a day | proposed |
+| 9c | A hearing check's level grows old, and no noise starts after someone went back | accepted at 5c0f8ea (round 1) |
+| 9b | NightCoordinator: which sessions count, and the plan of one night | sent 2026-12-24 |
+| 9d | NightCoordinator: several starts in a day | proposed, after 9b |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
@@ -2280,6 +2281,35 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 9b: which sessions count, and the plan of one night
+Brief: ws0-foundation.md, Phase B item 2 and item 6 ("When the store fails", "ws1's `SessionTracker`"). Several starts in a day are task 9d; the running night and saving it are task 10. Owned:
+`Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
+1. **What it gets.** `public struct StudyData: Sendable` with `init(settle:usableSessions:subjects:nights:)`: two async throwing closures (`usableSessions` takes `from` and `to`), a `SubjectStore` and a
+   `NightLogStore`. The coordinator's initializer gets, between `microphoneIsAllowed` and `now` and in this order: `studyData:`, `planner:` (`any NightPlanning`), `maxCueTime:` (async closure, the
+   user's setting), `clock:` (`any NightcueClock`), and `calendar:` (closure, by default `.current`, asked each time so that a new time zone counts). Only `calendar` and `now` have defaults.
+2. **The study day** (D47): from 04:00 to 04:00 by the calendar at that moment, also when the clocks change. `plan.night` is 18:00 of the day it begins on: one date for each study day.
+3. **`prepare`:** microphone, end a running night, refuse the study sound, then `settle()`, then a read, and only then may a check begin. A `settle()` that throws stops nothing; it is tried once more
+   when the night ends or Start Night is left, and a second failure is ignored.
+4. **`startNight`** reads again, before the level is used: an answer about a session's end may have come since, or a new study day begun. It plans with the sessions that start in the study day and have
+   a confirmed end, all subjects, at least the last 365 nights, and the check's ceiling. `maxCueTime` is only ever lowered by the setting; NaN or a negative one counts as 0.
+5. **A failed read** throws `NightCoordinatorError.studyDataUnreadable`, never counts as an empty list, and never reaches the planner. In `prepare` it closes Start Night, as without the microphone. In
+   `startNight` nothing starts, and the level still counts.
+6. **`plan`**, public and read-only: the running night's plan, nil without a night.
+7. **From 9c's audit:** `leave()` while `beginNight` is going also tells the engine at once, as End does. Only then: a late `leave` never touches a night that runs.
+8. **From 9c's review:** a start that was given up throws `CancellationError` also when there is no level. The doc says that a level is used up once the start has taken it.
+   Item 7's test is new after the throwaway version, so it wasn't tried on one.
+Acceptance tests: new `StudyDayTests.swift`; `StartAndEndTests.swift` has the new initializer, two waits made firm, and one more hold. Done when they, the full Shared tests with warnings as errors, lint,
+`check-imports.sh` and `check-privacy.sh` pass. Tried on a throwaway version, since deleted.
+Rejected: reading only in `prepare`, as it would miss answers and a new day; reading only in `startNight`, as Ryan would do the check for nothing; importing ws1's types, against the import rule.
+
+### Task 9c, round 1: ACCEPTED at 5c0f8ea (2026-12-24)
+Verifier: 271/271, the night's 43 tests twenty times, 7/7, scripts and lint pass. Reviewer PASS on all five items, 4 low and a wording. Tests that could fail by timing (2) and the missing hold of the study
+sound (4): the manager's, repaired with 9b's tests. The error without a level (3) and the wording (5): task 9b, item 8. The level's age isn't looked at again after the last waits (1): accepted, as these waits
+only stop sounds, and iOS would have to suspend the app within them.
+Audit of 3e21e3f..5c0f8ea: 0 critical, 0 high, 1 medium, 4 low.
+- **An unsaved night could be written back after "Delete everything"** (1, medium, a gap in the brief): the brief now drops it first, with a test. Owner: ws0, tasks 11 and 12. No retry is built before that.
+- A second tap that throws `.alreadyRunning` must not lead to a new check (2): ws5's brief. Noise until `beginNight` returns after going back (3): task 9b, item 7. Tests (4) and wording (5): as in the review.
 
 ### ws1's session tracker in the briefs (2026-12-24)
 From "Open with ws0" in ws1's log at c4a38a0: one tracker, answers only through it, the order of "Delete everything", and no study loop in the app before ws1's task 5b. In the briefs of ws0 (item 6) and ws5.

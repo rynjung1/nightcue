@@ -81,8 +81,9 @@ Simulator: `NC-ws0`
    **ws1's `SessionTracker`:**
    - There is one in the app, made in the composition root with `coordinator.studySound` as its player. Everything that starts, ends or answers for a session goes through it, never straight to the store.
    - At Start Night, refuse new study sounds first, then call `settle()`: it doesn't refuse any itself.
-   - "Delete everything", in this order: end a night that runs; refuse new starts; `settle()`, and go on if it throws; let go of the tracker and every other holder of the stores; `erase(folder:)`.
-     `erase` fails while something still holds them. Test it with the real tracker.
+   - "Delete everything", in this order (D55): write the app shell's own mark; end a night that runs; refuse new starts; `settle()`, and go on if it throws; drop every summary that isn't saved yet and
+     stop all retries; let go of the tracker and every other holder of the stores; `erase(folder:)`; delete the files outside the store; remove the mark.
+     `erase` fails while something still holds them. Test it with the real tracker. Test also: every save fails, everything is deleted, saving works again, and the store stays empty.
    - Nothing in the app may start a study loop before ws1's task 5b is in main: only then does something call `check()`, which ends a session after 2 hours.
 7. More than one start:
    - **The same sleep:** a start within 12 hours of that sleep's first start, however it ended, also after 04:00. It uses the sessions of the

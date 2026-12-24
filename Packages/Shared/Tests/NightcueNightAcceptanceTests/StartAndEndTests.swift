@@ -10,6 +10,10 @@ import Testing
 private let quiet = DBFS(value: -50)
 private let ceiling = DBFS(value: -40)
 private let sigA = SignatureID(rawValue: "sig-01")
+private let silentPlan = NightPlan(
+    night: .distantPast, cued: [], uncuedControl: nil, isAdaptationNight: false,
+    controlSignature: sigA, cueWindow: 900...10_800, cueInterval: 10, maxCueTime: 1_800,
+    ceiling: ceiling)
 
 /// Everything the coordinator gets, and one list of what it did to all of them, in order.
 private final class Bench: Sendable {
@@ -21,7 +25,8 @@ private final class Bench: Sendable {
     let coordinator: NightCoordinator
 
     init(
-        microphone allowed: Bool = true, playerStart: Hold? = nil, nightStart: Hold? = nil,
+        microphone allowed: Bool = true, playerStart: Hold? = nil, playerStop: Hold? = nil,
+        nightStart: Hold? = nil,
         checkBegin: Hold? = nil, checkHeard: Hold? = nil, checkCancel: Hold? = nil,
         time: TestTime = TestTime()
     ) {
@@ -32,8 +37,14 @@ private final class Bench: Sendable {
             hearingCheck: LoggedCheck(
                 base: check, steps: steps, hold: checkBegin, heardHold: checkHeard,
                 cancelHold: checkCancel),
-            studySound: LoggedPlayer(base: player, steps: steps, hold: playerStart),
+            studySound: LoggedPlayer(
+                base: player, steps: steps, hold: playerStart, stopHold: playerStop),
             microphoneIsAllowed: { [microphone] in await microphone.isAllowed },
+            studyData: StudyData(
+                settle: { [steps] in await steps.add("settle") }, usableSessions: { _, _ in [] },
+                subjects: FakeSubjectStore(), nights: FakeNightLogStore()),
+            planner: FakeNightPlanner(plan: silentPlan), maxCueTime: { 1_800 },
+            clock: FakeClock(now: Date(timeIntervalSince1970: 1_750_000_000)),
             now: { time.now })
     }
 
@@ -130,6 +141,7 @@ private struct LoggedPlayer: StudySoundPlayer {
     let base: FakeStudySoundPlayer
     let steps: Steps
     let hold: Hold?
+    let stopHold: Hold?
     var isPlaying: Bool { get async { await base.isPlaying } }
     func start(signature: SignatureID, mode: ListeningMode) async throws {
         await steps.add("study start")
@@ -138,6 +150,7 @@ private struct LoggedPlayer: StudySoundPlayer {
     }
     func stop() async {
         await steps.add("study stop")
+        await stopHold?.wait()
         await base.stop()
     }
 }
@@ -494,6 +507,10 @@ func goingBackDuringTheStartLeavesNoNight(_ way: String) async throws {
     if way != "leave" { start.cancel() }
     let left = Task { if way != "cancel" { await bench.coordinator.leave() } }
     await settle()
+    if way != "cancel" {
+        // The engine may already play the noise, so leaving doesn't wait for the start to return.
+        while !bench.engine.calls.contains(.endNight) { await Task.yield() }
+    }
     #expect(!(await bench.studySoundStarts()), "the start isn't over yet")
     await hold.open()
     await left.value
@@ -559,8 +576,9 @@ func aLevelCountsForHalfAnHour(_ minutes: Int) async throws {
         _ = try await coordinator.hearingCheck.heard()
     }
     await hold.untilSomeoneWaits()
+    await bench.steps.clear()
     let again = Task { try await bench.coordinator.prepare() }
-    await settle()
+    while !(await bench.steps.all.contains("check cancel")) { await Task.yield() }
     await hold.open()
     try await again.value
     await #expect(throws: (any Error).self) { try await late.value }
@@ -569,23 +587,25 @@ func aLevelCountsForHalfAnHour(_ minutes: Int) async throws {
 }
 
 /// The start has its turn, but hasn't reached the engine.
-@Test(.timeLimit(.minutes(1)), arguments: ["end", "leave", "cancel"])
-func afterGoingBackTheEngineIsNotStarted(_ way: String) async throws {
+@Test(.timeLimit(.minutes(1)), arguments: ["end", "leave", "cancel"], ["check", "study sound"])
+func afterGoingBackTheEngineIsNotStarted(_ way: String, _ held: String) async throws {
     let hold = Hold(isArmed: false)
-    let bench = Bench(checkCancel: hold)
+    let bench =
+        held == "check" ? Bench(checkCancel: hold) : Bench(playerStop: hold)
     try await bench.coordinator.prepare()
     try await bench.hearIt()
     await hold.arm()
     let start = Task { try await bench.start() }
     await hold.untilSomeoneWaits()
+    if way == "cancel" { start.cancel() }
     let back = Task {
-        switch way {
-        case "end": await bench.coordinator.endNight()
-        case "leave": await bench.coordinator.leave()
-        default: start.cancel()
-        }
+        if way == "end" { await bench.coordinator.endNight() }
+        if way == "leave" { await bench.coordinator.leave() }
     }
-    await settle()
+    if way == "end" {
+        while !(await bench.steps.all.contains("night end")) { await Task.yield() }
+    }
+    if way == "leave" { await settle() }
     await hold.open()
     await back.value
     await #expect(throws: CancellationError.self) { try await start.value }
