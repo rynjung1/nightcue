@@ -1701,6 +1701,13 @@ Both are listed without an `AppShortcutsProvider`. Reviewer, verifier and audito
 4. On NC-ws1, Release: all eight are listed; one start and one stop run with the app not running before, without a question.
 Tests: `StudyIntentsAcceptanceTests` and `SetupGuideAcceptanceTests`, changed; type-checked against a stand-in, not run.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `StudyIntents.swift`, `SetupGuide.swift` and their unit tests; `StudyAppChoice.swift` goes. No contract change and no file outside my paths.
+- What the actions do is written once, as `start` and `stop` on `TrackerAccess`. Title, description, modes, policy and the dependency are written out for each, as Xcode reads them from the source.
+- A test holds the names of the eight types fixed: Shortcuts keeps them in what Ryan sets up.
+- **The look at Shortcuts,** Release: all eight listed; one start and one stop with the app not running before; and a start whose access throws an error with a made-up subject and path in it (added by the manager), to read the text iOS shows.
+- **What could go wrong:** a pair mixed up while copying. Your `eachActionIsForItsOwnApp` covers it.
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.

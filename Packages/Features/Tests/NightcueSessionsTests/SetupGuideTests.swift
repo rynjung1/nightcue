@@ -1,4 +1,3 @@
-import AppIntents
 import NightcueCore
 import NightcueSessions
 import Testing
@@ -23,18 +22,6 @@ import Testing
                 #expect(turned.first?.hasPrefix("Turn on Is Closed") == true, "\(one.id)")
                 #expect(turned.last?.hasPrefix("Turn off Is Opened") == true, "\(one.id)")
             }
-        }
-    }
-
-    /// The word in the step is the one that the action shows.
-    @Test func theStepNamesTheParameterAndTheChoice() {
-        for one in SetupGuide.automations {
-            let choice = StudyAppChoice.allCases.first { $0.app == one.app }
-            let name = choice.flatMap { StudyAppChoice.caseDisplayRepresentations[$0]?.title }
-            let shown = name.map { String(localized: $0) } ?? "none"
-            let parameter = String(localized: StartStudySession().$app.title)
-            #expect(parameter == String(localized: StopStudySession().$app.title))
-            #expect(one.steps.contains("In the action, tap \(parameter) and choose \(shown)."))
         }
     }
 

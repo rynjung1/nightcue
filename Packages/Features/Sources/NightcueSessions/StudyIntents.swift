@@ -16,85 +16,50 @@ public enum StudyIntentError: Error, Equatable, CustomLocalizedStringResourceCon
     }
 }
 
-// Xcode reads the titles, the modes and the summaries of both actions from the source, so they have to
-// be written out here. A test compares the titles with those of the setup guide.
-
-/// Starts a study session, or goes on with the last one, without opening Nightcue.
-///
-/// iOS lets an `AudioPlaybackIntent` start sound in the background.
-public struct StartStudySession: AudioPlaybackIntent {
-    public static let title: LocalizedStringResource = "Start Study Session"
-    public static let description: IntentDescription? = IntentDescription(
-        "Starts a study session in Nightcue and plays the sound of its subject over your music.")
-    public static let supportedModes: IntentModes = .background
-    public static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
-    public static let isDiscoverable: Bool = true
-
-    public static var parameterSummary: some ParameterSummary {
-        Summary("Start a study session in \(\.$app)")
-    }
-
-    /// The app that Ryan studies in.
-    @Parameter(title: "Study App")
-    public var app: StudyAppChoice
-
-    /// What the app has registered. A test sets it, as iOS only fills it in when it runs the action.
-    @Dependency var access: TrackerAccess
-
-    /// For iOS, which sets the app before it runs the action.
-    public init() {}
-
-    /// For a button.
-    public init(app: StudyAppChoice) {
-        self.app = app
-    }
-
-    /// Called by iOS.
-    public func perform() async throws -> some IntentResult {
-        try await run(with: access)
-        return .result()
-    }
-
-    /// Starts the session. One without headphones or without a subject is silent, and no failure.
-    ///
-    /// Throws only ``StudyIntentError``.
-    public func run(with access: TrackerAccess) async throws {
+extension TrackerAccess {
+    /// What every start action does. A session without headphones or without a subject is silent, and
+    /// that is no failure. Throws only ``StudyIntentError``.
+    func start(_ app: StudyApp) async throws {
         do {
             // An action can't know whether music plays, and over music the sound is right either way.
-            try await access.current().start(app: app.app, mode: .overMusic)
+            try await current().start(app: app, mode: .overMusic)
         } catch {
             throw StudyIntentError.notStarted
         }
     }
+
+    /// What every stop action does. If the session belongs to another app nothing happens, and that
+    /// is no failure. Throws only ``StudyIntentError``.
+    func stop(_ app: StudyApp) async throws {
+        do {
+            try await current().stop(app: app)
+        } catch {
+            throw StudyIntentError.notStopped
+        }
+    }
 }
 
-/// Stops the study session of one app, without opening Nightcue.
-public struct StopStudySession: AppIntent {
-    public static let title: LocalizedStringResource = "Stop Study Session"
+// One action for each app, without anything to choose: iOS 26.5 can lose a choice and ask for it at
+// each run, which no automation can wait for.
+//
+// Xcode reads the title, the modes and the rest from the source of each action, so they can't be shared.
+// The names of the types may never change: Shortcuts keeps them in what Ryan has set up.
+//
+// `access` is what the app has registered. iOS fills it in only when it runs the action; a test sets it.
+
+/// Starts a study session in Google Docs, or goes on with the last one, without opening Nightcue.
+public struct StartGoogleDocsSession: AudioPlaybackIntent {
+    public static let title: LocalizedStringResource = "Start Google Docs Session"
     public static let description: IntentDescription? = IntentDescription(
-        "Stops the study session of an app in Nightcue. A session of another app goes on.")
+        "Starts a study session in Google Docs and plays the sound of its subject over your music.")
     public static let supportedModes: IntentModes = .background
     public static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
     public static let isDiscoverable: Bool = true
 
-    public static var parameterSummary: some ParameterSummary {
-        Summary("Stop the study session in \(\.$app)")
-    }
-
-    /// The app that Ryan has stopped studying in.
-    @Parameter(title: "Study App")
-    public var app: StudyAppChoice
-
-    /// What the app has registered. A test sets it, as iOS only fills it in when it runs the action.
     @Dependency var access: TrackerAccess
 
-    /// For iOS, which sets the app before it runs the action.
+    /// For iOS, and for a button.
     public init() {}
-
-    /// For a button.
-    public init(app: StudyAppChoice) {
-        self.app = app
-    }
 
     /// Called by iOS.
     public func perform() async throws -> some IntentResult {
@@ -102,14 +67,190 @@ public struct StopStudySession: AppIntent {
         return .result()
     }
 
-    /// Stops the session. If it belongs to another app nothing happens, and that is no failure.
-    ///
-    /// Throws only ``StudyIntentError``.
+    /// Starts the session. Throws only ``StudyIntentError``.
     public func run(with access: TrackerAccess) async throws {
-        do {
-            try await access.current().stop(app: app.app)
-        } catch {
-            throw StudyIntentError.notStopped
-        }
+        try await access.start(.googleDocs)
+    }
+}
+
+/// Stops the study session in Google Docs, without opening Nightcue.
+public struct StopGoogleDocsSession: AppIntent {
+    public static let title: LocalizedStringResource = "Stop Google Docs Session"
+    public static let description: IntentDescription? = IntentDescription(
+        "Stops the study session in Google Docs. A session of another app goes on.")
+    public static let supportedModes: IntentModes = .background
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+    public static let isDiscoverable: Bool = true
+
+    @Dependency var access: TrackerAccess
+
+    /// For iOS, and for a button.
+    public init() {}
+
+    /// Called by iOS.
+    public func perform() async throws -> some IntentResult {
+        try await run(with: access)
+        return .result()
+    }
+
+    /// Stops the session. Throws only ``StudyIntentError``.
+    public func run(with access: TrackerAccess) async throws {
+        try await access.stop(.googleDocs)
+    }
+}
+
+/// Starts a study session in Quizlet, or goes on with the last one, without opening Nightcue.
+public struct StartQuizletSession: AudioPlaybackIntent {
+    public static let title: LocalizedStringResource = "Start Quizlet Session"
+    public static let description: IntentDescription? = IntentDescription(
+        "Starts a study session in Quizlet and plays the sound of its subject over your music.")
+    public static let supportedModes: IntentModes = .background
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+    public static let isDiscoverable: Bool = true
+
+    @Dependency var access: TrackerAccess
+
+    /// For iOS, and for a button.
+    public init() {}
+
+    /// Called by iOS.
+    public func perform() async throws -> some IntentResult {
+        try await run(with: access)
+        return .result()
+    }
+
+    /// Starts the session. Throws only ``StudyIntentError``.
+    public func run(with access: TrackerAccess) async throws {
+        try await access.start(.quizlet)
+    }
+}
+
+/// Stops the study session in Quizlet, without opening Nightcue.
+public struct StopQuizletSession: AppIntent {
+    public static let title: LocalizedStringResource = "Stop Quizlet Session"
+    public static let description: IntentDescription? = IntentDescription(
+        "Stops the study session in Quizlet. A session of another app goes on.")
+    public static let supportedModes: IntentModes = .background
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+    public static let isDiscoverable: Bool = true
+
+    @Dependency var access: TrackerAccess
+
+    /// For iOS, and for a button.
+    public init() {}
+
+    /// Called by iOS.
+    public func perform() async throws -> some IntentResult {
+        try await run(with: access)
+        return .result()
+    }
+
+    /// Stops the session. Throws only ``StudyIntentError``.
+    public func run(with access: TrackerAccess) async throws {
+        try await access.stop(.quizlet)
+    }
+}
+
+/// Starts a study session in GoodNotes, or goes on with the last one, without opening Nightcue.
+public struct StartGoodNotesSession: AudioPlaybackIntent {
+    public static let title: LocalizedStringResource = "Start GoodNotes Session"
+    public static let description: IntentDescription? = IntentDescription(
+        "Starts a study session in GoodNotes and plays the sound of its subject over your music.")
+    public static let supportedModes: IntentModes = .background
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+    public static let isDiscoverable: Bool = true
+
+    @Dependency var access: TrackerAccess
+
+    /// For iOS, and for a button.
+    public init() {}
+
+    /// Called by iOS.
+    public func perform() async throws -> some IntentResult {
+        try await run(with: access)
+        return .result()
+    }
+
+    /// Starts the session. Throws only ``StudyIntentError``.
+    public func run(with access: TrackerAccess) async throws {
+        try await access.start(.goodNotes)
+    }
+}
+
+/// Stops the study session in GoodNotes, without opening Nightcue.
+public struct StopGoodNotesSession: AppIntent {
+    public static let title: LocalizedStringResource = "Stop GoodNotes Session"
+    public static let description: IntentDescription? = IntentDescription(
+        "Stops the study session in GoodNotes. A session of another app goes on.")
+    public static let supportedModes: IntentModes = .background
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+    public static let isDiscoverable: Bool = true
+
+    @Dependency var access: TrackerAccess
+
+    /// For iOS, and for a button.
+    public init() {}
+
+    /// Called by iOS.
+    public func perform() async throws -> some IntentResult {
+        try await run(with: access)
+        return .result()
+    }
+
+    /// Stops the session. Throws only ``StudyIntentError``.
+    public func run(with access: TrackerAccess) async throws {
+        try await access.stop(.goodNotes)
+    }
+}
+
+/// Starts a study session on paper, or goes on with the last one, without opening Nightcue.
+public struct StartPaperSession: AudioPlaybackIntent {
+    public static let title: LocalizedStringResource = "Start Paper Session"
+    public static let description: IntentDescription? = IntentDescription(
+        "Starts a study session on paper and plays the sound of its subject over your music.")
+    public static let supportedModes: IntentModes = .background
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+    public static let isDiscoverable: Bool = true
+
+    @Dependency var access: TrackerAccess
+
+    /// For iOS, and for a button.
+    public init() {}
+
+    /// Called by iOS.
+    public func perform() async throws -> some IntentResult {
+        try await run(with: access)
+        return .result()
+    }
+
+    /// Starts the session. Throws only ``StudyIntentError``.
+    public func run(with access: TrackerAccess) async throws {
+        try await access.start(.paper)
+    }
+}
+
+/// Stops the study session on paper, without opening Nightcue.
+public struct StopPaperSession: AppIntent {
+    public static let title: LocalizedStringResource = "Stop Paper Session"
+    public static let description: IntentDescription? = IntentDescription(
+        "Stops the study session on paper. A session of another app goes on.")
+    public static let supportedModes: IntentModes = .background
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+    public static let isDiscoverable: Bool = true
+
+    @Dependency var access: TrackerAccess
+
+    /// For iOS, and for a button.
+    public init() {}
+
+    /// Called by iOS.
+    public func perform() async throws -> some IntentResult {
+        try await run(with: access)
+        return .result()
+    }
+
+    /// Stops the session. Throws only ``StudyIntentError``.
+    public func run(with access: TrackerAccess) async throws {
+        try await access.stop(.paper)
     }
 }

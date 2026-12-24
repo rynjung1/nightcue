@@ -47,12 +47,12 @@ private struct Weak {
         let rig = Rig()
         let tracker = rig.tracker()
         let access = TrackerAccess { tracker }
-        let start = StartStudySession(app: .googleDocs)
+        let start = StartGoogleDocsSession()
         start.access = access
         _ = try await start.perform()
         #expect(rig.player.playing == math.signatureID)
         rig.clock.advance(by: 30)
-        let stop = StopStudySession(app: .googleDocs)
+        let stop = StopGoogleDocsSession()
         stop.access = access
         _ = try await stop.perform()
         #expect(rig.player.playing == nil)
@@ -68,13 +68,13 @@ private struct Weak {
         let access = TrackerAccess { tracker }
         rig.sessions.failNext(with: Refused())
         await #expect(throws: StudyIntentError.notStarted) {
-            try await StartStudySession(app: .googleDocs).run(with: access)
+            try await StartGoogleDocsSession().run(with: access)
         }
         #expect(rig.player.playing == nil)
-        try await StartStudySession(app: .googleDocs).run(with: access)
+        try await StartGoogleDocsSession().run(with: access)
         rig.sessions.failNext(with: Refused())
         await #expect(throws: StudyIntentError.notStopped) {
-            try await StopStudySession(app: .googleDocs).run(with: access)
+            try await StopGoogleDocsSession().run(with: access)
         }
         #expect(rig.player.playing == nil)
     }
@@ -85,9 +85,9 @@ private struct Weak {
         let access = TrackerAccess { tracker }
         // Without headphones, and then without a subject to guess.
         rig.player.failNext(with: Refused())
-        try await StartStudySession(app: .googleDocs).run(with: access)
+        try await StartGoogleDocsSession().run(with: access)
         #expect(rig.player.playing == nil)
-        try await StartStudySession(app: .paper).run(with: access)
+        try await StartPaperSession().run(with: access)
         #expect(rig.player.playing == nil)
         let sessions = try await rig.today()
         #expect(sessions.map(\.app).sorted { $0.rawValue < $1.rawValue } == [.googleDocs, .paper])
@@ -98,8 +98,8 @@ private struct Weak {
     @Test func noActionKeepsTheTracker() async throws {
         let rig = Rig()
         let last = LastTracker(rig: rig)
-        let start = StartStudySession(app: .googleDocs)
-        let stop = StopStudySession(app: .googleDocs)
+        let start = StartGoogleDocsSession()
+        let stop = StopGoogleDocsSession()
         try await start.run(with: last.access)
         // The time limit fails the test if it is never let go.
         while last.isHeld { try await Task.sleep(for: .milliseconds(1)) }
@@ -110,14 +110,19 @@ private struct Weak {
     }
 
     /// Shortcuts keeps these in what Ryan has set up.
-    @Test func theChoicesAreStoredUnderTheSameNamesForEver() {
+    @Test func theActionsKeepTheirNamesForEver() {
+        let names = [
+            StartGoogleDocsSession.persistentIdentifier, StopGoogleDocsSession.persistentIdentifier,
+            StartQuizletSession.persistentIdentifier, StopQuizletSession.persistentIdentifier,
+            StartGoodNotesSession.persistentIdentifier, StopGoodNotesSession.persistentIdentifier,
+            StartPaperSession.persistentIdentifier, StopPaperSession.persistentIdentifier,
+        ]
         #expect(
-            StudyAppChoice.allCases.map(\.rawValue) == [
-                "goodNotes", "googleDocs", "quizlet", "paper",
+            names == [
+                "StartGoogleDocsSession", "StopGoogleDocsSession", "StartQuizletSession",
+                "StopQuizletSession", "StartGoodNotesSession", "StopGoodNotesSession",
+                "StartPaperSession", "StopPaperSession",
             ])
-        for choice in StudyAppChoice.allCases {
-            #expect(choice.app.rawValue == choice.rawValue)
-        }
     }
 
     @Test func eachErrorSaysWhatDidNotWork() {

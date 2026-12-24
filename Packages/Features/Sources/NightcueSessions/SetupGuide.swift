@@ -7,11 +7,6 @@ import NightcueCore
 /// in Shortcuts on the iOS 26.5 simulator, and a part of them on Ryan's iPhone. The steps for the
 /// AirPods were not seen on any device yet.
 public enum SetupGuide {
-    /// The name of the action that starts a session. The intent must use this very text.
-    public static let startActionTitle = "Start Study Session"
-    /// The name of the action that stops a session. The intent must use this very text.
-    public static let stopActionTitle = "Stop Study Session"
-
     /// One automation to create in Shortcuts on the iPhone.
     public struct Automation: Identifiable, Hashable, Sendable {
         /// What the study app does to run the automation.
@@ -32,6 +27,8 @@ public enum SetupGuide {
         public let trigger: Trigger
         /// What it does.
         public let action: Action
+        /// The name of the action to look for in Shortcuts. The action must have this very title.
+        public let actionTitle: String
         /// What to do, one thing at a time, in this order.
         public let steps: [String]
     }
@@ -76,10 +73,10 @@ public enum SetupGuide {
                 "Turn on Is Closed, so that it has a checkmark.",
                 "Turn off Is Opened, so that it has no checkmark.",
             ]
-        let title = isOpened ? startActionTitle : stopActionTitle
+        let title = "\(isOpened ? "Start" : "Stop") \(name) Session"
         return Automation(
             id: "\(app.rawValue)-\(trigger.rawValue)", app: app, trigger: trigger,
-            action: isOpened ? .start : .stop,
+            action: isOpened ? .start : .stop, actionTitle: title,
             steps: [
                 "Open Shortcuts on the iPhone and tap Automation at the bottom.",
                 "Tap New Automation. If you already have one, tap the plus sign at the top instead.",
@@ -91,7 +88,6 @@ public enum SetupGuide {
                 "Tap Next.",
                 "Tap Create New Shortcut.",
                 "Tap Search Actions, type \(title) and tap that action.",
-                "In the action, tap Study App and choose \(name).",
                 "Tap the blue checkmark at the top.",
             ])
     }
