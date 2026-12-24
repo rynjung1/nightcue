@@ -12,10 +12,11 @@
 #   - No saved night: three of its keys, as JSON or in a plist, may stand only in made-up nights and in Swift files
 #     in a Tests folder. Made-up nights lie before 2026, so a later time in one, or in its name, means that it is real.
 #   - Every file, tests and documents too: no Apple team ID, and no identifier of an iPhone. They are never
-#     printed: CI logs are public.
+#     printed: CI logs are public. Apple's command line tools can also name an iPhone by a UUID, so a UUID may stand
+#     only in made-up nights and in Swift files in a Tests folder.
 #   - No other repo inside this one: nobody would check what is in it.
-# Comments may name anything except a team ID, an iPhone's identifier or a saved night. Text inside strings counts
-# as code, which is the safe side.
+# Comments may name anything except a team ID, an iPhone's identifier, a UUID or a saved night. Text inside
+# strings counts as code, which is the safe side.
 #
 # It can't see:
 #   - real values pasted into a Swift test, or into a document as a table or a list
@@ -24,7 +25,9 @@
 #   - a part of a night without those three keys, such as sleep stages alone, or a study session
 #   - a late date in an unusual spelling
 #   - what a sound or an image holds, or whether a night before 2026 is really made up
-#   - an identifier in another form: older iPhones have 40 hex digits, just like a commit
+#   - an identifier in another form: older iPhones have 40 hex digits, just like a commit, and a UUID can be
+#     written without hyphens
+#   - a real UUID in a Swift test or in a made-up night
 #   - an address put together from pieces, or networking in code that isn't Swift
 #   - names of branches and tags
 #
@@ -32,7 +35,7 @@
 # the files and the message of that commit instead, as git has them.
 #
 # Usage: scripts/check-privacy.sh [--commit <commit>] [root]     (default: this repo)
-# Exit:  0 clean, 1 violation (printed as file:line), 2 could not check
+# Exit:  0 clean, 1 violation (printed as file:line), 2 could not check, also when git only warns
 set -euo pipefail
 
 commit=""
@@ -86,6 +89,7 @@ my $token = qr{
 
 # An iPhone's identifier, as Xcode shows it, also when it is joined to a word.
 my $iphone = qr/[A-Fa-f0-9]{8}-[A-Fa-f0-9]{16}/;
+my $uuid = qr/[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}/;
 
 my $kind = qr/(?:typealias|struct|class|enum|protocol|actor|let|var|func)/;
 my $import = qr/(?<![\w.`])import\s+(?:$kind\s+)?`?/;
@@ -162,6 +166,7 @@ my $known = qr{
 my $night_name = qr/(?:healthStages|pDeep|cuePlaying)/;
 my $night_key = qr{["']$night_name\\*["']\s*: | <key>\s*$night_name\s*</key>}x;
 my $made_up_night = qr{\AFixtures/nights/[^/]+\.json\z};
+# Tests and made-up nights need such keys, and UUIDs.
 my $night_home = qr{$made_up_night|(?:\A|/)Tests/.*\.swift\z}s;
 # Core saves a time as seconds since 2001. This is the start of 2026, in UTC.
 my $year_2026 = 788_918_400;
@@ -173,7 +178,6 @@ my $late_date = qr{
   | (?<![0-9]) $late_year (?:0[1-9]|1[0-2]) (?:0[1-9]|[12]\d|3[01]) (?![0-9])
   | \b (?i:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec) [a-z]* \.? \s+ (?:\d{1,2},?\s+)? $late_year \b
 }x;
-my $uuid = qr/\A[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}\z/;
 
 my $settings_rule = qr/com\.apple\.(?:developer\.(?:icloud-|ubiquity-|default-data-protection)|iCloud\b)|NSUbiquitous/;
 
@@ -184,6 +188,7 @@ my $scanned = 0;
 sub masked {
     my ($text) = @_;
     $text =~ s/$iphone/<iPhone>/g;
+    $text =~ s/$uuid/<UUID>/g;
     $text =~ s/$maybe_team/<team ID>/g;
     return $text;
 }
@@ -210,7 +215,7 @@ sub search_late_times {
     while ($$text =~ /"((?:\\.|[^"\\\n])*)"|($number)/g) {
         my ($string, $value, $at) = ($1, $2, $-[0]);
         if (defined $string) {
-            next if $string =~ $uuid;
+            next if $string =~ /\A$uuid\z/;
             $string =~ s{\\/}{/}g;
             $value = $1 if $string =~ /\A\s*($number)\s*\z/;
         }
@@ -221,14 +226,29 @@ sub search_late_times {
 
 sub report_repo { report($_[0], \'', 0, 'another repo inside this one, which nobody checks') }
 
-# Output of a git command in the root, cut at each separator.
+# Output of a git command in the root, cut at each separator. A warning is an error too: git may have left
+# something out. It is not printed as it is, because it can name a file.
 sub git {
     my ($separator, @arguments) = @_;
-    open(my $git, '-|', 'git', '-C', $root, @arguments) or die "cannot run git: $!\n";
+    open(my $warnings, '+>', undef) or die "cannot make a temporary file: $!\n";
+    open(my $stderr, '>&', \*STDERR) or die "cannot keep the error output: $!\n";
+    open(STDERR, '>&', $warnings) or die "cannot redirect the error output: $!\n";
+    my $started = open(my $git, '-|', 'git', '-C', $root, @arguments);
+    my $reason = $!;
+    open(STDERR, '>&', $stderr) or die "cannot restore the error output: $!\n";
+    die "cannot run git: $reason\n" unless $started;
+
     binmode $git;
-    local $/ = $separator;
-    chomp(my @parts = <$git>);
-    close($git) or die "git $arguments[0] failed\n";
+    my @parts;
+    {
+        local $/ = $separator;
+        chomp(@parts = <$git>);
+    }
+    my $finished = close($git);
+    seek($warnings, 0, 0) or die "cannot read what git warned: $!\n";
+    my $warning = do { local $/; <$warnings> } // '';
+    die "git $arguments[0] failed\n$warning" unless $finished;
+    die "git $arguments[0] warned\n$warning" if $warning ne '';
     return @parts;
 }
 
@@ -312,7 +332,10 @@ sub check_text {
     $text =~ s/\r\n?/\n/g;    # Swift also ends a line, and a comment, at a lone carriage return
     search($path, \$text, $_, 'an Apple team ID') for $team, $named_team;
     search($path, \$text, $iphone, 'the identifier of an iPhone');
-    search($path, \$text, $night_key, 'a saved night') if $path !~ $night_home;
+    if ($path !~ $night_home) {
+        search($path, \$text, $night_key, 'a saved night');
+        search($path, \$text, $uuid, 'a UUID, which can be the identifier of an iPhone');
+    }
     return $text;
 }
 
@@ -322,6 +345,7 @@ sub check {
 
     report($path, \$text, 0, 'may be a team ID in the file name') if $path =~ $maybe_team;
     report($path, \$text, 0, 'the identifier of an iPhone in the file name') if $path =~ $iphone;
+    report($path, \$text, 0, 'a UUID in the file name, which can be the identifier of an iPhone') if $path =~ $uuid;
     if ($path =~ $sound) {
         report($path, \$text, 0, 'a sound file outside NightcueAudio') if $path !~ $sound_home;
     } elsif ($path =~ $data) {
