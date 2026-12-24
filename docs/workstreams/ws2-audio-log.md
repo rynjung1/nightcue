@@ -1168,6 +1168,35 @@ and the actions already; and trying it in the app shell, because the sound isn't
 | D2 | AirPods into the case, with a Bluetooth speaker or a cable to speakers connected, if there is one | Known limit |
 | Speaker | Earbuds out of the ears and into the case while it plays: anything from the iPhone's speaker, however short? | Open |
 
+#### Report for task 7e (implementer, 2026-12-24)
+**What it is**
+- `AudioServices.shared.studySound`: one `StudyLoop` on one `AudioOwner` on one `PhoneAudio`. The initializers of all four stay closed to the app.
+- S4 is a thin shell around it: buttons, two actions, a record. Its own engine, levels, ways of lowering the music and their tests are gone. The project
+  takes `NightcueAudio` from `Packages/Features`, not single files.
+- *Start in 15 s:* Stop, Start or another "in 15 s" drops it. It lives in memory only, so it is gone if the app is closed. If the app slept and wakes up
+  more than 2 s late, it is dropped too (my choice). A background task keeps the app awake until then.
+- *Record, more than asked:* a row if two looks at `isPlaying` are more than 2 s apart, because the app then slept or was held up. An error of iOS is
+  recorded as its domain and code only.
+- *Same or other:* ids stay in memory only while the app runs. "Same" means that an output with this id was there before in this launch.
+- No async closure as a default value (41d31f6).
+
+**Checked** (code as at daf5deb)
+- NC-ws2: audio tests 157 of 157, three times (once with all Features tests, 158 of 158). S4's 17 of 17, once. The app's 3 passed, one more skipped
+  because it needs an iPhone. S4 as a Release build. No compiler warnings.
+- The S4 Release build launched on NC-ws2: "Not playing", all buttons there, only the launch row in the record. No button was pressed.
+- Mac: audio tests without `PhoneAudio` and `AudioServices` 139 of 139, once. S4's 15 without iPhone parts, three times. Shared 317, Tools/replay 7.
+- `stopsLeaveACheckOrANightAlone` passes without a change to the code. It catches a halt after a stop, a halt after a cancelled start, a session let go
+  by a refused start, and a start that is not refused. (A first planted fault was not caught, because that line is never reached there.)
+- 9 planted faults in S4: all caught, after I made two of my tests stricter.
+- Lint, privacy and import checks: clean. No team in the project. Build files deleted, NC-ws2 off.
+
+**Not run:** the iPhone; the buttons and the actions "S4: start" and "S4: stop" by hand or from Shortcuts; S4 with a sound on the simulator.
+**Known gaps**
+- On NC-ws2 the record says "locked" though the simulator was open. S4 goes by whether iOS lets it read protected files. I don't know whether that is
+  the simulator only. Before the check, please look on the iPhone that it says "unlocked" while the app is open.
+- An output that is the iPhone's own speaker says "same" once it was there before. For D1 only the rows with headphones count.
+- That the background task keeps a locked iPhone awake for the 15 s is not shown. If it doesn't, the record says that the start was dropped.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
