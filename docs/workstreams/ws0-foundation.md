@@ -76,7 +76,8 @@ Simulator: `NC-ws0`
    - At Start Night, if the subjects, the sessions or the earlier nights can't be read, `prepare` throws its own error before the hearing check, and no night starts. A failed read is
      never passed on as an empty list: `NightPlanner` would take it for the first night ever, and the cue time already used today would be lost.
    - During the night nothing waits for the store. A summary that can't be saved is kept in memory, and saved again at the next save, at the end, and after the night until it works.
-   - If settling the study sessions throws, the sound is off all the same: the night goes on, and settling is tried again after the night. Only a failed read refuses the start.
+   - If settling the study sessions throws, the sound is off all the same: the night goes on. Don't settle again after the night: ws1's tracker saves a kept end by itself, and a second `settle()`
+     could end a session that began meanwhile. Only a failed read refuses the start.
    - Test each: settling fails; reading fails at the start; the first save fails; every save fails until the morning; the end is saved late.
    **ws1's `SessionTracker`:**
    - There is one in the app, made in the composition root with `coordinator.studySound` as its player. Everything that starts, ends or answers for a session goes through it, never straight to the store.

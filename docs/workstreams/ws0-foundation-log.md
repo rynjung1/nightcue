@@ -35,8 +35,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 29 | Privacy check: UUIDs in documents, `.DS_Store`, git's own warnings | accepted at 0d68144 (round 1) |
 | 9a | NightCoordinator: start and end a night, with a new hearing check every time, and no study sound around it | accepted at 21ce849 (round 2) |
 | 9c | A hearing check's level grows old, and no noise starts after someone went back | accepted at 5c0f8ea (round 1) |
-| 9b | NightCoordinator: which sessions count, and the plan of one night | sent 2026-12-24 |
-| 9d | NightCoordinator: several starts in a day | proposed, after 9b |
+| 9b | NightCoordinator: which sessions count, and the plan of one night | accepted at fd90090 (round 1) |
+| 9d | NightCoordinator: several starts in a day | sent 2026-12-24 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
@@ -2281,6 +2281,36 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 9d: several starts in a day
+Brief: ws0-foundation.md, Phase B item 7. The running night, saving its record, and putting a new plan into the record at its first cue are task 10. Owned: `Packages/Shared/Sources/NightcueNight`,
+`Tests/NightcueNightTests`, your part of this log. **No real night, and no saved summary, before this is accepted** (audit of fd90090, 2).
+1. **What is remembered.** `public struct SleepStart: Codable, Equatable, Sendable` with `night`, `start`, `sessions: Set<UUID>` and `plannedCueTime`: the sleep's `plan.night`, its first start, the sessions its plan was
+   made from, and the planner's `maxCueTime` before anything was taken off. `public struct SleepMemory: Sendable` with `init(load:save:)`, async throwing closures. The initializer gets `sleepMemory:` right after `clock:`. The coordinator also keeps it in memory. It is saved
+   after a start that worked, never after one that failed. Saving or loading that throws never stops a night.
+2. **The same sleep:** a start less than 12 hours after that sleep's first start; a start in between doesn't make it longer. It keeps the sleep's `plan.night`, never worked out again (D55), and reads the sessions
+   of the study day in which the sleep began, also after 04:00. If nothing is remembered, the latest record with lights-out in the last 12 hours stands for the sleep.
+   A clock set back to before the first start makes it another sleep.
+3. **Its plan** is kept, with the new ceiling, if the record has a cue and no usable session was added since the plan was made. Otherwise the planner is asked again. If the sleep is only known from its record, a
+   session counts as added if it ended after lights-out.
+4. **Another sleep in the same study day** is planned again and continues the same record.
+5. **The cue time:** the lower of the planner's own (for a kept plan, `plannedCueTime`; if the sleep is only known from its record, 1,800, the contract's default) and the setting, minus cues x `cueInterval` of that record, never below 0. With 0 left the night still starts.
+6. **`record`**, public and read-only: the running night's `NightSummary` so far; nil without a night. An earlier record of that `plan.night` goes on: its cues, other stops, lights-out, onset and plan stay, and
+   `.userEnded` is removed. Without one it is new: tonight's plan, and lights-out now.
+7. **The second `settle()` goes** (review 2 and audit 1 of 9b): it could end a session that began during the night. The tracker saves a kept end by itself.
+8. **From 9b's review:** the doc of `startNight` names the errors instead of counting them. Tests of yours: End and `leave` while a start is reading; a study day in a time zone where midnight is skipped.
+Acceptance tests: new `SeveralStartsTests.swift`; changes in the other two files. Tried on a throwaway version, since deleted: 42/42.
+Add a test of your own for a kept plan whose planner gave less than 1,800: the throwaway version didn't have `plannedCueTime`.
+9. **Waiting loops in tests** also check for cancellation, or a time limit can't end them: planted faults left test runs going for an hour, which disturbed ws2 (2026-12-24). The acceptance tests are
+   repaired. Runs with planted faults also get a limit from outside that ends the test helper.
+Privacy: `SleepStart` holds a date and random ids, no names. Task 12 keeps it with the app's settings, outside backups, and "Delete everything" removes it.
+Rejected: finding the sleep from the record alone, as an evening without cues keeps the morning's lights-out, and a start at 04:30 would then begin a new night with the full cue time.
+
+### Task 9b, round 1: ACCEPTED at fd90090 (2026-12-24)
+Verifier: 288/288, the night's 60 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer PASS on all eight items and the extra rule, 4 low. Audit of 3e21e3f..fd90090: 0 critical, 0 high,
+0 medium, 2 low, no privacy finding. The second `settle()` (review 2, audit 1), the doc and the missing tests (review 1, 3): task 9d. No real night before 9d (audit 2): there. Timing in tests (review 4): there is
+no step to wait for; watched in CI. Whether `Calendar.current` follows a flight at once: device runbook, task 16.
+CI passed. Pull request 19 merged into main as c8cd594, identical to the audited fd90090, so the audit covers main.
 
 ### Task 9b: which sessions count, and the plan of one night
 Brief: ws0-foundation.md, Phase B item 2 and item 6 ("When the store fails", "ws1's `SessionTracker`"). Several starts in a day are task 9d; the running night and saving it are task 10. Owned:

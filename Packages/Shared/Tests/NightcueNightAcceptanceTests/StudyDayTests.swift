@@ -9,23 +9,25 @@ import Testing
 
 private let ceiling = DBFS(value: -40)
 private let sigA = SignatureID(rawValue: "sig-01")
-private let math = Subject(
+let math = Subject(
     id: UUID(uuidString: "00000000-0000-0000-0000-000000000001") ?? UUID(), name: "A",
     signatureID: sigA, studyApps: [], schedule: [])
 
-private struct Unreadable: Error {}
+struct Unreadable: Error {}
 
 /// What the test changes while the coordinator runs.
-private struct Setting: Sendable {
+struct Setting: Sendable {
     var sessions: [StudySession] = []
     var settleFailures = 0
     var steps: [String] = []
     var ranges: [ClosedRange<Date>] = []
     var maxCueTime: TimeInterval = 1_800
     var zone = "America/Toronto"
+    var sleep: SleepStart?
+    var memoryFails = false
 }
 
-private final class DayBench: Sendable {
+final class DayBench: Sendable {
     let setting = Mutex(Setting())
     let clock: FakeClock
     let engine = FakeNightAudioEngine()
@@ -49,6 +51,8 @@ private final class DayBench: Sendable {
                 subjects: subjects, nights: nights),
             planner: planner,
             maxCueTime: { bench.value?.setting.withLock { $0.maxCueTime } ?? 0 }, clock: clock,
+            sleepMemory: SleepMemory(
+                load: { try bench.value?.loadSleep() }, save: { try bench.value?.saveSleep($0) }),
             calendar: { bench.value?.calendar ?? Calendar(identifier: .gregorian) })
         bench.set(self)
     }
@@ -76,6 +80,19 @@ private final class DayBench: Sendable {
             $0.steps.append("read")
             $0.ranges.append(from...to)
             return $0.sessions
+        }
+    }
+
+    func loadSleep() throws -> SleepStart? {
+        try setting.withLock {
+            if $0.memoryFails { throw Unreadable() }
+            return $0.sleep
+        }
+    }
+    func saveSleep(_ sleep: SleepStart) throws {
+        try setting.withLock {
+            if $0.memoryFails { throw Unreadable() }
+            $0.sleep = sleep
         }
     }
 
@@ -114,20 +131,20 @@ private final class Weak: Sendable {
     func set(_ new: DayBench) { bench.withLock { $0 = new } }
 }
 
-private func sampleCalendar(_ zone: String) -> Calendar {
+func sampleCalendar(_ zone: String) -> Calendar {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(identifier: zone) ?? .gmt
     return calendar
 }
 
-private func samplePlan(night: Date, maxCueTime: TimeInterval = 1_800) -> NightPlan {
+func samplePlan(night: Date, maxCueTime: TimeInterval = 1_800) -> NightPlan {
     NightPlan(
         night: night, cued: [], uncuedControl: nil, isAdaptationNight: false,
         controlSignature: sigA, cueWindow: 900...10_800, cueInterval: 10, maxCueTime: maxCueTime,
         ceiling: ceiling)
 }
 
-private func at(_ time: String, _ zone: String = "America/Toronto") throws -> Date {
+func at(_ time: String, _ zone: String = "America/Toronto") throws -> Date {
     let parts = time.split { "-T:".contains($0) }.compactMap { Int($0) }
     try #require(parts.count == 5)
     return try #require(
@@ -136,7 +153,7 @@ private func at(_ time: String, _ zone: String = "America/Toronto") throws -> Da
                 year: parts[0], month: parts[1], day: parts[2], hour: parts[3], minute: parts[4])))
 }
 
-private func session(_ start: String, minutes: Double = 60, confirmed: Bool = true) throws
+func session(_ start: String, minutes: Double = 60, confirmed: Bool = true) throws
     -> StudySession
 {
     let start = try at(start)
@@ -248,10 +265,12 @@ func theSettingOnlyLowersTheCueTime(
     #expect(settled == ["settle"], "once is enough if it worked")
 }
 
+/// The tracker keeps an end that couldn't be saved, and saves it by itself. A second `settle()` after the
+/// night could end a session that began meanwhile.
 @Test(.timeLimit(.minutes(1)), arguments: ["end", "leave"])
 func settlingThatFailsDoesNotStopTheNight(_ way: String) async throws {
     let bench = DayBench(try at("2025-06-10T22:00"))
-    bench.setting.withLock { $0.settleFailures = 2 }
+    bench.setting.withLock { $0.settleFailures = 1 }
     try await bench.coordinator.prepare()
     if way == "end" {
         try await bench.hearIt()
@@ -261,9 +280,7 @@ func settlingThatFailsDoesNotStopTheNight(_ way: String) async throws {
     } else {
         await bench.coordinator.leave()
     }
-    // Tried again, and a second failure keeps nothing closed.
-    let settled = bench.setting.withLock { $0.steps.filter { $0 == "settle" } }
-    #expect(settled.count == 2)
+    #expect(bench.setting.withLock { $0.steps.filter { $0 == "settle" } }.count == 1)
     try await bench.coordinator.studySound.start(signature: sigA, mode: .alone)
     #expect(bench.player.playing == sigA)
 }
@@ -332,7 +349,8 @@ private final class FailingBench: Sendable {
                 subjects: FailingSubjects { try fail("subjects") },
                 nights: FailingNights { try fail("nights") }),
             planner: planner, maxCueTime: { 1_800 },
-            clock: FakeClock(now: Date(timeIntervalSince1970: 1_750_000_000)))
+            clock: FakeClock(now: Date(timeIntervalSince1970: 1_750_000_000)),
+            sleepMemory: SleepMemory(load: { nil }, save: { _ in }))
     }
 }
 
