@@ -105,38 +105,31 @@ func anAppThatWasClosedGoesOnWithTheSleep(_ memory: String) async throws {
     try await second.start(at: "2025-06-11T04:30")
     #expect(try await second.day == at("2025-06-10T18:00"))
     #expect(await second.cueTime == 1_200)
-    #expect(second.planner.calls.isEmpty, "nothing new was studied, so the plan stays")
 }
 
-@Test(.timeLimit(.minutes(1))) func theSameSleepKeepsItsPlanUnlessSomethingWasStudied() async throws
-{
+/// The planner gives the same plan for the same data, so asking it at every start is never wrong.
+@Test(.timeLimit(.minutes(1))) func everyStartIsPlannedFromTheDataAsItIsNow() async throws {
     let bench = DayBench(try at("2025-06-10T12:30"))
-    let morning = try session("2025-06-10T09:00")
-    bench.setting.withLock { $0.sessions = [morning] }
+    var morning = try session("2025-06-10T09:00")
+    bench.setting.withLock { [morning] in $0.sessions = [morning] }
     try await bench.start(at: "2025-06-10T12:30")
-    #expect(bench.planner.calls.count == 1)
     try await bench.end(cues: 12)
+    #expect(try bench.planned().sessions == [morning])
 
-    try await bench.start(at: "2025-06-10T13:00")
-    #expect(bench.planner.calls.count == 1, "cues were played, and nothing is new")
-    let first = try #require(await bench.coordinator.record)
-    #expect(first.lightsOut == (try at("2025-06-10T12:30")))
-    try await bench.end(cues: 0)
-
-    let afternoon = try session("2025-06-10T15:00")
-    bench.setting.withLock { $0.sessions = [morning, afternoon] }
-    try await bench.start(at: "2025-06-10T23:00")
-    #expect(bench.planner.calls.count == 2)
-    #expect(try bench.planned().sessions == [morning, afternoon])
-    #expect(await bench.cueTime == 1_680)
-}
-
-@Test(.timeLimit(.minutes(1))) func withoutACueTheSameSleepIsPlannedAgain() async throws {
-    let bench = DayBench(try at("2025-06-10T22:00"))
-    try await bench.start(at: "2025-06-10T22:00")
-    try await bench.end(cues: 0)
-    try await bench.start(at: "2025-06-10T22:10")
-    #expect(bench.planner.calls.count == 2)
+    // Ryan studies again, and corrects the guess for the morning.
+    morning.subjectID = UUID()
+    let now = [morning, try session("2025-06-10T15:00")]
+    bench.setting.withLock { $0.sessions = now }
+    for time in ["2025-06-10T23:00", "2025-06-11T01:00", "2025-06-11T04:30"] {
+        try await bench.start(at: time)
+        #expect(try bench.planned().sessions == now)
+        #expect(await bench.cueTime == 1_680)
+        let record = try #require(await bench.coordinator.record)
+        #expect(record.lightsOut == (try at("2025-06-10T12:30")))
+        #expect(record.cues.count == 12)
+        try await bench.end(cues: 0)
+    }
+    #expect(bench.planner.calls.count == 4)
 }
 
 @Test(.timeLimit(.minutes(1))) func aLaterStartNeverGetsMoreThanTheSettingAllows() async throws {
@@ -169,4 +162,78 @@ func anAppThatWasClosedGoesOnWithTheSleep(_ memory: String) async throws {
     bench.setting.withLock { $0.zone = "Europe/Berlin" }
     try await bench.start(at: "2025-06-11T02:00")
     #expect(try await bench.day == at("2025-06-10T18:00"))
+}
+
+// MARK: Round 2: travel, a nap before the night, and answers that change a subject
+
+/// 09:00 in Toronto is 06:00 in Vancouver: the nap and the evening lie in one study day there.
+@Test(.timeLimit(.minutes(1))) func aNapBeforeAFlightCountsForTheEvening() async throws {
+    let bench = DayBench(try at("2025-06-10T09:00"))
+    try await bench.start(at: "2025-06-10T09:00")
+    try await bench.end(cues: 60)
+    bench.setting.withLock { $0.zone = "America/Vancouver" }
+    bench.clock.set(try at("2025-06-10T22:00", "America/Vancouver"))
+    try await bench.startAfterACheck()
+    #expect(await bench.cueTime == 1_200)
+    #expect(try await bench.day == at("2025-06-10T18:00"), "the record keeps its date")
+    try await bench.end(cues: 6)
+    #expect(try await bench.nights.nights(last: 9).count == 1)
+}
+
+/// The next evening in another zone is a night of its own.
+@Test(.timeLimit(.minutes(1)), arguments: ["Europe/Berlin", "America/Vancouver"])
+func theEveningAfterAFlightIsANewNight(_ zone: String) async throws {
+    let bench = DayBench(try at("2025-06-10T23:00"))
+    try await bench.start(at: "2025-06-10T23:00")
+    try await bench.end(cues: 60)
+    bench.setting.withLock { $0.zone = zone }
+    bench.clock.set(try at("2025-06-11T22:30", zone))
+    try await bench.startAfterACheck()
+    #expect(await bench.cueTime == 1_800)
+    #expect(try await bench.day == at("2025-06-11T18:00", zone))
+}
+
+/// 8 hours after a nap, still before 04:00, another sleep begins: its 12 hours count from there.
+@Test(
+    .timeLimit(.minutes(1)), arguments: [("2025-06-10T20:29", false), ("2025-06-10T20:30", true)])
+func aNapDoesNotSplitTheNight(_ evening: String, _ goesOn: Bool) async throws {
+    let bench = DayBench(try at("2025-06-10T12:30"))
+    try await bench.start(at: "2025-06-10T12:30")
+    try await bench.end(cues: 6)
+    try await bench.start(at: evening)
+    #expect(await bench.cueTime == 1_740)
+    try await bench.end(cues: 6)
+    try await bench.start(at: "2025-06-11T04:30")
+    #expect(try await bench.day == at(goesOn ? "2025-06-10T18:00" : "2025-06-11T18:00"))
+    #expect(await bench.cueTime == (goesOn ? 1_680 : 1_800))
+}
+
+/// After 04:00 the 8 hours don't count: a long night stays one night.
+@Test(.timeLimit(.minutes(1))) func anEveningSleepLastsItsTwelveHours() async throws {
+    let bench = DayBench(try at("2025-06-10T20:00"))
+    try await bench.start(at: "2025-06-10T20:00")
+    try await bench.end(cues: 6)
+    for time in ["2025-06-11T03:59", "2025-06-11T04:00", "2025-06-11T07:59"] {
+        try await bench.start(at: time)
+        #expect(try await bench.day == at("2025-06-10T18:00"))
+        try await bench.end(cues: 0)
+    }
+    try await bench.start(at: "2025-06-11T08:00")
+    #expect(try await bench.day == at("2025-06-11T18:00"))
+}
+
+/// A clock that was wrong for a while must not hide the sleep that really goes on.
+@Test(.timeLimit(.minutes(1))) func aRememberedStartInTheFutureIsIgnored() async throws {
+    let first = DayBench(try at("2025-06-10T22:00"))
+    try await first.start(at: "2025-06-10T22:00")
+    var wrong = try #require(first.setting.withLock { $0.sleep })
+    try await first.end(cues: 60)
+    wrong.start = try at("2025-06-20T22:00")
+    wrong.night = try at("2025-06-20T18:00")
+    let second = DayBench(
+        try at("2025-06-11T04:30"), nights: try await first.nights.nights(last: 1))
+    second.setting.withLock { [wrong] in $0.sleep = wrong }
+    try await second.start(at: "2025-06-11T04:30")
+    #expect(try await second.day == at("2025-06-10T18:00"))
+    #expect(await second.cueTime == 1_200)
 }

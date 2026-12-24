@@ -83,15 +83,16 @@ Simulator: `NC-ws0`
    - There is one in the app, made in the composition root with `coordinator.studySound` as its player. Everything that starts, ends or answers for a session goes through it, never straight to the store.
    - At Start Night, refuse new study sounds first, then call `settle()`: it doesn't refuse any itself.
    - "Delete everything", in this order (D55): write the app shell's own mark; end a night that runs; refuse new starts; `settle()`, and go on if it throws; drop every summary that isn't saved yet and
-     stop all retries; let go of the tracker and every other holder of the stores; `erase(folder:)`; delete the files outside the store; remove the mark.
+     stop all retries; let go of the coordinator, which remembers the last sleep, of the tracker and of every other holder of the stores; `erase(folder:)`; delete the files outside the store, with the one for `SleepStart`; remove the mark; make a new coordinator.
      `erase` fails while something still holds them. Test it with the real tracker. Test also: every save fails, everything is deleted, saving works again, and the store stays empty.
    - Nothing in the app may start a study loop before ws1's task 5b is in main: only then does something call `check()`, which ends a session after 2 hours.
 7. More than one start:
-   - **The same sleep:** a start within 12 hours of that sleep's first start, however it ended, also after 04:00. It uses the sessions of the
+   - Every start is planned again from the data as it is now: the same data gives the same plan, and a corrected subject counts at once.
+   - **The same sleep:** a start less than 12 hours after that sleep's first start, however it ended, also after 04:00. But still before that 04:00, 8 hours or more after the first start, another
+     sleep begins: otherwise a nap at 12:30 would split the night at 04:30. It uses the sessions of the
      study day in which the sleep began, and continues its record, with its first lights-out time and onset; Sensing and CueController get the
-     new start. It keeps the plan if a cue was already played and no usable session was added since the plan was made, and otherwise
-     plans again.
-   - **Another sleep in the same study day:** a start later than that. It plans again. As the store keeps one record for each `night`, the record
+     new start.
+   - **Another sleep in the same study day:** a start later than that. As the store keeps one record for each `night`, the record
      keeps the earlier cues and stops, and never loses them.
    - In both, a new plan replaces the saved one only once it has played a cue. For another sleep, its lights-out time and onset replace the
      saved ones at that same moment, never earlier. Its `uncuedControl` becomes nil if that subject was already

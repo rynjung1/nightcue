@@ -2282,6 +2282,22 @@ On the simulator a really full disk never ended the app or lost saved data, but 
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
 
+### Task 9d, round 1 at 36fd8e5: CHANGES REQUESTED (2026-12-24)
+Verifier: 313/313, the night's 85 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer: item 4 fails after travel (medium), the rest passes; 4 low. Audit of c8cd594..36fd8e5:
+0 critical, 0 high, 1 medium, 3 low. The implementer's (b) and (c) are right and stay; (a) was right too, but goes with item 1.
+1. **Plan again at every start** (audit 1, review 4). Keeping a plan needed ever more memory, and still missed a corrected subject. `NightPlanner` gives the same plan for the same data, and ignores tonight's own
+   record: new `SamePlanTests.swift` proves it with the real planner. So no kept plan, and `SleepStart` is only `init(night:start:)`. The cue time: the lower of the plan's own and the setting, minus the
+   record's cues x `cueInterval`, never below 0. The acceptance target needs `NightcuePolicy` as a dependency in `Package.swift`.
+2. **After travel** (review 1, audit 4): another sleep continues the latest record whose `plan.night` lies in the current study day, and takes over its date. Without one, 18:00 as before.
+3. **A nap doesn't split the night** (review 2, a gap in my rule): a start 8 hours or more after the sleep's first start, and still in the same study day, begins another sleep, with its own first start.
+   This also holds for a sleep that is only known from its record.
+4. **A remembered start in the future is ignored** (review 3), also when it is compared with a record.
+Tests: `SeveralStartsTests.swift`, "Round 2", and `everyStartIsPlannedFromTheDataAsItIsNow`. 47/47 on a throwaway fix, since deleted. A test of yours: the 12 hours for a sleep known only from its record.
+Logged: after a flight of 10 hours or more to the east, last evening's date can lie in the new study day. Then both nights share a record and a cue time, so there are fewer cues, never more: accepted, the safe
+side. `SleepStart` in README, and the coordinator in the order of "Delete everything" (audit 2 and 3): done, tasks 12 and 15 build it. Task 10: read the streams before waiting for `sleepMemory.save`.
+Task 12: saving it must not stop when the screen's task is cancelled.
+Rejected for 1: remembering each session's subject and end as well, as that stores more and proves less.
+
 ### Task 9d: several starts in a day
 Brief: ws0-foundation.md, Phase B item 7. The running night, saving its record, and putting a new plan into the record at its first cue are task 10. Owned: `Packages/Shared/Sources/NightcueNight`,
 `Tests/NightcueNightTests`, your part of this log. **No real night, and no saved summary, before this is accepted** (audit of fd90090, 2).
