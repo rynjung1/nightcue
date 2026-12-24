@@ -2297,6 +2297,32 @@ Logged: a late `leave` can undo a newer `prepare` (review 2): ws5 waits for `lea
 the night's streams before task 10, so no real engine is connected before it (audit 5). README is corrected; the layout in CLAUDE.md waits for Ryan's OK (audit 6). Low Power Mode and the 12-hour end by
 elapsed time belong to task 10 (audit's table).
 
+**Plan (implementer), round 1.** `HearingCheckGate.swift`: the check's gate, which also keeps the last level with the source of the check it came from. Two checks that begin at the same time
+are done in order, so that a level never gets the other one's source. `Turns.swift`: the "one call at a time" part, now used twice. In `NightCoordinator.swift` a start remembers how many
+times someone had left or ended before it was tapped; if that number has changed when the engine answers, the start is given up. So a start that still waits for its turn is given up too.
+Beyond the items: End during a start also makes that start throw `CancellationError`, or the caller would hear of success while no night runs.
+What could go wrong: the early `endNight` of item 4 must be over before End's own turn is, or it could hit a later night. It is awaited there.
+
+**Report (implementer), round 1, code at 3d3d043.** All five items are done. Files: `NightCoordinator.swift`, new `HearingCheckGate.swift` and `Turns.swift`,
+`NightCoordinatorTests.swift`, this log.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 265 of 265; the 37 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 22 faults planted in a scratch copy, one at a time | all caught in the end. At first 2 were missed and 1 didn't compile: one was a line that did nothing, now removed; one needed a new test |
+| `test_task1_packages.py` (`Manifests`, `ImportCheck`), `test_task2`, `test_task7`, `test_task17` | 13, 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+Not run: the app build and `test_task6_project.py`, Features, the simulator test of `test_task1` (all left to CI), thread sanitizer, Linux, real audio.
+
+Known gaps
+- If `beginNight` never returned, End now reaches the engine at once, but `endNight`, `leave` and every later call would still wait, and the study sound would stay refused.
+- `isNightRunning` is false while a start is going, although the engine may already play the noise.
+- A `prepare` that is cancelled after its first change finishes as if it weren't: the screen has to call `leave`, as ws5's brief says.
+- `cancel()` after `heard()` keeps the level, as the screen of the check may cancel when it closes. A new `begin`, `prepare` or `leave` drops it.
+- The level has no age: one that was heard hours ago in the same Start Night still counts. The contract asks only for tonight's check.
+
 ### Task 9a: the coordinator starts and ends a night
 **Goal.** An actor `NightCoordinator` that alone calls `beginNight`, and that lets no other sound play around a night. Which sessions count, the plan and several starts are task 9b. The
 running night is task 10.
