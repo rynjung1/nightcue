@@ -52,8 +52,10 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
 
 ## Safety rules from the first audit (2026-12-23)
 - **Recorded nights:** on the phone, the file of levels lies in a folder with `isExcludedFromBackup` set. In the morning, copy it by
-  cable to `Spikes/S2-night-audio/recordings/` on the Mac, which git ignores, and delete it from the phone. Never by AirDrop or iCloud.
+  cable to `Fixtures/private/` on the Mac, which git ignores, and delete it from the phone. Never by AirDrop or iCloud.
   On 2026-12-23 this Mac's Desktop was not synced to iCloud. Check again before the first recorded night: iCloud ignores .gitignore.
+- **No call hangs:** after `cancel()`, a `begin` or `heard()` still on its way returns soon; `beginNight` returns or throws within a fixed time, and ends without a
+  night if `endNight` comes while it is going. Test each. If one never returned, End Night and the study sound would wait for it.
 - **Microphone:** `beginNight` throws, and starts nothing, unless `recordPermission` is granted. Without permission iOS delivers
   silence, not an error.
 - **Unplugged while studying:** when earbuds are unplugged or drop, the study loop stops. It never goes on from the phone's speaker.
