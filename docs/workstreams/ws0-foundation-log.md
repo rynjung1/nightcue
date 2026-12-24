@@ -43,9 +43,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 10b | The record is saved, and small points of 10a | accepted at 5b2158e (round 1) |
 | 10c | The end after 12 hours, and closing the coordinator | accepted at 8d22e89 (round 1), merged with 10d |
 | 10d | The built-in timer must not be a function value | accepted at b819efb (round 1) |
-| 11 | A night that can't be saved | sent 2026-12-24 |
+| 11 | A night that can't be saved | accepted at 24491e6 (round 1) |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
-| 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer; the extension hosts ws1's widget and control | waits for ws1 |
@@ -2288,6 +2287,27 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 11, round 1: ACCEPTED at 24491e6 (2026-12-24)
+Verifier: 413/413, the night's 185 tests forty times, ten times on a full processor and each on its own three times, no data race, 7/7, scripts and lint pass. Reviewer PASS on all items, 4 low.
+Audit of df830ef..24491e6: 0 critical, 0 high, 0 medium, 2 low, no privacy finding.
+- Agreed during the task: `nightTimeLimit = 10` for a whole made-up night in CueConformance.swift, or a hang would show only after a minute.
+- **Once the sound is off, iOS may stop the app before the last save or a retry (audit 2, low, not shown):** task 12 asks iOS for background time around the end of a night and the first retry, after the researcher has checked how; task 16 shows
+  on a locked iPhone that the end is saved.
+- **The noise can go on after 12 hours if `prepare` hangs in the microphone check (review 2, audit 1, low):** the cues stop, and the user's own end still reaches the engine at once. Task 12: that closure only reads the permission and never asks or waits.
+  Rejected: a second flag and an end outside the turn, for a call that can't hang.
+- A cancelled retry can hold the stores for a moment after `close()` (review 1, low): the delete action's retries in task 12 cover it, and its test includes a save on its way.
+- `nights(last:)` can miss one cue if a save asked for later ends before the reading does (review 4, low). No screen reads during that moment, and the next reading is right: left as it is.
+- A `wait` that throws by itself ends the retries (review 3, low). Only a test's can: left as it is.
+- After `close()`, `nights(last:)` still reads the store: the delete action in task 12 lets go of the screens first.
+
+### Pull request 22 merged as 16186ce (2026-12-24)
+CI passed on the rerun; the first run failed on time limits. Audit of main as merged: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. The merge adds nothing to the two audited sides.
+- **One study session or subject that can't be decoded, however old, refuses every Start Night and every study start** (audit 1, low), as the tracker reads all sessions: ws1, task 5b or later, reads no further back than it needs. What the
+  screen offers for damaged data that is needed waits for Ryan, together with the night record. Until then new stored fields stay optional, for sessions and subjects too.
+- The player's `stop()` during a night must touch nothing of the night: now a rule in ws2's brief. The real player isn't connected before ws2 has shown it on main.
+- Task 12: as long as the tracker isn't there yet, `usableSessions` throws. An empty list would look like a day without study.
+- Main's own CI runs for 2ad985c and 2446119 show as failed: one job got no machine each time. The same commits passed in their pull requests.
 
 ### Task 11: a night that can't be saved
 Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, for item 5 `ConformanceReport.swift`, your part of this log.
