@@ -19,7 +19,8 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
 | 5a | Session tracker without the lock: start, continue, stop, 2-hour limit, unobserved end, settling at Start Night | accepted at fda56a6 and audited |
 | 5c | Session tracker: Ryan's answers (the end, the subject), and the fixes from the audit of 5a | accepted at 9e94dd7 and audited |
-| 5b | Session tracker: it calls `check()` itself; small repairs; with the real store | handed out 2026-12-24 |
+| 5b | Session tracker: it calls `check()` itself; small repairs; with the real store | accepted at 5a14051 and audited |
+| 5e | Session tracker: a damaged session blocks nothing but its own time | accepted at 17898f8 and audited |
 | 5d | Session tracker: the lock rule (takes in what was task 4) | proposed; waits for S1 trial 5 |
 | 6 | App Intents: start, stop, confirm subject | proposed |
 | 7 | Widget and Control Center control, without subject names | proposed |
@@ -27,7 +28,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); the second waits for 5b to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24); 5e goes alone too; the last waits for 5d to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -1079,6 +1080,78 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 
 *Not verified:* the real player, the iPhone, a suspended app; the new tests against the old code or a broken watch.
 
+### Task 5e: a damaged session blocks nothing but its own time (handed out 2026-12-24)
+
+**Goal.** One session that can't be decoded, however old, must not stop every later start and every Start Night (ws0's audit of main at 16186ce, low). Plus the low findings of 5b.
+**Acceptance criteria**
+1. **What must be right is read strictly:** `overview` its range, and `start` and `stop` the last 3 hours and everything later. An error there is thrown, as before.
+2. **What is older is read in steps of a week,** up to 12 weeks back from the strict part. A step that can't be read is left out, and the others still count. It serves only the subject guess, the open sessions of earlier days, and `overview`'s sessions without an end from before the range.
+   Nothing older than that is read. `settle` reads all of it like this, and still saves every end it can.
+3. No session is taken twice at the edge of two steps.
+4. An answer whose time isn't a number counts as impossible, also while it waits (audit of 5b, 2).
+5. The tracker's documentation says: call `settle()` before letting go of it, as the sound doesn't stop by itself. The app keeps one tracker for as long as it runs.
+6. Unit tests of your own: a damaged row in the real store behind the tracker; a sleep that throws once while a loop plays: the watch goes on, there is only one, and the loop stops at 2 hours; a tracker with several subjects in one day.
+7. The upper bound of the real-sleep test is 60 s, as CI can be slow.
+
+**Manager's decision.** Weekly steps. Rejected: reading only the last hours, which loses the guess for an app used once a week; and one read of all older sessions that may fail as a whole, after which nothing would ever be guessed again.
+12 weeks are enough: an open session gets its end at the next start or Start Night. **What is lost in silence,** by decision: the guess and the question about an end from a damaged week outside the range. What was studied is never counted wrongly by it.
+**Tests.** `DamagedSessionAcceptanceTests` (3). Type-checked, not run. **Out of scope.** Damaged subjects and nights; what the screen says (ws0 asks Ryan).
+**Main risk.** Leaving out something that counts. Hence criterion 1.
+**Builds.** The manager says when. **May change:** as in task 5a. **Audit:** yes, together with task 6's first part if that comes soon; before any pull request in any case.
+
+**Plan (implementer, 2026-12-24)**
+- **Files:** `SessionTracker.swift`, `SessionRecord.swift`, `SessionTrackerTests.swift`, `SessionWatchTests.swift`, `TrackerDayTests.swift`.
+- **Reading:** one strict read, and one function for the 12 weeks before a time, each week read on its own and left out if it fails. The steps share their edges, and a range has its beginning but not its end, so nothing is taken twice.
+- **My reading, say so if it is wrong:** `settle` also leaves out nothing in silence in the last 3 hours: it saves every end it can, and then throws that error. `theSoundStopsAlsoIfTheStoreRefuses` expects an error if the read is refused, and ws0 goes on if `settle` throws. An older damaged week makes it throw nothing.
+- **Damaged start bytes** (manager's decision, 2026-12-24): `StoredSessions` reads the start of every row before it knows the range, so one row whose 8 bytes of the start are damaged failed every range. Now the start is taken from the content then, also if the bytes give no number. **Known gap:**
+  with both damaged every range goes on throwing, as nobody can say which day the session belongs to. Bytes that are damaged but still give a date can't be told from good ones.
+- **Two reads instead of 13** (manager's decision, 2026-12-24): the 12 weeks are read in one go, and only if that throws in steps of a week. A test counts the reads. Measured on the Mac with the real store (optimised build, 5 sessions a day), a `start`:
+
+  | Sessions | 13 reads, a0ab3f1 | now, no damage | now, one damaged |
+  | --- | --- | --- | --- |
+  | 200 | 0.028 s | 0.007 s | 0.027 s |
+  | 1,000 | 0.10 s | 0.019 s | 0.11 s |
+  | 2,000 (about a year) | 0.21 s | 0.036 s | 0.23 s |
+  | 5,000 | 0.53 s | 0.088 s | 0.58 s |
+
+  Each measured once. Not measured on an iPhone (9b).
+- **Corrected after a0ab3f1:** `settle` read the old weeks first, so an error of the first read was left out instead of thrown. It reads the last 3 hours first now.
+- **Two additions from ws0's review of 5b** (2026-12-24): after an injected sleep that throws, the watch waits with the real one, so there is always a pause between two checks. One test has a sleep that always throws; the one with a
+  sleep that throws once now takes 15 s, so it is in `RealSleepTests`. The comment at `isAwayFromPhone` no longer reads as if GoodNotes had no loop.
+- **What could go wrong:** the main risk. My tests put sessions on both sides of the edges of the steps.
+- No contract change and no file outside my paths needed.
+
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `SessionTracker.swift`, `SessionRecord.swift`, `SessionRules.swift` (a comment); `SessionTrackerTests.swift`, `SessionWatchTests.swift`, `TrackerDayTests.swift`; this log. No code was changed after the first test run: it is that of f8c8678, which includes main at 693381e.
+
+*Commands* (f8c8678, on NC-ws1, one at a time; lowest free space 16,693,660 KB)
+- `xcodebuild test -scheme Features-Package`, Sessions tests only: exit 0, 115 unit and 94 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 215 tests: these 209, and one placeholder in each of six other bundles.
+- The three unit suites (tracker, watch, day) and eight acceptance suites (start, end, settle, answers, repairs, watch, with the store, damaged session) with `-test-iterations 30`: exit 0, 1,290 unit and 1,410 acceptance tests passed. `RealSleepTests` wasn't repeated, as it takes 15 s: it passed in the two runs above.
+- `xcodebuild test -scheme Nightcue`: exit 0, 4 tests ran, 2 skipped as they need an iPhone.
+- `swift format lint --strict --recursive Packages App WidgetExtension Tools`: clean. `check-privacy.sh`: 73 files, no violations. `check-imports.sh`: 51 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- `swift test` for Packages/Shared and Tools/replay: not run. I changed nothing there, but the merge brought in changes to Packages/Shared.
+- Time of a `start`: the table in the plan. About a year of sessions: 0.21 s with 13 reads, 0.036 s now, 0.23 s with one damaged. On the Mac, once each, before the last two additions, which don't touch the reading.
+
+*Night edge cases* (the auditor's list), what changed since 5b
+- 6 (iOS ends the app): nothing starts by itself. What is only in memory is lost, as before.
+- 7 (locked): not tested on an iPhone. If the store can't be read at all, the strict read throws, and `settle` still stops the sound.
+- 9 (time zone, clock): the 3 hours and the weeks are counted in seconds, so a day of 23 or 25 hours changes nothing.
+- 10 (full disk): an answer without a real time is no longer kept, so it can't block later saves. `settle` saves every end it can.
+- 12 (several subjects in one day): tested with the tracker, each with its own sound and minutes.
+- 1, 2, 3, 4, 5, 8, 11: nothing changed.
+
+*Known gaps*
+- A session with both its start and its content damaged still makes every read throw, so also every start and Start Night. Start bytes that are damaged but still give a date can't be told from good ones.
+- A damaged session of the last 3 hours makes `start`, `stop` and `settle` throw until it is older; that is criterion 1.
+- If a session is damaged after its end was noted but before that end was saved, the end stays noted and later starts throw until the app is started again. Not tested.
+- An open session from more than 12 weeks ago gets no end.
+- While something is damaged, every start reads the store up to 14 times.
+- Those of 5b stay.
+
+*Not verified:* anything on the iPhone, its timing included (9b); the real player.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
@@ -1447,6 +1520,71 @@ Auditor, origin/main...5233989: 0 critical, 0 high, 1 medium, 4 low; no privacy 
 | 3 | low | An impossible answer that waits for room keeps `settle()` from ending that session | ws1, 5b: the same condition as in `stop` |
 | 4 | low, suspected | The tracker may call the player's `stop()` during a night. If that switched off the shared audio, the night's sound and microphone would end | asked ws2: `stop()` during a night changes nothing, with a test. **Before the player is connected to the tracker** |
 
+### Task 5b: ACCEPTED at 5a14051, round 1 (2026-12-24)
+- Verifier: Features 204, Nightcue 2 (2 need an iPhone), 80 tests of the tracker 20 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all eight criteria, 3 low (5e, criteria 5 to 7). Paths: only the module, its tests and this log. The manager read the changes.
+  The implementer's three readings are accepted. ws2 has tested on pretend hardware that `stop()` leaves a hearing check and a night alone.
+- **With this the 2-hour limit works by itself, so task 6 may start a loop in the app,** once ws2's player has been checked on the iPhone.
+- Most likely way it is still wrong: iOS doesn't let the watch run on time in the background. S1 kept its loop and its once-a-second log going behind another app; the tracker itself is checked in 9b.
+
+### Audit of task 5b, 02b8d7d..5a14051 (2026-12-24)
+0 critical, 0 high, 0 medium, 2 low. Privacy: no finding.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low, suspected | At the 2-hour limit the sound stops before the end is saved. With the sound off iOS may suspend the app in between, and if it then ends the app, the session ends at its start, not confirmed | ws1, task 9b: loop playing, phone locked, limit reached, app ended, then read the end. If it is lost: a short background task around that one save, which the manager then allows. Safe side: the sound is off and Ryan is asked |
+| 2 | low | An answer whose time isn't a number passes as possible while it waits | 5e, criterion 4 |
+
+### Task 5e, round 1 at b9b85cd: CHANGES REQUESTED (2026-12-24)
+Verifier: Shared 413, Features 215, Nightcue 2 (2 need an iPhone), 90 tests of the tracker 20 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all seven criteria, 5 low. Auditor, origin/main...b9b85cd: 0 critical, 0 high, 1 medium, 0 low; no privacy finding. Two items for this round:
+1. **`overview` never leaves out the running session** (audit, medium; review, low). With damage in the week before the range, a session that began before it disappears while its loop plays. The tracker adds the one it knows. When it reads in steps, the first step is 3 hours, so that a GoodNotes or paper session after a new
+   start of the app is found too. Test: `aRunningSessionFromBeforeTheRangeIsNeverLeftOut`.
+2. **No last-confirmed guess from before a week that can't be read** (review, low). Else a subject from weeks ago is played and counted, as the choice since then is in the damaged week. A class time still gives a guess. Test: `noGuessIsMadeFromBeforeADamagedWeek`. The manager's sentence "never counted wrongly" was wrong without this.
+
+| Other finding | What is done |
+| --- | --- |
+| A session whose end is noted and whose row is damaged before the save blocks every start until the app is started again (review, low) | logged, owner ws1: needs damage within seconds of the save. Full storage looks the same to the tracker, so no simple fix |
+| With damage in the last 3 hours `settle` leaves an open session of these hours open (review, low) | the implementer's reading is right: such a session counts for no plan, and the next start or Start Night ends it |
+| Damaged start bytes that still give a date can hide a session (review, low) | logged: comparing with the content would decode every row at every read |
+| A damaged session inside the study day stops Start Night until the next study day (audit, for the log) | told ws0, for what the screen says; safe, as nothing plays |
+
+**Plan (implementer, 2026-12-24)**
+- **Files:** `SessionTracker.swift`, `SessionTrackerTests.swift`. No contract change and no file outside my paths.
+- **1:** `overview` adds the session the tracker is running if the reads didn't give it. In steps, `overview` reads the first week as its last 3 hours and the rest, so the edges of the weeks stay and it is 13 steps.
+  Only `overview`: `start`, `stop` and `settle` have read their last 3 hours strictly already. In my first version (3077191) they had this step too, and `anOldDamagedSessionBlocksNothing` failed, as it expects a session of 5 hours ago in a damaged week to stay open.
+- **2:** the function for the older weeks also says from when on nothing is left out. `start` guesses only from sessions since then. Sessions without an end are still found on both sides of a damaged week.
+- **What this costs:** the weeks count back from now, so a damaged session less than a week old hides all that Ryan chose in that week, and there is no guess from the last choice until it is a week old. Class times and choosing by hand still work.
+- **What could go wrong:** a session shown twice, or in a range it isn't in. Both are tested.
+
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `SessionTracker.swift`, `SessionTrackerTests.swift` (2 new tests, `nothingIsReadTwiceOrLeftOutAtAnEdge` also at the 3 hours); this log.
+
+*Commands* (a83bd89, on NC-ws1, one at a time; lowest free space 16,802,432 KB)
+- Sessions tests only: at 3077191 exit 65, `anOldDamagedSessionBlocksNothing` failed (see the plan). At a83bd89 exit 0, 117 unit and 96 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 219 tests: these 213 and 6 placeholders.
+- The same 11 suites with `-test-iterations 30`: exit 0, 1,350 unit and 1,470 acceptance tests passed. `RealSleepTests` not repeated; it passed in the two runs above.
+- `swift format lint`: clean. `check-privacy.sh`: 73 files, `check-imports.sh`: 51 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- Not run: the Nightcue scheme (not needed, says the manager), `swift test` for Packages/Shared and Tools/replay.
+
+*Night edge cases:* 6 (iOS ends the app): a GoodNotes or paper session is found again also with damage in the week before the range. 12 (several subjects): with damage no subject from before it is played. Nothing else changed.
+
+*Known gaps*
+- No guess from the last choice while a damaged session is less than a week old, also after Ryan has chosen again, unless that choice is in the last 3 hours. Then only class times and choosing by hand give a sound.
+- After a new start of the app, a GoodNotes or paper session is still left out of `overview` if the damaged one is in the same 3 hours before the range.
+- `overview` reads the store up to 15 times with damage, `start` 14 times. Without damage both read it twice, as before. The time wasn't measured again.
+
+### Task 5e: ACCEPTED at 17898f8, round 2 (2026-12-24)
+- Verifier: Features 219, Nightcue 2 (2 need an iPhone), 94 tests of the tracker 20 times, all passed; Shared 413 at b9b85cd, unchanged since; lint, privacy and imports exit 0; no compiler warnings. No second reviewer: the manager read the changed lines and the auditor both fixes.
+  Paths: only the module, its tests and this log. Right to leave out the 3-hour step in `start`, `stop` and `settle`: they read those hours strictly.
+- Most likely way it is still wrong: an error that isn't damage, such as a phone short of memory, makes an older week disappear for one call. The next call reads it again.
+
+### Audit of task 5e, origin/main...17898f8 (2026-12-24)
+0 critical, 0 high, 0 medium, 1 low. Privacy: no finding. The medium finding of round 1 is fixed. Only this log changed after 17898f8.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | If the date is set back past the end of the study day while a session runs, today's `overview` doesn't show it, as it starts after the range | logged, owner ws1: a sentence in the documentation with the next change of the tracker. The sound still ends after 2 hours, and `settle()` still ends the session |
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
@@ -1515,6 +1653,7 @@ settling call ends it, and so does a silent one in an app. "Started" doesn't cou
 
 ## Open with ws0
 
+- **For the log, from ws0 (2026-12-24):** the 2-hour limit on a locked iPhone with the real player is ws0's task 14. Until it is shown, Ryan uses the study sound only for tests. ws0 keeps one tracker while the app runs.
 - **For ws0's composition root, from task 5a (2026-12-24):** only one `SessionTracker` in the app. Start Night calls `settle()`: if it throws, the sound is off all the same; it must not stop the night. It isn't called again (corrected 2026-12-24): the tracker saves the ends that are left with its next call. Between `settle()`
   and the hearing check only ws0's action refuses a new study sound. "Delete everything": refuse new starts, `settle()`, go on if it throws, let go of the tracker, then `erase(folder:)`.
 - **Agreed with ws0 (2026-12-24, its briefs at dab158e):** the tracker's player is ws0's `studySound`, which refuses each start from the moment Start Night opens until the night is over. Such a start is recorded and silent. If the day's sessions can't be

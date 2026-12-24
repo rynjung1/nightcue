@@ -16,6 +16,20 @@ import SwiftData
         start = RecordCoding.bytes(of: session.start)
         content = try RecordCoding.encode(session)
     }
+
+    /// The start as it is stored for finding; if that can't be read, the one in the content. Without
+    /// this, one damaged field would fail the reading of every range. Throws if both are damaged, as
+    /// nobody can say then which day the session belongs to.
+    func readableStart() throws -> Date {
+        if let date = try? RecordCoding.date(from: start),
+            !date.timeIntervalSinceReferenceDate.isNaN
+        {
+            return date
+        }
+        let session = try RecordCoding.decode(StudySession.self, from: content)
+        // By way of the bytes, for the stand-in of a start that isn't a number.
+        return try RecordCoding.date(from: RecordCoding.bytes(of: session.start))
+    }
 }
 
 /// The study sessions in the store. It has no rules about studying: those are the tracker's.
@@ -52,7 +66,7 @@ struct StoredSessions: StudySessionStore {
         try await file.read { context in
             // All rows are read, for the reason in ``StoredNights``.
             try context.fetch(FetchDescriptor<SessionRecord>())
-                .map { (start: try RecordCoding.date(from: $0.start), content: $0.content) }
+                .map { (start: try $0.readableStart(), content: $0.content) }
                 .filter { $0.start >= from && $0.start < to }
                 .sorted { $0.start < $1.start }
                 .map { try RecordCoding.decode(StudySession.self, from: $0.content) }
@@ -73,7 +87,7 @@ struct StoredSessions: StudySessionStore {
             let same = FetchDescriptor(predicate: #Predicate<SessionRecord> { $0.id == key })
             guard let record = try context.fetch(same).first else { throw StoreError.notFound }
             var session = try RecordCoding.decode(StudySession.self, from: record.content)
-            try work(&session, RecordCoding.date(from: record.start))
+            try work(&session, record.readableStart())
             record.content = try RecordCoding.encode(session)
         }
     }
