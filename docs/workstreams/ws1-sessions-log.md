@@ -1256,6 +1256,23 @@ Criteria, agreed with ws0 (2026-12-24):
 - **Main risk.** The look whether the store is still in use, `isInUse`, runs without a main file now: it must neither make an empty one nor take the rest for a store in use. And two callers at once: a new store that another opening has just made must never be taken for a rest.
 - **Audit:** yes, it deletes data.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `Folder.swift`, `StoreFile.swift` (`open`, `erase`), `NightcueStores.swift` (documentation), `EraseTests.swift`, `StudyIntentsTests.swift`. No contract change and no file outside my paths.
+- **Without the mark:** if writing it fails, whatever the reason, half a mark is removed again, then the main file goes, the folder is synced, the rest goes, the `-wal` file last. If the main file can't go, it throws; a mark of an earlier `erase` stays.
+  If the sync after the main file fails, it throws too, before the rest goes: else the main file could come back alone after a power cut, and open.
+- **Cut short:** the mark, or files of the store without the main one, both from one listing of the folder: asking for the main file alone can't tell "not there" from an error, and an error must never erase a healthy store. `open` and `erase` ask the same question, and again under the lock in which nothing else opens or erases.
+- **`isInUse` without a main file** (tried on the Mac with SQLite alone): false, and it makes no file, as it opens without `SQLITE_OPEN_CREATE`.
+- **Tests:** the steps on the disk (make, remove, sync) can be replaced, so that each can fail and the order is noted.
+- **What could go wrong:** a store that another opening is just making looks like a rest for a moment. Only the second look, under the lock, counts. Files of ours beside a missing main file are now removed at an opening; before, a new store was made beside them.
+
+**First results, on the Mac only** (2026-12-24; no simulator yet, as ws1 doesn't have the build turn)
+- The code and all tests of the module compile for the simulator with `swiftc`.
+- The store's sources and its tests, as a package in the scratch folder with `swift test`: 74 tests in 11 suites, 14 runs with the final code. In 13, only `sessionsFollowTheContract` failed: `deleteAll` took over 3 s. It fails in the same way with the code before this task. In one run all passed.
+- In the run before those, with one of my own tests still wrong, `aDamagedStoreThrowsAndIsNotReplaced` and `theFolderIsLeftOutOfBackupsAtEveryOpening` failed once each, and never again. The first overwrites the store's file without waiting until it is closed, which may be the reason; for the second I have none. To be watched on the simulator.
+- `EraseCutShortAcceptanceTests` also passes with the code before this task, so it doesn't show the change. My tests with the replaced steps do.
+- `erase` on a full 20 MB APFS image, the store left open by a process that ended: with 0 (three times) and 16 KB left the mark was refused (640), and all went, the main file first, the `-wal` file last. With 100 KB and 1 MB left it went with the mark. Each time no file was left, a new store opened empty while the disk was still full, and with room again no file held a name.
+- Not run: anything on the simulator, and the measurement there.
+
 ### Task 6c: a start that hangs or comes late (not handed out; after 3d)
 From ws0's review and audit of pull request 29 (2026-12-24): one medium, one low. **A condition for ws0's task 14.** Criteria, tests follow with the task:
 1. The tracker waits at most 5 s for `player.start`, and 2 s for `player.stop`. After that the session goes on as a silent one, and the tracker is free for the next call: `stop`, `check()` with the 2-hour limit, and `settle()`.
