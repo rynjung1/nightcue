@@ -2324,6 +2324,10 @@ ran out during `begin`, and ending one twice, are caught.
 
 No fakes in the Release app: already shown by `test_task6_project.py`, which CI runs.
 
+**Plan (implementer).** One file, `App/ExtraTime.swift`. Each request has a small state behind a lock: its number once it is known, and whether it is over. Whoever comes first, the end of the save or iOS, takes the number and ends it, outside the lock. If the
+time runs out before the number is known, `ask()` ends the request as soon as `begin` has returned. The real one is an initializer on the main actor that takes the `UIApplication`. My test goes through the real calls and notes what they were given. As the
+log of 12b gives it to this task, `NightParts.maxCueTime` gets a comment that it must not ask `AppData`.
+
 ### Pull request 26 (tasks 12a and 12b): merged as 9656cae (2026-12-24)
 Audit of the final commit 5906f69: nothing new; the open points are the ones logged below. CI passed, with the app's tests. Main is identical to the audited commit, so that audit covers it.
 

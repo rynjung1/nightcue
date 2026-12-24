@@ -13,7 +13,8 @@ struct NightParts: Sendable {
     /// Whether the app may use the microphone now. It must not ask the user.
     var microphoneIsAllowed: @Sendable () -> Bool
     var planner: any NightPlanning
-    /// The user's setting for the cue time of a night, in seconds.
+    /// The user's setting for the cue time of a night, in seconds. It must not ask `AppData` for anything: a deletion
+    /// waits for the night, which waits for this.
     var maxCueTime: @Sendable () async -> TimeInterval
     var sleepSignal: any SleepSignalSource
     /// Makes the controller of one night.
