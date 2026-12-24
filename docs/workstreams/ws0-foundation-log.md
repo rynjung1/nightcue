@@ -2263,6 +2263,34 @@ Main is identical to that commit, so main as merged is covered.
 **Acceptance tests.** `AudioConformanceTests.swift`: 3 planted faults. `SleepConformanceTests.swift`: 1 planted fault.
 **Decided.** A pull request of its own. Rejected: adding it to pull request 12, since nothing real is accepted on these suites meanwhile.
 
+**Plan (implementer).** First I ran the four new faults against the old suites: all four go unreported. Files: `AudioConformance.swift`,
+`SleepConformance.swift`, and my own four test files with a number of faults in their comment (the numbers go, as they only get old).
+The new group plays a cue, begins the interruption, changes the output once and ends the interruption. It asks for exactly one `.routeChanged`, and
+not at which moment, as an engine may notice only when the call ends.
+What could go wrong: my odd source that answers every 20 minutes must still pass `signal.hears`: its second answer comes 9 minutes after the
+silence.
+
+**Report (implementer), code at 397138c**
+
+Files: `AudioConformance.swift`, `SleepConformance.swift`; `SleepSuiteTests.swift` (limit of two minutes, comment); the comments of
+`ConformanceSuiteTests.swift`, `PlanSuiteTests.swift` and `CueSuiteTests.swift`; this log.
+
+| Check | Result |
+| --- | --- |
+| The four new faults with the old suites | all four go unreported |
+| `swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors` | exit 0, 227/227, twice; all four are caught |
+| `swift test --package-path Tools/replay -Xswiftc -warnings-as-errors` | exit 0, 7/7 |
+| lint with `Tools`, `check-imports.sh`, `check-privacy.sh`, `test_task2_contracts.py` | exit 0 each |
+
+After the test runs only one comment in `SleepConformance.swift` changed; lint ran again.
+Not run: Features and the app (left to CI), thread sanitizer, anything on an iPhone or with real audio.
+
+Known gaps
+- `engine.routeBlocks` accepts a `.routeChanged` that arrives only when the interruption ends. It must come once: none or two is reported.
+- A source with no estimate in the last 9 minutes of the restless night is reported under `signal.hears`, though the contract doesn't say how
+  often estimates come. Criterion 5 asks for it.
+- Nothing can check that a rig feeds the microphone where the hardware would. The comment asks for it; ws2's review has to look.
+
 ### Audit of pull request 11, 5a759cf..96c0fc7 (2026-12-23)
 0 critical, 0 high, 0 medium, 5 low. No privacy finding; nothing in it can play a sound, raise a ceiling or cue after a stop.
 | # | Severity | Finding | What is done |
