@@ -2365,6 +2365,7 @@ Known gaps
 - `close()` doesn't remove the sleep file. "Delete everything" has to, after `close()` has returned.
 
 ### Pull request 24 (ws1, task 5b: the tracker checks by itself), checked at 8f7d747 (2026-12-24)
+Merged as 693381e. Main is identical to the audited commit, so that audit covers it. CI passed.
 Reviewer PASS on all 8 criteria, 4 low. Audit of 30b61ba..8f7d747: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. The merge with main adds nothing.
 - **Nobody has seen the 2-hour limit work on a locked iPhone (audit, low):** ws0, task 14, with ws1's test build. Real player, phone locked: the loop ends at 2 hours, and the check comes at once after a suspension. **Until it is shown, Ryan doesn't use
   the study sound in daily use**, only in tests.
