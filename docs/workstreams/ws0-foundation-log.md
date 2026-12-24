@@ -47,7 +47,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 12a | Extra time at a night's end, and the file that remembers the last sleep | accepted at 180c1b0 (round 2) |
 | 12b | Composition root: the real store and tracker with the coordinator, and "Delete everything" | accepted at 80e4981 (round 2) |
-| 12c | The app shell's extra time from iOS, and the sleep file on a real iPhone; no fakes in Release | after 12b |
+| 12c | The app shell's extra time from iOS, and the sleep file on a real iPhone | in progress |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
@@ -2300,6 +2300,32 @@ Review PASS, 3 low; audit 0 critical, 0 high, 0 medium, 1 low. No contract chang
 
 **Decision: how an App Intent gets the tracker.** `AppDependencyManager`, registered in the app's `init`, with a concrete struct of ws1's module that holds a closure to `AppData.tracker()`. Apple registers there "as soon as possible" (Creating your first app intent). Rejected: a protocol type, as a developer
 reports that it wasn't found (forum thread 762113); a global variable, as an intent in the extension could then open the store. Not sourced, for ws1's device trials: that `App.init` comes before `perform()` without a scene, and in which process a control's `AudioPlaybackIntent` runs.
+
+### Task 12c: extra time from iOS (2026-12-24)
+**Goal.** When a night ends, the app asks iOS for time to save it, and gives that time back in every case. iOS ends an app that doesn't.
+
+**Interface** (in `App/`, internal)
+- `struct ExtraTime: Sendable` with `init(begin: @escaping @Sendable (_ expired: @escaping @Sendable () -> Void) -> Int?, end: @escaping @Sendable (Int) -> Void)`. `begin` asks and returns the number of the request, or nil if iOS refuses; `expired` is what iOS calls when the time runs out.
+- `func ask() -> @Sendable () -> Void`, which fits `NightParts.extraTime`.
+- A way to make the real one from `UIApplication`, made once on the main actor and usable from any thread afterwards.
+
+**Criteria**
+1. Every request that iOS granted is ended exactly once: by the first of "given back" and "time runs out". Also if it runs out before `begin` has returned, and if both happen at the same moment.
+2. A refused request (`UIBackgroundTaskIdentifier.invalid`) is never ended.
+3. `ask()` returns at once: no `await`, no hop to the main actor. The sound is still on while it runs. The SDK marks `beginBackgroundTask(withName:expirationHandler:)` and `endBackgroundTask` as callable from any thread (`NS_SWIFT_NONISOLATED` in UIApplication.h, SDK of Xcode 26.6).
+4. When the time runs out, the request is ended inside the handler that iOS calls, not in a task started by it.
+5. The request's name names no subject and no night. Nothing is logged.
+6. A unit test in the simulator asks the real one and gives it back, off the main thread.
+
+**Tests.** `Tests/AppAcceptanceTests/ExtraTimeInTheAppTests.swift`, 6 tests, and `SleepFileOnPhoneTests.swift`, which runs only on an iPhone: it has to compile, and is run with task 16's part on Ryan's iPhone, or earlier with ws1's 9b. I ran the 6 on the Mac with a throwaway solution; not ending a request that
+ran out during `begin`, and ending one twice, are caught.
+
+**Rejected.** `ProcessInfo.performExpiringActivity`: its block has to stay in a call until the work is done, so it would hold a thread for the save. Asking on the main actor: a busy main thread would hold up the end of the night.
+
+No fakes in the Release app: already shown by `test_task6_project.py`, which CI runs.
+
+### Pull request 26 (tasks 12a and 12b): merged as 9656cae (2026-12-24)
+Audit of the final commit 5906f69: nothing new; the open points are the ones logged below. CI passed, with the app's tests. Main is identical to the audited commit, so that audit covers it.
 
 ### Task 12b, round 2: ACCEPTED at 80e4981 (2026-12-24)
 I read the diff: the three changes and nothing else. My own run on the Mac: 22/22 five times, warnings as errors; lint and imports pass. The app's tests at this commit run in CI, on pull request 26, which also has the audit on its final commit; it isn't merged without both.
