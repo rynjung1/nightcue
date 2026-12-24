@@ -966,6 +966,31 @@ Reviewer: PASS (1 medium that needed a decision, 2 low). Auditor: 0 critical, 0 
 wait, and comes back late or never. So the silent engine starts at once.
 **Decided.** Same headphones: stay silent. Rejected: bringing the loop back in them too, as taking earbuds out for a moment is how one stops a sound.
 
+#### Report for task 7d2 (implementer, 2026-12-24)
+**How it works**
+- A loop that has begun and loses its headphones or its engine is silent at once, as before. Its clean-up then starts a new engine behind a closed gate,
+  with the session still active, and waits like a start: 0.5 s without a break in the others, counted also from the engine's start.
+- It keeps the ticket of its start. So a stop, claim, call, services reset or newer start since then ends the wait by the same check as for a waiting
+  start, also if it comes while the old engine is being halted.
+- The time counts from the notice (`longestMove`, 2 s). The gate opens only in the first 1.9 s, and the loop must be rendered by 2 s, or it ends.
+- *Others* are headphones without any of the old ones, compared by id only. So nothing brings the loop back if the type of the same ones changes, or if
+  others join the old ones. After a move, the others are the loop's own, and a move back to the first ones counts as a move.
+- *Halts* are no longer a loss for a start that waits for its turn.
+- *Cancelled claim:* checked in its turn, before it takes the audio. *Cancelled start:* `CancellationError`, and its loop fades out at once. After any
+  start that throws, a loop from before has ended too, unless a newer start was called.
+
+**Checked** (code as in the commit of this report)
+- NC-ws2: audio tests 147 of 147, twice (once with all Features tests); S4's 64; the app's 3, one more skipped because it needs an iPhone. No compiler
+  warnings. Shared on the Mac: 228. The move also ran on the real engine, silenced, with notices posted by the test.
+- Mac, without `PhoneAudio`: 3 complete runs of 130 tests and one of 131, no failure. The very first run had one, from a race in my test helper: it
+  reset the loudest sample while a piece was being rendered. Fixed, not seen since.
+- 16 planted faults: 11 caught at first, 2 more with new tests. 3 change nothing by themselves, because a second check covers the same case.
+- Lint, privacy and import checks: clean. Build files deleted, NC-ws2 off.
+
+**Not run:** Tools/replay, a Release build, the iPhone.
+**Known limits:** headphones that come after about 1.4 s are too late, because of the half second. If the others go in the few milliseconds between the
+opening of the gate and the first rendered sound, the loop ends for good. Whether a locked iPhone keeps the app awake during the move is open (D1).
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:

@@ -13,9 +13,13 @@ private final class BenchHardware: AudioHardware {
         var handler: (@Sendable (AudioNotice) -> Void)?
         var render: (@Sendable (UnsafeMutableBufferPointer<Float>) -> Void)?
         var isActive = false
-        var haltedAt: ContinuousClock.Instant?
+        /// Every halt of an engine.
+        var halts: [ContinuousClock.Instant] = []
         var duringActivation: (@Sendable () -> Void)?
         var duringPlay: (@Sendable () -> Void)?
+        /// Runs once, in the next halt.
+        var duringHalt: (@Sendable () -> Void)?
+        var deactivations = 0
         var rate = 48_000.0
         var activations = 0
         var plays = 0
@@ -99,14 +103,24 @@ private final class BenchHardware: AudioHardware {
         state.withLock { $0.duringPlay }?()
     }
     func halt() {
+        let during = state.withLock { state in
+            defer { state.duringHalt = nil }
+            return state.duringHalt
+        }
+        during?()
         rendering.withLock { _ in
             state.withLock {
+                if $0.render != nil { $0.halts.append(.now) }
                 $0.render = nil
-                $0.haltedAt = .now
             }
         }
     }
-    func deactivate() { state.withLock { $0.isActive = false } }
+    func deactivate() {
+        state.withLock {
+            $0.isActive = false
+            $0.deactivations += 1
+        }
+    }
 
     func send(_ notice: AudioNotice) { state.withLock { $0.handler }?(notice) }
 
@@ -117,6 +131,8 @@ private final class BenchHardware: AudioHardware {
     /// The loudest sample of the next 100 ms.
     func peak() -> Float { render(4_800) }
     var loudest: Float { state.withLock { $0.loudest } }
+    /// Not while a piece is being rendered, which would be counted afterwards.
+    func forgetSounds() { rendering.withLock { _ in state.withLock { $0.loudest = 0 } } }
     var isOff: Bool { state.withLock { $0.render == nil && !$0.isActive } }
 }
 
@@ -506,19 +522,22 @@ private final class Gate: Sendable {
         #expect(await player.isPlaying)
     }
 
+    /// When the first engine was halted.
+    private func firstHalt() async throws -> ContinuousClock.Instant {
+        for _ in 0..<500 where hardware.state.withLock({ $0.halts.isEmpty }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return try #require(hardware.state.withLock { $0.halts.first })
+    }
+
     /// The engine is gone, so nothing would ever render the fade.
     @Test func aHaltedEngineIsNotWaitedFor() async throws {
-        let owner = AudioOwner(hardware: hardware)
-        let player = StudyLoop(owner: owner)
-        let oldClaim = try await owner.claim(.hearingCheck)
-        await owner.release(oldClaim)
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
         #expect(await start(player))
         #expect(hardware.peak() > 0)
         let began = ContinuousClock.now
         hardware.reportHalt()
-        await owner.release(oldClaim)
-        let haltedAt = try #require(hardware.state.withLock { $0.haltedAt })
-        #expect(haltedAt - began < .milliseconds(90))
+        #expect(try await firstHalt() - began < .milliseconds(90))
     }
 
     /// Not even a fade may reach other people. The engine asks only when the test does, so nothing is missed.
@@ -540,10 +559,11 @@ private final class Gate: Sendable {
         hardware.state.withLock { $0.isStalled = true }
         // Not in one of the short silences of the sound.
         for _ in 0..<1_000 where (hardware.samples(96).map(abs).min() ?? 0) == 0 {}
+        let engine = hardware.engine
         move(to: Self.otherEarbuds)
         let rest = hardware.samples(4_800)
         // The clean-up halts the engine after 100 ms, so a very busy Mac may leave nothing to look at.
-        guard !rest.isEmpty else { return }
+        guard !rest.isEmpty, hardware.engine == engine else { return }
         #expect(rest.prefix(96).contains { $0 != 0 })
         #expect(rest.dropFirst(481).allSatisfy { $0 == 0 })
     }
@@ -579,17 +599,12 @@ private final class Gate: Sendable {
 
     /// There is no fade to wait for, though the engine still runs.
     @Test func theEndDoesNotWaitWithoutHeadphones() async throws {
-        let owner = AudioOwner(hardware: hardware)
-        let player = StudyLoop(owner: owner)
-        let oldClaim = try await owner.claim(.hearingCheck)
-        await owner.release(oldClaim)
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
         #expect(await start(player))
         hardware.state.withLock { $0.isStalled = true }
         let began = ContinuousClock.now
         move(to: Self.speaker)
-        await owner.release(oldClaim)
-        let haltedAt = try #require(hardware.state.withLock { $0.haltedAt })
-        #expect(haltedAt - began < .milliseconds(90))
+        #expect(try await firstHalt() - began < .milliseconds(90))
     }
 
     /// The start is called after the claim, but has its turn first. With and without headphones.
@@ -752,6 +767,207 @@ private final class Gate: Sendable {
         #expect(SoundGate.isRecent(second + 1, at: second, within: 0.5))
         #expect(SoundGate.isRecent(.max, at: 0, within: 0.5))
         #expect(!SoundGate.isRecent(1, at: .max, within: 0.5))
+    }
+
+    // MARK: Other headphones
+
+    /// Whether the loop plays again within 4 s, and when. The owner's own limit is 2 s.
+    private func returnOf(_ player: StudyLoop) async throws -> ContinuousClock.Instant? {
+        let began = ContinuousClock.now
+        while ContinuousClock.now - began < .seconds(4) {
+            if await player.isPlaying { return .now }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return nil
+    }
+
+    /// From here on `loudest` counts anew.
+    private func forgetSounds() { hardware.forgetSounds() }
+
+    @Test func theTimeOfAMove() { #expect(AudioOwner.longestMove == 2) }
+
+    /// Half a second without a break, and at the rate of the new ones.
+    @Test func otherHeadphonesMustStayForHalfASecond() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        #expect(await start(player))
+        hardware.state.withLock { $0.rate = 24_000 }
+        move(to: Self.otherEarbuds)
+        try await Task.sleep(for: .milliseconds(300))
+        move(to: Self.speaker)
+        forgetSounds()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(hardware.loudest == 0)
+        let last = ContinuousClock.now
+        move(to: Self.otherEarbuds)
+        let back = try #require(try await returnOf(player))
+        #expect(back - last >= .milliseconds(500))
+        #expect(try isPlayed(atRate: 24_000))
+        #expect(hardware.state.withLock { !$0.hadTwoEngines })
+    }
+
+    enum NoMove: CaseIterable { case sameOnesBack, haltOnly, otherType, otherOnesJoin }
+
+    /// None of these is a move to other headphones.
+    @Test(arguments: NoMove.allCases) func onlyOtherHeadphonesBringItBack(what: NoMove) async throws
+    {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        #expect(await start(player))
+        switch what {
+        case .sameOnesBack:
+            move(to: Self.speaker)
+            move(to: Self.earbuds)
+        case .haltOnly: hardware.reportHalt()
+        case .otherType: move(to: AudioOutput(type: "BluetoothLE", id: Self.earbuds.id))
+        case .otherOnesJoin:
+            hardware.state.withLock { $0.outputs = [Self.earbuds, Self.otherEarbuds] }
+            hardware.send(.outputsMayHaveChanged)
+        }
+        // The fade.
+        try await Task.sleep(for: .milliseconds(200))
+        forgetSounds()
+        #expect(try await returnOf(player) == nil)
+        #expect(hardware.loudest == 0 && hardware.isOff)
+    }
+
+    /// They come in time, but couldn't stay for half a second within the 2 s.
+    @Test func otherHeadphonesAtTheEndOfTheTimeGetNothing() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        #expect(await start(player))
+        move(to: Self.speaker)
+        forgetSounds()
+        try await Task.sleep(for: .milliseconds(1_700))
+        move(to: Self.otherEarbuds)
+        #expect(try await returnOf(player) == nil)
+        #expect(hardware.loudest == 0 && hardware.isOff)
+    }
+
+    @Test func theLoopCanMoveMoreThanOnce() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        #expect(await start(player))
+        move(to: Self.otherEarbuds)
+        #expect(try await returnOf(player) != nil)
+        move(to: Self.earbuds)
+        #expect(await !player.isPlaying)
+        #expect(try await returnOf(player) != nil)
+        // Without an active session, iOS may suspend the app on a locked phone.
+        #expect(hardware.state.withLock { $0.deactivations } == 0)
+        await player.stop()
+        #expect(hardware.isOff)
+    }
+
+    /// Nothing may come late, when nobody expects it any more.
+    @Test func aSilentEngineEndsTheMoveInTime() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        #expect(await start(player))
+        hardware.state.withLock { $0.isStalled = true }
+        move(to: Self.speaker)
+        try await Task.sleep(for: .milliseconds(1_000))
+        move(to: Self.otherEarbuds)
+        try await Task.sleep(for: .milliseconds(1_500))
+        #expect(hardware.isOff)
+        #expect(await !player.isPlaying)
+    }
+
+    /// The stop comes between the loss and the clean-up, which finds nothing to go on with.
+    @Test func aStopRightAfterTheLossIsForGood() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        #expect(await start(player))
+        hardware.state.withLock { $0.isStalled = true }
+        // Held up in the fade, which nobody renders.
+        move(to: Self.otherEarbuds)
+        await player.stop()
+        #expect(hardware.isOff)
+        hardware.state.withLock { $0.isStalled = false }
+        forgetSounds()
+        #expect(try await returnOf(player) == nil)
+        #expect(hardware.loudest == 0 && hardware.isOff)
+    }
+
+    /// The move has begun, but its new engine is still to come.
+    @Test func aCallWhileTheOldEngineEndsIsForGood() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        #expect(await start(player))
+        hardware.state.withLock {
+            $0.duringHalt = { [hardware] in hardware.send(.interruptionBegan) }
+        }
+        move(to: Self.otherEarbuds)
+        #expect(try await returnOf(player) == nil)
+        #expect(hardware.isOff)
+        #expect(hardware.state.withLock { $0.plays } == 1)
+    }
+
+    // MARK: Order and cancelling
+
+    /// "If this throws, nothing is playing" holds for the latest call, whichever has its turn last.
+    @Test func anOlderStartDoesNotFollowOneThatFailed() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        let gate = Gate()
+        hardware.state.withLock { $0.duringLook = { gate.hold() } }
+        let older = Task.detached { [self] in await start(player) }
+        await gate.isReached()
+        await #expect(throws: AudioRefusal.unknownSound) {
+            try await player.start(signature: SignatureID(rawValue: "sig-99"), mode: .alone)
+        }
+        gate.open()
+        #expect(await !older.value)
+        #expect(hardware.loudest == 0 && hardware.isOff)
+    }
+
+    /// Both wait behind a slow start. The second must not find the audio taken by the first.
+    @Test func aClaimCancelledBeforeItsTurnNeverHasTheAudio() async throws {
+        let owner = AudioOwner(hardware: hardware)
+        let gate = Gate()
+        hardware.state.withLock { $0.duringActivation = { gate.hold() } }
+        let starting = CallThread.call { await start(StudyLoop(owner: owner)) }
+        await gate.isReached()
+        let first = CallThread.call { (try? await owner.claim(.hearingCheck)) != nil }
+        first.cancel()
+        let second = CallThread.call { (try? await owner.claim(.night)) != nil }
+        gate.open()
+        #expect(await !first.value)
+        #expect(await second.value)
+        #expect(await !starting.value)
+    }
+
+    /// The loop before it must end too: after a start that throws, nothing plays.
+    @Test func aStartCancelledFromTheBeginningEndsTheOldLoop() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        #expect(await start(player))
+        let next = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await player.start(signature: sound, mode: .overMusic)
+        }
+        await #expect(throws: CancellationError.self) { try await next.value }
+        #expect(hardware.isOff)
+        #expect(hardware.state.withLock { $0.plays } == 1)
+        #expect(await start(player), "a later start isn't affected")
+    }
+
+    /// The sound is already let out when the task ends.
+    @Test func aStartCancelledWhileItBeginsIsSilentAtOnce() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        hardware.state.withLock { $0.isStalled = true }
+        let starting = CallThread.call { await start(player) }
+        for _ in 0..<200 where hardware.loudest == 0 {
+            try await Task.sleep(for: .milliseconds(2))
+            _ = hardware.samples(1_500)
+        }
+        #expect(hardware.loudest > 0)
+        starting.cancel()
+        // Only the fade.
+        #expect(hardware.samples(4_800).dropFirst(481).allSatisfy { $0 == 0 })
+        #expect(await !starting.value)
+        #expect(hardware.isOff)
+    }
+
+    /// Whoever got the loop may be done long before it.
+    @Test func theLoopOutlivesTheTaskOfItsStart() async throws {
+        let player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        let starting = CallThread.call { await start(player) }
+        #expect(await starting.value)
+        starting.cancel()
+        #expect(await player.isPlaying)
+        #expect(hardware.peak() > 0)
     }
 
     /// A stop that comes first belongs to what was called before it.

@@ -32,6 +32,10 @@ struct AudioClaim: Sendable {
 /// The study sound plays only in headphones. Its engine starts behind a closed gate, in digital silence, and
 /// the gate opens only for outputs that are all headphones. A start without them waits a little, on `queue`:
 /// whatever wants the audio next ends that wait first.
+///
+/// A loop that plays and loses its headphones or its engine is silent at once. If the output moves to other
+/// headphones soon, it goes on there, behind a new gate and after the same kind of wait. The same headphones
+/// don't bring it back: taking them out for a moment is how one stops a sound.
 final class AudioOwner: Sendable {
     /// A stop halts the engine after this long, in seconds, even if the fade was never rendered.
     private static let longestFade = 0.1
@@ -41,6 +45,10 @@ final class AudioOwner: Sendable {
     /// How long headphones that come during the wait must stay before they get the sound, in seconds. Also
     /// counted from the start of a new engine, because iOS may halt one more than once while it switches.
     static let steadyTime = 0.5
+    /// How long after the loss of its headphones a loop may be heard again in others, in seconds.
+    static let longestMove = 2.0
+    /// So long before that it must be let out, in seconds, so that it is heard in time.
+    private static let openingTime = 0.1
     /// How often the wait looks at the outputs and at what may end it, in seconds.
     private static let lookInterval = 0.02
     /// From one engine to the next during the wait, in seconds.
@@ -60,11 +68,36 @@ final class AudioOwner: Sendable {
         let stops: Int
         var losses: Int
         let outputs: Set<AudioOutput>
+        /// Whether its task was cancelled before the start returned.
+        let isCancelled = Flag()
 
         var mustWait: Bool { !AudioOwner.areHeadphones(outputs) }
     }
 
+    /// Set once, from any thread.
+    private final class Flag: Sendable {
+        private let value = Atomic(false)
+        func set() { value.store(true, ordering: .releasing) }
+        var isSet: Bool { value.load(ordering: .acquiring) }
+    }
+
+    /// A loop on its way to other headphones.
+    private struct Move {
+        let ticket: Ticket
+        let signature: SignatureID
+        let level: DBFS
+        let old: Set<AudioOutput>
+        let start: ContinuousClock.Instant
+
+        /// Headphones, and none of the old ones, whatever type iOS gives them now.
+        func leads(to new: Set<AudioOutput>) -> Bool {
+            AudioOwner.areHeadphones(new) && Set(old.map(\.id)).isDisjoint(with: new.map(\.id))
+        }
+    }
+
     private struct Sound {
+        let signature: SignatureID
+        let level: DBFS
         var ticket: Ticket
         /// Whether it waits for headphones, behind a closed gate.
         var isWaiting: Bool
@@ -75,6 +108,8 @@ final class AudioOwner: Sendable {
         /// The headphones it plays in. Nil until the gate opens.
         var outputs: Set<AudioOutput>?
         var isLost = false
+        /// When it was lost, if it was playing by then.
+        var lostAt: ContinuousClock.Instant?
         /// Whether its engine halted while it waited.
         var needsEngine = false
         /// Whether something stopped the engine, or took the audio away from it.
@@ -98,7 +133,7 @@ final class AudioOwner: Sendable {
         var engines = 0
         /// Grows with every stop, claim, call and services reset.
         var stops = 0
-        /// Grows whenever headphones go or the engine of the present sound halts.
+        /// Grows whenever headphones go.
         var losses = 0
         /// The outputs as last seen by a start or a notice.
         var outputs: Set<AudioOutput> = []
@@ -110,7 +145,8 @@ final class AudioOwner: Sendable {
         /// `hasSounded` is false until the gate opens. Such a start gives way to a claim, whichever was
         /// called first: a check or a night must not wait behind it.
         func isOver(_ ticket: Ticket, isWaiting: Bool, hasSounded: Bool) -> Bool {
-            if ticket.stops < stops || (claimsOnTheWay > 0 && !hasSounded) { return true }
+            if ticket.isCancelled.isSet || ticket.stops < stops { return true }
+            if claimsOnTheWay > 0, !hasSounded { return true }
             return isWaiting ? ticket.number < starts : ticket.losses < losses
         }
 
@@ -122,6 +158,16 @@ final class AudioOwner: Sendable {
                     sound.ticket, isWaiting: sound.isWaiting, hasSounded: sound.outputs != nil)
         }
 
+        /// The way of a lost loop to other headphones, unless something has ended it since.
+        var move: Move? {
+            guard let sound, let start = sound.lostAt, let old = sound.outputs,
+                !isOver(sound.ticket, isWaiting: true, hasSounded: false)
+            else { return nil }
+            return Move(
+                ticket: sound.ticket, signature: sound.signature, level: sound.level, old: old,
+                start: start)
+        }
+
         /// Called before the outputs are read, for the number of the reading.
         mutating func beginReading() -> Int {
             readings += 1
@@ -129,6 +175,7 @@ final class AudioOwner: Sendable {
         }
 
         mutating func loseSound() {
+            if let sound, sound.hasStarted, !sound.isLost { self.sound?.lostAt = .now }
             sound?.isLost = true
             sound?.gate?.stop()
         }
@@ -190,18 +237,24 @@ final class AudioOwner: Sendable {
 
     /// The second half. Apart only so that a test can call a start in between.
     func takeAnnouncedClaim(_ use: AudioUse) async throws -> AudioClaim {
-        let claim = try await run {
-            let claim: AudioClaim? = self.state.withLock { state in
-                state.claimsOnTheWay -= 1
-                guard state.claim == nil else { return nil }
-                state.claims += 1
-                state.claim = AudioClaim(use: use, id: state.claims)
-                return state.claim
+        let isCancelled = Flag()
+        let claim = try await withTaskCancellationHandler {
+            try await run {
+                let claim: AudioClaim? = try self.state.withLock { state in
+                    state.claimsOnTheWay -= 1
+                    if isCancelled.isSet { throw CancellationError() }
+                    guard state.claim == nil else { return nil }
+                    state.claims += 1
+                    state.claim = AudioClaim(use: use, id: state.claims)
+                    return state.claim
+                }
+                guard let claim else { throw AudioRefusal.inUse }
+                // Also a loop that was started after the call: from here on the audio is taken.
+                self.end()
+                return claim
             }
-            guard let claim else { throw AudioRefusal.inUse }
-            // Also a loop that was started after the call: from here on the audio is taken.
-            self.end()
-            return claim
+        } onCancel: {
+            isCancelled.set()
         }
         // Whoever cancelled may never look at the claim, and it would block the study sound for good.
         if Task.isCancelled {
@@ -222,9 +275,34 @@ final class AudioOwner: Sendable {
 
     /// Loops a signature in place of any that plays, and returns once it is being rendered. Without
     /// headphones it waits a little for them. If it throws, nothing plays. A loss, a stop or a claim from
-    /// the call on makes it throw, also while it waits for its turn.
+    /// the call on makes it throw, also while it waits for its turn. So does the end of its task.
     func startStudy(_ signature: SignatureID, level: DBFS) async throws {
         let ticket = takeTicket()
+        do {
+            try await withTaskCancellationHandler {
+                try await playStudy(signature, level: level, ticket)
+            } onCancel: {
+                cancel(ticket)
+            }
+            try Task.checkCancellation()
+        } catch {
+            guard Task.isCancelled else { throw error }
+            // Perhaps only after the loop had begun.
+            cancel(ticket)
+            try? await run { self.endIfOver() }
+            throw CancellationError()
+        }
+    }
+
+    /// Ends this start and its loop, and no other.
+    private func cancel(_ ticket: Ticket) {
+        ticket.isCancelled.set()
+        state.withLock { state in
+            if state.sound?.ticket.number == ticket.number { state.sound?.gate?.stop() }
+        }
+    }
+
+    private func playStudy(_ signature: SignatureID, level: DBFS, _ ticket: Ticket) async throws {
         try await run {
             // Calls at the same moment may get here in another order.
             let isOvertaken = self.state.withLock { state in
@@ -236,8 +314,8 @@ final class AudioOwner: Sendable {
                 isOvertaken || $0.isOver(ticket, isWaiting: ticket.mustWait, hasSounded: false)
             }
             guard !isOver else {
-                // A loop that was started later may play by now. It stays.
-                self.endIfOver()
+                // A loop that was started later may play by now. It stays. An older one doesn't.
+                if isOvertaken { self.endIfOver() } else { self.end() }
                 throw AudioRefusal.cancelled
             }
             // The session stays active for the next loop.
@@ -293,13 +371,16 @@ final class AudioOwner: Sendable {
                 outputs: outputs)
             return (ticket, isLost)
         }
-        if isLost { queue.async { [self] in endIfOver() } }
+        if isLost { queue.async { [self] in goOnOrEnd() } }
         return ticket
     }
 
     private func begin(_ signature: SignatureID, level: DBFS, _ ticket: Ticket) throws {
         // On record before the hardware is touched, so that `end` cleans up.
-        state.withLock { $0.sound = Sound(ticket: ticket, isWaiting: ticket.mustWait) }
+        state.withLock {
+            $0.sound = Sound(
+                signature: signature, level: level, ticket: ticket, isWaiting: ticket.mustWait)
+        }
         let known = SignatureCatalog.subjects + [SignatureCatalog.control]
         guard known.contains(signature) else { throw AudioRefusal.unknownSound }
         var made: Samples?
@@ -311,6 +392,26 @@ final class AudioOwner: Sendable {
             guard open(for: look()) else { throw AudioRefusal.cancelled }
         }
         try waitUntilRendered()
+    }
+
+    /// After a loss: brings the loop to other headphones if they come in time, and otherwise ends it. Only on
+    /// `queue`.
+    private func goOnOrEnd() {
+        guard let move = state.withLock({ $0.move }) else { return endIfOver() }
+        // The session stays active. Without a new engine soon, iOS may suspend the app on a locked phone.
+        end(deactivates: false)
+        state.withLock {
+            // With the old ticket, so that whatever has happened since the start still counts.
+            $0.sound = Sound(
+                signature: move.signature, level: move.level, ticket: move.ticket, isWaiting: true)
+        }
+        do {
+            var made: Samples?
+            try playInHeadphonesThatCome(move.signature, level: move.level, &made, move)
+            try waitUntilRendered(until: move.start + .seconds(Self.longestMove))
+        } catch {
+            end()
+        }
     }
 
     /// A sound, made for one sample rate.
@@ -353,9 +454,10 @@ final class AudioOwner: Sendable {
     }
 
     /// Waits for headphones while an engine plays digital silence, which may bring AirPods over from another
-    /// device. Then lets the sound out. An engine that halts or doesn't start gets a successor.
+    /// device. Then lets the sound out. An engine that halts or doesn't start gets a successor. During a `move`
+    /// only other headphones than the old ones count, and there is less time.
     private func playInHeadphonesThatCome(
-        _ signature: SignatureID, level: DBFS, _ made: inout Samples?
+        _ signature: SignatureID, level: DBFS, _ made: inout Samples?, _ move: Move? = nil
     ) throws {
         /// When the first engine started, and the present one.
         var start: ContinuousClock.Instant?
@@ -379,7 +481,10 @@ final class AudioOwner: Sendable {
             try checkSound()
             let now = ContinuousClock.now
             let losses = state.withLock { $0.losses }
-            if !Self.areHeadphones(outputs) {
+            if let move, now - move.start >= .seconds(Self.longestMove - Self.openingTime) {
+                throw AudioRefusal.noHeadphones
+            }
+            if !(move?.leads(to: outputs) ?? Self.areHeadphones(outputs)) {
                 seen = nil
             } else if seen?.outputs != outputs || seen?.losses != losses {
                 seen = (outputs, now, losses)
@@ -390,7 +495,7 @@ final class AudioOwner: Sendable {
             {
                 return
             }
-            guard let start, now - start < .seconds(Self.headphoneWait) else {
+            guard move != nil || now - (start ?? now) < .seconds(Self.headphoneWait) else {
                 throw AudioRefusal.noHeadphones
             }
             Thread.sleep(forTimeInterval: Self.lookInterval)
@@ -412,8 +517,8 @@ final class AudioOwner: Sendable {
         }
     }
 
-    private func waitUntilRendered() throws {
-        let start = ContinuousClock.now
+    private func waitUntilRendered(until latest: ContinuousClock.Instant? = nil) throws {
+        let end = ContinuousClock.now + .seconds(Self.longestSilence)
         while true {
             // iOS moves the sound before it says so.
             _ = look()
@@ -424,7 +529,7 @@ final class AudioOwner: Sendable {
                 return true
             }
             if isDone { return }
-            guard .now - start < .seconds(Self.longestSilence) else {
+            guard .now < min(end, latest ?? end) else {
                 throw AudioRefusal.silentEngine
             }
             Thread.sleep(forTimeInterval: 0.005)
@@ -481,7 +586,7 @@ final class AudioOwner: Sendable {
                     state.sound?.needsEngine = true
                     return false
                 }
-                state.losses += 1
+                // Not a loss for a start that waits for its turn: that one gets its own engine.
                 state.sound?.hasLostItsEngine = true
                 state.loseSound()
                 return true
@@ -492,12 +597,13 @@ final class AudioOwner: Sendable {
             let outputs = hardware.outputs()
             guard state.withLock({ $0.see(outputs, reading: reading) }) else { return }
         }
-        queue.async { [self] in endIfOver() }
+        queue.async { [self] in goOnOrEnd() }
     }
 
-    /// The clean-up after a stop or a loss. Only on `queue`. By its turn another loop may play.
+    /// The clean-up after a stop or a loss. Only on `queue`. By its turn another loop may play, or be about to
+    /// move, which `goOnOrEnd` then does.
     private func endIfOver() {
-        if state.withLock({ $0.isSoundOver }) { end() }
+        if state.withLock({ $0.isSoundOver && $0.move == nil }) { end() }
     }
 
     /// Ends the sound, if there is one: fade, halt, and let go of it. Only on `queue`.

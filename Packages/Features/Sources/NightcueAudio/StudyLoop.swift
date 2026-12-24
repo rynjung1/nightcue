@@ -12,7 +12,8 @@ final class StudyLoop: StudySoundPlayer {
     init(owner: AudioOwner) { self.owner = owner }
 
     /// Returns once the loop is being rendered. Waits up to 3 s for headphones. Throws, and then plays
-    /// nothing, without headphones, and while a hearing check or a night has the audio.
+    /// nothing, without headphones, and while a hearing check or a night has the audio. From then on the
+    /// loop follows a move to other headphones by itself.
     func start(signature: SignatureID, mode: ListeningMode) async throws {
         let level =
             switch mode {

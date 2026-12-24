@@ -172,8 +172,11 @@ import Testing
                 userInfo: [AVAudioSessionInterruptionTypeKey: type])
         }
         #expect(await !player.isPlaying)
-        for _ in 0..<100 where phone.engine != nil { try await Task.sleep(for: .milliseconds(20)) }
+        // It may wait 2 s for other headphones, with a silent engine.
+        muted.forget()
+        for _ in 0..<200 where phone.engine != nil { try await Task.sleep(for: .milliseconds(20)) }
         #expect(phone.engine == nil && !engine.isRunning)
+        #expect(!muted.hasSounded)
 
         muted.present.withLock { $0 = [MutedPhone.headphones] }
         muted.forget()
@@ -181,6 +184,27 @@ import Testing
         #expect(await player.isPlaying)
         #expect(muted.hasSounded)
         #expect(phone.engine !== engine)
+        await player.stop()
+        #expect(phone.engine == nil)
+    }
+
+    @Test func theLoopMovesOnThePhone() async throws {
+        let muted = MutedPhone(phone)
+        let player = StudyLoop(owner: AudioOwner(hardware: muted))
+        try await player.start(signature: SignatureID(rawValue: "sig-01"), mode: .overMusic)
+        let engine = try #require(phone.engine)
+        muted.present.withLock { $0 = [AudioOutput(type: "BluetoothA2DPOutput", id: "others")] }
+        let began = ContinuousClock.now
+        center.post(name: AVAudioSession.routeChangeNotification, object: nil)
+        reportChange(of: engine)
+        #expect(await !player.isPlaying)
+        for _ in 0..<200 {
+            if await player.isPlaying { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(ContinuousClock.now - began < .seconds(2.3))
+        #expect(await player.isPlaying)
+        #expect(phone.engine !== engine && phone.engine?.isRunning == true)
         await player.stop()
         #expect(phone.engine == nil)
     }
