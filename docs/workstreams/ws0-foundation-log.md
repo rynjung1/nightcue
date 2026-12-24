@@ -2193,6 +2193,34 @@ brief, and "a night without subjects" in ws4's.
 **Acceptance tests.** `SleepConformanceTests.swift`: 4 planted faults, and the correct source now deals with silence. `PlanConformanceTests.swift`: 2 planted faults.
 **Decided.** 30 s, not 10. Rejected: exactly 10 s, since the contract doesn't say how often estimates come. **Out of scope.** Gaps between samples: ws3's own tests.
 
+**Plan (implementer).** Files: `SleepConformance.swift`, `PlanConformance.swift`, one sentence in `AudioConformance.swift`, and my own `SleepSuiteTests.swift`.
+The suite works out the silent stretches from the samples it feeds. One that lasts to the last sample never ends, so an estimate that
+comes after the microphone's end counts too. With 60 s for reading a night, a source that blocks inside `estimates()` would take a minute to
+report, so that call gets the usual 3 s of its own. The deleted subject is one that the past nights cued.
+What could go wrong: my own odd but correct sources trust silence today, so they must change; and a source that never answers must not be
+reported under `signal.hears` as well.
+
+**Report (implementer), code at 6c0ee3c**
+
+Files: `SleepConformance.swift`, `PlanConformance.swift`, `AudioConformance.swift` (one sentence in a comment), `SleepSuiteTests.swift`, this log.
+
+| Check | Result |
+| --- | --- |
+| `swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors` | exit 0, 227/227, twice |
+| of these, ws4's `plannerPassesTheConformanceSuite` | passed, `NightPlanner` unchanged |
+| `swift test --package-path Tools/replay -Xswiftc -warnings-as-errors` | exit 0, 7/7 |
+| lint with `Tools`, `check-imports.sh`, `check-privacy.sh`, `test_task2_contracts.py` | exit 0 each |
+
+After the test runs only the line breaks of that one comment changed; lint ran again. One more planted fault of mine: a source that trusts silence
+once it has heard something, so the silent minute of the restless night is covered too.
+
+Not run: Features and the app (left to CI), thread sanitizer, anything on an iPhone or with a real microphone.
+
+Known gaps
+- A source that answers rarely, with no estimate later than 30 s into a silence, can't be judged for that silence. The contract doesn't say how
+  often estimates come.
+- `estimates()` itself must now return within 3 s, before any sample is fed. It had 20 s together with the reading.
+
 ### Audit of pull request 11, 5a759cf..96c0fc7 (2026-12-23)
 0 critical, 0 high, 0 medium, 5 low. No privacy finding; nothing in it can play a sound, raise a ceiling or cue after a stop.
 | # | Severity | Finding | What is done |
