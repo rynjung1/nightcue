@@ -5,6 +5,9 @@ After each start, before going on: "Tonight" is on the screen, the noise is hear
 line doesn't count: a refused start is silent too. The manager runs everything on the Mac; Ryan does what is on the iPhone. About an hour in the evening.
 The iPhone is only used after ws1 is done with it for the day (D1).
 
+**On hold (ws0, 2026-12-24): no night and no recorded levels with S2 until ws0 says so.** The main folder still runs the old check before each
+push. After that, copies from the iPhone go only to `Fixtures/private/`, which git ignores, not to `recordings/`.
+
 ## 0. Before S1 is deleted: AirPods between iPhone and iPad (Ryan asked for it, 2026-12-23)
 ws1 runs this with S1 and its Start button, and gives us the result. S1 plays the same kind of sound as the study sound; S2 doesn't. AirPods in the
 ears and last used by the iPad, both devices on "Automatically". Stop S1 after each line.
@@ -29,7 +32,7 @@ Ryan confirms:
       (under "Audio & Routing" if it isn't there), and its Bluetooth off until the morning. If it took them, S2 would be silent for the night.
 - [ ] A second phone is there to call from. A charger is at the bed.
 
-The manager checks: iCloud doesn't sync the Mac's Desktop, `git check-ignore` covers `recordings/`, at least 15 GB is free, ws0 gave the
+The manager checks: iCloud doesn't sync the Mac's Desktop, `git check-ignore` covers `Fixtures/private/`, at least 15 GB is free, ws0 gave the
 turn, and the build is the accepted commit. Then install, and run `filesHaveTheDefaultProtection` alone on the iPhone.
 If that test fails: **no night**, as the file might not be writable on a locked phone.
 
@@ -97,7 +100,7 @@ The manager, with the cable in:
 ```
 xcrun devicectl device copy from --device <iPhone> --domain-type appDataContainer \
   --domain-identifier com.rynjung.nightcue.spike.s2 \
-  --source "Library/Application Support/Nights" --destination Spikes/S2-night-audio/recordings/<date>
+  --source "Library/Application Support/Nights" --destination Fixtures/private/<date>
 ```
 Check that the copy opens and is complete, and that `git status` doesn't show it. Only then delete the app, which deletes its files too. Never by
 AirDrop or iCloud. The log gets conclusions only: no levels, no clock times, no device names (CLAUDE.md, rule 8).

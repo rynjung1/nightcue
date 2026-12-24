@@ -734,6 +734,12 @@ step of 7d, not before: nothing here compiles in between.
 - **Later:** task 26 is in main at 4dc9567, with our updated brief. We merge that one after 7d1. Tasks 9 and 10 now wait for ws0's **task 27**:
   1. The output changes during a call before the night: `beginNight` throws `.hearingCheckNeeded`.
   2. It changes during a call at night: microphone levels come back after the call. Also in the short device test (task 11).
+- **Later still:** the engine suite is complete in main at b4ac3c6 (tasks 27 and 28). Tasks 9 and 10 can be accepted on it once we have merged it,
+  which we do after 7d3. New in it: a change of output during a call before the night, the microphone after a change during a call, and a cue that
+  has to play after a new check.
+- **No night and no recorded levels with S2 until ws0 says so** (old push check in the main folder). Afterwards copies go only to `Fixtures/private/`.
+  The copy of the two-minute try is deleted from the Mac; the one on the iPhone goes with S2's next clean-up.
+- The privacy check in main is stricter: only known kinds of files, no saved night in text, no iPhone identifier.
 - The rig's `feedMicrophone` feeds samples in where the hardware would, so that none arrive while the engine doesn't capture. No test sees that:
   the reviewer of the rig gets it as a point to check.
 
