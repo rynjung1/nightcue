@@ -129,8 +129,6 @@ private final class HeldStore: NightLogStore {
     func deleteAll() async throws { try await base.deleteAll() }
 }
 
-private func longSleep(_ duration: Duration) async throws { try await Task.sleep(for: duration) }
-
 private struct Running {
     let clock = FakeClock(now: ten)
     let engine = FakeNightAudioEngine()
@@ -143,8 +141,8 @@ private struct Running {
     init(
         nights saved: [NightSummary] = [], plan: NightPlan = plan(), subjects: [Subject] = [],
         gate: Gate? = nil, sleep: SleepStart? = nil,
-        save: @escaping @Sendable (SleepStart) async throws -> Void = { _ in },
-        wait: @escaping @Sendable (Duration) async throws -> Void = longSleep
+        save: (@Sendable (SleepStart) async throws -> Void)? = nil,
+        wait: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
         nights = FakeNightLogStore(nights: saved)
         store = HeldStore(nights)
@@ -157,7 +155,7 @@ private struct Running {
                 settle: {}, usableSessions: { _, _ in [] },
                 subjects: FakeSubjectStore(subjects: subjects), nights: store),
             planner: FakeNightPlanner(plan: plan), maxCueTime: { 1_800 }, clock: clock,
-            sleepMemory: SleepMemory(load: { sleep }, save: save),
+            sleepMemory: SleepMemory(load: { sleep }, save: { try await save?($0) }),
             sleepSignal: script, makeController: { [script] in script.controller($0) },
             calendar: {
                 var calendar = Calendar(identifier: .gregorian)
@@ -185,12 +183,14 @@ private struct Running {
         }
     }
 
-    /// Gives an estimate for ten seconds later, and waits until the controller was asked.
+    /// Gives an estimate for ten seconds later, and waits until the controller was asked and the coordinator
+    /// has looked at the clock.
     func sleep(onset: Date? = nil) async throws {
         clock.advance(by: 10)
         let asked = asked
         give(estimate(clock.now, onset: onset))
         try await waitUntil { self.asked > asked }
+        _ = await coordinator.plan
     }
 
     var asked: Int { script.state.withLock { $0.asked } }

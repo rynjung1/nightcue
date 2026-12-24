@@ -65,7 +65,8 @@ public actor NightCoordinator {
     private let saver: RecordSaver
     /// Ends the night that runs after ``longestNight``.
     private var lastEnd: Task<Void, Never>?
-    private let wait: @Sendable (Duration) async throws -> Void
+    /// Nil for the continuous clock.
+    private let wait: (@Sendable (Duration) async throws -> Void)?
     /// The last sleep that a night was started for, as far as it is known here.
     private var sleep: SleepStart?
 
@@ -97,7 +98,7 @@ public actor NightCoordinator {
     ///   - now: The time by which a level grows old, and by which a night saves its record at most once a
     ///     minute. It must also run while the phone sleeps.
     ///   - wait: Returns after that time, and throws if the task is cancelled. A night ends by itself with it.
-    ///     It must also count while the phone sleeps.
+    ///     It must also count while the phone sleeps. Without one, the continuous clock counts.
     public init(
         engine: any NightAudioEngine, hearingCheck: any HearingCheck,
         studySound: any StudySoundPlayer,
@@ -108,9 +109,9 @@ public actor NightCoordinator {
         makeController: @escaping @Sendable (NightPlan) -> any CueControlling,
         calendar: @escaping @Sendable () -> Calendar = { .current },
         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
-        // Not a closure: with Swift 6.3.3 an async closure as the default value here crashed its callers ("freed
-        // pointer was not the last allocation").
-        wait: @escaping @Sendable (Duration) async throws -> Void = NightCoordinator.sleep
+        // Nil, and no async closure or function: with Swift 6.3.3 a call of such a default value could jump to a
+        // wrong address, depending on unrelated code.
+        wait: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
         self.engine = engine
         checkGate = HearingCheckGate(check: hearingCheck, now: now)
@@ -126,11 +127,6 @@ public actor NightCoordinator {
         self.makeController = makeController
         self.calendar = calendar
         self.wait = wait
-    }
-
-    /// Waits by the continuous clock, which also runs while the phone sleeps.
-    @usableFromInline static func sleep(_ duration: Duration) async throws {
-        try await Task.sleep(for: duration, clock: .continuous)
     }
 
     /// Whether a night runs.
@@ -363,8 +359,17 @@ public actor NightCoordinator {
     }
 
     private func endAfterLongestNight(_ night: RunningNight) async {
-        // Throws only if it is cancelled, and then the night is over.
-        guard (try? await wait(Self.longestNight)) != nil, !night.isOver else { return }
+        do {
+            if let wait {
+                try await wait(Self.longestNight)
+            } else {
+                try await Task.sleep(for: Self.longestNight, clock: .continuous)
+            }
+        } catch {
+            // Cancelled, so the night is over.
+            return
+        }
+        guard !night.isOver else { return }
         // Or the end would cancel this task, which has to finish it.
         lastEnd = nil
         await endNight()
