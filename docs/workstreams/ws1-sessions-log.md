@@ -19,7 +19,8 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
 | 5a | Session tracker without the lock: start, continue, stop, 2-hour limit, unobserved end, settling at Start Night | accepted at fda56a6 and audited |
 | 5c | Session tracker: Ryan's answers (the end, the subject), and the fixes from the audit of 5a | accepted at 9e94dd7 and audited |
-| 5b | Session tracker: it calls `check()` itself; small repairs; with the real store | handed out 2026-12-24 |
+| 5b | Session tracker: it calls `check()` itself; small repairs; with the real store | accepted at 5a14051 and audited |
+| 5e | Session tracker: a damaged session blocks nothing but its own time | handed out 2026-12-24 |
 | 5d | Session tracker: the lock rule (takes in what was task 4) | proposed; waits for S1 trial 5 |
 | 6 | App Intents: start, stop, confirm subject | proposed |
 | 7 | Widget and Control Center control, without subject names | proposed |
@@ -1079,6 +1080,25 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 
 *Not verified:* the real player, the iPhone, a suspended app; the new tests against the old code or a broken watch.
 
+### Task 5e: a damaged session blocks nothing but its own time (handed out 2026-12-24)
+
+**Goal.** One session that can't be decoded, however old, must not stop every later start and every Start Night (ws0's audit of main at 16186ce, low). Plus the low findings of 5b.
+**Acceptance criteria**
+1. **What must be right is read strictly:** `overview` its range, and `start` and `stop` the last 3 hours and everything later. An error there is thrown, as before.
+2. **What is older is read in steps of a week,** up to 12 weeks back from the strict part. A step that can't be read is left out, and the others still count. It serves only the subject guess, the open sessions of earlier days, and `overview`'s sessions without an end from before the range.
+   Nothing older than that is read. `settle` reads all of it like this, and still saves every end it can.
+3. No session is taken twice at the edge of two steps.
+4. An answer whose time isn't a number counts as impossible, also while it waits (audit of 5b, 2).
+5. The tracker's documentation says: call `settle()` before letting go of it, as the sound doesn't stop by itself. The app keeps one tracker for as long as it runs.
+6. Unit tests of your own: a damaged row in the real store behind the tracker; a sleep that throws once while a loop plays: the watch goes on, there is only one, and the loop stops at 2 hours; a tracker with several subjects in one day.
+7. The upper bound of the real-sleep test is 60 s, as CI can be slow.
+
+**Manager's decision.** Weekly steps. Rejected: reading only the last hours, which loses the guess for an app used once a week; and one read of all older sessions that may fail as a whole, after which nothing would ever be guessed again.
+12 weeks are enough: an open session gets its end at the next start or Start Night. **What is lost in silence,** by decision: the guess and the question about an end from a damaged week outside the range. What was studied is never counted wrongly by it.
+**Tests.** `DamagedSessionAcceptanceTests` (3). Type-checked, not run. **Out of scope.** Damaged subjects and nights; what the screen says (ws0 asks Ryan).
+**Main risk.** Leaving out something that counts. Hence criterion 1.
+**Builds.** The manager says when. **May change:** as in task 5a. **Audit:** yes, together with task 6's first part if that comes soon; before any pull request in any case.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
@@ -1446,6 +1466,20 @@ Auditor, origin/main...5233989: 0 critical, 0 high, 1 medium, 4 low; no privacy 
 | 2 | low | No test refuses the save of a stop after a new start of the app itself | ws1, 5b: `refusedEnds: 3` in the manager's test |
 | 3 | low | An impossible answer that waits for room keeps `settle()` from ending that session | ws1, 5b: the same condition as in `stop` |
 | 4 | low, suspected | The tracker may call the player's `stop()` during a night. If that switched off the shared audio, the night's sound and microphone would end | asked ws2: `stop()` during a night changes nothing, with a test. **Before the player is connected to the tracker** |
+
+### Task 5b: ACCEPTED at 5a14051, round 1 (2026-12-24)
+- Verifier: Features 204, Nightcue 2 (2 need an iPhone), 80 tests of the tracker 20 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all eight criteria, 3 low (5e, criteria 5 to 7). Paths: only the module, its tests and this log. The manager read the changes.
+  The implementer's three readings are accepted. ws2 has tested on pretend hardware that `stop()` leaves a hearing check and a night alone.
+- **With this the 2-hour limit works by itself, so task 6 may start a loop in the app,** once ws2's player has been checked on the iPhone.
+- Most likely way it is still wrong: iOS doesn't let the watch run on time in the background. S1 kept its loop and its once-a-second log going behind another app; the tracker itself is checked in 9b.
+
+### Audit of task 5b, 02b8d7d..5a14051 (2026-12-24)
+0 critical, 0 high, 0 medium, 2 low. Privacy: no finding.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low, suspected | At the 2-hour limit the sound stops before the end is saved. With the sound off iOS may suspend the app in between, and if it then ends the app, the session ends at its start, not confirmed | ws1, task 9b: loop playing, phone locked, limit reached, app ended, then read the end. If it is lost: a short background task around that one save, which the manager then allows. Safe side: the sound is off and Ryan is asked |
+| 2 | low | An answer whose time isn't a number passes as possible while it waits | 5e, criterion 4 |
 
 ## Needs Ryan
 
