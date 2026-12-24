@@ -53,11 +53,12 @@ final class Waits: Sendable {
 extension DayBench {
     convenience init(
         _ waits: Waits, holdSave: Hold? = nil, holdAfterPlay: Hold? = nil,
-        holdMicrophone: Hold? = nil
+        holdMicrophone: Hold? = nil, extraTime: (@Sendable () -> @Sendable () -> Void)? = nil
     ) throws {
         self.init(
             try at("2025-06-10T22:00"), holdAfterPlay: holdAfterPlay, holdSave: holdSave,
-            holdMicrophone: holdMicrophone, wait: { try await waits.wait($0) })
+            holdMicrophone: holdMicrophone, wait: { try await waits.wait($0) },
+            extraTime: extraTime)
     }
 
     fileprivate func waitUntilNoNightRuns() async throws {

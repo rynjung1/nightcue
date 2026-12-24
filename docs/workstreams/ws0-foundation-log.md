@@ -45,7 +45,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 10d | The built-in timer must not be a function value | accepted at b819efb (round 1) |
 | 11 | A night that can't be saved | accepted at 24491e6 (round 1) |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
-| 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
+| 12a | Extra time at a night's end, and the file that remembers the last sleep | sent 2026-12-24 |
+| 12b | Composition root: the real store and tracker with the coordinator, "Delete everything"; no fakes in Release | waits for ws1's task 5b on main |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer; the extension hosts ws1's widget and control | waits for ws1 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
@@ -2288,6 +2289,24 @@ On the simulator a really full disk never ended the app or lost saved data, but 
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
 
+### Task 12a: extra time at a night's end, and the last sleep's file
+Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
+1. **`NightCoordinator.init` gets a last parameter `extraTime: (@Sendable () -> @Sendable () -> Void)? = nil`.** The coordinator calls it when a night ends, through `endNight()` or by itself after 12 hours, before the engine is told, so while
+   the sound is still on. It calls what it got back exactly once, as soon as the store has answered the last save, saved or not. The retry a minute later asks for nothing. Without a night `endNight()` doesn't ask, and neither do `prepare`, `leave`
+   and `close()`. The cues and the sound don't wait for it: it is synchronous on purpose, as an `await` that hangs would leave the sound on.
+2. **`SleepMemory(file: URL)`** keeps the last `SleepStart` in that file, and `load` and `save` become public. No file means nil; a file that can't be read throws, and can be replaced. `save` makes the folder if it is missing, replaces the
+   file in one step and leaves nothing beside it, throws what fails, and isn't stopped by cancellation. After each save the file is marked as left out of backups (only Apple's Foundation has that mark; the package also builds on Linux). It sets no
+   file protection of its own, so the default stays and it can be written on a locked phone.
+Acceptance tests: `ExtraTimeTests` (5) and `SleepFileTests` (6). Eleven faults planted in a throwaway solution: all caught. It passes 424/424 and each night test alone.
+Why extra time (researcher, 2026-12-24): Apple documents no time that an app keeps after its background audio ends. `beginBackgroundTask` is meant for saves like this one. It should be asked for before the work, as it is granted asynchronously, and
+gives about 30 seconds, not guaranteed (an Apple engineer's figure). So it doesn't cover the retry after 60 seconds: that one runs when the app runs again, as the wait's clock goes on meanwhile. The app shell passes the call in, in 12b.
+Rejected: saving before the sound is off, as a slow store would keep the noise on; keeping the audio session active for the save, which Apple's archived audio guide advises against; and a scheduled background task (BGProcessingTask), which promises no
+time, needs another background mode, and is lost when the app is closed by hand.
+For task 16, on a locked iPhone: how long the app lives after the sound ends, with and without the extra time, and whether the end is saved.
+
+### Pull request 23 merged as 30b61ba (2026-12-24)
+Task 11. Main is identical to the audited commit aa262b2 (0 critical, 0 high, 0 medium, 1 low), so that audit covers it. CI passed. Main's CI on 16186ce had failed on the three store suites' limit of 10 seconds, which this pull request raises.
+
 ### Task 11, round 1: ACCEPTED at 24491e6 (2026-12-24)
 Verifier: 413/413, the night's 185 tests forty times, ten times on a full processor and each on its own three times, no data race, 7/7, scripts and lint pass. Reviewer PASS on all items, 4 low.
 Audit of df830ef..24491e6: 0 critical, 0 high, 0 medium, 2 low, no privacy finding.
@@ -2305,6 +2324,7 @@ Audit of df830ef..24491e6: 0 critical, 0 high, 0 medium, 2 low, no privacy findi
 CI passed on the rerun; the first run failed on time limits. Audit of main as merged: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. The merge adds nothing to the two audited sides.
 - **One study session or subject that can't be decoded, however old, refuses every Start Night and every study start** (audit 1, low), as the tracker reads all sessions: ws1, task 5b or later, reads no further back than it needs. What the
   screen offers for damaged data that is needed waits for Ryan, together with the night record. Until then new stored fields stay optional, for sessions and subjects too.
+- (Audit of pull request 23, 0 critical, 0 high, 0 medium, 1 low: this point wasn't in ws1's log yet. ws1's manager has it by message; look for it at their next pull request.)
 - The player's `stop()` during a night must touch nothing of the night: now a rule in ws2's brief. The real player isn't connected before ws2 has shown it on main.
 - Task 12: as long as the tracker isn't there yet, `usableSessions` throws. An empty list would look like a day without study.
 - Main's own CI runs for 2ad985c and 2446119 show as failed: one job got no machine each time. The same commits passed in their pull requests.
