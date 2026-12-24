@@ -5,6 +5,8 @@ import NightcueCore
 /// with an earlier one if there is one.
 struct NightRecord {
     private(set) var summary: NightSummary
+    /// Goes up with every change of ``summary``.
+    private(set) var changeCount = 0
 
     /// What the first cue of this night puts into an earlier record; nil if there is nothing to put in.
     private var newPlan: NightPlan?
@@ -54,6 +56,7 @@ struct NightRecord {
             self.newPlan = nil
         }
         summary.cues.append(cue)
+        changeCount += 1
     }
 
     /// Notes when the user fell asleep. Only the first time counts, and an earlier record shows it with the
@@ -62,18 +65,31 @@ struct NightRecord {
         // One that is no number could not be saved.
         guard self.onset == nil, onset.timeIntervalSinceReferenceDate.isFinite else { return }
         self.onset = onset
-        if newPlan == nil { summary.sleepOnset = summary.sleepOnset ?? onset }
+        guard newPlan == nil, summary.sleepOnset == nil else { return }
+        summary.sleepOnset = onset
+        changeCount += 1
     }
 
     /// Adds why an estimate stopped the cues. A reason that goes on, such as a lost microphone, comes with
     /// every estimate and is written once.
     mutating func add(stopsOfEstimate reasons: [StopReason]) {
-        summary.stops += reasons.filter { !lastReasons.contains($0) }
+        write(reasons.filter { !lastReasons.contains($0) })
         lastReasons = reasons
     }
 
     /// Adds why an event stopped the cues.
     mutating func add(stopsOfEvent reasons: [StopReason]) {
-        summary.stops += reasons
+        write(reasons)
+    }
+
+    /// Adds that the user ended the night, and that it was fine until then.
+    mutating func addEndByUser() {
+        write([.userEnded])
+    }
+
+    private mutating func write(_ stops: [StopReason]) {
+        guard !stops.isEmpty else { return }
+        summary.stops += stops
+        changeCount += 1
     }
 }

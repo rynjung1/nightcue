@@ -5,14 +5,16 @@ import NightcueCore
 /// it answers. It belongs to one actor and is only used there.
 ///
 /// Each night has its own, so an answer of the engine that comes late changes nothing in the next night here.
-/// What the engine itself does with a late call is its own part: ``stop()`` can't take back a call that the
-/// engine already has.
+/// What the engine itself does with a late call is its own part: ``stop(isolation:)`` can't take back a call
+/// that the engine already has.
 final class RunningNight {
     /// An estimate older than this, in seconds, is no reason to play: an app that was held up would otherwise
     /// play a burst of cues. The controller has no clock and can't tell.
     private static let longestDelay: TimeInterval = 5
     /// How much closer than the plan's interval two cues may begin, in seconds, as estimates can come late.
     private static let haste: TimeInterval = 1
+    /// How old the last estimate may be, in seconds, for a night that was fine until its end.
+    private static let longestSilence: TimeInterval = 60
 
     /// The plan that the controller follows, with the cue time that was left.
     let plan: NightPlan
@@ -22,6 +24,14 @@ final class RunningNight {
     private let clock: any NightcueClock
     private var controller: any CueControlling
     private var record: NightRecord
+
+    private let saver: RecordSaver
+    /// Its number for the saver.
+    private let number: Int
+    /// The `changeCount` of the record that the saver was given last.
+    private var savedChanges = 0
+    /// The last one that came, also if it still waits.
+    private var lastEstimate: SleepEstimate?
 
     /// What waits for the controller. Events go first: a call must not wait behind old estimates.
     private var events: [AudioEvent] = []
@@ -42,7 +52,7 @@ final class RunningNight {
 
     init(
         _ tonight: Tonight, engine: any NightAudioEngine, clock: any NightcueClock,
-        controller: any CueControlling
+        controller: any CueControlling, saver: RecordSaver
     ) {
         plan = tonight.plan
         record = tonight.record
@@ -50,17 +60,29 @@ final class RunningNight {
         self.engine = engine
         self.clock = clock
         self.controller = controller
+        self.saver = saver
+        number = saver.beginNight()
     }
 
-    /// Hands over the tasks that feed this night, so that ``stop()`` can cancel them.
-    func keep(_ tasks: [Task<Void, Never>]) {
+    /// Saves the record for the first time, and takes the tasks that feed this night, so that
+    /// ``stop(isolation:)`` can cancel them.
+    func begin(_ tasks: [Task<Void, Never>], isolation: isolated any Actor) {
         self.tasks = tasks
+        save(isolation: isolation)
     }
 
     /// Ends it at once: the controller isn't asked any more, and the engine gets no further action. One that
-    /// it already has isn't waited for, and can't be taken back.
-    func stop() {
+    /// it already has isn't waited for, and can't be taken back. Hands over the record to be saved, without
+    /// waiting for that. Does nothing the second time.
+    func stop(isolation: isolated any Actor) {
+        guard !isOver else { return }
         isOver = true
+        if let lastEstimate, lastEstimate.signalOK,
+            clock.now.timeIntervalSince(lastEstimate.time) <= Self.longestSilence
+        {
+            record.addEndByUser()
+        }
+        save(isolation: isolation)
         events = []
         estimates = []
         signs.continuation.finish()
@@ -68,10 +90,28 @@ final class RunningNight {
         tasks = []
     }
 
+    // MARK: The record
+
+    private func save(isolation: isolated any Actor) {
+        savedChanges = record.changeCount
+        saver.save(record.summary, ofNight: number, isolation: isolation)
+    }
+
+    /// Called when something comes in, and not once it is dealt with: the engine may take long over that.
+    private func saveIfDue(isolation: isolated any Actor) {
+        guard saver.isDue else { return }
+        if record.changeCount != savedChanges {
+            save(isolation: isolation)
+        } else {
+            saver.tryAgain(isolation: isolation)
+        }
+    }
+
     // MARK: What comes in
 
     func read(_ stream: AsyncStream<AudioEvent>, isolation: isolated any Actor) async {
         for await event in stream where !isOver {
+            saveIfDue(isolation: isolation)
             events.append(event)
             signs.continuation.yield()
         }
@@ -79,6 +119,8 @@ final class RunningNight {
 
     func read(_ stream: AsyncStream<SleepEstimate>, isolation: isolated any Actor) async {
         for await estimate in stream where !isOver {
+            saveIfDue(isolation: isolation)
+            lastEstimate = estimate
             estimates.append(estimate)
             signs.continuation.yield()
         }
@@ -154,6 +196,8 @@ final class RunningNight {
         record.add(
             CueEvent(
                 time: estimate.time, signatureID: signature, level: played, pDeep: estimate.pDeep))
+        // The end didn't wait for this cue, but it did sound.
+        if isOver { save(isolation: isolation) }
     }
 
     /// Whether a cue may begin now. The controller only knows the times of the estimates, and none that waits.

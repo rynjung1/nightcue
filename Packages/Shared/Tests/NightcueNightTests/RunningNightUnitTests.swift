@@ -99,11 +99,30 @@ private struct HeldEngine: NightAudioEngine {
     func micLevels() -> AsyncStream<MicLevelSample> { base.micLevels() }
 }
 
+/// The fake store, with something that the test does before a save, and after a reading.
+private final class HeldStore: NightLogStore {
+    let base: FakeNightLogStore
+    let onSave = Mutex<@Sendable () async throws -> Void>({})
+    let onRead = Mutex<@Sendable () async -> Void>({})
+    init(_ base: FakeNightLogStore) { self.base = base }
+    func save(_ summary: NightSummary) async throws {
+        try await onSave.withLock { $0 }()
+        try await base.save(summary)
+    }
+    func nights(last count: Int) async throws -> [NightSummary] {
+        let nights = try await base.nights(last: count)
+        await onRead.withLock { $0 }()
+        return nights
+    }
+    func deleteAll() async throws { try await base.deleteAll() }
+}
+
 private struct Running {
     let clock = FakeClock(now: ten)
     let engine = FakeNightAudioEngine()
     let script = Script()
     let nights: FakeNightLogStore
+    let store: HeldStore
     let coordinator: NightCoordinator
 
     init(
@@ -112,13 +131,15 @@ private struct Running {
         save: @escaping @Sendable (SleepStart) async throws -> Void = { _ in }
     ) {
         nights = FakeNightLogStore(nights: saved)
+        store = HeldStore(nights)
+        let begin = ContinuousClock.now
         coordinator = NightCoordinator(
             engine: HeldEngine(base: engine, gate: gate),
             hearingCheck: FakeHearingCheck(levelWhenHeard: ceiling, engine: engine),
             studySound: FakeStudySoundPlayer(), microphoneIsAllowed: { true },
             studyData: StudyData(
                 settle: {}, usableSessions: { _, _ in [] },
-                subjects: FakeSubjectStore(subjects: subjects), nights: nights),
+                subjects: FakeSubjectStore(subjects: subjects), nights: store),
             planner: FakeNightPlanner(plan: plan), maxCueTime: { 1_800 }, clock: clock,
             sleepMemory: SleepMemory(load: { sleep }, save: save),
             sleepSignal: script, makeController: { [script] in script.controller($0) },
@@ -126,7 +147,7 @@ private struct Running {
                 var calendar = Calendar(identifier: .gregorian)
                 calendar.timeZone = .gmt
                 return calendar
-            })
+            }, now: { [clock] in begin + .seconds(clock.now.timeIntervalSince(ten)) })
     }
 
     func start(_ answers: [[CueAction]]) async throws {
@@ -157,6 +178,9 @@ private struct Running {
     }
 
     var asked: Int { script.state.withLock { $0.asked } }
+    var saved: [NightSummary] {
+        nights.calls.compactMap { if case .save(let summary) = $0 { summary } else { nil } }
+    }
     var cues: Int { get async { await coordinator.record?.cues.count ?? 0 } }
 }
 
@@ -409,4 +433,197 @@ func theCapIsNotWrittenAfterACeilingThatCannotBeLowered(_ works: Bool) async thr
     night.clock.advance(by: -6)
     try await night.sleep()
     try await night.waitUntil { await night.cues == 2 }
+}
+
+// MARK: Saving
+
+private struct Full: Error {}
+
+/// The engine hangs in a cue. What was written down before is saved all the same.
+@Test(.timeLimit(.minutes(1))) func anEngineThatHangsDoesNotHoldUpTheSaves() async throws {
+    let gate = Gate()
+    let night = Running(gate: gate)
+    try await night.start([[.stopCues(.stirring), cue]])
+    try await night.sleep()
+    try await night.waitUntil { await gate.waiting.count == 1 }
+    night.clock.advance(by: 60)
+    night.give(estimate(night.clock.now))
+    try await night.waitUntil { night.saved.last?.stops == [.stirring] }
+    await gate.open()
+}
+
+/// An event saves what is due as well: the estimates may have ended.
+@Test(.timeLimit(.minutes(1))) func anEventSavesWhatIsDue() async throws {
+    let night = Running()
+    try await night.start([[cue]])
+    try await night.sleep()
+    try await night.waitUntil { await night.cues == 1 }
+    night.clock.advance(by: 49)
+    night.engine.send(.interruptionEnded)
+    try await night.waitUntil { night.asked == 2 }
+    await settle()
+    #expect(night.saved.count == 1, "59 seconds")
+    night.clock.advance(by: 1)
+    night.engine.send(.interruptionEnded)
+    try await night.waitUntil { night.saved.last?.cues.count == 1 }
+}
+
+@Test(.timeLimit(.minutes(1))) func aCancelledCallerDoesNotCancelTheSave() async throws {
+    let night = Running()
+    try await night.start([[cue]])
+    try await night.sleep()
+    try await night.waitUntil { await night.cues == 1 }
+    night.store.onSave.withLock { $0 = { try Task.checkCancellation() } }
+    let end = Task {
+        while !Task.isCancelled { await Task.yield() }
+        await night.coordinator.endNight()
+    }
+    end.cancel()
+    await end.value
+    #expect(night.saved.last?.stops == [.userEnded])
+}
+
+/// The save of the last night ends while the start reads, which still finds the older record.
+@Test(.timeLimit(.minutes(1))) func aSaveThatEndsDuringAReadingIsKnown() async throws {
+    let saving = Gate()
+    let reading = Gate()
+    let night = Running()
+    try await night.start([[cue]])
+    try await night.waitUntil { night.saved.count == 1 }
+    try await night.sleep()
+    try await night.waitUntil { await night.cues == 1 }
+    night.store.onSave.withLock { $0 = { await saving.pass() } }
+    let end = Task { await night.coordinator.endNight() }
+    try await night.waitUntil { await !saving.waiting.isEmpty }
+    try await night.waitUntil { await !night.coordinator.isNightRunning }
+    try await night.coordinator.prepare()
+    try await night.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+    _ = try await night.coordinator.hearingCheck.heard()
+    night.store.onRead.withLock { $0 = { await reading.pass() } }
+    let start = Task { try await night.coordinator.startNight(noiseLevel: DBFS(value: -50)) }
+    try await night.waitUntil { await !reading.waiting.isEmpty }
+    await saving.open()
+    await end.value
+    await reading.open()
+    try await start.value
+    #expect(await night.coordinator.plan?.maxCueTime == 1_790)
+}
+
+/// A phone that was full for two nights: both records are saved when there is room again, oldest first.
+@Test(.timeLimit(.minutes(1))) func severalUnsavedNightsAreKept() async throws {
+    let night = Running()
+    night.store.onSave.withLock { $0 = { throw Full() } }
+    for day in 0..<2 {
+        night.clock.set(ten + Double(day) * 24 * hour)
+        try await night.start([[cue]])
+        try await night.sleep()
+        try await night.waitUntil { await night.cues == 1 }
+        await night.coordinator.endNight()
+    }
+    #expect(night.saved.isEmpty)
+    night.store.onSave.withLock { $0 = {} }
+    try await night.coordinator.prepare()
+    try await night.waitUntil { night.saved.count == 2 }
+    #expect(night.saved.map(\.plan.night) == [ten - 4 * hour, ten + 20 * hour])
+    await night.coordinator.leave()
+    try await night.coordinator.prepare()
+    await settle()
+    #expect(night.saved.count == 2, "what is saved isn't saved again")
+}
+
+/// The end is told from the last estimate that came, also if the controller hasn't seen it.
+@Test(.timeLimit(.minutes(1)), arguments: ["none", "waits", "no time", "future"])
+func theLastEstimateTellsHowTheNightEnded(_ last: String) async throws {
+    let gate = Gate()
+    let night = Running(gate: gate)
+    try await night.start([[cue]])
+    if last == "waits" {
+        try await night.sleep()
+        try await night.waitUntil { await gate.waiting.count == 1 }
+        var lost = estimate(night.clock.now)
+        lost.signalOK = false
+        night.give(lost)
+        await settle()
+    } else if last == "no time" {
+        night.give(estimate(Date(timeIntervalSinceReferenceDate: .nan)))
+        try await night.waitUntil { night.asked == 1 }
+    } else if last == "future" {
+        // The clock was set back. The estimate is not old.
+        try await night.sleep()
+        try await night.waitUntil { await gate.waiting.count == 1 }
+        night.clock.advance(by: -hour)
+    }
+    await night.coordinator.endNight()
+    await night.coordinator.endNight()
+    #expect(night.saved.last?.stops == (last == "future" ? [.userEnded] : []))
+    await gate.open()
+}
+
+/// An onset is a change too, but not while an earlier record still shows its own.
+@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func anOnsetIsSavedOnceTheRecordShowsIt(_ isNew: Bool) async throws {
+    let nap = NightSummary(
+        plan: plan(), lightsOut: ten - 9 * hour, sleepOnset: nil, cues: [], stops: [],
+        healthStages: [])
+    let night = Running(nights: isNew ? [] : [nap])
+    try await night.start([])
+    try await night.waitUntil { night.saved.count == 1 }
+    for _ in 0..<20 { try await night.sleep(onset: ten + 5) }
+    await settle()
+    #expect(night.saved.count == (isNew ? 2 : 1))
+    #expect(night.saved.last?.sleepOnset == (isNew ? ten + 5 : nil))
+}
+
+/// The end comes while the start is still being saved: one after the other, and the end isn't forgotten.
+@Test(.timeLimit(.minutes(1))) func theEndIsSavedAfterASaveThatStillRuns() async throws {
+    let gate = Gate()
+    let going = Mutex((now: 0, most: 0))
+    let night = Running()
+    night.store.onSave.withLock {
+        $0 = {
+            going.withLock {
+                $0.now += 1
+                $0.most = max($0.most, $0.now)
+            }
+            await gate.pass()
+            going.withLock { $0.now -= 1 }
+        }
+    }
+    try await night.start([[cue]])
+    try await night.waitUntil { await gate.waiting.count == 1 }
+    try await night.sleep()
+    try await night.waitUntil { await night.cues == 1 }
+    let end = Task { await night.coordinator.endNight() }
+    try await night.waitUntil { await !night.coordinator.isNightRunning }
+    await settle()
+    await gate.open()
+    await end.value
+    #expect(going.withLock { $0.most } == 1)
+    #expect(night.saved.map(\.cues.count) == [0, 1])
+    #expect(night.saved.last?.stops == [.userEnded])
+}
+
+/// The engine answers for the last cue while the next start reads, and the store is slow.
+@Test(.timeLimit(.minutes(1))) func aCueThatComesDuringAReadingIsKnown() async throws {
+    let playing = Gate()
+    let reading = Gate()
+    let saving = Gate()
+    let night = Running(gate: playing)
+    try await night.start([[cue]])
+    try await night.sleep()
+    try await night.waitUntil { await playing.waiting.count == 1 }
+    await night.coordinator.endNight()
+    try await night.coordinator.prepare()
+    try await night.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+    _ = try await night.coordinator.hearingCheck.heard()
+    night.store.onRead.withLock { $0 = { await reading.pass() } }
+    night.store.onSave.withLock { $0 = { await saving.pass() } }
+    let start = Task { try await night.coordinator.startNight(noiseLevel: DBFS(value: -50)) }
+    try await night.waitUntil { await !reading.waiting.isEmpty }
+    await playing.open()
+    try await night.waitUntil { await !saving.waiting.isEmpty }
+    await reading.open()
+    try await start.value
+    #expect(await night.coordinator.plan?.maxCueTime == 1_790)
+    await saving.open()
 }

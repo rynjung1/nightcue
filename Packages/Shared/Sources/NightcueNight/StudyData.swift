@@ -1,12 +1,12 @@
 import Foundation
 import NightcueCore
 
-/// What the ``NightCoordinator`` reads before a night.
+/// What the ``NightCoordinator`` reads before a night, and where it saves the night's record.
 public struct StudyData: Sendable {
     let settle: @Sendable () async throws -> Void
     private let usableSessions: @Sendable (Date, Date) async throws -> [StudySession]
     private let subjects: any SubjectStore
-    private let nights: any NightLogStore
+    let nights: any NightLogStore
 
     /// Creates the way to the data. Reads nothing.
     ///
@@ -14,7 +14,7 @@ public struct StudyData: Sendable {
     ///   - settle: Finishes a study session that still runs. Called with the study sound refused.
     ///   - usableSessions: Returns the sessions that start from the first date on and before the second one.
     ///   - subjects: Every subject.
-    ///   - nights: The nights before.
+    ///   - nights: The records of the nights. The coordinator reads the earlier ones and saves tonight's.
     public init(
         settle: @escaping @Sendable () async throws -> Void,
         usableSessions:
@@ -42,10 +42,11 @@ public struct StudyData: Sendable {
     }
 
     /// Reads all of it, or throws: a part that can't be read is never taken for an empty one.
-    func read(at time: Date, calendar: Calendar, remembered: SleepStart?) async throws -> Reading {
-        // First, as they can tell which sleep this is. The planner also works out from a year of nights whose
-        // turn it is to stay uncued.
-        let history = try await nights.nights(last: 365)
+    ///
+    /// - Parameter history: The earlier nights, oldest first. They can tell which sleep this is.
+    func read(
+        at time: Date, calendar: Calendar, remembered: SleepStart?, history: [NightSummary]
+    ) async throws -> Reading {
         let today = StudyDay(containing: time, calendar: calendar)
         let day: StudyDay
         var sleep: SleepStart

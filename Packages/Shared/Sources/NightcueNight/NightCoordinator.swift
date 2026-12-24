@@ -57,6 +57,7 @@ public actor NightCoordinator {
     /// study day, and tells of their plan and times until this night has played a cue.
     public var record: NightSummary? { night?.summary }
     private var night: RunningNight?
+    private let saver: RecordSaver
     /// The last sleep that a night was started for, as far as it is known here.
     private var sleep: SleepStart?
 
@@ -75,7 +76,7 @@ public actor NightCoordinator {
     ///   - hearingCheck: The real check. Everyone else must use ``hearingCheck`` of the coordinator instead.
     ///   - studySound: The real player. Everyone else must use ``studySound`` of the coordinator instead.
     ///   - microphoneIsAllowed: Whether the app may use the microphone now. It must not ask the user.
-    ///   - studyData: What a night is planned from.
+    ///   - studyData: What a night is planned from, and where its record is saved.
     ///   - planner: Makes the plan.
     ///   - maxCueTime: The user's setting for the cue time of a night, in seconds. It can only lower the
     ///     plan's own.
@@ -84,7 +85,8 @@ public actor NightCoordinator {
     ///   - sleepSignal: Makes sleep estimates from the night's microphone levels.
     ///   - makeController: Makes the controller of one night, from its plan with the cue time that is left.
     ///   - calendar: Asked each time, so that a new time zone counts.
-    ///   - now: The time by which a level grows old. It must also run while the phone sleeps.
+    ///   - now: The time by which a level grows old, and by which a night saves its record at most once a
+    ///     minute. It must also run while the phone sleeps.
     public init(
         engine: any NightAudioEngine, hearingCheck: any HearingCheck,
         studySound: any StudySoundPlayer,
@@ -101,6 +103,7 @@ public actor NightCoordinator {
         studyGate = StudySoundGate(player: studySound)
         self.microphoneIsAllowed = microphoneIsAllowed
         self.studyData = studyData
+        saver = RecordSaver(store: studyData.nights, now: now)
         self.planner = planner
         self.maxCueTime = maxCueTime
         self.clock = clock
@@ -128,6 +131,8 @@ public actor NightCoordinator {
         let isAllowed = await microphoneIsAllowed()
         try Task.checkCancellation()
         let wasIdle = phase == .idle
+        // Before the end, which already saves its own.
+        saver.tryAgain(isolation: self)
         if phase == .running { await endOnEngine() }
         guard isAllowed else {
             if !wasIdle { await closeStartNight() }
@@ -248,10 +253,18 @@ public actor NightCoordinator {
     /// Ends the night, and Start Night if it is open. No cue is asked for or played after this call, and one
     /// that the engine is still busy with isn't waited for. Always tells the engine, even if no night runs, and
     /// doesn't wait for another call to do so. Then the study sound is allowed again, but not started.
+    ///
+    /// Returns once the record was saved or couldn't be, as iOS may stop the app when the sound is off. Nothing
+    /// else waits for that: another start, for example, needn't. What couldn't be saved is kept.
     public func endNight() async {
         dismissals += 1
         // Before the engine is told: from here on nothing is asked or played.
-        night?.stop()
+        night?.stop(isolation: self)
+        await endInTurn()
+        await saver.finish(isolation: self)
+    }
+
+    private func endInTurn() async {
         // The engine may already play while a start is going.
         let isBusy = turns.isBusy
         async let atOnce: Void = Self.end(engine, if: isBusy)
@@ -268,7 +281,7 @@ public actor NightCoordinator {
     }
 
     private func endOnEngine() async {
-        night?.stop()
+        night?.stop(isolation: self)
         await engine.endNight()
         night = nil
         phase = .idle
@@ -286,13 +299,15 @@ public actor NightCoordinator {
         _ tonight: Tonight, events: AsyncStream<AudioEvent>, levels: AsyncStream<MicLevelSample>
     ) {
         let night = RunningNight(
-            tonight, engine: engine, clock: clock, controller: makeController(tonight.plan))
+            tonight, engine: engine, clock: clock, controller: makeController(tonight.plan),
+            saver: saver)
         let estimates = sleepSignal.estimates(mic: levels, lightsOut: tonight.lightsOut)
-        night.keep([
+        let tasks = [
             Task { await night.read(events, isolation: self) },
             Task { await night.read(estimates, isolation: self) },
             Task { await night.work(isolation: self) },
-        ])
+        ]
+        night.begin(tasks, isolation: self)
         self.night = night
     }
 
@@ -300,6 +315,9 @@ public actor NightCoordinator {
 
     private func readStudyData() async throws -> StudyData.Reading {
         if sleep == nil { sleep = try? await sleepMemory.load() }
-        return try await studyData.read(at: clock.now, calendar: calendar(), remembered: sleep)
+        // The planner works out from a year of nights whose turn it is to stay uncued.
+        let history = try await saver.nights(last: 365, isolation: self)
+        return try await studyData.read(
+            at: clock.now, calendar: calendar(), remembered: sleep, history: history)
     }
 }
