@@ -900,6 +900,31 @@ inside. Written without compiling: the interface of 1 doesn't exist yet.
 - A claim whose task is cancelled before the audio is handed over throws and gives the audio back. If it was cancelled before the call, the study sound goes on.
 - Once the latest start has had its turn, also if it failed, an older one is refused.
 
+#### Report for task 7d3 (implementer, 2026-12-24)
+1. *Numbers.* A halt counts only if its number is that of the present sound's engine. If that sound is over but not cleaned up, the halt is no loss for
+   the next start. While the present loop still counts, its halt also cancels starts that are waiting for their turn, as before.
+2. *Order.* A start takes its number as the first thing it does, before it reads the outputs. On the queue, one that comes after a newer one is refused,
+   also if the newer one failed. No lock is held during a call to the hardware.
+3. *Readings* have numbers too, taken before the outputs are read. If a start's own reading is overtaken by one without its headphones, that is a loss.
+4. *Engines.* One whose connection fails is kept for a second. `PhoneAudio` takes the connecting function as a parameter, so that a test can make it fail.
+5. *Clock.* A request that seems to come after now counts as just made.
+6. *Claims.* A task cancelled before the handover gets `CancellationError`, and the audio is given back. The study sound has ended by then, unless the
+   task was already cancelled at the call.
+7. *Owner and `PhoneAudio` together* (`theOwnerPlaysOnThePhone`): start, loss (headphones gone, halt, call), engine gone, new start.
+   The notices are posted by the test; every sample is made 0 before the engine gets it.
+
+S4: only the call of `play` (always number 0) and the notice were adapted.
+
+**Checked at eb9ec79**
+- NC-ws2: audio tests 128 of 128, twice (once with all Features tests); S4's 64; the app's 3. No compiler warnings. Shared on the Mac: 222.
+- Mac, without `PhoneAudio`: 4 complete runs of 113 tests, no failure. After the first run, one test got stricter.
+- 12 planted faults, all caught in the end. One test was too weak at first.
+- Lint, privacy and import checks: clean. Build files deleted, NC-ws2 off.
+
+**Not run:** `swift test` for Tools/replay, a Release build, anything on the iPhone.
+**Limits:** "order of the calls" means the order in which the calls begin to run. For two tasks that start at the same moment, Swift decides that. A claim
+that is cancelled after the handover is the caller's to give back.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
