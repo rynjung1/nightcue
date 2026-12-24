@@ -2301,6 +2301,28 @@ Review PASS, 3 low; audit 0 critical, 0 high, 0 medium, 1 low. No contract chang
 **Decision: how an App Intent gets the tracker.** `AppDependencyManager`, registered in the app's `init`, with a concrete struct of ws1's module that holds a closure to `AppData.tracker()`. Apple registers there "as soon as possible" (Creating your first app intent). Rejected: a protocol type, as a developer
 reports that it wasn't found (forum thread 762113); a global variable, as an intent in the extension could then open the store. Not sourced, for ws1's device trials: that `App.init` comes before `perform()` without a scene, and in which process a control's `AudioPlaybackIntent` runs.
 
+### Task 12b, round 1 at 129ecd4: CHANGES REQUESTED, 3 items (2026-12-24)
+Verifier: 21/21 ten times on the Mac with the real store, twice with the thread sanitizer, each test alone; scripts and lint pass; no folder stays behind. In the app on NC-ws0: the implementer's run, 25 tests, 2 skipped; CI repeats it. Review: 1 medium, 3 low. Audit: 0 critical, 0 high, 1 medium, 2 low.
+**The changes**
+1. `removeMark()` syncs the folder again after the mark is removed (review 1, medium; audit 2). Else the mark can come back when the power goes, and the next opening erases data saved since. ws1 had the same gap and fixed it the same way.
+2. `AppData.parts` becomes private (review 2, audit 3): through it, a screen could reach the raw player and hearing check, past the coordinator's gates. The test makes its own `NightParts`.
+3. The comment of `withoutItsMarkTheDeletionGoesOn` says that it stands for a full phone. It doesn't: ws1's `erase` writes a mark too, and on a full phone fails as well.
+
+**On a full phone nothing is deleted (audit 1, medium, confirmed).** `erase` writes its own mark first, that fails, and after a new start of the app the old data opens again. Tried on a full 30 MB APFS image on the Mac: even an empty file can't be written, removing files works, and after that an
+empty file can be written. Owner: ws1, in `eraseStore()`: if its mark can't be written, first remove what the store doesn't need, such as the `-shm` file, and try again. Until that is on main, no screen offers "Delete everything". Test in the app: ws0, after it. Rejected: a spare file in our folder that
+is removed to make room, as another app could take the room at once, and it would have to be made while there is still room.
+
+**Findings with an owner**
+- Extra time that the app gives back itself, and the iPhone tests of the sleep file's folder (review 3): 12c, as the task list says.
+- Deleting everything also reloads widgets and controls, removes delivered notifications, and clears the App Group's settings (review 3, report): task 14 for the first two, 15 for the settings. None of them holds anything yet.
+- `Tests/AppTests/` belongs to ws0's implementer (review 4): added to the brief.
+- `NightParts.maxCueTime` must not ask `AppData` for anything, or a deletion could wait for itself (audit, note): 12c and 15.
+- What `AppData` returns holds the store, so a screen must not keep it, else the deletion fails (report): added to ws5's brief.
+- If the engine, the store or the player never answers, every call to `AppData` waits (report, review): accepted, as the mark is written before that and the next start finishes the deletion. ws2 has to show that its calls return within a second before it is connected.
+- Two copies of a module in the app's tests (review): settled, as the app's tests recognise the store's error types, which two copies would not.
+
+**New acceptance tests**, for round 2: `aDamagedSessionOfTodayRefusesTheNight` (from the review of pull request 25), and `aDeletionThatFailsIsFinishedAtTheNextStart` now also starts the app anew while the store is still held. Both pass with the code of 129ecd4, and each catches a planted fault.
+
 ### Task 12b: the app's data, and "Delete everything" (2026-12-24)
 **Goal.** One place in the app opens the real store and joins it to ws1's `SessionTracker` and our `NightCoordinator`, and can delete everything. Sound and sensing are passed in, so tests give fakes, and nothing of ws2 or ws3 is needed yet.
 

@@ -10,6 +10,7 @@ After that tag, ws0 becomes the integrator.
 - `Packages/Shared/Tests/NightcueCoreTests/`, `.github/`, `scripts/`
 - `Packages/Shared/Sources/NightcueNight/`, `Packages/Shared/Tests/NightcueNightTests/`
 - `CLAUDE.md`, `docs/ARCHITECTURE.md`, `docs/CONTRACTS.md`
+- The implementer's tests of the app: `Tests/AppTests/`
 - Manager also owns: `Tests/AppAcceptanceTests/`, `docs/workstreams/ws0-foundation-log.md`
 
 Simulator: `NC-ws0`

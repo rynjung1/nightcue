@@ -3,6 +3,7 @@ import NightcueCore
 import NightcueNight
 import NightcueSessions
 import NightcueTestSupport
+import SQLite3
 import Synchronization
 import Testing
 
@@ -168,6 +169,18 @@ private final class Bench {
         }
     }
 
+    /// Makes the content of every stored session unreadable, and leaves its start as it is.
+    func damageTheSessions() throws {
+        let file = try #require(files.first { $0.hasSuffix(".store") })
+        var connection: OpaquePointer?
+        defer { sqlite3_close(connection) }
+        let path = folder.appending(path: file).path
+        try #require(sqlite3_open_v2(path, &connection, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+        let sql = "UPDATE ZSESSIONRECORD SET ZCONTENT = x'07'"
+        try #require(sqlite3_exec(connection, sql, nil, nil, nil) == SQLITE_OK)
+        try #require(sqlite3_changes(connection) == 1)
+    }
+
     /// Nothing is known any more, and nothing is left on the disk.
     func expectNothingLeft() async throws {
         // This opens it, and finishes a deletion that was cut short.
@@ -232,6 +245,21 @@ private final class Bench {
         #expect(overview.needsEnd.count == 1)
     }
 
+    /// A session of this study day that can't be read refuses the night. The plan must not be made without it.
+    @Test(.timeLimit(.minutes(1))) func aDamagedSessionOfTodayRefusesTheNight() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        // Past midnight, in the same study day. The tracker reads what is older than 3 hours less strictly.
+        bench.clock.advance(by: 240 * minute)
+        try bench.damageTheSessions()
+        let coordinator = try await bench.data.coordinator()
+        await #expect(throws: NightCoordinatorError.studyDataUnreadable) {
+            try await coordinator.prepare()
+        }
+        #expect(await !coordinator.isNightRunning)
+        #expect(!bench.engine.isNoisePlaying && bench.planner.calls.isEmpty)
+    }
+
     // MARK: Delete everything
 
     @Test(.timeLimit(.minutes(1))) func everythingIsDeletedDuringANight() async throws {
@@ -288,9 +316,12 @@ private final class Bench {
             }
             // Nobody gets at what should be gone.
             await #expect(throws: (any Error).self) { try await bench.data.subjects() }
+            // Also not after a new start of the app, if the rest still can't be removed.
+            bench.restart()
+            await #expect(throws: NightcueStoresError.self) { try await bench.data.subjects() }
+            await #expect(throws: NightcueStoresError.self) { try await bench.data.coordinator() }
             withExtendedLifetime(held) {}
         }
-        bench.restart()
         try await bench.expectNothingLeft()
     }
 
