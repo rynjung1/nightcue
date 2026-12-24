@@ -17,14 +17,14 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 3c | Store: no date and no id in the system log, also when an insert is refused | accepted at c99608c and audited |
 | 2b | Store, part 2: StudySessionStore | accepted at da891e5 and audited |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
-| 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | handed out 2026-12-24 |
+| 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
 | 4 | The other session rules: lock, 2-hour limit, unobserved end | proposed; waits for S1 trial 5 |
 | 5 | Session tracker: starts, stops, resumes and ends sessions on lock, with store, player and clock injected | proposed |
 | 6 | App Intents: start, stop, confirm subject | proposed |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6 |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
-| 9a | The real store with a full disk, on the simulator | spec written; handed out after 4a |
+| 9a | The real store with a full disk, on the simulator | handed out 2026-12-24 |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked, full storage if 9a leaves doubt | proposed; needs Ryan's OK to install |
 | 9 | The pull request to main | waits for 9a and 9b |
 
@@ -783,7 +783,7 @@ the app only breaks ties (rejected: only subjects marked for the app, which leav
 - **Known gaps:** with the clock set back, a session on paper stays running for longer than 2 hours, by as much as the clock went back. For the sound, task 5 uses another clock.
 - **Cleaned up:** build files deleted, NC-ws1 shut down.
 
-### Task 9a: the real store with a full disk (spec, handed out after 4a)
+### Task 9a: the real store with a full disk (handed out 2026-12-24)
 
 **Goal.** Know whether a full disk ends the app or is thrown, without filling Ryan's iPhone. An experiment: nothing of it goes into the repo, only the result.
 **How.** A simulator app or test can write to a folder of the Mac. Put the store on a small disk image of its own (20 MB at most, made with `hdiutil` in the scratch folder), and fill the rest of it with a file. So the error is the real one,
@@ -1093,6 +1093,15 @@ Everything else is accepted: reading whole rows (criterion 2) with the times mea
 | 2 | low | No test that a session write refused by SQLite is thrown and changes nothing | ws1, task 4a, criterion 5 |
 | 3 | low | No test that nights survive `sessions.deleteAll()` | fixed at fef0e2b |
 | 4 | low | The fake accepts an end that isn't a number | told ws0 on 2026-12-24 |
+
+### Task 4a: ACCEPTED at adac047, round 1 (2026-12-24)
+- Verifier: 125 of 125 tests, three times each (429 runs) without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings. Reviewer: PASS, no findings. Paths: only the module, its unit tests and
+  this log; the iPhone test in the range is the manager's. The manager read all three rules.
+- **Decided for task 5:** (a) an estimated end is never later than the last moment that was observed, so that continuing a session within 2 minutes can't add minutes nobody saw. (b) Starting a session always ends the one before,
+  whatever its app, and calls `stop()` for its loop first. So no two sessions are open at once; if it happens all the same, settling at Start Night stops the loop and leaves no session open. (c) The caller of
+  `SessionOverview` reads the store from the distant past, and the caller of `sessionToContinue` leaves out no session in between.
+- Test to add in task 5: the earlier session is playing while a later one on paper is open.
+- Most likely way it is still wrong: a wrong guess from a class time while Ryan studies something else. It stays a guess until confirmed, but its minutes count for that subject.
 
 ## Needs Ryan
 
