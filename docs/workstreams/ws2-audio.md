@@ -50,7 +50,7 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
 
 ## Safety rules from the first audit (2026-12-23)
 - **Recorded nights:** on the phone, the file of levels lies in a folder with `isExcludedFromBackup` set. In the morning, copy it by
-  cable to `Spikes/S2-night-audio/recordings/` on the Mac, which git ignores, and delete it from the phone. Never by AirDrop or iCloud.
+  cable to `Fixtures/private/` on the Mac, which git ignores, and delete it from the phone. Never by AirDrop or iCloud.
   On 2026-12-23 this Mac's Desktop was not synced to iCloud. Check again before the first recorded night: iCloud ignores .gitignore.
 - **Microphone:** `beginNight` throws, and starts nothing, unless `recordPermission` is granted. Without permission iOS delivers
   silence, not an error.
