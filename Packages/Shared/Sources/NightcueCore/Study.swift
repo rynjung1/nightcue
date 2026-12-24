@@ -86,11 +86,15 @@ public struct StudySession: Identifiable, Hashable, Codable, Sendable {
     public var start: Date
     /// When the session ended; nil while running.
     public var end: Date?
+    /// Whether the end is certain. False while running and when the end is our estimate; true when
+    /// the end was observed or the user gave it. A session counts for a plan or a report only with
+    /// an ``end`` and with this true.
+    public var endConfirmed: Bool
 
     /// Creates a session from its parts.
     public init(
         id: UUID, app: StudyApp, subjectID: SubjectID?, subjectConfirmed: Bool,
-        mode: ListeningMode, start: Date, end: Date?
+        mode: ListeningMode, start: Date, end: Date?, endConfirmed: Bool = false
     ) {
         self.id = id
         self.app = app
@@ -99,6 +103,7 @@ public struct StudySession: Identifiable, Hashable, Codable, Sendable {
         self.mode = mode
         self.start = start
         self.end = end
+        self.endConfirmed = endConfirmed
     }
 }
 
