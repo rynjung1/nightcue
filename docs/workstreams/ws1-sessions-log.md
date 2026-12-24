@@ -15,7 +15,7 @@ The spike is on Ryan's iPhone: their trials are next (task 1, part B).
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
 | 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318 and audited |
 | 3c | Store: no date and no id in the system log, also when an insert is refused | accepted at c99608c and audited |
-| 2b | Store, part 2: StudySessionStore | accepted at da891e5; audit running |
+| 2b | Store, part 2: StudySessionStore | accepted at da891e5 and audited |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | handed out 2026-12-24 |
 | 4 | The other session rules: lock, 2-hour limit, unobserved end | proposed; waits for S1 trial 5 |
@@ -742,6 +742,7 @@ From the audit of task 3b, finding 1, and small points of its review.
    the last confirmed one for this app among what is left, else none. Without a class time: the subject of the latest session of this app with `subjectConfirmed`, if that subject still exists, else none.
    A slot that ends before it starts matches nothing.
 4. Unit tests with other values than mine: the order of the input doesn't matter; a clock that goes back; a time that isn't a number never makes a session running or continued.
+5. From the audit of task 2b, a test only: `begin`, `finish` and `assign` that SQLite refuses are thrown and change nothing, and a good `finish` works afterwards.
 
 **Manager's decisions, not in the brief:** another session in between ends the chance to continue, or minutes would count twice (rejected: joining across it). A class time wins also if the subject isn't marked for the app, as
 the app only breaks ties (rejected: only subjects marked for the app, which leaves the guess empty when Ryan hasn't marked any). Exactly 2 minutes continues, exactly 2 hours is over, exactly 5 minutes counts.
@@ -983,7 +984,7 @@ Night edge cases: 6 and 10 are handled for subjects as far as a simulator can sh
 
 ### Task 3b: ACCEPTED at ae94318, round 1 (2026-12-23)
 - Verifier: 75 of 75 tests, the Sessions tests 3 more times without a failure, lint, privacy, import and manifest checks exit 0, no compiler warnings, no made-up name in the output. Reviewer: PASS, no findings.
-- **For task 9, before the pull request to main:** with really full storage, the first save of a night and of a score, on the iPhone. One kind of refused insert ends the app, another is thrown as it should
+- **For task 9, before the pull request to main:** with really full storage, on the iPhone: the first save of a night and of a score, and `begin` and `finish` of a session, also while a night is running. One kind of refused insert ends the app, another is thrown as it should
   be; which one a full phone gives isn't known. If the app ends, that stops the night's sound: ws1 then needs another way to save, and tells ws0.
 - **For task 3c:** (a) a night saved many times is the same after an opening that trims (missing test, from the reviewer). (b) In the tests' output SQLite warns that store files are removed while in use, in four test
   folders. It fits tests that remove their folder at the end. Not ruled out: an `erase` right after the last opening was let go, while SQLite is still closing. Find out which, and make `erase` wait if it is that.
@@ -1035,6 +1036,16 @@ Everything else is accepted: reading whole rows (criterion 2) with the times mea
 - Failed lookups log no value (12 cases), so the predicates stay. `erase` isn't refused after a history that can't be deleted.
 - **For ws0:** `FakeStudySessionStore.finish` compares dates with `>=`, which lets an end through that isn't a number, by reading. The real store refuses it with `endBeforeStart`. The conformance suite doesn't cover it.
 - Most likely way it is still wrong: only one process may write. If an intent ever runs in the extension, D8 is broken; task 6 has to show where intents run.
+
+### Audit of task 2b, a637f90..da891e5 (2026-12-24)
+0 critical, 0 high, 1 medium, 3 low. Privacy: no finding.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium, not proven | With a full phone, saving a session during a night might end the app, and the night's sound with it | ws1, task 9: added to the check with full storage. **No pull request to main before that check** |
+| 2 | low | No test that a session write refused by SQLite is thrown and changes nothing | ws1, task 4a, criterion 5 |
+| 3 | low | No test that nights survive `sessions.deleteAll()` | fixed at fef0e2b |
+| 4 | low | The fake accepts an end that isn't a number | told ws0 on 2026-12-24 |
 
 ## Needs Ryan
 
