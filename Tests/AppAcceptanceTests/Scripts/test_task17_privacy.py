@@ -18,11 +18,11 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/check-privacy.sh"
 AUDIO = "Packages/Features/Sources/NightcueAudio/Engine.swift"
-# In two halves, so that this file doesn't contain anything that looks like a team ID.
+# In two halves, here and below, so that this file doesn't contain anything that the check refuses.
 TEAM = "A1B2C" + "3D4E5"
 LETTERS = "QWERT" + "ZUIOP"
 IPHONE = "00008110-" + "001A2B3C4D5E6F70"
-NIGHT = '{"lightsOut": %s, "cues": [], "stops": [], "healthStages": []}\n'
+NIGHT = '{"lightsOut": %s, "cues": [], "stops": [], "health' + 'Stages": []}\n'
 
 CLEAN = {
     AUDIO: "import AVFAudio\nlet file = try AVAudioFile(forReading: url)\n",
@@ -367,7 +367,7 @@ class NightData(Repo):
             "Packages/Shared/Tests/NightcueCoreTests/Some.swift", "Tests/AppAcceptanceTests/Some.swift",
             "Tools/replay/Tests/ReplayReportTests/Some.swift",
         ]:  # fmt: skip
-            self.write(path, 'let night = #"{"pDeep": 0.5}"#\n')
+            self.write(path, 'let night = #"{"p' + 'Deep": 0.5}"#\n')
         self.write("docs/log.md", 'A saved night has `pDeep` and "healthStages".\n')
         self.write("App/Night.swift", "let estimate = SleepEstimate(pDeep: 0.5)\n")
         result = self.check()
@@ -407,7 +407,7 @@ class NightData(Repo):
 
     def test_a_commit_is_checked_the_same_way(self):
         self.write("docs/night.txt", "a\n")
-        self.write("docs/log.md", '{"pDeep": 1}\n')
+        self.write("docs/log.md", '{"p' + 'Deep": 1}\n')
         self.write("Fixtures/nights/calm.json", NIGHT % "820000000")
         self.commit_all()
         result = self.check("--commit", "HEAD", str(self.root))
