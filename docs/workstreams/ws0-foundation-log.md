@@ -2317,7 +2317,8 @@ rests on SE-0329, as the task says; I didn't measure it.
 Known gaps
 - A level of exactly 30 minutes still counts. The age is looked at as the start begins, not again when the engine is called.
 - A dismissal in the moment the engine is being called still lets `beginNight` run; the night is then ended, as before.
-- Four of my tests still use a short wait (`settle()`) because no step shows that a call is waiting. On a very slow machine they could pass without proving their point, but not fail.
+- Four of my tests still use a short wait (`settle()`) because no step shows that a call is waiting. On a very slow machine three of them
+  could pass without proving their point. The fourth, `aStartThatWaitsForItsTurnIsGivenUpToo`, needs the wait to put its calls in order, so there it could fail.
 
 ### Task 9a, round 2: ACCEPTED at 21ce849 (2026-12-24)
 Verifier: 265/265, the night's 37 tests ten times, 7/7, scripts and lint pass. Reviewer PASS on all items, criteria and the three extra choices; 5 low and a test note. Audit of f572ad3..21ce849: 0 critical,
