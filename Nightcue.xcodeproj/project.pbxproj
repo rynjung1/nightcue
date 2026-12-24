@@ -11,6 +11,10 @@
 			isa = PBXBuildFile;
 			productRef = AC0000000000000000000003 /* NightcueCore */;
 		};
+		AC000000000000000000003B /* NightcueNight in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = AC000000000000000000003A /* NightcueNight */;
+		};
 		AC0000000000000000000007 /* NightcueSessions in Frameworks */ = {
 			isa = PBXBuildFile;
 			productRef = AC0000000000000000000006 /* NightcueSessions */;
@@ -151,6 +155,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AC0000000000000000000004 /* NightcueCore in Frameworks */,
+				AC000000000000000000003B /* NightcueNight in Frameworks */,
 				AC0000000000000000000007 /* NightcueSessions in Frameworks */,
 				AC0000000000000000000009 /* NightcueAudio in Frameworks */,
 				AC000000000000000000000B /* NightcueSensing in Frameworks */,
@@ -251,6 +256,7 @@
 			name = Nightcue;
 			packageProductDependencies = (
 				AC0000000000000000000003 /* NightcueCore */,
+				AC000000000000000000003A /* NightcueNight */,
 				AC0000000000000000000006 /* NightcueSessions */,
 				AC0000000000000000000008 /* NightcueAudio */,
 				AC000000000000000000000A /* NightcueSensing */,
@@ -597,6 +603,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AC0000000000000000000002 /* XCLocalSwiftPackageReference "Packages/Shared" */;
 			productName = NightcueCore;
+		};
+		AC000000000000000000003A /* NightcueNight */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AC0000000000000000000002 /* XCLocalSwiftPackageReference "Packages/Shared" */;
+			productName = NightcueNight;
 		};
 		AC0000000000000000000006 /* NightcueSessions */ = {
 			isa = XCSwiftPackageProductDependency;
