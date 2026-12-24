@@ -174,6 +174,8 @@ func aLateCueIsDropped(_ late: Double, _ plays: Bool) async throws {
     bench.give(
         SleepEstimate(time: time, sleepOnset: nil, pDeep: 0.9, stirring: false, signalOK: true))
     try await bench.waitUntilHandled(1)
+    // The coordinator answers once it has looked at the clock.
+    _ = await bench.coordinator.plan
     bench.clock.set(try at("2025-06-11T00:00"))
     try await bench.sleep()
     try await bench.waitFor { $0.cues.last?.time == bench.clock.now }

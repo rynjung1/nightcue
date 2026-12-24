@@ -41,7 +41,9 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 9f | A nap and a flight on the same day | accepted at ba95161 (round 1) |
 | 10a | The running night | accepted at 1d6cb28 (round 1) |
 | 10b | The record is saved, and small points of 10a | accepted at 5b2158e (round 1) |
-| 10c | The end after 12 hours, and closing the coordinator | sent 2026-12-24, last part of 10 |
+| 10c | The end after 12 hours, and closing the coordinator | accepted at 8d22e89 (round 1), but merged only with 10d |
+| 10d | The built-in timer must not be a function value | sent 2026-12-24, before pull request 21 is merged |
+| 11 | A night that can't be saved | next, tests written |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
 | 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
@@ -2286,6 +2288,27 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Task 10d: the built-in timer must not be a function value
+Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log. **Pull request 21 isn't merged without it.**
+1. **`wait` becomes optional, `(@Sendable (Duration) async throws -> Void)? = nil`.** Without one, the coordinator calls `Task.sleep(for:clock: .continuous)` itself, in its own code. No async function or closure is the default value of a
+   parameter, and `NightCoordinator.sleep` goes. A comment says why.
+   Why: with Swift 6.3.3 a call of `wait` with its default value, closure or function, can jump to a wrong address. In the debugger the callee got a context that was an instruction and a duration of 0; the tests ended with "freed pointer was
+   not the last allocation" or a bus error. Whether it crashes depends on unrelated code: 8d22e89 works (its timer gets 43,200 seconds), and four more lines after the wait made 49 tests crash every time. How we sleep makes no difference.
+   A tiny package doesn't show it, so the compiler's exact fault isn't known. With this form, 175 tests pass on the version that crashed, also with the thread sanitizer. My rule in 10c, "a function, not a closure", was wrong.
+2. **A race in the tests' helpers:** a test that moves the clock after the controller was asked, but before the coordinator has looked at it, loses the cue. `levelsAreWrittenAsTheEngineCountsThem` hangs for that reason each time it runs
+   alone. After waiting for the controller, `Running.sleep` and its like also wait for one answer of the coordinator, such as `_ = await coordinator.plan`. Mine is repaired in `aLateCueIsDropped`.
+3. Run each night test once on its own, with an outside limit: all pass.
+Acceptance tests: all of the night's; `DayBench` now passes `wait` on as it is, so they compile only with item 1.
+Rejected: merging 8d22e89 because its tests pass, as the next change could make the app crash in the night; and no way to pass a timer, as the 12 hours couldn't be tested then.
+
+### Task 10c, round 1: ACCEPTED at 8d22e89 (2026-12-24)
+Verifier: 397/397, the night's 169 tests a hundred times, twenty times on a full processor and in another time zone, no hang, no data race, 7/7, scripts and lint pass. Reviewer PASS on all items, 5 low.
+Audit of the whole pull request, 2ad985c..8d22e89: 0 critical, 0 high, 0 medium, 2 low, no privacy finding.
+- Start Night opened in the moment the 12 hours end is closed again (both, low): task 11.
+- `erase` can fail while a late engine answer still holds the stores (both, low): task 12 tries again for a few seconds, tested with a held `play`.
+- `.closed` isn't thrown in two narrow cases, comments that don't mention `close()`, two weak assertions (review 2, 3, 5, low): task 11.
+- From ws1: one night record that can't be decoded makes every read throw, so Start Night would be refused every evening, for good. What the screen then offers is Ryan's to decide; the coordinator's part goes into task 11 after that.
 
 ### Task 10c: the end after 12 hours, and closing for good
 Brief: ws0-foundation.md, Phase B, items 6 and "Delete everything". Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.

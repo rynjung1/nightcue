@@ -93,7 +93,7 @@ final class DayBench: Sendable {
             },
             calendar: { bench.value?.calendar ?? Calendar(identifier: .gregorian) },
             now: { [clock] in begin + .seconds(clock.now.timeIntervalSince(now)) },
-            wait: wait ?? { try await Task.sleep(for: $0, clock: .continuous) })
+            wait: wait)
         bench.set(self)
     }
 
