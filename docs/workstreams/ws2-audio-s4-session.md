@@ -5,7 +5,8 @@ it". About 35 to 40 minutes. Nobody relies on the ear alone: the manager reads S
 
 ## Before
 1. Task 7e is accepted. ws2 has the build turn, more than 15,728,640 KB are free, and ws1 doesn't need the iPhone.
-2. The old S4 is deleted, with its automations. No night is running in S2.
+2. The old S4 is deleted, with its automations. No night is running in S2. If S1 is installed (ws1's lock test, about 10 minutes,
+   perhaps in the same sitting), Ryan switches off its automation first, so that its sound doesn't mix with ours.
 3. Signed Release build of the accepted commit, installed by cable. No team in any file, working tree unchanged afterwards.
 4. Ryan has AirPods, iPad, Spotify and somebody who can call. If at hand: wired headphones, other Bluetooth headphones, a Bluetooth speaker.
 5. AirPods in, Start (iOS may put S4 to sleep if nothing plays). Lock for 30 s and unlock. The record says "unlocked", "iPhone locked", "iPhone
