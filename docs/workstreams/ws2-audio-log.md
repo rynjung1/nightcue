@@ -895,6 +895,10 @@ inside. Written without compiling: the interface of 1 doesn't exist yet.
 **Out of scope:** going on in other headphones (7d2), a start during a call, a second try after a failed activation, spikes other than what they need to compile.
 **Main risk.** The order of 2 is reached by a lock around a call to the hardware, and a notice from inside that call then deadlocks.
 **Decided.** The owner gives the number. Rejected: `play` returns it, as a halt during the start would come before the number is known.
+**Settled during the work (2026-12-24):**
+- `aLossStopsStartsThatWait` no longer reports a halt: no engine exists at that moment, so the case contradicted criterion 1 (found by the implementer).
+- A claim whose task is cancelled before the audio is handed over throws and gives the audio back. If it was cancelled before the call, the study sound goes on.
+- Once the latest start has had its turn, also if it failed, an older one is refused.
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 

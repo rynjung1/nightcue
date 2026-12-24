@@ -156,7 +156,9 @@ import Testing
     // In the next two, everything happens inside the first start's activation, so a busy Mac can't bring it
     // too late.
 
-    @Test(arguments: Loss.beforeTheStart) func aLossStopsStartsThatWait(loss: Loss) async throws {
+    /// Without `engineHalted`: there is no engine yet.
+    @Test(arguments: [Loss.earbudsGone, .call, .servicesReset])
+    func aLossStopsStartsThatWait(loss: Loss) async throws {
         let waiting = Mutex<Task<Bool, Never>?>(nil)
         hardware.onceDuringActivation { [player, second] in
             let start = OwnThread.call {
