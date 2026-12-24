@@ -383,7 +383,7 @@ import Testing
     @Test(arguments: [AudioUse.hearingCheck, .night], [false, true])
     func stopsLeaveACheckOrANightAlone(use: AudioUse, playedBefore: Bool) async throws {
         if playedBefore { try await player.start(signature: first, mode: .overMusic) }
-        _ = try await owner.claim(use)
+        let claim = try await owner.claim(use)
         let sound = try #require(
             SignatureCatalog.samples(for: second, sampleRate: FakeAudioHardware.rate))
         let position = Mutex(0)
@@ -411,7 +411,14 @@ import Testing
         try await Task.sleep(for: .milliseconds(300))
         #expect(hardware.calls == calls)
         #expect(hardware.isActive)
-        #expect(hardware.heard().map(\.signature) == [second])
+        let heard = hardware.heard()
+        #expect(heard.map(\.signature) == [second])
+        #expect(try abs(#require(heard.first).gain - 1) < 0.001 && heard[0].isSteady)
+        await #expect(throws: (any Error).self, "it still has the audio") {
+            try await owner.claim(use)
+        }
+        await owner.release(claim)
+        _ = try await owner.claim(use)
     }
 
     @Test func manyCallsAtOnceEndInOrder() async throws {

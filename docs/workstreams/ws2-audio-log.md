@@ -1197,6 +1197,29 @@ and the actions already; and trying it in the app shell, because the sound isn't
 - An output that is the iPhone's own speaker says "same" once it was there before. For D1 only the rows with headphones count.
 - That the background task keeps a locked iPhone awake for the 15 s is not shown. If it doesn't, the record says that the start was dropped.
 
+#### Review of task 7e at 9cb3830 (manager, 2026-12-24): CHANGES REQUESTED, round 1
+`AudioServices` is accepted. Verifier: all green (Features 163, audio 157 twice more, S4 17 twice, Shared 317, replay 7, app 2 and 1 for the iPhone only,
+Release, checks). Auditor: 0 critical, 0 high, 1 medium, 2 low, no privacy finding. Reviewer: 4 medium, all in S4's record, 1 low.
+
+**To fix, in S4 only**
+1. *Criterion 6, extended: S4 stops by itself* 10 minutes after the start of a run (audit 1). Otherwise a forgotten loop plays at -5 dBFS all night.
+   Checked in `look()`, with a row. The one exception to "no rule of its own". The old S4 had it; the manager left it out of the task.
+2. *Criterion 4, outputs at each start* (review 1): the types and numbers (see 4) of the outputs in the rows "start called", "start returned", "start
+   threw" and "isPlaying true". The module swallows a refused activation during its wait and then throws `noHeadphones`. If headphones are in that
+   row, a refusal was the cause, not missing headphones. The module isn't changed for it.
+3. *Criterion 4, the first row* (review 2): written once the app has launched, not in `App.init`, where the lock state can't be read yet, probably. Show on
+   NC-ws2 that the launch row and a later one say "unlocked" while the app is open.
+4. *Criterion 5, changed* (review 3): instead of "same" and "other" each output has a number for as long as the app runs, "output 1", "output 2", in the
+   order in which they appear. No id and no name.
+5. *Criterion 4, buffer* (review 4): buffer length and sample rate also in "still running" while it plays, and once 10 s after "iPhone locked".
+6. *Test* (audit 3): a file that can't be written turns on the red line and doesn't disturb the sound.
+
+| Source | Finding | Decision |
+| --- | --- | --- |
+| audit 2, low | The S4 session sheet describes the old app | Rewritten by the manager |
+| review 5, low | If start and stop are called at almost the same moment from two tasks, the stop may be registered first, and the sound then plays | Logged. **For ws0 and ws1:** one caller, one call after the other. The owner orders calls as they arrive, and can't know what was tapped first |
+| review, test | `stopsLeaveACheckOrANightAlone` didn't check level and claim | Added by the manager. The repeat with the real night sound (tasks 8 and 9) stays necessary: if it is kept as `state.sound`, a study `stop` would end it |
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
