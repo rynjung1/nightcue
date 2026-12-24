@@ -76,8 +76,9 @@ Simulator: `NC-ws0`
      new start. It keeps the plan if a cue was already played and no usable session was added since the plan was made, and otherwise
      plans again.
    - **Another sleep in the same study day:** a start later than that. It plans again. As the store keeps one record for each `night`, the record
-     takes the new plan, lights-out time and onset, and keeps the earlier cues and stops. It never loses them.
-   - In both, a new plan replaces the saved one only once it has played a cue, and its `uncuedControl` becomes nil if that subject was already
+     keeps the earlier cues and stops, and never loses them.
+   - In both, a new plan replaces the saved one only once it has played a cue. For another sleep, its lights-out time and onset replace the
+     saved ones at that same moment, never earlier. Its `uncuedControl` becomes nil if that subject was already
      cued in the record.
    - Both take the new ceiling, get only the cue time that is left, and remove an earlier `.userEnded`.
    - Test 05:00, 22:00, 03:00 and 04:30: two sleeps, one record, and the cue time counted once for all four. Test a nap at 12:30 with cues, study, and
