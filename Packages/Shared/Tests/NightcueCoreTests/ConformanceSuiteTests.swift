@@ -265,6 +265,7 @@ private actor VariantRig: AudioConformanceRig {
         base.send(.interruptionEnded)
     }
     func feedMicrophone(_ input: MicrophoneInput) async {
+        guard base.isCapturing else { return }
         let sounding = base.sounding != nil && fault != .neverSaysCuePlaying
         let fed = input == .silence ? -160.0 : -0.001
         for (value, cue) in [(-52.3, false), (fed, sounding), (-48.9, false)] {
@@ -326,7 +327,9 @@ private actor StoreWithRules: StudySessionStore {
     }
     func finish(_ id: UUID, at time: Date, confirmed: Bool) throws {
         let index = try index(of: id)
-        guard time >= kept[index].start else { throw StoreError.endBeforeStart }
+        guard time.timeIntervalSince(kept[index].start) >= 0 else {
+            throw StoreError.endBeforeStart
+        }
         kept[index].end = time
         kept[index].endConfirmed = confirmed
         if time.timeIntervalSince(kept[index].start) < 300 { kept.remove(at: index) }

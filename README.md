@@ -46,10 +46,10 @@ Nightcue is a personal study tool, not a medical device, and makes no health cla
 
 Nothing leaves your phone. Code checks this, so it isn't only a promise:
 
-- **No network code at all.** No analytics, no accounts, no cloud sync. A CI check ([`scripts/check-privacy.sh`](scripts/check-privacy.sh)) fails the build if any app code uses networking, web views, iCloud, logging, speech recognition, or writes audio to a file. A pre-push hook, once switched on (see [Run it](#run-it)), runs the same check before anything reaches this public repo.
+- **No network code at all.** No analytics, no accounts, no cloud sync. A CI check ([`scripts/check-privacy.sh`](scripts/check-privacy.sh)) fails the build if it finds networking, web views, iCloud, logging, speech recognition, or audio written to a file in app code. It can't catch everything, so every merge is also audited. A pre-push hook, once switched on (see [Run it](#run-it)), runs the same check before anything reaches this public repo.
 - **The microphone only hands over loudness numbers.** Only the audio module may use it, and it never saves sound. The audio contract exposes levels, so no other module is given any sound.
 - **No note content.** Nightcue knows "MATH 239, 45 minutes", not what was on the page.
-- **What is kept, on the phone only:** study sessions, night logs (cues, sleep times, and sleep stages if you allow Health) and self-check scores. The data store will be left out of iPhone backups.
+- **What is kept, on the phone only:** your subjects (name, study apps, and class schedule if you enter one), study sessions, night logs (the night's plan with your hearing-check level, cues, sleep times, and sleep stages if you allow Health) and self-check scores. The data store will be left out of iPhone backups.
 - **Health access is read-only**, and optional.
 - **Lock-screen widgets won't show subject names** unless you turn them on; iOS can then also show them on your own Mac or Apple Watch. Notifications never show them.
 - **"Delete everything" must really erase data**, not just mark it deleted. Tests in the sessions workstream search the database files for deleted text.
@@ -113,7 +113,7 @@ Nightcue is built by several pairs of Claude Code agents working at the same tim
 
 - Each **workstream** (foundation, sessions, audio, sensing, policy, UI) has a **manager** agent that writes acceptance tests and reviews, and an **implementer** agent that writes the code, with one git worktree per pair.
 - Splitting the roles avoids an echo chamber. The manager owns the acceptance tests, the implementer owns the code and its unit tests, a separate **verifier** re-runs everything, a **reviewer** and an **auditor** start with no context, and disagreements escalate to a human after two rounds.
-- Every merge to `main` needs a passing review, an audit with no critical or high findings, and green CI.
+- Every merge to `main` needs a passing review, an audit with no critical or high findings, and green CI, unless I approve an exception to the CI rule.
 - Decisions are logged as they're made (see [`docs/workstreams/`](docs/workstreams/)).
 
 Agent prompts are in [`docs/prompts/`](docs/prompts/), and the setup is in [`docs/AGENT-WORKFLOW.md`](docs/AGENT-WORKFLOW.md).
@@ -138,7 +138,7 @@ Validated on a real iPhone so far, partly with small throwaway test apps:
 - ✅ The app is signed, and a test file gets the protection level that should allow saving while the phone is locked.
 - ✅ The study sound's level over music is chosen for now.
 - 🔬 Partly tested: AirPods switching between iPhone and iPad.
-- ⏳ Not tested yet: an all-night run, saving the real data on a locked phone, phone calls, and the volume buttons.
+- ⏳ Not tested yet: an all-night run, saving the real data on a locked phone, phone calls, the volume buttons, and hearing you stir or estimating deep sleep from the microphone.
 
 Ideas for later: an iPad app, an optional encrypted sync (which would first need a change to the privacy rule above), and a Python analysis pipeline for night logs.
 

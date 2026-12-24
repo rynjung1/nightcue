@@ -29,7 +29,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 23 | CCR-13: the study loop in other headphones, and three findings of task 22's review | accepted at 07f1196 (round 2) |
 | 24 | `Tools` in strict lint, and the replay tests in CI | accepted at dc4cd56 |
 | 25 | Sleep suite: a silent microphone, and its outer limit; planner suite: a night without subjects | accepted at b8ad72a (round 1), before ws3's or ws4's module is accepted |
-| 26 | What the audit of pull request 12 found: a change of output during a call, noise later in the night and on a speaker, recovery after silence | sent 2026-12-24, before ws2's engine is accepted |
+| 26 | What the audit of pull request 12 found: a change of output during a call, noise later in the night and on a speaker, recovery after silence | accepted at 7482d28 (round 1), before ws2's engine is accepted |
+| 27 | A change of output during a call before the night, the microphone after a change during a call, and a session's end that is no number | next, before ws2's engine is accepted |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -2232,6 +2233,81 @@ Verifier: 227/227 three times, 7/7 replay, lint, imports, privacy and contracts 
 machine, no check that a source recovers after silence, and two outdated comments go to task 26; `estimates()` has 3 s of its own, which is fine; `pDeep` in silence is in
 ws3's own criteria.
 
+### Pull request 14: MERGED (2026-12-24)
+CI passed on 7482d28, merged with a merge commit. Main holds exactly the audited contents: 7482d28, plus the two documents as audited in pull request 13. No new audit needed.
+
+### Task 26: ACCEPTED at 7482d28, round 1; audit of pull request 14, 15164b5..7482d28 (2026-12-24)
+Verifier: 227/227 three times, 7/7 replay, lint, imports, privacy and contracts pass.
+Reviewer PASS on criteria 1 to 6, 3 low. Auditor: 0 critical, 0 high, 0 medium, 2 low, no privacy finding.
+| # | From | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | both | A change of output during a call before the night starts is never tested: the check made on earbuds could then count for the speaker | Task 27. **ws2's engine is not accepted before it** |
+| 2 | audit | Nothing checks that the microphone comes back if the output changed during the call. Cues stay blocked, so it is safe, but the record stays empty | Task 27, and ws2's device test |
+| 3 | review | A slow source is given up after 2 s without an estimate, and could then fail `signal.hears` | Look there first if `answersRarelyAndNeverFinishes` ever fails in CI. Rejected: waiting longer, which slows every run |
+| 4 | review | The fake's rig sends samples also while no engine captures; one comment in the sleep suite contradicts itself | Task 27 |
+
+### Task 27: a change of output during a call, the two cases left, and an end that is no number
+**Goal.** Findings 1, 2 and 4 above, and a fault that ws1 found in the fake session store. No contract change.
+
+**Acceptance criteria**
+1. `engine.hearingCheckNeeded`, new group: a completed check, then an interruption, a change of output during it, and its end, all without a night. `beginNight` throws
+   `.hearingCheckNeeded`; after a new check it starts.
+2. `engine.micAfterInterruption`, new group: the same during a night. A stream opened before gets a full-scale sample that is fed after the interruption's end.
+3. `FakeAudioRig.feedMicrophone` sends nothing without a night or during an interruption, as the rig's comment asks, and still returns.
+4. The comment on `SleepSignalSourceConformance` says without contradiction when `signalOK` is checked.
+5. `FakeStudySessionStore.finish` throws `.endBeforeStart` for an end that is not a number, and changes nothing. `session.endBeforeStart` asks every store for the
+   same, with both values of `confirmed`. (`Date`'s `>=` means "not before", so NaN passes it. Checked with Swift 6.3.3.)
+6. All Shared and replay tests pass with warnings as errors; lint, imports, privacy and the contracts script pass.
+
+**Acceptance tests.** `AudioConformanceTests.swift`: 2 planted faults. `StoreConformanceTests.swift`: 1. `FakesTests.swift`: one more check.
+**Decided.** An end that is no number counts as "before the start". Rejected: a new error, which the frozen contract doesn't have.
+
+**Plan (implementer).** First I ran the acceptance tests on the old code: the three planted faults go unreported and the fake accepts NaN. Files:
+`AudioConformance.swift`, `FakeAudio.swift` (an internal `isCapturing` for the rig), `SleepConformance.swift` (comment), `FakeStores.swift`,
+`StoreConformance.swift`, and my own `ConformanceSuiteTests.swift`. The stores compare the time between start and end with 0, which NaN fails.
+The suite asks for both bad ends in each state of a session, with both flags.
+What could go wrong: my own correct store with study rules has the same fault and must change; and a suite group that feeds the microphone
+outside a night would now get nothing. My rig that differs from the fake follows the same rule, so both show it.
+
+**Report (implementer), code at 091a9e9**
+
+Files: `AudioConformance.swift`, `FakeAudio.swift`, `SleepConformance.swift` (comment), `FakeStores.swift`, `StoreConformance.swift`,
+`ConformanceSuiteTests.swift`, this log.
+
+| Check | Result |
+| --- | --- |
+| The acceptance tests on the old code | the three planted faults unreported, and the fake store accepted NaN |
+| `swift test --package-path Packages/Shared -Xswiftc -warnings-as-errors` | exit 0, 227/227, twice |
+| `swift test --package-path Tools/replay -Xswiftc -warnings-as-errors` | exit 0, 7/7 |
+| lint with `Tools`, `check-imports.sh`, `check-privacy.sh`, `test_task2_contracts.py` | exit 0 each |
+
+Not run: Features and the app (left to CI), thread sanitizer, anything on an iPhone or with real audio.
+
+Known gaps
+- An end at plus infinity is still accepted, by the fake and by the suite: it is a number, and after the start. A start that is not a number
+  isn't checked either. The contract names neither.
+- `FakeNightAudioEngine.send(_:)` with a sample still delivers it at any time; only the rig follows criterion 3. Tests use it to send what they like.
+
+### For ws1: the real store on the iPhone (2026-12-24)
+ws1 needs its store in an app on the iPhone, for the protection class and for full storage. The app target already links NightcueSessions, so nothing has to
+change in the project:
+- **Protection class and backup mark:** a test that stays, on ws1's branch, in the new file `Tests/AppAcceptanceTests/SessionsStoreOnPhoneTests.swift`, run only on an iPhone, with a
+  temporary folder. ws0 gives ws1's manager that one path.
+- **Full storage:** a throwaway app of ws1's under `Spikes/`, using the package by its path. First with a limit on file size for that process only, if that works.
+  Really filling Ryan's phone touches everything on it, so it needs Ryan's OK in ws1's session.
+- Installing on the iPhone needs Ryan's OK as well, and a build turn.
+Rejected: merging the store into main first, since a refused insert can end the app; and a screen in the real app for it.
+
+### Pull request 13, README and docs/AGENT-WORKFLOW.md (2026-12-24, asked by Ryan)
+**MERGED** as 703bfee after CI passed on 5d4419a. Main is identical to the audited commit, so it needs no new audit.
+Ryan's drafts, corrected where they didn't match the repo. Round 1 at ed1964a: 1 high, 3 medium in the review (the volume buttons were not named; tests, microphone and signing
+claimed too much), all fixed. At 5d4419a: review PASS, audit 0 critical, 0 high, 0 medium, 4 low. Owner of all: ws0; fixed in README.md with task 27's commit. Rejected:
+fixing them before the merge, since every push starts CI and the audit again. In README.md:
+1. What is kept: also the subjects (name, study apps, class schedule if entered) and, in the night logs, the hearing check's level.
+2. The privacy check finds a lot, but not everything (its own header says so); every merge is also audited.
+3. Not tested yet: also hearing the sleeper stir and estimating deep sleep from the microphone.
+4. A merge without CI passing is possible if Ryan approves it.
+
 ### Pull request 12: MERGED (2026-12-24)
 As 15164b5, a merge commit, under D53: review passed, audit 0 critical and 0 high, CI passed on b8ad72a (second try: GitHub had no machine for one job at first).
 Main is identical to that commit, so main as merged is covered.
@@ -2307,6 +2383,8 @@ notifications; rule 11 and a test for CarPlay; `.userEnded` with a silent microp
 "not cued"; ws3 makes its nights with task 4, without importing NightcuePolicy; a session that nobody ended; where "seen to lock" is kept.
 
 ### Second audit of the brief corrections, at 0a24a15 (2026-12-23)
+**2026-12-24:** 1, 3, 5 and 6 are now in ws0's brief, 4 in ws5's; 2 is CCR-11, done; 7 is with ws4.
+
 0 critical, 0 high, 2 medium, 5 low. Logged, not repaired in the texts, for the reason given at pull request 6. This table goes before the
 briefs until the next pull request with briefs, and no task that depends on a line starts without it.
 

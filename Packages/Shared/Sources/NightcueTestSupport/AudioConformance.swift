@@ -172,8 +172,9 @@ public struct FakeAudioRig: AudioConformanceRig {
     public func beginInterruption() async { fake.send(.interruptionBegan) }
     /// Sends `.interruptionEnded`.
     public func endInterruption() async { fake.send(.interruptionEnded) }
-    /// Sends one sample, at -160 or 0 dBFS.
+    /// Sends one sample, at -160 or 0 dBFS. Without a night, or during an interruption, sends nothing.
     public func feedMicrophone(_ input: MicrophoneInput) async {
+        guard fake.isCapturing else { return }
         fake.send(
             MicLevelSample(
                 time: Date(timeIntervalSince1970: 1_700_000_000),
@@ -258,10 +259,12 @@ public enum NightAudioEngineConformance {
         ("engine.cueEnds", aCueEndsByItself),
         ("engine.microphone", noNightStartsWithoutTheMicrophone),
         ("engine.micAfterInterruption", theMicrophoneComesBackAfterAnInterruption),
+        ("engine.micAfterInterruption", theMicrophoneComesBackAfterAChangeDuringACall),
         ("engine.interruptionBlocks", anInterruptionBlocksCuesUntilItEnds),
         ("engine.interruptionBlocks", anEarlierInterruptionBlocksCuesToo),
         ("engine.hearingCheckNeeded", aStaleCheckIsRefused),
         ("engine.hearingCheckNeeded", aChangeDuringANightCountsForTheNext),
+        ("engine.hearingCheckNeeded", aChangeDuringACallWithoutANightCounts),
         ("engine.hearingCheckNeeded", anInterruptionNeedsNoNewCheck),
         ("engine.ignoresRouteNotifications", aNotificationWithoutAChangeDoesNothing),
         ("engine.streamsFinish", streamsFinishAtEndNight),
@@ -782,6 +785,19 @@ public enum NightAudioEngineConformance {
         try await bench.begin(rule, ceiling: -40)
     }
 
+    private static func aChangeDuringACallWithoutANightCounts(_ bench: Bench) async throws {
+        let rule = "engine.hearingCheckNeeded"
+        try await bench.completeCheck(rule)
+        try await bench.beginInterruption(rule)
+        try await bench.changeOutputDevice(rule)
+        try await bench.endInterruption(rule)
+        try await bench.refuseBegin(
+            rule, "beginNight after the output changed during an interruption", -50, -40,
+            .hearingCheckNeeded)
+        try await bench.completeCheck(rule)
+        try await bench.begin(rule, ceiling: -40)
+    }
+
     private static func anInterruptionNeedsNoNewCheck(_ bench: Bench) async throws {
         let rule = "engine.hearingCheckNeeded"
         try await bench.completeCheck(rule)
@@ -953,18 +969,33 @@ public enum NightAudioEngineConformance {
     }
 
     private static func theMicrophoneComesBackAfterAnInterruption(_ bench: Bench) async throws {
+        try await expectMicrophoneBack(bench, "after an interruption") { _, _ in }
+    }
+
+    private static func theMicrophoneComesBackAfterAChangeDuringACall(
+        _ bench: Bench
+    ) async throws {
+        let when = "after an interruption in which the output changed"
+        try await expectMicrophoneBack(bench, when) { try await $0.changeOutputDevice($1) }
+    }
+
+    /// Checks that samples arrive again after an interruption in which `event` happens.
+    private static func expectMicrophoneBack(
+        _ bench: Bench, _ when: String, during event: (Bench, String) async throws -> Void
+    ) async throws {
         let rule = "engine.micAfterInterruption"
         let mic = try await bench.mic(rule)
         try await bench.begin(rule, ceiling: -40)
         try await bench.feed(rule, .silence)
         try await bench.beginInterruption(rule)
+        try await event(bench, rule)
         try await bench.endInterruption(rule)
         // Louder than anything before, so that an earlier sample can't be taken for it.
         try await bench.feed(rule, .fullScale)
         try await bench.end(rule)
         let levels = try await bench.collect(rule, "micLevels() to finish", mic).map(\.rms.value)
         bench.report.expect(
-            rule, "samples of a full-scale sound after an interruption",
+            rule, "samples of a full-scale sound \(when)",
             levels.contains { abs($0) <= Report.tolerance }, "at least one at 0", got: levels)
     }
 

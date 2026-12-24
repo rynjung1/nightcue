@@ -11,9 +11,11 @@ import NightcueCore
 /// the microphone stream, and checks every estimate. What the contract leaves open is not checked: how
 /// often estimates come, how good they are, and whether the stream of estimates finishes.
 ///
-/// `signalOK` is checked only for digital silence. After 30 s of it, it must be false until the silence
-/// ends: no room is that quiet, but a microphone without permission is. It must be true at least once in a
-/// calm night, and at least once later than 5 minutes after the silence in a restless one.
+/// Of `signalOK`, two things are checked:
+/// - It is false from 30 s into a stretch of digital silence until that ends. No room is that quiet, but a
+///   microphone without permission is.
+/// - It is true at least once in a calm night, and at least once later than 5 minutes after the silence in a
+///   restless one.
 public enum SleepSignalSourceConformance {
     /// Returns every rule the source breaks; empty if it conforms. A rule is reported at most once per
     /// night.
