@@ -2316,6 +2316,32 @@ Rejected: a timer for the saves, as nothing changes without an estimate or event
 - `stop()` writes `.userEnded` and hands the record over at once, before `endNight` waits for its turn.
 What could go wrong: a late cue that comes back while the next start is already reading is lost from the record, which costs one cue of cue time.
 
+**Report (implementer), items 1 to 4 at 68e7457, items 5 to 9 at 4906821.** All nine items are done. Files: new `RecordSaver.swift`; `RunningNight.swift`, `NightRecord.swift`, `NightCoordinator.swift`, `StudyData.swift`;
+`RunningNightUnitTests.swift`; this log. Where the criteria leave it open:
+- What is due is saved when an estimate or event arrives, before it is dealt with. So the change that it brings itself waits for the next one after another minute.
+- The last estimate is the last that arrived, also if it still waits for the controller. One from the future, after the clock was set back, isn't old.
+- The start always saves at once, also less than a minute after the end before it.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 382 of 382; the 154 of `NightcueNight` twenty times more |
+| Items 1 to 4 alone | the night's tests without `SavingTests.swift`: all but `aWholeNight`, which already expects a saved record |
+| Replay tests | 7 of 7 |
+| 55 faults planted in a scratch copy, one at a time, with a limit from outside | 50 caught at first, 3 of them by the limit. One of the 5 missed changes nothing. The other 4 after 2 new tests of mine |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+No test helper was left running. The faults of 10a weren't planted again. Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real store.
+
+Known gaps
+- A cue that the engine answers for while the next start is under way can be missing from the record: that start has read by then, and its record replaces the one with the cue. It costs one cue of cue time.
+- If iOS stops the app during the night, up to a minute and the time to the next estimate is lost. What was unsaved because the phone was full is lost with it.
+- If the store hangs for good, `endNight` never returns, though the night, the sound and the next start go on. Whoever calls it must not wait for it before showing that the night has ended (tasks 11 to 13).
+- For "Delete everything" (task 12): the saver can't yet be told to drop what is unsaved.
+- A night still doesn't end by itself after 12 hours.
+
+The auditor's edge case 10, full storage: a save that fails at the start, during or at the end of the night is kept and tried again, with tests for each. Case 6, a killed app: what was saved until then is there, without `.userEnded`.
+
 ### Task 10a, round 1: ACCEPTED at 1d6cb28 (2026-12-24)
 Verifier: 357/357, the night's 129 tests thirty times, ten times on a full processor and in another time zone, no data race, 7/7, scripts and lint pass. Reviewer PASS on all items. Audit of ba95161..1d6cb28: 0 critical, 0 high,
 1 medium, 5 low, no privacy finding.
