@@ -2295,6 +2295,26 @@ Acceptance tests: `SeveralStartsTests.swift` (`aNapDoesNotSplitTheNight` changed
 since deleted. Of yours, one row of `aSleepKnownOnlyFromItsRecordEndsTheSameWay` still expects the 8 hours.
 Rejected: more hours, or counting from the last end, as every number of hours splits some nap or some early bedtime.
 
+**Plan (implementer).** `StudyDay` gets a second initializer, from a sleep's `night`: the calendar's day if `night` is 18:00 in it, otherwise 14 hours before to 10 hours after. `goesOn` compares with `night` and
+no longer needs the calendar. To check: a sleep that began after a flight, in a day whose record has another zone's date.
+
+**Report (implementer), code at 82b40eb, not pushed.** All three items are done. Files: `StudyDay.swift`, `StudyData.swift`, `NightCoordinator.swift` (only the doc), `SeveralStartsUnitTests.swift`, this log.
+The row with the 8 hours now has the nap's end at 18:00. New: `aSleepOnAShortDayReadsOnlyThatDay`, as at home the calendar still decides when the clocks change.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 320 of 320; the 92 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 37 faults planted in a scratch copy, one at a time, with a limit from outside | all caught. No test helper was left running |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real stores.
+
+Known gaps: those of 9d stay. One is new, and comes from item 2's rule, seen in a throwaway test: a nap in Toronto, a flight to Vancouver, studying at 01:15 there, and a first start at 02:00. That start reads
+Vancouver's day, with the session. But the sleep has the nap's `night`, so a restart at 02:30 reads Toronto's day, which ended at 01:00 in Vancouver, and the session is left out. The cue time stays right. It needs
+a flight between the nap and the night, and studying after the old zone's 04:00. A repair would be to remember the day's start in `SleepStart` as well.
+
 ### Task 9d, round 2: ACCEPTED at 151d15f (2026-12-24)
 Verifier: 317/317, the night's 89 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer PASS on all items, 2 medium, 5 low. Audit of c8cd594..151d15f: 0 critical, 0 high, 1 medium,
 1 low, no privacy finding. The errors are on the safe side: fewer cues, never louder. The app can't run a night yet.
