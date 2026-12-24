@@ -10,6 +10,7 @@ After that tag, ws0 becomes the integrator.
 - `Packages/Shared/Tests/NightcueCoreTests/`, `.github/`, `scripts/`
 - `Packages/Shared/Sources/NightcueNight/`, `Packages/Shared/Tests/NightcueNightTests/`
 - `CLAUDE.md`, `docs/ARCHITECTURE.md`, `docs/CONTRACTS.md`
+- The implementer's tests of the app: `Tests/AppTests/`
 - Manager also owns: `Tests/AppAcceptanceTests/`, `docs/workstreams/ws0-foundation-log.md`
 
 Simulator: `NC-ws0`
@@ -84,7 +85,7 @@ Simulator: `NC-ws0`
    - There is one in the app, made in the composition root with `coordinator.studySound` as its player. Everything that starts, ends or answers for a session goes through it, never straight to the store.
    - At Start Night, refuse new study sounds first, then call `settle()`: it doesn't refuse any itself.
    - "Delete everything", in this order (D55): write the app shell's own mark; `close()` the coordinator, which ends a night that runs, refuses new starts
-     and sounds, drops every summary that isn't saved yet and stops all retries; `settle()`, and go on if it throws; let go of the coordinator, which remembers the last sleep, of the tracker and of every other holder of the stores; `erase(folder:)`; delete the files outside the store, with the one for `SleepStart`; remove the mark; make a new coordinator.
+     and sounds, drops every summary that isn't saved yet and stops all retries; `settle()`, and go on if it throws; let go of the coordinator, which remembers the last sleep, of the tracker and of every other holder of the stores; `erase(folder:)`; delete the files outside the store, with the whole folder of the `SleepStart` file: that folder is its own, holds nothing else, and may hold a copy from a write that was cut short; remove the mark; make a new coordinator.
      `erase` fails while something still holds them. Test it with the real tracker. Test also: every save fails, everything is deleted, saving works again, and the store stays empty.
    - Nothing in the app may start a study loop before ws1's task 5b is in main: only then does something call `check()`, which ends a session after 2 hours.
 7. More than one start:

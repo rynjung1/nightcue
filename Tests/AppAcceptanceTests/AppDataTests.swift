@@ -1,0 +1,361 @@
+import Foundation
+import NightcueCore
+import NightcueNight
+import NightcueSessions
+import NightcueTestSupport
+import SQLite3
+import Synchronization
+import Testing
+
+@testable import Nightcue
+
+// Task 12b. The real store and session tracker with the night coordinator. Sound and sensing are fakes.
+
+private let ceiling = DBFS(value: -40)
+private let sigA = SignatureID(rawValue: "sig-01")
+private let name = "Marzipanology"
+private let minute: TimeInterval = 60
+
+private func samplePlan(night: Date, maxCueTime: TimeInterval = 1_800) -> NightPlan {
+    NightPlan(
+        night: night, cued: [], uncuedControl: nil, isAdaptationNight: false,
+        controlSignature: sigA, cueWindow: 900...10_800, cueInterval: 10, maxCueTime: maxCueTime,
+        ceiling: ceiling)
+}
+
+/// Holds up the engine's end of a cue, as a slow engine would.
+private actor Hold {
+    private var isOpen = true
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private(set) var count = 0
+    func arm() { isOpen = false }
+    func wait() async {
+        guard !isOpen else { return }
+        count += 1
+        await withCheckedContinuation { waiting.append($0) }
+    }
+    func open() {
+        isOpen = true
+        for one in waiting { one.resume() }
+        waiting = []
+    }
+}
+
+private struct SlowEngine: NightAudioEngine {
+    let base: FakeNightAudioEngine
+    let hold: Hold
+    func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws {
+        try await base.beginNight(source: source, noiseLevel: noiseLevel, ceiling: ceiling)
+    }
+    func play(signature: SignatureID, level: DBFS) async throws {
+        try await base.play(signature: signature, level: level)
+        await hold.wait()
+    }
+    func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS {
+        try await base.lowerCeiling(byDecibels: decibels)
+    }
+    func stopCues() async { await base.stopCues() }
+    func endNight() async { await base.endNight() }
+    func events() -> AsyncStream<AudioEvent> { base.events() }
+    func micLevels() -> AsyncStream<MicLevelSample> { base.micLevels() }
+}
+
+/// A folder of its own for each test, with the app's data in it. `restart()` is a new start of the app.
+private final class Bench {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "nightcue-app-\(UUID())")
+    let clock: FakeClock
+    let engine = FakeNightAudioEngine()
+    let player = FakeStudySoundPlayer()
+    let planner: FakeNightPlanner
+    let hold = Hold()
+    private(set) var data: AppData
+
+    init() throws {
+        // 20:00 in the time zone of this phone, as the study day follows it.
+        let now = try #require(
+            Calendar.current.date(from: DateComponents(year: 2025, month: 6, day: 10, hour: 20)))
+        clock = FakeClock(now: now)
+        planner = FakeNightPlanner(
+            plan: samplePlan(night: now))
+        data = Self.data(folder, clock, engine, player, planner, hold)
+    }
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    private static func data(
+        _ folder: URL, _ clock: FakeClock, _ engine: FakeNightAudioEngine,
+        _ player: FakeStudySoundPlayer, _ planner: FakeNightPlanner, _ hold: Hold
+    ) -> AppData {
+        let begin = (clock.now, ContinuousClock.now)
+        return AppData(
+            folder: folder,
+            parts: NightParts(
+                engine: SlowEngine(base: engine, hold: hold),
+                hearingCheck: FakeHearingCheck(levelWhenHeard: ceiling, engine: engine),
+                studySound: player, microphoneIsAllowed: { true }, planner: planner,
+                maxCueTime: { 1_800 },
+                sleepSignal: FakeSleepSignalSource {
+                    SleepEstimate(
+                        time: $0.time, sleepOnset: nil, pDeep: 0.9, stirring: false, signalOK: true)
+                },
+                makeController: { _ in
+                    FakeCueController(script: [[.play(sigA, level: ceiling)]])
+                }, clock: clock,
+                // Goes on with the clock that the test moves.
+                uptime: { begin.1 + .seconds(clock.now.timeIntervalSince(begin.0)) }, extraTime: nil
+            ))
+    }
+
+    func restart() { data = Self.data(folder, clock, engine, player, planner, hold) }
+
+    /// A subject with a name to look for, and a loop that plays for it.
+    func beginStudying() async throws {
+        let subject = Subject(
+            id: UUID(), name: name, signatureID: sigA, studyApps: [.googleDocs], schedule: [])
+        try await data.subjects().save(subject)
+        let tracker = try await data.tracker()
+        let session = try await tracker.start(app: .googleDocs, mode: .alone)
+        try await tracker.confirm(subject: subject.id, for: session.id)
+        #expect(player.playing != nil)
+    }
+
+    /// Lets the time pass as in an app that is awake.
+    func pass(minutes: Int) async throws {
+        for _ in 0..<(4 * minutes) {
+            clock.advance(by: 15)
+            try await data.tracker().check()
+        }
+    }
+
+    func study() async throws {
+        try await beginStudying()
+        try await pass(minutes: 30)
+        try await data.tracker().stop(app: .googleDocs)
+    }
+
+    func startNight() async throws {
+        let coordinator = try await data.coordinator()
+        try await coordinator.prepare()
+        try await coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+        _ = try await coordinator.hearingCheck.heard()
+        try await coordinator.startNight(noiseLevel: DBFS(value: -50))
+    }
+
+    func playOneCue() async throws {
+        clock.advance(by: 10)
+        engine.send(MicLevelSample(time: clock.now, rms: DBFS(value: -60), cuePlaying: false))
+        while engine.played.isEmpty {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+    }
+
+    /// What the planner was given last.
+    var planned: (sessions: [StudySession], subjects: [Subject], history: [NightSummary])? {
+        guard case .plan(_, let sessions, let subjects, let history, _)? = planner.calls.last
+        else { return nil }
+        return (sessions, subjects, history)
+    }
+
+    var files: [String] {
+        (try? FileManager.default.subpathsOfDirectory(atPath: folder.path)) ?? []
+    }
+
+    /// The subject's name as it may lie in a file.
+    func filesWithTheName() -> [String] {
+        files.filter { path in
+            let url = folder.appending(path: path)
+            guard let bytes = try? Data(contentsOf: url) else { return false }
+            return bytes.range(of: Data(name.utf8)) != nil
+        }
+    }
+
+    /// Makes the content of every stored session unreadable, and leaves its start as it is.
+    func damageTheSessions() throws {
+        let file = try #require(files.first { $0.hasSuffix(".store") })
+        var connection: OpaquePointer?
+        defer { sqlite3_close(connection) }
+        let path = folder.appending(path: file).path
+        try #require(sqlite3_open_v2(path, &connection, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+        let sql = "UPDATE ZSESSIONRECORD SET ZCONTENT = x'07'"
+        try #require(sqlite3_exec(connection, sql, nil, nil, nil) == SQLITE_OK)
+        try #require(sqlite3_changes(connection) == 1)
+    }
+
+    /// Nothing is known any more, and nothing is left on the disk.
+    func expectNothingLeft() async throws {
+        // This opens it, and finishes a deletion that was cut short.
+        #expect(try await data.subjects().all().isEmpty)
+        #expect(filesWithTheName().isEmpty)
+        #expect(!files.contains { $0.hasSuffix("sleep.json") }, "\(files)")
+        let overview = try await data.tracker().overview(from: .distantPast, to: .distantFuture)
+        #expect(overview.usable.isEmpty && overview.needsEnd.isEmpty && overview.running == nil)
+        #expect(try await data.coordinator().nights(last: 9).isEmpty)
+    }
+}
+
+@Suite(.serialized) struct AppDataTests {
+    @Test(.timeLimit(.minutes(1))) func aDayReachesTheNightAndIsKept() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        try await bench.startNight()
+        let planned = try #require(bench.planned)
+        #expect(planned.subjects.map(\.name) == [name])
+        #expect(planned.sessions.count == 1)
+        #expect(planned.sessions.first?.end == bench.clock.now)
+        try await bench.playOneCue()
+        try await bench.data.coordinator().endNight()
+        #expect(try await bench.data.coordinator().nights(last: 1).first?.cues.count == 1)
+
+        bench.restart()
+        #expect(try await bench.data.coordinator().nights(last: 9).map(\.cues.count) == [1])
+        // The sleep goes on: the same record, and the cue counts for it.
+        bench.clock.advance(by: 60 * minute)
+        try await bench.startNight()
+        #expect(bench.planned?.history.count == 1)
+        #expect(try await bench.data.coordinator().record?.cues.count == 1)
+        _ = try await bench.data.tracker().start(app: .googleDocs, mode: .alone)
+        #expect(bench.player.playing == nil, "no study sound during a night")
+        try await bench.data.coordinator().endNight()
+    }
+
+    /// Two trackers on one store would replace each other's ends.
+    @Test(.timeLimit(.minutes(1))) func thereIsOnlyOneOfEach() async throws {
+        let bench = try Bench()
+        let data = bench.data
+        async let one = data.tracker()
+        async let two = data.tracker()
+        async let three = data.coordinator()
+        async let four = data.coordinator()
+        #expect(try await one === two)
+        #expect(try await three === four)
+        #expect(try await data.tracker() === one)
+        withExtendedLifetime(bench) {}
+    }
+
+    /// A session that runs is ended when Start Night opens. That end is a guess, so Ryan is asked first.
+    @Test(.timeLimit(.minutes(1))) func openingStartNightEndsTheSession() async throws {
+        let bench = try Bench()
+        try await bench.beginStudying()
+        try await bench.pass(minutes: 20)
+        try await bench.data.coordinator().prepare()
+        #expect(bench.player.playing == nil)
+        let overview = try await bench.data.tracker().overview(
+            from: .distantPast, to: .distantFuture)
+        #expect(overview.running == nil && overview.usable.isEmpty)
+        #expect(overview.needsEnd.count == 1)
+    }
+
+    /// A session of this study day that can't be read refuses the night. The plan must not be made without it.
+    @Test(.timeLimit(.minutes(1))) func aDamagedSessionOfTodayRefusesTheNight() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        // Past midnight, in the same study day. The tracker reads what is older than 3 hours less strictly.
+        bench.clock.advance(by: 240 * minute)
+        try bench.damageTheSessions()
+        let coordinator = try await bench.data.coordinator()
+        await #expect(throws: NightCoordinatorError.studyDataUnreadable) {
+            try await coordinator.prepare()
+        }
+        #expect(await !coordinator.isNightRunning)
+        #expect(!bench.engine.isNoisePlaying && bench.planner.calls.isEmpty)
+    }
+
+    // MARK: Delete everything
+
+    @Test(.timeLimit(.minutes(1))) func everythingIsDeletedDuringANight() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        try await bench.startNight()
+        try await bench.playOneCue()
+        #expect(!bench.filesWithTheName().isEmpty)
+        #expect(bench.files.contains { $0.hasSuffix("sleep.json") })
+        try await bench.data.deleteEverything()
+        #expect(!bench.engine.isNoisePlaying && bench.player.playing == nil)
+        #expect(bench.filesWithTheName().isEmpty, "at once, not at the next opening")
+        try await bench.expectNothingLeft()
+        // And everything works again.
+        try await bench.study()
+        try await bench.startNight()
+        #expect(bench.planned?.history.isEmpty == true)
+        #expect(bench.planned?.sessions.count == 1)
+        try await bench.data.coordinator().endNight()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aLoopEndsWithTheDeletion() async throws {
+        let bench = try Bench()
+        try await bench.beginStudying()
+        try await bench.data.deleteEverything()
+        #expect(bench.player.playing == nil)
+        try await bench.expectNothingLeft()
+    }
+
+    /// The engine may hold a cue for a moment after the end, and with it the store.
+    @Test(.timeLimit(.minutes(1))) func theDeletionWaitsForACueOnItsWay() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        try await bench.startNight()
+        await bench.hold.arm()
+        try await bench.playOneCue()
+        while await bench.hold.count == 0 { await Task.yield() }
+        let data = bench.data
+        let deleting = Task { try await data.deleteEverything() }
+        try await Task.sleep(for: .milliseconds(1_500))
+        await bench.hold.open()
+        try await deleting.value
+        try await bench.expectNothingLeft()
+    }
+
+    /// Somebody holds the tracker for good. The user is told, and the next start of the app finishes it.
+    @Test(.timeLimit(.minutes(1))) func aDeletionThatFailsIsFinishedAtTheNextStart() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        do {
+            let held = try await bench.data.tracker()
+            await #expect(throws: NightcueStoresError.self) {
+                try await bench.data.deleteEverything()
+            }
+            // Nobody gets at what should be gone.
+            await #expect(throws: (any Error).self) { try await bench.data.subjects() }
+            // Also not after a new start of the app, if the rest still can't be removed.
+            bench.restart()
+            await #expect(throws: NightcueStoresError.self) { try await bench.data.subjects() }
+            await #expect(throws: NightcueStoresError.self) { try await bench.data.coordinator() }
+            withExtendedLifetime(held) {}
+        }
+        try await bench.expectNothingLeft()
+    }
+
+    /// The files of a deletion that the app didn't live to finish.
+    @Test(.timeLimit(.minutes(1))) func aSleepLeftBehindIsDeletedToo() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        try await bench.startNight()
+        try await bench.data.coordinator().endNight()
+        let sleep = try #require(bench.files.first { $0.hasSuffix("sleep.json") })
+        let folder = bench.folder.appending(path: sleep).deletingLastPathComponent()
+        // As an atomic write that was cut short may leave it.
+        try Data("half".utf8).write(to: folder.appending(path: "sleep.json.sb-1234"))
+        try await bench.data.deleteEverything()
+        #expect(!FileManager.default.fileExists(atPath: folder.path), "\(bench.files)")
+    }
+
+    /// A healthy store can fail to open, for example before the first unlock.
+    @Test(.timeLimit(.minutes(1))) func aStoreThatDoesNotOpenIsNeverDeleted() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        let file = try #require(
+            bench.files.first { $0.hasSuffix(".store") }.map { bench.folder.appending(path: $0) })
+        bench.restart()
+        try await Task.sleep(for: .milliseconds(200))
+        let damaged = Data(repeating: 7, count: 5_000)
+        try damaged.write(to: file)
+        for _ in 0..<2 {
+            await #expect(throws: (any Error).self) { try await bench.data.tracker() }
+            await #expect(throws: (any Error).self) { try await bench.data.coordinator() }
+        }
+        #expect(try Data(contentsOf: file) == damaged)
+        // Only the user's wish deletes it.
+        try await bench.data.deleteEverything()
+        try await bench.expectNothingLeft()
+    }
+}

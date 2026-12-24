@@ -44,6 +44,38 @@
 			isa = PBXBuildFile;
 			productRef = AC000000000000000000001E /* NightcueSessions */;
 		};
+		AC000000000000000000003C /* NightcueCore in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = AC000000000000000000003D /* NightcueCore */;
+		};
+		AC000000000000000000003E /* NightcueNight in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = AC000000000000000000003F /* NightcueNight */;
+		};
+		AC0000000000000000000040 /* NightcueSessions in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = AC0000000000000000000041 /* NightcueSessions */;
+		};
+		AC0000000000000000000042 /* NightcueTestSupport in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = AC0000000000000000000043 /* NightcueTestSupport */;
+		};
+		AC0000000000000000000044 /* NightcueCore in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = AC0000000000000000000045 /* NightcueCore */;
+		};
+		AC0000000000000000000046 /* NightcueNight in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = AC0000000000000000000047 /* NightcueNight */;
+		};
+		AC0000000000000000000048 /* NightcueSessions in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = AC0000000000000000000049 /* NightcueSessions */;
+		};
+		AC000000000000000000004A /* NightcueTestSupport in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = AC000000000000000000004B /* NightcueTestSupport */;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -55,6 +87,13 @@
 			remoteInfo = NightcueWidgets;
 		};
 		AC000000000000000000002C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AC0000000000000000000014 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AC0000000000000000000018;
+			remoteInfo = Nightcue;
+		};
+		AC000000000000000000004D /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = AC0000000000000000000014 /* Project object */;
 			proxyType = 1;
@@ -97,6 +136,13 @@
 			explicitFileType = wrapper.cfbundle;
 			includeInIndex = 0;
 			path = AppAcceptanceTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		AC000000000000000000004C /* AppTests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = AppTests.xctest;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
 		AC0000000000000000000033 /* Base.xcconfig */ = {
@@ -147,6 +193,12 @@
 			path = Tests/AppAcceptanceTests;
 			name = AppAcceptanceTests;
 		};
+		AC0000000000000000000052 /* AppTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			sourceTree = "<group>";
+			path = Tests/AppTests;
+			name = AppTests;
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -175,6 +227,21 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AC000000000000000000003C /* NightcueCore in Frameworks */,
+				AC000000000000000000003E /* NightcueNight in Frameworks */,
+				AC0000000000000000000040 /* NightcueSessions in Frameworks */,
+				AC0000000000000000000042 /* NightcueTestSupport in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AC000000000000000000004E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AC0000000000000000000044 /* NightcueCore in Frameworks */,
+				AC0000000000000000000046 /* NightcueNight in Frameworks */,
+				AC0000000000000000000048 /* NightcueSessions in Frameworks */,
+				AC000000000000000000004A /* NightcueTestSupport in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -195,6 +262,7 @@
 				AC0000000000000000000001 /* Nightcue.app */,
 				AC0000000000000000000011 /* NightcueWidgets.appex */,
 				AC0000000000000000000028 /* AppAcceptanceTests.xctest */,
+				AC000000000000000000004C /* AppTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -205,6 +273,7 @@
 				AC000000000000000000001A /* App */,
 				AC0000000000000000000024 /* WidgetExtension */,
 				AC000000000000000000002E /* AppAcceptanceTests */,
+				AC0000000000000000000052 /* AppTests */,
 				AC0000000000000000000034 /* Config */,
 				AC0000000000000000000035 /* Products */,
 			);
@@ -284,9 +353,40 @@
 			);
 			name = AppAcceptanceTests;
 			packageProductDependencies = (
+				AC000000000000000000003D /* NightcueCore */,
+				AC000000000000000000003F /* NightcueNight */,
+				AC0000000000000000000041 /* NightcueSessions */,
+				AC0000000000000000000043 /* NightcueTestSupport */,
 			);
 			productName = AppAcceptanceTests;
 			productReference = AC0000000000000000000028 /* AppAcceptanceTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		AC0000000000000000000053 /* AppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AC0000000000000000000054 /* Build configuration list for PBXNativeTarget "AppTests" */;
+			buildPhases = (
+				AC000000000000000000004F /* Sources */,
+				AC000000000000000000004E /* Frameworks */,
+				AC0000000000000000000050 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AC0000000000000000000051 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				AC0000000000000000000052 /* AppTests */,
+			);
+			name = AppTests;
+			packageProductDependencies = (
+				AC0000000000000000000045 /* NightcueCore */,
+				AC0000000000000000000047 /* NightcueNight */,
+				AC0000000000000000000049 /* NightcueSessions */,
+				AC000000000000000000004B /* NightcueTestSupport */,
+			);
+			productName = AppTests;
+			productReference = AC000000000000000000004C /* AppTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
@@ -306,6 +406,10 @@
 						CreatedOnToolsVersion = 26.6;
 					};
 					AC0000000000000000000032 = {
+						CreatedOnToolsVersion = 26.6;
+						TestTargetID = AC0000000000000000000018;
+					};
+					AC0000000000000000000053 = {
 						CreatedOnToolsVersion = 26.6;
 						TestTargetID = AC0000000000000000000018;
 					};
@@ -332,6 +436,7 @@
 				AC0000000000000000000018 /* Nightcue */,
 				AC0000000000000000000015 /* NightcueWidgets */,
 				AC0000000000000000000032 /* AppAcceptanceTests */,
+				AC0000000000000000000053 /* AppTests */,
 			);
 		};
 /* End PBXProject section */
@@ -352,6 +457,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AC000000000000000000002B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AC0000000000000000000050 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -382,6 +494,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AC000000000000000000004F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -394,6 +513,11 @@
 			isa = PBXTargetDependency;
 			target = AC0000000000000000000018 /* Nightcue */;
 			targetProxy = AC000000000000000000002C /* PBXContainerItemProxy */;
+		};
+		AC0000000000000000000051 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AC0000000000000000000018 /* Nightcue */;
+			targetProxy = AC000000000000000000004D /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -488,6 +612,26 @@
 			};
 			name = Release;
 		};
+		AC0000000000000000000055 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				EXCLUDED_SOURCE_FILE_NAMES = "*.py";
+				PRODUCT_BUNDLE_IDENTIFIER = com.rynjung.nightcue.AppTests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nightcue.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Nightcue";
+			};
+			name = Debug;
+		};
+		AC0000000000000000000056 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				EXCLUDED_SOURCE_FILE_NAMES = "*.py";
+				PRODUCT_BUNDLE_IDENTIFIER = com.rynjung.nightcue.AppTests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nightcue.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Nightcue";
+			};
+			name = Release;
+		};
 		AC0000000000000000000037 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = AC0000000000000000000033 /* Base.xcconfig */;
@@ -576,6 +720,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		AC0000000000000000000054 /* Build configuration list for PBXNativeTarget "AppTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AC0000000000000000000055 /* Debug */,
+				AC0000000000000000000056 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		AC0000000000000000000039 /* Build configuration list for PBXProject "Nightcue" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -633,6 +786,46 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AC0000000000000000000005 /* XCLocalSwiftPackageReference "Packages/Features" */;
 			productName = NightcueSessions;
+		};
+		AC000000000000000000003D /* NightcueCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AC0000000000000000000002 /* XCLocalSwiftPackageReference "Packages/Shared" */;
+			productName = NightcueCore;
+		};
+		AC000000000000000000003F /* NightcueNight */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AC0000000000000000000002 /* XCLocalSwiftPackageReference "Packages/Shared" */;
+			productName = NightcueNight;
+		};
+		AC0000000000000000000041 /* NightcueSessions */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AC0000000000000000000005 /* XCLocalSwiftPackageReference "Packages/Features" */;
+			productName = NightcueSessions;
+		};
+		AC0000000000000000000043 /* NightcueTestSupport */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AC0000000000000000000002 /* XCLocalSwiftPackageReference "Packages/Shared" */;
+			productName = NightcueTestSupport;
+		};
+		AC0000000000000000000045 /* NightcueCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AC0000000000000000000002 /* XCLocalSwiftPackageReference "Packages/Shared" */;
+			productName = NightcueCore;
+		};
+		AC0000000000000000000047 /* NightcueNight */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AC0000000000000000000002 /* XCLocalSwiftPackageReference "Packages/Shared" */;
+			productName = NightcueNight;
+		};
+		AC0000000000000000000049 /* NightcueSessions */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AC0000000000000000000005 /* XCLocalSwiftPackageReference "Packages/Features" */;
+			productName = NightcueSessions;
+		};
+		AC000000000000000000004B /* NightcueTestSupport */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AC0000000000000000000002 /* XCLocalSwiftPackageReference "Packages/Shared" */;
+			productName = NightcueTestSupport;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
