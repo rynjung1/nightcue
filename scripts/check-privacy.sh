@@ -9,8 +9,8 @@
 #   - No sound files outside NightcueAudio's sources, and no data files except made-up nights in
 #     Fixtures/nights/*.json: they could be recordings or data from a real night.
 #   - Every file is text, except those sounds and the PNG images of an asset catalogue.
-#   - No saved night: its JSON keys may stand only in made-up nights and in Swift files in a Tests folder. Made-up
-#     nights lie before 2026, so a later time in one means that it is real.
+#   - No saved night: three of its keys, as JSON or in a plist, may stand only in made-up nights and in Swift files
+#     in a Tests folder. Made-up nights lie before 2026, so a later time in one, or in its name, means that it is real.
 #   - Every file, tests and documents too: no Apple team ID, and no identifier of an iPhone. They are never
 #     printed: CI logs are public.
 #   - No other repo inside this one: nobody would check what is in it.
@@ -19,7 +19,10 @@
 #
 # It can't see:
 #   - real values pasted into a Swift test, or into a document as a table or a list
-#   - a saved night with other key names, or in a code such as base64
+#   - raw samples written as numbers in Swift
+#   - a saved night with other key names, in another notation (YAML, Swift's dump) or in a code such as base64
+#   - a part of a night without those three keys, such as sleep stages alone, or a study session
+#   - a late date in an unusual spelling
 #   - what a sound or an image holds, or whether a night before 2026 is really made up
 #   - an identifier in another form: older iPhones have 40 hex digits, just like a commit
 #   - an address put together from pieces, or networking in code that isn't Swift
@@ -42,6 +45,7 @@ root="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 exec perl - "$root" "$commit" <<'PERL'
 use strict;
 use warnings;
+use Errno;
 use File::Find;
 use IPC::Open2;
 
@@ -80,8 +84,8 @@ my $token = qr{
     )
 }xs;
 
-# An iPhone's identifier, as Xcode shows it.
-my $iphone = qr/(?<![A-Fa-f0-9])[A-Fa-f0-9]{8}-[A-Fa-f0-9]{16}(?![A-Fa-f0-9])/;
+# An iPhone's identifier, as Xcode shows it, also when it is joined to a word.
+my $iphone = qr/[A-Fa-f0-9]{8}-[A-Fa-f0-9]{16}/;
 
 my $kind = qr/(?:typealias|struct|class|enum|protocol|actor|let|var|func)/;
 my $import = qr/(?<![\w.`])import\s+(?:$kind\s+)?`?/;
@@ -154,8 +158,9 @@ my $known = qr{
   | \.xcassets/ .* \.png \z
 }xs;
 
-# The keys of a saved night, also inside a string in code.
-my $night_key = qr/"(?:healthStages|pDeep|cuePlaying)\\*"\s*:/;
+# The keys of a saved night as JSON, also inside a string in code or in single quotes, and in a plist.
+my $night_name = qr/(?:healthStages|pDeep|cuePlaying)/;
+my $night_key = qr{["']$night_name\\*["']\s*: | <key>\s*$night_name\s*</key>}x;
 my $made_up_night = qr{\AFixtures/nights/[^/]+\.json\z};
 my $night_home = qr{$made_up_night|(?:\A|/)Tests/.*\.swift\z}s;
 # Core saves a time as seconds since 2001. This is the start of 2026, in UTC.
@@ -163,9 +168,9 @@ my $year_2026 = 788_918_400;
 my $number = qr/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/;
 my $late_year = qr/(?:202[6-9]|20[3-9]\d|2[1-9]\d\d|[3-9]\d{3})/;
 my $late_date = qr{
-    (?<![A-Za-z0-9]) $late_year [-/.] \d{1,2} (?![A-Za-z0-9])
-  | (?<![A-Za-z0-9]) \d{1,2} [-/.] $late_year (?![A-Za-z0-9])
-  | (?<![A-Za-z0-9]) $late_year (?:0[1-9]|1[0-2]) (?:0[1-9]|[12]\d|3[01]) (?![0-9])
+    (?<![0-9]) $late_year [-/._] \d{1,2} (?![A-Za-z0-9])
+  | (?<![0-9]) \d{1,2} [-/._] $late_year (?![A-Za-z0-9])
+  | (?<![0-9]) $late_year (?:0[1-9]|1[0-2]) (?:0[1-9]|[12]\d|3[01]) (?![0-9])
   | \b (?i:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec) [a-z]* \.? \s+ (?:\d{1,2},?\s+)? $late_year \b
 }x;
 my $uuid = qr/\A[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}\z/;
@@ -195,9 +200,12 @@ sub search {
     while ($$text =~ /$rule/g) { report($path, $text, $-[0], $reason) }
 }
 
-# Reports each time in a made-up night that lies in 2026 or later.
+# Reports each time in a made-up night, and in its name, that lies in 2026 or later.
 sub search_late_times {
     my ($path, $text) = @_;
+    my ($name) = $path =~ m{([^/]+)\.json\z};
+    report($path, $text, 0, 'a date in 2026 or later in the file name, so this may be a real night')
+        if $name =~ $late_date;
     # Numbers inside other text, such as an identifier, are no times.
     while ($$text =~ /"((?:\\.|[^"\\\n])*)"|($number)/g) {
         my ($string, $value, $at) = ($1, $2, $-[0]);
@@ -272,7 +280,15 @@ sub files {
         } }, $root);
     }
     my %seen;
-    return grep { -f "$root/$_" && !$seen{$_}++ } sort @paths;
+    return grep { !$seen{$_}++ && is_file($_) } sort @paths;
+}
+
+# Whether there is a file to read. Git also lists files that are deleted on disk; any other failure is an error.
+sub is_file {
+    my ($path) = @_;
+    return -f _ if stat "$root/$path";
+    return 0 if $!{ENOENT} || $!{ENOTDIR};
+    die "cannot read $path: $!\n";
 }
 
 sub contents {
