@@ -416,6 +416,23 @@ private final class Rig: Sendable {
         }
     }
 
+    /// An answer before the start, given while the store couldn't say so, is no end.
+    @Test func settlingEndsASessionWithAnImpossibleAnswer() async throws {
+        let rig = Rig()
+        let old = try await rig.sessions.begin(app: .googleDocs, mode: .alone, at: nine)
+        rig.pass(600)
+        await rig.refusal.refuse(1)
+        await #expect(throws: Refused.self) {
+            try await rig.tracker.confirmEnd(of: old.id, at: nine - 1)
+        }
+        await rig.refusal.refuse(nil)
+        let before = try await rig.tracker.overview(from: nine, to: nine + 3_600)
+        #expect(before.needsEnd.map(\.id) == [old.id])
+        try await rig.tracker.settle()
+        let stored = try await rig.only()
+        #expect(stored.end == nine && !stored.endConfirmed)
+    }
+
     // MARK: Stopping after a relaunch
 
     /// The session whose answer waits for room has its end, so the stop is for the one before it.

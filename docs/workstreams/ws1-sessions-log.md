@@ -1,14 +1,14 @@
 # ws1-sessions log
 
-Status (2026-12-24): store, session rules and the tracker without the lock are built; the first pull request is open. The lock rule waits for S1's trial 5 on Ryan's iPhone. See the table.
+Status (2026-12-24): store, session rules and the tracker without the lock are built; they are in main since pull request 22. The lock rule waits for S1's trial 5 on Ryan's iPhone. See the table.
 
 ## Tasks
 
 | # | Task | Status |
 | --- | --- | --- |
-| 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials next |
+| 1 | Spike S1: a Shortcuts automation starts a soft loop behind another app; lock seen or not; result reported to Ryan | part A accepted at d14fef5 and audited; trials 1 to 4 passed, 5 waits for Ryan |
 | 1a | Spike S1: the loop ends by itself; two small faults from the audit | accepted at 9365e2c and audited |
-| 1b | Spike S1: its actions appear in Shortcuts | met on the iPhone with build 3 (2026-12-23); trials 1 to 4 passed: the day flow stands |
+| 1b | Spike S1: its actions appear in Shortcuts | met on the iPhone with build 3 (2026-12-23); trials 1 to 4 passed: the day flow stands. Trial 5 is left |
 | 2a | Experiment: which way of deleting leaves no old text in the store's files, with the store still usable in the same run | accepted at 37c05fc |
 | 2 | Store, part 1: container, folder left out of backups, SubjectStore, and a `deleteAll()` that leaves nothing behind | accepted at 05ecaee and audited |
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
@@ -19,14 +19,15 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
 | 5a | Session tracker without the lock: start, continue, stop, 2-hour limit, unobserved end, settling at Start Night | accepted at fda56a6 and audited |
 | 5c | Session tracker: Ryan's answers (the end, the subject), and the fixes from the audit of 5a | accepted at 9e94dd7 and audited |
-| 5b | Session tracker: the lock rule, and what calls `check()` in the app (takes in what was task 4) | proposed; waits for S1 trial 5 |
+| 5b | Session tracker: it calls `check()` itself; small repairs; with the real store | handed out 2026-12-24 |
+| 5d | Session tracker: the lock rule (takes in what was task 4) | proposed; waits for S1 trial 5 |
 | 6 | App Intents: start, stop, confirm subject | proposed |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6 |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is open since 2026-12-24, the second for 5b to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); the second waits for 5b to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -1018,6 +1019,66 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 - *Not run:* the Nightcue scheme (not needed, says the manager), Shared and replay; the new tests against the old code.
 - *Known gap that stays:* if the sessions can't be read at a stop after a relaunch, that stop is lost, as nobody knows which session it is for. The session then ends at its start, not confirmed.
 
+### Task 5b: the watch, and small repairs (handed out 2026-12-24)
+
+**Goal.** The 2-hour limit works without anyone calling `check()`, so that task 6 may start a loop in the app. Plus the low findings that were left. The lock rule is task 5d.
+**Interface.** `SessionTracker.init` gets a last parameter `sleep: (@Sendable (Duration) async throws -> Void)? = nil`. Nil means a sleep on the continuous clock, written out inside: an async function as a default value has crashed ws0's tests with Swift 6.3.3.
+**Acceptance criteria**
+1. **The watch.** From a `start` on, the tracker calls its own check at least every `checkInterval`, until no session is running and no end waits to be saved. It goes on after a check that throws. There is never more than one watch. `check()` stays public.
+2. **It doesn't hold the tracker,** nor the stores: letting go of the tracker during the sleep is enough for `erase(folder:)`.
+3. **After a suspension** the next check comes at once, as the clock went on meanwhile. No background task and no timer that keeps the app awake: a silent app may be suspended, and has no sound to stop.
+4. **`SessionOverview`:** GoodNotes counts like paper, so also without a loop or after a new start of the app. One place says which apps are away from the phone.
+5. `settle()` ends a session also if an impossible answer waits for it (audit of 9e94dd7, 3). Its documentation says that a session begun after settling may still be continued (1).
+6. The comment at `answered` says that after a new start of the app such a session can be continued.
+7. **`DeletionExperiment` is removed.** It answered task 2a's question, the result is in this log, and the acceptance tests search the store's bytes after a delete. It took 84 s in CI. Remove `ByteSearch` only if nothing else uses it.
+8. The tracker works with the real store: test below, and your own with a full day of several sessions.
+
+**Manager's decisions.** The watch lives in the tracker. Rejected: a caller in the app shell, which can be forgotten, and then a loop has no limit. `confirmEnd` doesn't refuse an end after the start of the next session (ws0's fourth point): ws5's screen offers none, and Core has no error for it.
+**Tests.** `SessionWatchAcceptanceTests` (5), `TrackerWithStoreAcceptanceTests` (1), one case more in `SessionOverviewAcceptanceTests`, `refusedEnds: 3` in the test of a stop after a new start. Type-checked against a stand-in, not run.
+**Out of scope.** The lock (5d), intents (6).
+**Main risk.** A watch that ends too early, for example after a store error or a second start: then the loop has no limit again.
+**Builds.** The manager says when. **May change:** as in task 5a. **Audit:** yes.
+
+**Plan (implementer, 2026-12-24)**
+- **Files:** `SessionTracker.swift`, `SessionOverview.swift`, `SessionRules.swift` (which apps are away from the phone), `SessionTrackerTests.swift`, new `SessionWatchTests.swift` and `TrackerDayTests.swift`; `DeletionExperiment.swift` goes. `ByteSearch` stays: `StoreTests`, `RecordTests` and `EraseTests` use it.
+- **The watch** is one task that sleeps, asks the tracker for a check and whether to go on, and holds the tracker only for that. One flag says whether it exists. It is set where a session becomes the running one and where an end is noted, so no path can forget it. The end of the watch is
+  decided on the actor without a wait in between: a start that comes just then finds the flag off and begins a new watch.
+- **My readings, say so if one is wrong:**
+  - An end that waits is watched also without a `start`, for example after a `stop` or an answer that was refused after a new start of the app.
+  - "At least every `checkInterval`": it sleeps 15 s after each check, so the distance is 15 s and the duration of a check. The limit for a missed lock is 60 s.
+  - If the end from Start Night can't be saved, the watch tries it every 15 s, also during the night, as criterion 1 asks. It touches only the store then, never the player.
+- **Found on the way:** `overview` applied an impossible answer too, and the session was then in none of its lists. The same helper as for criterion 5 corrects it.
+- **What could go wrong:** the main risk. My tests: a start at the very moment at which the watch ends, a start that fails, and the default sleep, which no other test uses (15 s, once).
+- No contract change and no file outside my paths needed.
+
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `SessionTracker.swift`, `SessionOverview.swift`, `SessionRules.swift`; tests: `SessionTrackerTests.swift` (1 new), new `SessionWatchTests.swift` (5) and `TrackerDayTests.swift` (1: a day of five sessions on the real store, with a new start of the app in the middle); `DeletionExperiment.swift` removed; this log.
+
+*Commands* (NC-ws1, one at a time; lowest free space 16,778,508 KB)
+- `xcodebuild test -scheme Features-Package`, Sessions tests only: the first two runs, exit 65, didn't compile, because of two mistakes in my new tests (a closure without `@Sendable`, a name used twice). Then exit 0: 107 unit and 91 acceptance tests.
+- All of Features-Package: exit 0, 204 tests (these 198 and 6 placeholders).
+- The tracker, watch, day and TrackerWithStore suites, `-test-iterations 30`: exit 0, 1,080 unit and 1,320 acceptance tests passed (36 and 44 each time). `RealSleepTests` wasn't repeated, as it takes 15 s; it passed in both runs above.
+- `-scheme Nightcue`: exit 0, 4 tests, 2 of them skipped as they need an iPhone.
+- Lint clean. `check-privacy.sh`: 72 files, `check-imports.sh`: 50 files, no violations. `test_task17_privacy.py`: 43 OK. No compiler warnings from Swift files.
+- `swift test` for Packages/Shared and Tools/replay: not run, nothing of mine there changed.
+- Criterion 3, a small program on the Mac: a sleep of 4 s on the continuous clock, the process stopped after 1 s and resumed about 9 s after its start: it woke after 8.85 s, so at once. **That is macOS and a stopped process, not iOS and a suspended app.**
+
+*Night edge cases* (the auditor's list), what changed since 5c
+- 1, 2, 3 (call, another app, earbuds): the watch goes on while the app is awake; a lost loop doesn't come back.
+- 6 (iOS ends the app): no watch until the next call that needs one; nothing starts by itself. A GoodNotes session now shows as running after it, up to 2 hours.
+- 7 (locked): 5d. 9 (time zone, clock): the watch sleeps on a clock that can't be set.
+- 10 (full disk): the watch tries a waiting end every 15 s, also at night, until there is room. It touches only the store.
+- 4, 5, 8, 11, 12: nothing in the tracker depends on them.
+
+*Known gaps*
+- **The limit still needs the app to be awake.** A playing loop keeps it awake on the iPhone; that this watch then fires on time there is not tested.
+- A session begun during the night, silent, reaches its limit after 2 hours, and the tracker then calls `player.stop()` once. ws0's `StudySoundGate` passes it on, so the real study player's `stop` must not touch the night's sound. For ws0 and ws2.
+- A call to the player or the store that never returns holds up the watch too.
+- Those of 5c stay, but for the 2-hour limit that needed a caller.
+
+*Not verified:* the real player, the iPhone, a suspended app; the new tests against the old code or a broken watch.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
@@ -1454,7 +1515,7 @@ settling call ends it, and so does a silent one in an app. "Started" doesn't cou
 
 ## Open with ws0
 
-- **For ws0's composition root, from task 5a (2026-12-24):** only one `SessionTracker` in the app. Start Night calls `settle()`: if it throws, the sound is off all the same, and it is called again later; it must not stop the night. Between `settle()`
+- **For ws0's composition root, from task 5a (2026-12-24):** only one `SessionTracker` in the app. Start Night calls `settle()`: if it throws, the sound is off all the same; it must not stop the night. It isn't called again (corrected 2026-12-24): the tracker saves the ends that are left with its next call. Between `settle()`
   and the hearing check only ws0's action refuses a new study sound. "Delete everything": refuse new starts, `settle()`, go on if it throws, let go of the tracker, then `erase(folder:)`.
 - **Agreed with ws0 (2026-12-24, its briefs at dab158e):** the tracker's player is ws0's `studySound`, which refuses each start from the moment Start Night opens until the night is over. Such a start is recorded and silent. If the day's sessions can't be
   read, `overview` throws and the night doesn't start. Both have a test in `SessionTrackerRepairAcceptanceTests`.
