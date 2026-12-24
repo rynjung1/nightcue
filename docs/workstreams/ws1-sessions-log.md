@@ -977,6 +977,37 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 - **What could go wrong:** the main risk. Changed at 31f40b9: a session that began silent gets its first sound only within 10 minutes of its last start, by `uptime`. What is left is a question answered in bed within those 10 minutes.
 - No contract change and no file outside my paths needed.
 
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `SessionTracker.swift`, the documentation of `erase(folder:)` in `NightcueStores.swift`, `SessionTrackerTests.swift` (9 new tests, 27 in all); this log. No code was changed after the first test run: it is that of d8591be, with the manager's tests of df9ef5a.
+
+*Commands* (df9ef5a, on NC-ws1, one at a time; lowest free space 17,714,332 KB)
+- `xcodebuild test -scheme Features-Package`, Sessions tests only: exit 0, 99 unit and 83 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 188 tests: these 182, and one placeholder in each of the six test bundles of the other modules.
+- The tracker's six suites with `-test-iterations 30`: exit 0, 810 unit and 1,080 acceptance tests passed (27 and 36, 30 times).
+- `xcodebuild test -scheme Nightcue`: exit 0, 4 tests.
+- `swift format lint --strict --recursive Packages App WidgetExtension Tools`: clean. `check-privacy.sh`: 61 files, no violations. `check-imports.sh`: 39 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- `swift test` for Packages/Shared and Tools/replay: not run, nothing there changed.
+- About the 5a report: its total of 158 counts one placeholder test. There are six such bundles, so 163 is more likely; that run's log is gone, so I can't check it.
+
+*Night edge cases* (the auditor's list), what changed since 5a
+- 1, 2, 3 (call, another app, earbuds): a loop that was lost doesn't come back when a subject is chosen. Tested with the fake only.
+- 6 (iOS ends the app): nothing starts by itself. What is only in memory is lost, see the gaps.
+- 7 (locked): 5b. 9 (time zone, clock): a confirmed end is now under 2 hours on both clocks; the 10 minutes use `uptime`, so setting the clock doesn't matter.
+- 10 (full disk): an answer about an end is kept and saved by a later call; a chosen subject isn't kept: the call throws and Ryan has to choose again. `settle` tries every session. If the sessions can't be read, `overview` throws.
+- 4, 5, 8, 11, 12: nothing in the tracker depends on them.
+
+*Known gaps*
+- **A question answered in bed within 10 minutes of the last start can still start a sound,** if that session was silent and no night is open. Once Start Night is open, ws0's player refuses it.
+- An answer about an end that the store refused is lost if the app is ended before the next call.
+- After a relaunch the tracker no longer knows which ends Ryan gave: a start of the same app within 2 minutes of such an end continues the session, and the answer is replaced.
+- `confirmEnd` accepts a time in the future. ws5's screen has to offer none.
+- Choosing another subject in the up to 2 s in which the loop changes headphones ends the sound until the next start (reading 2 in the plan).
+- If an *older* end can't be saved during `confirmEnd` for another session or during `confirm(subject:)`, the call doesn't say so; the end stays noted and the next call throws.
+- Those of 5a stay, above all: the 2-hour limit works only while something calls `check()`.
+
+*Not verified:* the real player, the real store together with the tracker, and the iPhone. All tracker tests use the fakes.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
