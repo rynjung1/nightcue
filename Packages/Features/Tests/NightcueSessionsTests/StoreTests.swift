@@ -112,6 +112,7 @@ private actor Flag {
                 try await file.deleteRows(of: SubjectRecord.self)
             }
             #expect(isMarked(folder))
+            try await waitUntilClosed(folder)
             #expect(try !files(holding: [mark], in: folder).isEmpty)
             let store = try await NightcueStores(folder: folder).subjects
             #expect(try await store.all().isEmpty)

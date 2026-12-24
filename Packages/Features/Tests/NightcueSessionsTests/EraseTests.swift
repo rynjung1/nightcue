@@ -10,6 +10,14 @@ private func subject(_ name: String) -> Subject {
         schedule: [])
 }
 
+/// Waits until SQLite has closed a store that was let go. Under load that can be a moment later, and
+/// in that moment SQLite moves what is in the `-wal` file to the main file.
+func waitUntilClosed(_ folder: URL) async throws {
+    let database = StoreFolder(url: folder).database.path
+    for _ in 0..<500 where isInUse(database) { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(!isInUse(database))
+}
+
 @Suite struct EraseTests {
     private let files = FileManager.default
 
@@ -29,10 +37,7 @@ private func subject(_ name: String) -> Subject {
             return try Data(contentsOf: sideFile(folder))
         }
         let side = try await saveAndLetGo()
-        // Under load SQLite may close a moment later, and would then change what a test puts there.
-        let database = StoreFolder(url: folder).database.path
-        for _ in 0..<500 where isInUse(database) { try await Task.sleep(for: .milliseconds(10)) }
-        try #require(!isInUse(database))
+        try await waitUntilClosed(folder)
         return side
     }
 
