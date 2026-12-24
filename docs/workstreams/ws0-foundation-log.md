@@ -2315,6 +2315,34 @@ Rejected: one queue in order of arrival, as a call would wait behind old estimat
 What could go wrong: an action that hangs in the engine holds up every stop behind it, and the coordinator can't help that, only End does; a `play` that hangs until the next night runs would sound in that one, under its
 ceiling; a value that is no number, as it can't be saved later.
 
+**Report (implementer), item 10 at bd5425f, items 1 to 9 at 9518f7f.** All ten items are done. Files: new `RunningNight.swift` and `NightRecord.swift`; `NightCoordinator.swift`, `Tonight.swift`, `StudyData.swift`;
+my tests, with the new `RunningNightUnitTests.swift`; this log. Where the criteria leave it open:
+- A `.play` that answers an event is dropped: without an estimate nothing says that the user is in deep sleep.
+- The reasons to stop are written down before the engine is told, so that they are there if it hangs.
+- A record of the same sleep without an onset gets tonight's first one, with the first cue. An onset that is no number is left out, as it could not be saved.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 357 of 357; the 129 of `NightcueNight` twenty times more |
+| Item 10 alone, in a scratch copy with the older benches | the night's 100 pass; with the old rule `aFlightWestDoesNotSplitTheNight` fails |
+| Replay tests | 7 of 7 |
+| 50 faults planted in a scratch copy, one at a time, with a limit from outside | 44 caught at first, and 2 didn't compile. One of the 4 missed was a needless line of mine, now gone. After 3 new tests and those 2 planted differently, all 49 that are left |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+No test helper was left running. Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, the real engine, Sensing and stores.
+
+Known gaps
+- An action that hangs in the engine holds up every action behind it, a stop too. The engine stops cues itself at a call or a new output, but not for stirring. Only End gets past it.
+- A `play` that hangs in the engine beyond End and into the next night would sound in that night, under its ceiling, and isn't in its record. The coordinator can't call it back.
+- After a ceiling that couldn't be lowered there are no cues, and the record doesn't say why: no `StopReason` fits.
+- If an evening without cues is started again, its first onset is lost, and the record gets the one after the restart.
+- For the next tasks of 10: nothing is saved yet, `.userEnded` isn't written, and a night doesn't end by itself.
+
+The auditor's edge cases: a call, an alarm or another app (1, 2) and a new output (3) stop the cues through the events, and a refused cue isn't recorded. No study or several subjects (11, 12) are the planner's. Time zone and
+clock (9): a cue is dropped if the clock was set by more than 5 seconds between its estimate and now. Not handled here: Low Power Mode and battery (4, 5), a killed app and full storage (6, 10: saving comes next), the locked phone (7), and a
+microphone that is refused during the night (8), which has to show as `signalOK` false from Sensing.
+
 ### Task 9f, round 1: ACCEPTED at ba95161 (2026-12-24)
 Verifier: 327/327, the night's 99 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer PASS on all items. Audit of cbc0756..ba95161: 0 critical, 0 high, 1 medium, 1 low, no privacy finding.
 - A night on a plane that flies west still swallowed bedtime (audit, medium; my rule): task 10a, item 10. This rule is the simplest one yet, and needs no case of its own for a flight.
