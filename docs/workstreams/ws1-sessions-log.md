@@ -889,6 +889,21 @@ the store is logged, as with every error.
 **May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task.
 **Audit:** yes, after acceptance, with task 4a's rules.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** new `SessionTracker.swift` and `SessionTrackerTests.swift`. `Turns` in `CleanUp.swift` (one after the other, goes on if the caller is cancelled) gets a return value and is used for criterion 8.
+- **One path for every end:** look at the player, note the end in memory, `player.stop()`, and only then the store. A noted end stays until the store has it, so a store that throws loses nothing and can't keep the sound on.
+  An end of a session that was deleted meanwhile (`notFound`) is dropped, or it would block every later start.
+- **What is remembered of the running session:** its first start by `uptime`, the last moment it was seen, since when the loop is silent, and whether it was lost. Once lost, "last seen" doesn't move any more. For each session of this start of
+  the app its first start by `uptime` stays known, so none goes on after its 2 hours, also with a clock that was set back.
+- **My readings, say so if one is wrong:**
+  - Silent twice 2 s or more apart means: with no check in between that found it playing. A loop that plays again was changing headphones, as the contract says it otherwise stays silent. So two changes in an hour don't leave the end open.
+  - A continued session is confirmed only if its earlier part was watched too, or had a confirmed end.
+  - If the clock on the wall was changed by more than 60 s during a session, a stop isn't confirmed: the end would be wrong by that much.
+  - A stop with nothing running in this start of the app is about the last open session in the store. Older open ones wait for the next start or `settle`.
+  - `overview` waits its turn as well, so it can wait as long as `player.start` waits for headphones.
+- **What could go wrong:** a session begun in the store whose subject can't be saved (it is ended at its start by the next call); a `player.start` that never returns would hold up every later call, also `settle` (the contract says its wait is short).
+- No contract change and no file outside my paths needed.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
