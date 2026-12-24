@@ -22,6 +22,7 @@ AUDIO = "Packages/Features/Sources/NightcueAudio/Engine.swift"
 TEAM = "A1B2C" + "3D4E5"
 LETTERS = "QWERT" + "ZUIOP"
 IPHONE = "00008110-" + "001A2B3C4D5E6F70"
+DEVICE = "1B2C3D4E-5F60-" + "4A7B-8C9D-0E1F2A3B4C5D"
 NIGHT = '{"lightsOut": %s, "cues": [], "stops": [], "health' + 'Stages": []}\n'
 
 CLEAN = {
@@ -446,6 +447,52 @@ class NightData(Repo):
         folder.chmod(0)
         self.addCleanup(folder.chmod, 0o755)
         self.assertEqual(self.check().returncode, 2)
+
+    def test_a_uuid_is_caught_and_never_printed(self):
+        # The command line tools can name an iPhone this way.
+        for path in ["docs/log.md", "Spikes/S1/App.swift", "scripts/run.sh", "App/Night.swift", "App/Info.plist"]:
+            for text in [DEVICE, DEVICE.lower(), f"device{DEVICE}"]:
+                with self.subTest(path):
+                    target = self.write(path, f"\n// {text}\n")
+                    self.assertNotIn(text, self.assertCaught(path, 2))
+                    target.unlink()
+        target = self.write(f"docs/{DEVICE}.md", "a\n")
+        result = self.check()
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn(DEVICE, result.stdout + result.stderr)
+        target.unlink()
+        self.commit_all()
+        self.git(
+            "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", f"on {DEVICE}"
+        )
+        result = self.check("--commit", "HEAD", str(self.root))
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn(DEVICE, result.stdout + result.stderr)
+
+    def test_made_up_uuids_pass_in_tests_and_made_up_nights(self):
+        self.write("Packages/Shared/Tests/NightcueCoreTests/Some.swift", f'let id = "{DEVICE}"\n')
+        self.write("Fixtures/nights/calm.json", f'{{"subjectID": "{DEVICE}"}}\n')
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_finders_files_are_ignored_but_refused_by_force(self):
+        shutil.copy(ROOT / ".gitignore", self.root / ".gitignore")
+        self.write("docs/.DS_Store", "a\n")
+        self.commit_all()
+        self.assertEqual(self.check().returncode, 0)
+        self.git("add", "-f", "docs/.DS_Store")
+        self.assertCaught("docs/.DS_Store", 1)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read everything")
+    def test_a_warning_from_git_is_no_pass_and_is_masked(self):
+        self.commit_all()
+        folder = self.root / f"docs/device{IPHONE}"
+        folder.mkdir(parents=True)
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o755)
+        result = self.check()
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn(IPHONE, result.stdout + result.stderr)
 
     def test_another_repo_inside_this_one_is_refused(self):
         self.commit_all()

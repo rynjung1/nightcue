@@ -23,7 +23,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 17 | Privacy check in CI, and a privacy manifest in the app and the widget extension | accepted at de5a467 (round 2) |
 | 18 | Privacy check, second part: what the first audit found missing, and a check before each push | accepted at 41fcb17 (round 2) |
 | 19 | Night engine suite: noise level, noise off and microphone back after an interruption, a cue that ends, a forbidden microphone | accepted at 1f0ddfc (round 2) |
-| 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | sent 2026-12-24 |
+| 20 | Privacy check, third part: what the reviewer and the audit of pull request 4 left open | accepted at 46e71a5 (round 2) |
 | 21 | A fake hearing check whose time the test controls (a stall broke CI on pull request 7) | accepted, pull request 8 |
 | 22 | CCR-11 and CCR-12: `isPlaying`, `endConfirmed`, with fakes and suites | accepted at 417444c |
 | 23 | CCR-13: the study loop in other headphones, and three findings of task 22's review | accepted at 07f1196 (round 2) |
@@ -31,7 +31,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 25 | Sleep suite: a silent microphone, and its outer limit; planner suite: a night without subjects | accepted at b8ad72a (round 1), before ws3's or ws4's module is accepted |
 | 26 | What the audit of pull request 12 found: a change of output during a call, noise later in the night and on a speaker, recovery after silence | accepted at 7482d28 (round 1), before ws2's engine is accepted |
 | 27 | A change of output during a call before the night, the microphone after a change during a call, and a session's end that is no number | accepted at 139002e (round 1) |
-| 28 | An engine that starts the night but refuses every cue, and a test for the example rig | done at aa43643, accepted together with 20; before ws2's engine is accepted |
+| 28 | An engine that starts the night but refuses every cue, and a test for the example rig | accepted at 46e71a5 |
+| 29 | Privacy check: UUIDs in documents, `.DS_Store`, git's own warnings | next, before the first recorded night |
 | 9 | NightCoordinator: start and end a night, with a new hearing check every time | after 17, 18, 19 and 13 |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
 | 11 | NightCoordinator: failures during a night | proposed |
@@ -2233,6 +2234,42 @@ keeps its caution in the contract, and tasks 9 and 14 rely on neither until ws2 
 Verifier: 227/227 three times, 7/7 replay, lint, imports, privacy and contracts pass. Reviewer PASS, 5 low: a test limit of one minute that is tight on a slow
 machine, no check that a source recovers after silence, and two outdated comments go to task 26; `estimates()` has 3 s of its own, which is fine; `pDeep` in silence is in
 ws3's own criteria.
+
+### Tasks 20 and 28: ACCEPTED at 46e71a5, 20 in round 2 (2026-12-24)
+Verifier: 228/228 (three times at 4eee16a, once at 46e71a5), 7/7 replay, the script's tests 39/39, lint, imports, privacy and contracts pass. Reviewer PASS on both, 3 low, all left as
+they are:
+1. Git's own warning about a folder that can't be opened shows its name unmasked, and such an untracked folder gives exit 0. Only on this Mac's screen; CI has a fresh checkout. With the
+   next change to the script: catch git's warnings, mask them, exit 2.
+2. A full timestamp or Core's seconds in the name of a made-up night pass. The times inside are checked, and the audits look at new fixtures.
+3. Numbers in such a name can look like a late date. Rename the file: refusing too much is the safe side.
+
+### Pull request 16: MERGED (2026-12-24)
+CI passed on 46e71a5. Main is identical to the audited commit, so it needs no new audit.
+
+### Audit of pull request 16, 78d91b6..46e71a5 (2026-12-24)
+0 critical, 0 high, 0 medium, 4 low, no leak in any commit of any branch.
+| # | Finding | What is done |
+| --- | --- | --- |
+| 1 | The check before each push runs the main folder's script, which is older | Ryan updates that folder right after the merge. **No night, and no levels for S2 or S3, are recorded before that.** Owner ws0 |
+| 2 | `devicectl` may show an iPhone's identifier as an ordinary UUID, which passes | Task 29 |
+| 3 | The brief let the evening's lights-out time stand over a nap's plan and cues | Fixed in the brief: they change together, at the new plan's first cue. Accepted: a subject cued only in the nap may lose its count for whose turn it is. One turn, no risk |
+| 4 | Finder's `.DS_Store` makes the check fail | Task 29: `.gitignore` |
+
+### From ws2 (2026-12-24)
+- Task 7d1 (headphones only, `isPlaying`, the level over music) is accepted at ee6d0c6, audit nothing above low. It stays unconnected until the check on the iPhone, also because a
+  start during a call may be possible with wired headphones.
+- For the next change request, with the end that is no number: a loudspeaker on USB or on a cable may look like headphones too, not only a Bluetooth speaker.
+- Four of its verifier's builds ran at 14.4 to 14.6 GiB, as it read 15 GB as 15,000,000 KB. In `df -k` the limit is 15,728,640 KB. ws0's prompts to verifiers name that number.
+
+### Task 29: small repairs to the privacy check
+**Acceptance criteria**
+1. A UUID is refused in every file, file name and commit message, and never printed. Allowed only in the text of Swift files in a `Tests` folder and of `Fixtures/nights/*.json`, which need
+   made-up ones: today they stand nowhere else, on any branch.
+2. `.gitignore` names `.DS_Store`. One that was added by force is still refused.
+3. If git warns while it lists files, the script stops with exit 2, and prints the warning only masked.
+4. The header says what of this it can't see. All script tests pass; the ws1, ws2 and ws4 branches are checked again.
+
+**Acceptance tests.** Four more in `NightData`. **Rejected.** Refusing UUIDs only in documents: a spike's code could hold one as well.
 
 ### Task 20, round 1 at 4eee16a: CHANGES REQUESTED (2026-12-24)
 Reviewer: task 28 PASS; task 20 fails criterion 5 narrowly and 7 in part. Audit of 78d91b6..4eee16a: 0 critical, 0 high, 0 medium, 2 low. Both are below.
