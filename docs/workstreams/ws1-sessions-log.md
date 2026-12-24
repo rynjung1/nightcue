@@ -741,7 +741,8 @@ From the audit of task 3b, finding 1, and small points of its review.
    - Needs an end: starts in the range, has an end that isn't confirmed, whatever its length. And each session without an end that isn't running and starts before `to`, whatever `from` is.
    - Running: without an end, starts before `to`, playing or silent or on paper, and less than 2 hours old. Only the latest such session; the others need an end.
 3. `public enum SubjectGuess` with `subject(for:at:subjects:sessions:calendar:) -> SubjectID?`. First a class time, by the local clock, start included, end excluded. With several at once: those studied in this app, then
-   the last confirmed one for this app among what is left, else none. Without a class time: the subject of the latest session of this app with `subjectConfirmed`, if that subject still exists, else none.
+   the last confirmed one for this app among what is left, else none. Without a class time: the subject of the latest session of this app with `subjectConfirmed` whose subject still exists, else none. Sessions of
+   deleted subjects are skipped (corrected 2026-12-24: the first text disagreed with the test).
    A slot that ends before it starts matches nothing.
 4. Unit tests with other values than mine: the order of the input doesn't matter; a clock that goes back; a time that isn't a number never makes a session running or continued.
 5. From the audit of task 2b, a test only: `begin`, `finish` and `assign` that SQLite refuses are thrown and change nothing, and a good `finish` works afterwards.
@@ -1147,6 +1148,8 @@ settling call ends it, and so does a silent one in an app. "Started" doesn't cou
 
 ## Open with ws0
 
+- **For task 5, from task 4a:** if the clock is set back, `SessionOverview` keeps a session running for longer by that much, so that a small correction asks Ryan nothing. So the 2-hour limit of the sound may not rest on the clock on the
+  wall: the tracker measures it with a clock that can't be set, and stops the loop with it. Test it with a clock that goes back an hour.
 - **ws0 gave ws1 one more file (2026-12-24):** `Tests/AppAcceptanceTests/SessionsStoreOnPhoneTests.swift`, owned by the ws1 manager, for the iPhone checks of task 9b. It is written, not compiled or run yet, and skipped on the simulator.
 - **Rule for tasks 4 and 5, from ws0's audit of pull request 11 (2026-12-23):** to end a study sound, always call `stop()`, also when `isPlaying` is false. After a switch of headphones the loop
   can be silent and come back within 2 s, and only `stop()` ends that wait. Never "if it is playing, stop it": not at the 2-hour limit, a lock, the end of a session, Start Night or the hearing check.
