@@ -541,7 +541,7 @@ import Testing
 
     // MARK: Other headphones (task 7d2)
 
-    enum Move: CaseIterable { case atOnce, overTheSpeaker, haltFirst, haltAfter }
+    enum Move: CaseIterable { case atOnce, overTheSpeaker, overNothing, haltFirst, haltAfter }
 
     /// Returns once the output is in the other earbuds. Nothing may be heard on the way.
     private func move(_ move: Move) async throws {
@@ -551,6 +551,14 @@ import Testing
             hardware.forgetSounds()
             try await Task.sleep(for: .milliseconds(300))
             #expect(!hardware.hasSounded, "nothing from the speaker")
+        }
+        if move == .overNothing {
+            // Without an output iOS may also refuse to activate the session.
+            hardware.refuse(activation: true)
+            hardware.changeWithoutNotice(to: Set())
+            hardware.send(.outputsMayHaveChanged)
+            try await Task.sleep(for: .milliseconds(300))
+            hardware.refuse()
         }
         hardware.change(to: FakeAudioHardware.otherEarbuds)
         if move == .haltAfter { hardware.reportHalt() }
@@ -572,6 +580,21 @@ import Testing
         #expect(heard.map(\.signature) == [first])
         #expect(try abs(#require(heard.first).gain - gain) < 0.001)
         #expect(hardware.soundCount == 1)
+    }
+
+    /// Whoever pulls out wired earbuds may have a Bluetooth loudspeaker connected, which looks like headphones.
+    @Test(.timeLimit(.minutes(1)), arguments: [AVAudioSession.Port.headphones, .usbAudio])
+    func fromACableItNeverMovesToBluetooth(port: AVAudioSession.Port) async throws {
+        hardware.change(to: Self.port(port))
+        try await player.start(signature: first, mode: .overMusic)
+        hardware.change(to: FakeAudioHardware.earbuds)
+        // For the fade.
+        try await Task.sleep(for: .milliseconds(200))
+        hardware.forgetSounds()
+        try await Task.sleep(for: .seconds(2.3))
+        #expect(!hardware.hasSounded)
+        #expect(await !player.isPlaying)
+        #expect(hardware.soundCount == 0)
     }
 
     @Test(.timeLimit(.minutes(1))) func otherHeadphonesThatComeTooLateGetNothing() async throws {

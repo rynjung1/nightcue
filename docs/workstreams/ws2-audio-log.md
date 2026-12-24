@@ -991,6 +991,31 @@ wait, and comes back late or never. So the silent engine starts at once.
 **Known limits:** headphones that come after about 1.4 s are too late, because of the half second. If the others go in the few milliseconds between the
 opening of the gate and the first rendered sound, the loop ends for good. Whether a locked iPhone keeps the app awake during the move is open (D1).
 
+#### Review of task 7d2 at 91fe9d4 (manager, 2026-12-24): CHANGES REQUESTED, round 1
+Reviewer: changes needed (2 medium, 2 low). Auditor: 0 critical, 0 high, 2 medium, 2 low, no privacy finding. No way found for sound to reach the phone's
+speaker, or for the loop to come back after something ended it. Verifier: see the acceptance, which gets a full run of its own.
+
+**To fix**
+1. *Criterion 6* (review 1, audit 1). A claim cancelled before its turn has already silenced the loop, but nothing cleans up: engine and session run on,
+   perhaps for hours. After such a claim nothing may stay behind. Unit test with a loop that plays.
+2. *Criterion 2* (review 2). An activation that fails during a wait ends it. While it waits, a failed activation is tried again like a failed `play`,
+   until the time is up. For a start that waits for headphones too.
+3. *Criterion 1* (review 3). A move or halt between the opening of the gate and the first rendered sound ends a loop that is moving. It counts as a new
+   loss of a loop that plays, with its own 2 s. Only for a move: a loss during a start still ends that start. Unit test.
+4. *New* (audit 2). From wired or USB headphones the loop never moves to Bluetooth. Pulling out earbuds is how one stops a sound, and a connected Bluetooth
+   loudspeaker would then play it. Every other move stays: Bluetooth to Bluetooth, to a cable, cable to cable. Rejected: only logging it as a limit, as the
+   user doesn't ask for this sound; and never moving to Bluetooth, which would leave nothing of CCR-13 for AirPods.
+5. *Test* (audit 4). `inOtherHeadphonesALossFades` can pass without having looked. It tries again, and fails if it never could.
+
+**Logged**
+
+| Source | Finding | Decision |
+| --- | --- | --- |
+| review 4, low | An owner freed during the wait may still be heard briefly | Accepted: the app keeps its owner |
+| audit 3, low | The same earbuds could come back under another id | Check on the iPhone (D1): only whether the id stays the same, never the id itself |
+| audit 2, rest | Bluetooth headphones off, a Bluetooth loudspeaker connected: the loop may move to it | Can't be told apart. Check on the iPhone what iOS does; known limit, told to Ryan |
+| implementer | Choices in the report | Accepted |
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
