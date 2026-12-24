@@ -1,6 +1,7 @@
 import Foundation
 import NightcueCore
 import NightcueTestSupport
+import SwiftData
 import Testing
 
 @testable import NightcueSessions
@@ -99,5 +100,47 @@ private let minute = 60.0
         #expect(day.usable.map(\.end) == [at(50), at(80), at(270)])
         #expect(day.needsEnd.map(\.id) == [ids[2], ids[4]])
         #expect(day.needsEnd.map(\.end) == [at(200), at(310)])
+    }
+
+    /// A session from ten days ago can't be decoded any more. Its week is lost, and nothing else.
+    @Test func aDamagedRowBlocksOnlyItsWeek() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let day = 24 * 60.0
+        let math = Subject(
+            id: UUID(), name: "Made-up", signatureID: SignatureID(rawValue: "sig-a"), studyApps: [],
+            schedule: [])
+
+        func makeDamage() async throws -> [UUID] {
+            let file = try await StoreFile.open(folder)
+            let sessions = StoredSessions(file: file)
+            try await StoredSubjects(file: file).save(math)
+            let old = try await sessions.begin(app: .quizlet, mode: .alone, at: at(-20 * day))
+            let broken = try await sessions.begin(app: .quizlet, mode: .alone, at: at(-10 * day))
+            let good = try await sessions.begin(app: .googleDocs, mode: .alone, at: at(-3 * day))
+            try await sessions.assign(subject: math.id, to: good.id, confirmed: true)
+            try await sessions.finish(good.id, at: at(-3 * day + 30), confirmed: true)
+            try await file.write { context in
+                for record in try context.fetch(FetchDescriptor<SessionRecord>())
+                where record.id == RecordCoding.bytes(of: broken.id) {
+                    record.content = Data("broken".utf8)
+                }
+            }
+            return [old.id, broken.id, good.id]
+        }
+        let ids = try await makeDamage()
+        let stores = try await NightcueStores(folder: folder)
+        let tracker = makeTracker(stores)
+        let docs = try await tracker.start(app: .googleDocs, mode: .alone)
+        #expect(docs.subjectID == math.id && player.playing == math.signatureID)
+        try await watch(tracker, until: 30)
+        try await tracker.stop(app: .googleDocs)
+        try await tracker.settle()
+        let today = try await tracker.overview(from: nine, to: at(day))
+        #expect(today.usable.map(\.id) == [docs.id] && today.needsEnd.isEmpty)
+        let old = try await stores.sessions.sessions(from: at(-21 * day), to: at(-19 * day))
+        #expect(old.map(\.id) == [ids[0]] && old.first?.end == at(-20 * day))
+        await #expect(throws: NightcueStoresError.self) {
+            try await tracker.overview(from: at(-11 * day), to: at(day))
+        }
     }
 }

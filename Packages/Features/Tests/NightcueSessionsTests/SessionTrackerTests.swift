@@ -54,7 +54,8 @@ private struct RefusingSessions: StudySessionStore {
         try await store.assign(subject: subject, to: session, confirmed: confirmed)
     }
     func sessions(from: Date, to: Date) async throws -> [StudySession] {
-        try await refusal.pass("sessions")
+        let isWeek = to.timeIntervalSince(from) == 7 * 86_400
+        try await refusal.pass(isWeek ? "a week" : "sessions")
         return try await store.sessions(from: from, to: to)
     }
     func deleteAll() async throws { try await store.deleteAll() }
@@ -299,7 +300,12 @@ private final class Rig: Sendable {
                 do {
                     try await rig.tracker.start(app: app, mode: .alone)
                     let calls = await rig.refusal.calls
-                    #expect(calls.count < number)
+                    if calls.count >= number {
+                        // Only an old week was refused, and the start does without it.
+                        #expect(calls[number - 1] == "a week")
+                        number += 1
+                        continue
+                    }
                     let last = continues ? "finish" : "assign"
                     #expect(calls.last == last)
                     break
@@ -323,7 +329,7 @@ private final class Rig: Sendable {
                 #expect(rig.player.playing != nil, "\(number) \(call)")
                 number += 1
             }
-            #expect(number > 4)
+            #expect(number > 16)
         }
     }
 
@@ -333,11 +339,12 @@ private final class Rig: Sendable {
             id: UUID(), app: .quizlet, subjectID: nil, subjectConfirmed: false, mode: .alone,
             start: nine - 600, end: nine - 60, endConfirmed: true)
         let rig = Rig([last])
-        await rig.refusal.refuse(3)
+        await rig.refusal.refuse(15)
         await #expect(throws: Refused.self) {
             try await rig.tracker.start(app: .quizlet, mode: .alone)
         }
-        #expect(await rig.refusal.calls == ["sessions", "subjects", "assign"])
+        let weeks = Array(repeating: "a week", count: 12)
+        #expect(await rig.refusal.calls == ["sessions"] + weeks + ["subjects", "assign"])
         await rig.refusal.refuse(nil)
         try await rig.tracker.check()
         func stored() async throws -> StudySession? {
@@ -377,8 +384,9 @@ private final class Rig: Sendable {
     }
 
     @Test func settlingTriesEveryOpenSession() async throws {
-        // Three to end: the running one and two from before. Call 1 reads the sessions.
-        for refused in 1...4 {
+        // Three to end: the running one and two from before. Calls 1 to 12 read the weeks before,
+        // which may fail, and call 13 the last hours.
+        for refused in 13...16 {
             let rig = Rig()
             try await rig.tracker.start(app: .googleDocs, mode: .alone)
             for minutes in [10.0, 20] {
@@ -389,14 +397,14 @@ private final class Rig: Sendable {
             await #expect(throws: Refused.self) { try await rig.tracker.settle() }
             let all = try await rig.sessions.sessions(from: .distantPast, to: .distantFuture)
             let open = all.filter { $0.end == nil }.count
-            #expect(open == (refused == 1 ? 2 : 1), "\(refused)")
+            #expect(open == (refused == 13 ? 2 : 1), "\(refused)")
             #expect(rig.player.playing == nil)
         }
     }
 
     /// Also if the session is from before this start of the app, or settling fails.
     @Test func settlingEndsAllContinuing() async throws {
-        for refused in [nil, 1, 2] {
+        for refused in [nil, 13, 14] {
             let rig = Rig()
             let old = try await rig.tracker.start(app: .googleDocs, mode: .alone)
             let tracker = rig.relaunched()
@@ -445,8 +453,8 @@ private final class Rig: Sendable {
         await #expect(throws: Refused.self) {
             try await rig.tracker.confirmEnd(of: notes.id, at: nine + 300)
         }
-        // Call 1 reads the sessions, call 2 saves the answer.
-        await rig.refusal.refuse(2)
+        // Calls 1 to 13 read the sessions, call 14 saves the answer.
+        await rig.refusal.refuse(14)
         await #expect(throws: Refused.self) { try await rig.tracker.stop(app: nil) }
         await rig.refusal.refuse(nil)
         rig.pass(600)
@@ -614,6 +622,81 @@ private final class Rig: Sendable {
             #expect(rig.player.calls == calls)
             #expect(try await rig.only().subjectID == math.id)
         }
+    }
+
+    /// Each app has its own subject, which may change in the course of the day.
+    @Test func severalSubjectsInOneDay() async throws {
+        let rig = Rig()
+        try await rig.subjects.save(Self.other)
+        let (first, second) = (math.id, Self.other.id)
+        // Which app, the subject guessed, and the one that is chosen, if any.
+        let day: [(app: StudyApp, guess: SubjectID, chosen: SubjectID?)] = [
+            (.googleDocs, first, nil), (.quizlet, first, second), (.googleDocs, first, nil),
+            (.quizlet, second, nil), (.goodNotes, first, second), (.googleDocs, first, second),
+            (.googleDocs, second, first), (.quizlet, second, nil),
+        ]
+        for (number, part) in day.enumerated() {
+            let session = try await rig.tracker.start(app: part.app, mode: .alone)
+            #expect(session.subjectID == part.guess, "\(number)")
+            try await rig.watch(minutes: 1)
+            if let chosen = part.chosen {
+                try await rig.tracker.confirm(subject: chosen, for: session.id)
+            }
+            let now = part.chosen ?? part.guess
+            let sound = now == first ? math.signatureID : Self.other.signatureID
+            #expect(rig.player.playing == sound, "\(number)")
+            try await rig.watch(minutes: 9)
+            try await rig.tracker.stop(app: part.app)
+            rig.pass(600)
+        }
+        let overview = try await rig.tracker.overview(from: nine, to: rig.clock.now)
+        #expect(overview.usable.map(\.subjectID) == day.map { $0.chosen ?? $0.guess })
+        #expect(overview.usable.map(\.subjectConfirmed) == day.map { $0.chosen != nil })
+        #expect(overview.needsEnd.isEmpty && overview.running == nil)
+    }
+
+    /// It waits, as the store couldn't say that it is no answer.
+    @Test func anAnswerThatIsNotANumberIsNoEnd() async throws {
+        let rig = Rig()
+        let old = try await rig.sessions.begin(app: .googleDocs, mode: .alone, at: nine)
+        rig.pass(600)
+        await rig.refusal.refuse(1)
+        await #expect(throws: Refused.self) {
+            try await rig.tracker.confirmEnd(
+                of: old.id, at: Date(timeIntervalSinceReferenceDate: .nan))
+        }
+        await rig.refusal.refuse(nil)
+        let before = try await rig.tracker.overview(from: nine, to: nine + 3_600)
+        #expect(before.needsEnd == [old])
+        try await rig.tracker.settle()
+        let stored = try await rig.only()
+        #expect(stored.end == nine && !stored.endConfirmed)
+    }
+
+    // MARK: Reading
+
+    /// Sessions at the very edges of the steps, each found once.
+    @Test func nothingIsReadTwiceOrLeftOutAtAnEdge() async throws {
+        let (hour, week) = (3_600.0, 7 * 86_400.0)
+        // The strict part begins 3 hours ago. The last step begins 12 weeks before that.
+        let edges = [0, 1, 11, 12].map { nine - 3 * hour - $0 * week }
+        let tooOld = nine - 3 * hour - 12 * week - 1
+        let open = (edges + edges.dropLast().map { $0 - 1 }).map {
+            StudySession(
+                id: UUID(), app: .paper, subjectID: nil, subjectConfirmed: false, mode: .alone,
+                start: $0, end: nil)
+        }
+        let old = StudySession(
+            id: UUID(), app: .paper, subjectID: nil, subjectConfirmed: false, mode: .alone,
+            start: tooOld, end: nil)
+        let rig = Rig(open + [old])
+        let before = try await rig.tracker.overview(from: nine - 3 * hour, to: nine)
+        #expect(before.needsEnd.map(\.id) == open.sorted { $0.start < $1.start }.map(\.id))
+        await rig.refusal.refuse(nil)
+        try await rig.tracker.settle()
+        #expect(await rig.refusal.calls.filter { $0 == "finish" }.count == open.count)
+        let left = try await rig.sessions.sessions(from: .distantPast, to: .distantFuture)
+        #expect(left.filter { $0.end == nil } == [old])
     }
 
     // MARK: Order

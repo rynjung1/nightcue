@@ -13,9 +13,13 @@ import NightcueCore
 ///
 /// While a session is running or an end waits to be saved, it calls ``check()`` by itself, so that no
 /// loop outlasts the 2 hours. This doesn't keep the app awake, nor the tracker: let go of it, and the
-/// checks are over.
+/// checks are over. So call ``settle()`` before that, as the sound doesn't stop by itself.
 ///
-/// Make only one for each store and player. Its calls run one after the other, also while the player
+/// A session that can't be read is an error only where it counts: in the range of an overview, and in
+/// the last 3 hours. An older one is left out with its week, and nothing more than 12 weeks older is
+/// read.
+///
+/// Make only one for each store and player, and keep it for as long as the app runs. Its calls run one after the other, also while the player
 /// waits for headphones.
 public actor SessionTracker {
     /// How long the tracker sleeps between two checks of its own.
@@ -28,6 +32,12 @@ public actor SessionTracker {
     /// A session that began in silence gets no sound from this long after its start. Its end may have
     /// been missed, and a question answered in bed must not start a sound.
     private static let latestFirstSound: Duration = .seconds(10 * 60)
+
+    /// What decides about continuing and stopping is younger than this, so there every session has to
+    /// be readable.
+    private static let latest: TimeInterval = 3 * 60 * 60
+    private static let week: TimeInterval = 7 * 24 * 60 * 60
+    private static let weeksBefore = 12
 
     /// The session that this start of the app has begun or continued.
     private struct Running {
@@ -58,6 +68,12 @@ public actor SessionTracker {
         let start: Date?
         let time: Date
         let isConfirmed: Bool
+
+        /// Whether an end isn't before the start. Not `>=` on dates, which a time that isn't a number
+        /// passes.
+        static func isPossible(_ end: Date, from start: Date) -> Bool {
+            end.timeIntervalSince(start) >= 0
+        }
 
         /// For a session that nobody saw going on.
         static func atStart(of session: StudySession) -> End {
@@ -152,7 +168,8 @@ public actor SessionTracker {
     }
 
     /// Stops the loop and ends every open session, none of them confirmed. For Start Night. It tries
-    /// each one, and then throws the first error; the sound is off in any case.
+    /// each one, and then throws the first error; the sound is off in any case. A session of the last 3 hours
+    /// that can't be read is such an error too, an older one isn't.
     ///
     /// No session from before is continued after it, also if it throws: a start begins a new one, so
     /// the plan for the night stays true. That lasts until the app is started again. A session begun
@@ -181,6 +198,8 @@ public actor SessionTracker {
     }
 
     /// Sorts the sessions of a range. It only reads: it neither ends a session nor stops a sound.
+    /// Throws if a session of the range can't be read. One without an end from before the range is
+    /// left out if its week can't be read.
     ///
     /// It waits its turn like every call, so it can wait for a start, and that for headphones. Show
     /// a screen without waiting for it.
@@ -198,7 +217,8 @@ public actor SessionTracker {
         let look = await lookNow()
         await endRunning(look, isStop: false)
         try await saveEnds()
-        var earlier = try await allSessions()
+        var earlier = try await latestSessions(at: look.time)
+        earlier += await sessionsBefore(look.time - Self.latest)
         noteLeftovers(in: &earlier)
         try await saveEnds()
         let subjects = try await subjects.all()
@@ -257,19 +277,20 @@ public actor SessionTracker {
         }
         // No session of this start of the app is running, so no loop belongs to one.
         await player.stop()
-        let all: [StudySession]
+        let now = clock.now
+        var all: [StudySession]
         do {
-            all = try await allSessions()
+            all = try await latestSessions(at: now)
         } catch {
             try await saveEnds()
             throw error
         }
+        all += await sessionsBefore(now - Self.latest)
         // One that has its end already, but not in the store, isn't open.
         let open = all.filter { $0.end == nil && waitingEnd(of: $0) == nil }
         guard let last = open.max(by: StudySession.startsEarlier),
             app == nil || app == last.app
         else { return try await saveEnds() }
-        let now = clock.now
         let age = now.timeIntervalSince(last.start)
         let isConfirmed = last.app.isAwayFromPhone && (0..<SessionRules.limit).contains(age)
         let end = isConfirmed ? now : last.start
@@ -292,14 +313,12 @@ public actor SessionTracker {
 
     private func settleNow() async throws {
         begunSinceSettling = []
-        await endRunning(await lookNow(), isStop: false)
+        let look = await lookNow()
+        await endRunning(look, isStop: false)
         var firstError: (any Error)?
-        do {
-            var all = try await allSessions()
-            noteLeftovers(in: &all)
-        } catch {
-            firstError = error
-        }
+        var all = await sessionsBefore(look.time - Self.latest)
+        do { all += try await latestSessions(at: look.time) } catch { firstError = error }
+        noteLeftovers(in: &all)
         do { try await saveEnds() } catch { firstError = firstError ?? error }
         if let firstError { throw firstError }
     }
@@ -308,8 +327,7 @@ public actor SessionTracker {
         let isRunning = running?.session.id == id
         let start =
             isRunning ? running?.session.start : unsaved.first { $0.id == id }.flatMap(\.start)
-        // Not `time < start`, which a time that isn't a number passes.
-        if let start, !(time.timeIntervalSince(start) >= 0) { throw StoreError.endBeforeStart }
+        if let start, !End.isPossible(time, from: start) { throw StoreError.endBeforeStart }
         let answer = End(id: id, start: start, time: time, isConfirmed: true)
         if isRunning {
             running = nil
@@ -368,7 +386,8 @@ public actor SessionTracker {
 
     private func overviewNow(from: Date, to: Date) async throws -> SessionOverview {
         let look = await lookNow()
-        var all = try await sessions.sessions(from: .distantPast, to: to)
+        var all = try await sessions.sessions(from: from, to: to)
+        all += await sessionsBefore(from)
         for index in all.indices {
             guard let end = waitingEnd(of: all[index]) else { continue }
             all[index].end = end.time
@@ -485,7 +504,7 @@ public actor SessionTracker {
     /// The end that a session has, but not in the store yet. Not an answer that couldn't be checked
     /// when it was given and is before the start: the store will refuse it.
     private func waitingEnd(of session: StudySession) -> End? {
-        unsaved.first { $0.id == session.id && $0.time >= session.start }
+        unsaved.first { $0.id == session.id && End.isPossible($0.time, from: session.start) }
     }
 
     /// Saves the ends that the store doesn't have. One that can't be saved doesn't hold up the
@@ -523,8 +542,25 @@ public actor SessionTracker {
 
     // MARK: The store
 
-    private func allSessions() async throws -> [StudySession] {
-        try await sessions.sessions(from: .distantPast, to: .distantFuture)
+    /// The sessions of the last hours, and any that are later, as the clock may have been set back.
+    /// Throws if one of them can't be read.
+    private func latestSessions(at now: Date) async throws -> [StudySession] {
+        try await sessions.sessions(from: now - Self.latest, to: .distantFuture)
+    }
+
+    /// The sessions of the 12 weeks before a time, without each week that can't be read. Only for
+    /// guessing a subject and for finding sessions without an end.
+    ///
+    /// A range has its beginning but not its end, so none is here twice.
+    private func sessionsBefore(_ time: Date) async -> [StudySession] {
+        var found: [StudySession] = []
+        var end = time
+        for _ in 0..<Self.weeksBefore {
+            let start = end - Self.week
+            found += (try? await sessions.sessions(from: start, to: end)) ?? []
+            end = start
+        }
+        return found
     }
 
     /// Saves a guess. If that fails the start fails, so the session must not stay open: a new one

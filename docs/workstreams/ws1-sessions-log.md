@@ -1099,6 +1099,16 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 **Main risk.** Leaving out something that counts. Hence criterion 1.
 **Builds.** The manager says when. **May change:** as in task 5a. **Audit:** yes, together with task 6's first part if that comes soon; before any pull request in any case.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `SessionTracker.swift`, `SessionTrackerTests.swift`, `SessionWatchTests.swift`, `TrackerDayTests.swift`.
+- **Reading:** one strict read, and one function for the 12 weeks before a time, each week read on its own and left out if it fails. The steps share their edges, and a range has its beginning but not its end, so nothing is taken twice.
+- **My reading, say so if it is wrong:** `settle` also leaves out nothing in silence in the last 3 hours: it saves every end it can, and then throws that error. `theSoundStopsAlsoIfTheStoreRefuses` expects an error if the read is refused, and ws0 goes on if `settle` throws. An older damaged week makes it throw nothing.
+- **Found, not in the task:** `StoredSessions.sessions(from:to:)` reads the *start* of every row before it knows the range. A row whose 8 bytes of the start are damaged, not its content, therefore still fails every range, and so every start. Possible way out: take the start from the content if the
+  bytes can't be read. A row with both damaged would still block. Not done, as it isn't in the criteria.
+- **Cost:** each of the 13 reads fetches all rows. Measured on the Mac with the real store (optimised build, 5 sessions a day): a `start` takes 0.10 s with 1,000 sessions, 0.21 s with 2,000 (about a year), 0.53 s with 5,000; one read of everything took 0.01, 0.02 and 0.06 s. Not measured on an iPhone.
+- **What could go wrong:** the main risk. My tests put sessions on both sides of the edges of the steps.
+- No contract change and no file outside my paths needed.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
