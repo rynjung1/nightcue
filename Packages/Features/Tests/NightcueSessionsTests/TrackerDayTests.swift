@@ -143,4 +143,41 @@ private let minute = 60.0
             try await tracker.overview(from: at(-11 * day), to: at(day))
         }
     }
+
+    /// Only the field for finding is damaged: the content still has the start, so nothing is lost.
+    @Test func aDamagedStartFieldLosesNothing() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let notANumber = withUnsafeBytes(of: Double.nan.bitPattern.bigEndian) { Data($0) }
+        let file = try await StoreFile.open(folder)
+        let sessions = StoredSessions(file: file)
+        func damage(_ id: UUID, _ change: @Sendable (SessionRecord) -> Void) async throws {
+            try await file.write { context in
+                for record in try context.fetch(FetchDescriptor<SessionRecord>())
+                where record.id == RecordCoding.bytes(of: id) {
+                    change(record)
+                }
+            }
+        }
+        for (number, bytes) in [Data(), Data([1, 2, 3]), notANumber].enumerated() {
+            let start = at(-15_000 + Double(number))
+            let old = try await sessions.begin(app: .quizlet, mode: .alone, at: start)
+            try await damage(old.id) { $0.start = bytes }
+            #expect(try await sessions.sessions(from: start, to: start + 1) == [old], "\(number)")
+            #expect(try await sessions.sessions(from: start + 1, to: start + 2).isEmpty)
+            // Its end can be saved, and is still checked against the start.
+            await #expect(throws: (any Error).self) {
+                try await sessions.finish(old.id, at: start - 1, confirmed: true)
+            }
+            let tracker = makeTracker(try await NightcueStores(folder: folder))
+            try await tracker.start(app: .googleDocs, mode: .alone)
+            try await tracker.settle()
+            #expect(try await sessions.sessions(from: start, to: start + 1).first?.end == start)
+        }
+        // With the content damaged too, nobody knows the day, so every range throws.
+        let lost = try await sessions.begin(app: .quizlet, mode: .alone, at: at(-20_000))
+        try await damage(lost.id) { ($0.start, $0.content) = (Data(), Data()) }
+        await #expect(throws: NightcueStoresError.self) {
+            try await sessions.sessions(from: nine, to: at(1))
+        }
+    }
 }

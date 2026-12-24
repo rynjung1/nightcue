@@ -1100,12 +1100,22 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 **Builds.** The manager says when. **May change:** as in task 5a. **Audit:** yes, together with task 6's first part if that comes soon; before any pull request in any case.
 
 **Plan (implementer, 2026-12-24)**
-- **Files:** `SessionTracker.swift`, `SessionTrackerTests.swift`, `SessionWatchTests.swift`, `TrackerDayTests.swift`.
+- **Files:** `SessionTracker.swift`, `SessionRecord.swift`, `SessionTrackerTests.swift`, `SessionWatchTests.swift`, `TrackerDayTests.swift`.
 - **Reading:** one strict read, and one function for the 12 weeks before a time, each week read on its own and left out if it fails. The steps share their edges, and a range has its beginning but not its end, so nothing is taken twice.
 - **My reading, say so if it is wrong:** `settle` also leaves out nothing in silence in the last 3 hours: it saves every end it can, and then throws that error. `theSoundStopsAlsoIfTheStoreRefuses` expects an error if the read is refused, and ws0 goes on if `settle` throws. An older damaged week makes it throw nothing.
-- **Found, not in the task:** `StoredSessions.sessions(from:to:)` reads the *start* of every row before it knows the range. A row whose 8 bytes of the start are damaged, not its content, therefore still fails every range, and so every start. Possible way out: take the start from the content if the
-  bytes can't be read. A row with both damaged would still block. Not done, as it isn't in the criteria.
-- **Cost:** each of the 13 reads fetches all rows. Measured on the Mac with the real store (optimised build, 5 sessions a day): a `start` takes 0.10 s with 1,000 sessions, 0.21 s with 2,000 (about a year), 0.53 s with 5,000; one read of everything took 0.01, 0.02 and 0.06 s. Not measured on an iPhone.
+- **Damaged start bytes** (manager's decision, 2026-12-24): `StoredSessions` reads the start of every row before it knows the range, so one row whose 8 bytes of the start are damaged failed every range. Now the start is taken from the content then, also if the bytes give no number. **Known gap:**
+  with both damaged every range goes on throwing, as nobody can say which day the session belongs to. Bytes that are damaged but still give a date can't be told from good ones.
+- **Two reads instead of 13** (manager's decision, 2026-12-24): the 12 weeks are read in one go, and only if that throws in steps of a week. A test counts the reads. Measured on the Mac with the real store (optimised build, 5 sessions a day), a `start`:
+
+  | Sessions | 13 reads, a0ab3f1 | now, no damage | now, one damaged |
+  | --- | --- | --- | --- |
+  | 200 | 0.028 s | 0.007 s | 0.027 s |
+  | 1,000 | 0.10 s | 0.019 s | 0.11 s |
+  | 2,000 (about a year) | 0.21 s | 0.036 s | 0.23 s |
+  | 5,000 | 0.53 s | 0.088 s | 0.58 s |
+
+  Each measured once. Not measured on an iPhone (9b).
+- **Corrected after a0ab3f1:** `settle` read the old weeks first, so an error of the first read was left out instead of thrown. It reads the last 3 hours first now.
 - **What could go wrong:** the main risk. My tests put sessions on both sides of the edges of the steps.
 - No contract change and no file outside my paths needed.
 

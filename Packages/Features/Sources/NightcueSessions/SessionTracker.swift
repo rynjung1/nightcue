@@ -316,8 +316,9 @@ public actor SessionTracker {
         let look = await lookNow()
         await endRunning(look, isStop: false)
         var firstError: (any Error)?
-        var all = await sessionsBefore(look.time - Self.latest)
-        do { all += try await latestSessions(at: look.time) } catch { firstError = error }
+        var all: [StudySession] = []
+        do { all = try await latestSessions(at: look.time) } catch { firstError = error }
+        all += await sessionsBefore(look.time - Self.latest)
         noteLeftovers(in: &all)
         do { try await saveEnds() } catch { firstError = firstError ?? error }
         if let firstError { throw firstError }
@@ -551,8 +552,11 @@ public actor SessionTracker {
     /// The sessions of the 12 weeks before a time, without each week that can't be read. Only for
     /// guessing a subject and for finding sessions without an end.
     ///
-    /// A range has its beginning but not its end, so none is here twice.
+    /// Reads them all at once, and only if that fails week by week: each read costs time. A range has
+    /// its beginning but not its end, so none is here twice.
     private func sessionsBefore(_ time: Date) async -> [StudySession] {
+        let first = time - Double(Self.weeksBefore) * Self.week
+        if let all = try? await sessions.sessions(from: first, to: time) { return all }
         var found: [StudySession] = []
         var end = time
         for _ in 0..<Self.weeksBefore {

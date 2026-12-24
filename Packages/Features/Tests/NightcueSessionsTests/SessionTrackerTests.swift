@@ -54,8 +54,8 @@ private struct RefusingSessions: StudySessionStore {
         try await store.assign(subject: subject, to: session, confirmed: confirmed)
     }
     func sessions(from: Date, to: Date) async throws -> [StudySession] {
-        let isWeek = to.timeIntervalSince(from) == 7 * 86_400
-        try await refusal.pass(isWeek ? "a week" : "sessions")
+        let weeks = to.timeIntervalSince(from) / (7 * 86_400)
+        try await refusal.pass(weeks == 12 ? "12 weeks" : weeks == 1 ? "a week" : "sessions")
         return try await store.sessions(from: from, to: to)
     }
     func deleteAll() async throws { try await store.deleteAll() }
@@ -301,8 +301,9 @@ private final class Rig: Sendable {
                     try await rig.tracker.start(app: app, mode: .alone)
                     let calls = await rig.refusal.calls
                     if calls.count >= number {
-                        // Only an old week was refused, and the start does without it.
-                        #expect(calls[number - 1] == "a week")
+                        // Only the old weeks were refused, and then read one by one.
+                        #expect(calls[number - 1] == "12 weeks")
+                        #expect(rig.player.playing != nil)
                         number += 1
                         continue
                     }
@@ -329,7 +330,7 @@ private final class Rig: Sendable {
                 #expect(rig.player.playing != nil, "\(number) \(call)")
                 number += 1
             }
-            #expect(number > 16)
+            #expect(number > 4)
         }
     }
 
@@ -339,12 +340,11 @@ private final class Rig: Sendable {
             id: UUID(), app: .quizlet, subjectID: nil, subjectConfirmed: false, mode: .alone,
             start: nine - 600, end: nine - 60, endConfirmed: true)
         let rig = Rig([last])
-        await rig.refusal.refuse(15)
+        await rig.refusal.refuse(4)
         await #expect(throws: Refused.self) {
             try await rig.tracker.start(app: .quizlet, mode: .alone)
         }
-        let weeks = Array(repeating: "a week", count: 12)
-        #expect(await rig.refusal.calls == ["sessions"] + weeks + ["subjects", "assign"])
+        #expect(await rig.refusal.calls == ["sessions", "12 weeks", "subjects", "assign"])
         await rig.refusal.refuse(nil)
         try await rig.tracker.check()
         func stored() async throws -> StudySession? {
@@ -384,9 +384,9 @@ private final class Rig: Sendable {
     }
 
     @Test func settlingTriesEveryOpenSession() async throws {
-        // Three to end: the running one and two from before. Calls 1 to 12 read the weeks before,
-        // which may fail, and call 13 the last hours.
-        for refused in 13...16 {
+        // Three to end: the running one and two from before. Call 1 reads the last hours.
+        // Call 2 reads the weeks before, and settling goes on without an error if it fails.
+        for refused in [1, 3, 4, 5] {
             let rig = Rig()
             try await rig.tracker.start(app: .googleDocs, mode: .alone)
             for minutes in [10.0, 20] {
@@ -397,14 +397,14 @@ private final class Rig: Sendable {
             await #expect(throws: Refused.self) { try await rig.tracker.settle() }
             let all = try await rig.sessions.sessions(from: .distantPast, to: .distantFuture)
             let open = all.filter { $0.end == nil }.count
-            #expect(open == (refused == 13 ? 2 : 1), "\(refused)")
+            #expect(open == (refused == 1 ? 2 : 1), "\(refused)")
             #expect(rig.player.playing == nil)
         }
     }
 
     /// Also if the session is from before this start of the app, or settling fails.
     @Test func settlingEndsAllContinuing() async throws {
-        for refused in [nil, 13, 14] {
+        for refused in [nil, 1, 3] {
             let rig = Rig()
             let old = try await rig.tracker.start(app: .googleDocs, mode: .alone)
             let tracker = rig.relaunched()
@@ -453,8 +453,8 @@ private final class Rig: Sendable {
         await #expect(throws: Refused.self) {
             try await rig.tracker.confirmEnd(of: notes.id, at: nine + 300)
         }
-        // Calls 1 to 13 read the sessions, call 14 saves the answer.
-        await rig.refusal.refuse(14)
+        // Calls 1 and 2 read the sessions, call 3 saves the answer.
+        await rig.refusal.refuse(3)
         await #expect(throws: Refused.self) { try await rig.tracker.stop(app: nil) }
         await rig.refusal.refuse(nil)
         rig.pass(600)
@@ -675,28 +675,49 @@ private final class Rig: Sendable {
 
     // MARK: Reading
 
+    /// Every read fetches the whole table, so steps are only for a store with damage in it.
+    @Test func withoutDamageNothingIsReadInSteps() async throws {
+        let rig = Rig()
+        await rig.refusal.refuse(nil)
+        try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        #expect(
+            await rig.refusal.calls == ["sessions", "12 weeks", "subjects", "begin", "assign"])
+        await rig.refusal.refuse(nil)
+        _ = try await rig.tracker.overview(from: nine, to: nine + 60)
+        #expect(await rig.refusal.calls == ["sessions", "12 weeks"])
+        await rig.refusal.refuse(nil)
+        try await rig.tracker.settle()
+        #expect(await rig.refusal.calls == ["sessions", "12 weeks", "finish"])
+        await rig.refusal.refuse(nil)
+        try await rig.tracker.stop(app: nil)
+        #expect(await rig.refusal.calls == ["sessions", "12 weeks"])
+    }
+
     /// Sessions at the very edges of the steps, each found once.
     @Test func nothingIsReadTwiceOrLeftOutAtAnEdge() async throws {
         let (hour, week) = (3_600.0, 7 * 86_400.0)
-        // The strict part begins 3 hours ago. The last step begins 12 weeks before that.
-        let edges = [0, 1, 11, 12].map { nine - 3 * hour - $0 * week }
-        let tooOld = nine - 3 * hour - 12 * week - 1
-        let open = (edges + edges.dropLast().map { $0 - 1 }).map {
+        func open(_ start: Date) -> StudySession {
             StudySession(
                 id: UUID(), app: .paper, subjectID: nil, subjectConfirmed: false, mode: .alone,
-                start: $0, end: nil)
+                start: start, end: nil)
         }
-        let old = StudySession(
-            id: UUID(), app: .paper, subjectID: nil, subjectConfirmed: false, mode: .alone,
-            start: tooOld, end: nil)
-        let rig = Rig(open + [old])
-        let before = try await rig.tracker.overview(from: nine - 3 * hour, to: nine)
-        #expect(before.needsEnd.map(\.id) == open.sorted { $0.start < $1.start }.map(\.id))
-        await rig.refusal.refuse(nil)
-        try await rig.tracker.settle()
-        #expect(await rig.refusal.calls.filter { $0 == "finish" }.count == open.count)
-        let left = try await rig.sessions.sessions(from: .distantPast, to: .distantFuture)
-        #expect(left.filter { $0.end == nil } == [old])
+        // The strict part begins 3 hours ago. The last step begins 12 weeks before that.
+        let edges = [0, 1, 11, 12].map { nine - 3 * hour - $0 * week }
+        let found = (edges + edges.dropLast().map { $0 - 1 }).map(open)
+        let tooOld = open(edges[3] - 1)
+        for inSteps in [false, true] {
+            let rig = Rig(found + [tooOld])
+            await rig.refusal.refuse(inSteps ? 2 : nil)
+            let before = try await rig.tracker.overview(from: nine - 3 * hour, to: nine)
+            #expect(await rig.refusal.calls.count == (inSteps ? 14 : 2))
+            #expect(before.needsEnd.map(\.start) == found.map(\.start).sorted())
+            await rig.refusal.refuse(inSteps ? 2 : nil)
+            try await rig.tracker.settle()
+            let ends = await rig.refusal.calls.filter { $0 == "finish" }
+            #expect(ends.count == found.count, "\(inSteps)")
+            let left = try await rig.sessions.sessions(from: .distantPast, to: .distantFuture)
+            #expect(left.filter { $0.end == nil } == [tooOld])
+        }
     }
 
     // MARK: Order
