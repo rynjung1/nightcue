@@ -45,7 +45,8 @@ extension TrackerAccess {
 // Xcode reads the title, the modes and the rest from the source of each action, so they can't be shared.
 // The names of the types may never change: Shortcuts keeps them in what Ryan has set up.
 //
-// `access` is what the app has registered. iOS fills it in only when it runs the action; a test sets it.
+// `access` is what the app has registered. iOS fills it in only when it runs the action. A test sets it,
+// and then for all the actions at once.
 
 /// Starts a study session in Google Docs, or goes on with the last one, without opening Nightcue.
 public struct StartGoogleDocsSession: AudioPlaybackIntent {

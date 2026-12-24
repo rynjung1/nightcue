@@ -40,7 +40,9 @@ private struct Weak {
     weak var tracker: SessionTracker?
 }
 
-@Suite(.timeLimit(.minutes(1))) struct StudyIntentsTests {
+/// One test at a time: an access that is set on one action is set for every action of the process
+/// (seen on iOS 26.5), so two tests would get each other's. No other suite may set one.
+@Suite(.serialized, .timeLimit(.minutes(1))) struct StudyIntentsTests {
     /// What iOS calls. It fills in a registered access only when it runs an action itself; read in a
     /// test, that ends the process. So the access is set here.
     @Test func performDoesTheRun() async throws {
