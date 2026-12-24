@@ -53,7 +53,7 @@ public struct StudyData: Sendable {
             at: time, today: today, remembered: remembered, history: history)
         {
             sleep = last
-            // The day it began in, also after 04:00 or a flight.
+            // The day it began in, if that is remembered, also after 04:00 or a flight.
             day = StudyDay(of: last, calendar: calendar)
         } else {
             // The day of this moment. Only the date can come from an earlier sleep of the day, such as a nap,
@@ -82,10 +82,10 @@ public struct StudyData: Sendable {
             let age = time.timeIntervalSince(sleep.start)
             guard age >= 0, age < 12 * 3_600 else { return false }
             // From 18:00 on, a nap of today is over. Otherwise its 12 hours would end in the middle of the
-            // night. After a flight east, its own `night` can come later than bedtime here. A sleep of the day
-            // before never gets this far: from its last moment, 04:00, to 18:00 is more than 12 hours.
-            let isNap = sleep.start < today.night && sleep.start < sleep.night
-            return !(isNap && time >= today.night)
+            // night. It is 18:00 here that counts, as after a flight its own `night` can lie before or after
+            // bedtime. A sleep of the day before never gets this far: from its last moment, 04:00, to 18:00 is
+            // more than 12 hours.
+            return !(sleep.start < today.night && time >= today.night)
         }
         // One in the future comes from a clock that was wrong. `<=` on dates would let in one that is no number.
         let remembered = remembered.flatMap {

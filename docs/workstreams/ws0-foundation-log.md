@@ -2305,6 +2305,16 @@ Acceptance tests: `aFlightWestDoesNotSplitTheNight` (new) and `aFlightDoesNotCha
 without item 3, or with estimates first in item 2, they fail.
 Rejected: one queue in order of arrival, as a call would wait behind old estimates; and recording a cue before `play`, as a refused cue would then use up cue time.
 
+**Plan (implementer).** Item 10 first. Then two new files, and the coordinator only starts and stops a night:
+- `NightRecord.swift`, a value without any waiting: what goes into the record and when (items 7 to 9, and the cue of 4). A record is of this sleep if its lights-out isn't before the sleep's first start. At the first cue
+  lights-out becomes the sleep's first start, which for the same sleep it already is. So an evening without cues, after a nap with some, and then a restart, still gets the evening's time.
+- `RunningNight.swift`, a class that only the coordinator's actor touches, like `Turns`: two queues, events before estimates, and one worker that asks the controller and does its actions. `stop()` is called without
+  any `await` at the start of `endNight`, so nothing is asked or played after it. Each night has its own, so what a hanging action does later can't reach the next night's record.
+- Three tasks for each night: one reads the events, one the estimates, one works. They begin before the memory is saved.
+
+What could go wrong: an action that hangs in the engine holds up every stop behind it, and the coordinator can't help that, only End does; a `play` that hangs until the next night runs would sound in that one, under its
+ceiling; a value that is no number, as it can't be saved later.
+
 ### Task 9f, round 1: ACCEPTED at ba95161 (2026-12-24)
 Verifier: 327/327, the night's 99 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer PASS on all items. Audit of cbc0756..ba95161: 0 critical, 0 high, 1 medium, 1 low, no privacy finding.
 - A night on a plane that flies west still swallowed bedtime (audit, medium; my rule): task 10a, item 10. This rule is the simplest one yet, and needs no case of its own for a flight.

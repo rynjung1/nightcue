@@ -365,8 +365,9 @@ func aMemoryWithoutItsDayUsesTheNight(_ dayStart: Date?) async throws {
 }
 
 /// Only known from its record, after a flight: the day keeps the hours of the place where the night began.
-@Test(arguments: ["Asia/Tokyo", "America/Vancouver"])
-func aRecordKeepsItsDayAfterAFlight(_ zone: String) async throws {
+/// In Vancouver it is 17:00 then, and in Tokyo 05:00.
+@Test(arguments: [("Asia/Tokyo", 7.0), ("America/Vancouver", 2)])
+func aRecordKeepsItsDayAfterAFlight(_ zone: String, _ restart: Double) async throws {
     let before = Starts()
     try await before.start(0)
     try await before.end(cues: 1)
@@ -376,7 +377,7 @@ func aRecordKeepsItsDayAfterAFlight(_ zone: String) async throws {
     // 03:59, 04:00, and the same on the next morning.
     let minute = 1.0 / 60
     for time in [-18 - minute, -18, 6 - minute, 6] { try await after.study(time) }
-    try await after.start(7)
+    try await after.start(restart)
     let read = after.planner.sessions.withLock { $0.map(\.start) }
     #expect(read == [ten - 18 * hour, ten + (6 - minute) * hour])
 }
