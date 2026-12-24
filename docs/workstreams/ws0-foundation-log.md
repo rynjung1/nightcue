@@ -48,6 +48,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 12a | Extra time at a night's end, and the file that remembers the last sleep | accepted at 180c1b0 (round 2) |
 | 12b | Composition root: the real store and tracker with the coordinator, and "Delete everything" | accepted at 80e4981 (round 2) |
 | 12c | The app shell's extra time from iOS, and the sleep file on a real iPhone | accepted at 316122e (round 1); the iPhone part is open |
+| 12d | After iOS ended the app during a night, the study sound stays off | in progress; before task 14 |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
@@ -2301,6 +2302,33 @@ CI failed on one test of ws1, `aSleepThatFailsEndsNoWatch`: it looks at the play
 
 **Decision: how an App Intent gets the tracker.** `AppDependencyManager`, registered in the app's `init`, with a concrete struct of ws1's module that holds a closure to `AppData.tracker()`. Apple registers there "as soon as possible" (Creating your first app intent). Rejected: a protocol type, as a developer
 reports that it wasn't found (forum thread 762113); a global variable, as an intent in the extension could then open the store. Not sourced, for ws1's device trials: that `App.init` comes before `perform()` without a scene, and in which process a control's `AudioPlaybackIntent` runs.
+
+### Task 12d: no study sound at night in an app that was started again (2026-12-24)
+**Goal.** iOS can end the app during a night, and an automation can start it again at 03:00. The study loop must not play beside someone who sleeps. Found by ws1's audit of 6a, medium. Confirmed with the real store and tracker: today the loop plays. Nothing gives an action a real tracker yet, so it can't
+happen before task 14, which waits for this.
+
+**Interface** (NightcueNight, public)
+- `SleepStart` gets `openNight: Date?`: the start of a night that nobody has ended. It comes last in the initializer, nil by default. A file without it still loads.
+- `NightCoordinator.appWasOpened() async`: Ryan has opened the app, so he is awake.
+
+**Criteria**
+1. A started night is remembered as open with its own start, not with the first start of its sleep. Its end, by `endNight()` or after 12 hours, and `leave()` clear it; the sleep itself stays remembered.
+2. In a new coordinator the study sound throws `studySoundNotAllowed`, and the player isn't asked to start, while the memory says that a night is open and less than 12 hours have passed since its start, also if that start lies in the future; and while the memory can't be read.
+3. It is allowed again 12 hours after that start, after `endNight()` or `leave()` in the new app, or after `appWasOpened()`. Without an open night nothing changes.
+4. `appWasOpened()` changes nothing while Start Night is open, a night runs, or after `close()`.
+5. The memory is read when a study sound is first asked for, not when the coordinator is made. A read that hangs holds up only that start: never a night, an end or `close()`.
+6. The end is written after the sound is off and before the extra time is given back. An end that is written late never clears the mark of a newer night. If it can't be written, a new app stays careful.
+7. After `close()` has returned, nothing is written to the memory.
+8. The night still starts if the memory can't be written, as before.
+
+**Tests.** `ClosedAppAtNightTests.swift`, 11 tests, and `anAutomationAtNightRecordsInSilence` in the app's `AppDataTests.swift`. With a throwaway solution all pass, and 7 planted faults are caught. Your unit tests add criterion 5 with a memory that hangs, the late end of criterion 6, and the end after 12 hours. Two of your unit
+tests count the memory's saves (`aFailedStartLeavesTheMemoryAlone`, `aMemoryWithoutItsDayUsesTheNight`): change them as this task needs.
+
+**Rejected.** Taking the open night from the saved record: it can be missing on a full phone, and an end that couldn't be saved looks the same. Keeping the sound off until the app is opened, without the 12 hours: after a night that was never ended, the sound would be missing for days. Allowing it by the time of day: someone may sleep at any time.
+
+**Known gap, accepted.** If the memory can't be written at the start, because the phone is full, a new app doesn't know of the night. Both have to happen in the same night: a full phone and an app that iOS ended, and an automation has to fire.
+
+**For task 14:** the app calls `appWasOpened()` when a scene becomes active, never when iOS starts it for an action.
 
 ### Pull request 28 (task 12c): merged as e78fc8f (2026-12-24)
 CI passed, with the app's tests. Main is identical to 316122e, which was audited, so that audit covers it.

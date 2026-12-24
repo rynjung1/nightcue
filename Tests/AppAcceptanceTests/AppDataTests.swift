@@ -118,6 +118,14 @@ private final class Bench {
         #expect(player.playing != nil)
     }
 
+    /// Starts a session as an automation does, for the subject that is there.
+    func beginSession() async throws {
+        let subject = try #require(try await data.subjects().all().first)
+        let tracker = try await data.tracker()
+        let session = try await tracker.start(app: .googleDocs, mode: .alone)
+        try await tracker.confirm(subject: subject.id, for: session.id)
+    }
+
     /// Lets the time pass as in an app that is awake.
     func pass(minutes: Int) async throws {
         for _ in 0..<(4 * minutes) {
@@ -258,6 +266,30 @@ private final class Bench {
         }
         #expect(await !coordinator.isNightRunning)
         #expect(!bench.engine.isNoisePlaying && bench.planner.calls.isEmpty)
+    }
+
+    /// iOS ended the app during the night, and an automation starts it again. Task 12d.
+    @Test(.timeLimit(.minutes(1))) func anAutomationAtNightRecordsInSilence() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        try await bench.startNight()
+        let old = try await bench.data.coordinator()
+        bench.restart()
+        bench.clock.advance(by: 4 * 60 * minute)
+
+        try await bench.beginSession()
+        #expect(bench.player.playing == nil, "beside someone who sleeps")
+        let overview = try await bench.data.tracker().overview(
+            from: .distantPast, to: .distantFuture)
+        #expect(overview.running != nil, "the session is recorded")
+        try await bench.data.tracker().stop(app: .googleDocs)
+
+        // In the morning Ryan opens Nightcue.
+        try await bench.data.coordinator().appWasOpened()
+        try await bench.beginSession()
+        #expect(bench.player.playing != nil)
+        try await bench.data.tracker().stop(app: .googleDocs)
+        await old.endNight()
     }
 
     // MARK: Delete everything

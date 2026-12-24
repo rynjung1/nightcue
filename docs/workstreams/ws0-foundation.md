@@ -70,7 +70,7 @@ Simulator: `NC-ws0`
    a night unsafe; one action deletes all data (D55), and nothing offers or starts erasing because opening the store failed, since a healthy store can fail before the first unlock; the setting that shows subject names has one place in the App Group, and is off if missing.
    Changing that setting, or deleting everything, reloads widgets and controls and removes delivered notifications. A night ends by itself
    12 hours (elapsed time) after its latest start, and Start Night first ends a night that is still running;
-   both are saved as `.userEnded` if the last estimate was recent and had `signalOK`; otherwise the last real stop stays, so that the report can say so. After a restart the app never starts sound by itself. ws5 can
+   both are saved as `.userEnded` if the last estimate was recent and had `signalOK`; otherwise the last real stop stays, so that the report can say so. After a restart the app never starts sound by itself, and an automation can't start the study sound while a night that nobody ended is less than 12 hours old, until Ryan opens the app. ws5 can
    ask whether a night is running.
    Each night edge case in `.claude/agents/auditor.md` has a test in the coordinator, or a line in the log saying who handles it.
    **When the store fails** (with full storage every call can throw, reading too, and an existing store may not open; it all works again once there is room):
