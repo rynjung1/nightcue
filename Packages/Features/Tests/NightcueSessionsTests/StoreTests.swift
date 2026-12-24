@@ -310,9 +310,9 @@ private actor Flag {
                 try await stores.subjects.save(one)
                 try await stores.selfChecks.save(score)
             }
-            let other = try Connection(folder)
+            var other: Connection? = try Connection(folder)
             for table in ["ACHANGE", "ATRANSACTION"] {
-                try other.run(
+                try other?.run(
                     "CREATE TRIGGER stop\(table) BEFORE DELETE ON \(table) "
                         + "BEGIN SELECT abs(-9223372036854775808); END")
             }
@@ -328,11 +328,42 @@ private actor Flag {
                 let stores = try await NightcueStores(folder: folder)
                 #expect(try rememberedChanges(folder) == 2, "The trigger didn't stop anything")
                 try await expectAllKept(stores)
+                try await stores.subjects.save(one)
             }
-            try other.run("DROP TRIGGER stopACHANGE; DROP TRIGGER stopATRANSACTION")
-            let stores = try await NightcueStores(folder: folder)
-            #expect(try rememberedChanges(folder) == 0)
-            try await expectAllKept(stores)
+            try other?.run("DROP TRIGGER stopACHANGE; DROP TRIGGER stopATRANSACTION")
+            other = nil
+            do {
+                let stores = try await NightcueStores(folder: folder)
+                #expect(try rememberedChanges(folder) == 0)
+                try await expectAllKept(stores)
+            }
+            // The failure doesn't keep the store open once it is let go.
+            try await NightcueStores.erase(folder: folder)
+            #expect(try StoreFolder(url: folder).storeFiles().isEmpty)
+        }
+    }
+
+    @Test func aStoreCanBeErasedAfterAFailedCleanUpAndAGoodSave() async throws {
+        try await withFolder { folder in
+            var other: Connection?
+            do {
+                let file = try await StoreFile.open(folder, patience: .milliseconds(200))
+                let store = StoredSubjects(file: file)
+                try await store.save(subject("One"))
+                other = try Connection(folder)
+                try other?.run(
+                    "CREATE TRIGGER stop BEFORE DELETE ON ACHANGE "
+                        + "BEGIN SELECT abs(-9223372036854775808); END")
+                let error = await #expect(throws: NightcueStoresError.self) {
+                    try await store.deleteAll()
+                }
+                #expect(error?.step == .cleanUp)
+                try other?.run("DROP TRIGGER stop")
+                try await store.save(subject("Two"))
+            }
+            other = nil
+            try await NightcueStores.erase(folder: folder)
+            #expect(try StoreFolder(url: folder).storeFiles().isEmpty)
         }
     }
 

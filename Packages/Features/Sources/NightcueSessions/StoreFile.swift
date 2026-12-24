@@ -1,4 +1,5 @@
 import Foundation
+import NightcueCore
 import SwiftData
 
 /// The SwiftData store in its folder. All stores share it; each has its own model.
@@ -15,7 +16,7 @@ actor StoreFile {
     /// Every model in the store. The container is made from this list, and a test checks that every
     /// field is `Data`, so that Core Data can't log what is in it.
     static var models: [any PersistentModel.Type] {
-        [SubjectRecord.self, NightRecord.self, ScoreRecord.self]
+        [SubjectRecord.self, SessionRecord.self, NightRecord.self, ScoreRecord.self]
     }
 
     /// Whether a clean-up was due when this opening began, also if it is done by now.
@@ -195,12 +196,15 @@ actor StoreFile {
     // MARK: Errors
 
     /// Turns any other error into ours. One of ours passes as it is, as it knows its step better.
+    /// So does a `StoreError`: the contract promises it to the caller.
     static func attempt<Value>(
         _ step: NightcueStoresError.Step, _ work: () throws -> Value
     ) throws -> Value {
         do {
             return try work()
         } catch let error as NightcueStoresError {
+            throw error
+        } catch let error as StoreError {
             throw error
         } catch {
             throw NightcueStoresError(step, error)

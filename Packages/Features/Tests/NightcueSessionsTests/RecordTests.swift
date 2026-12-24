@@ -34,6 +34,12 @@ private let scoreBytes = """
     {"date":721692800,"score":0.75,"subjectID":"11111111-2222-3333-4444-555555555555"}
     """
 
+private let sessionBytes = """
+    {"app":"googleDocs","end":721694600.5,"endConfirmed":true,\
+    "id":"66666666-7777-8888-9999-AAAAAAAAAAAA","mode":"overMusic","start":721692800.25,\
+    "subjectConfirmed":false,"subjectID":"11111111-2222-3333-4444-555555555555"}
+    """
+
 private func night(at start: Date) -> NightSummary {
     NightSummary(
         plan: NightPlan(
@@ -114,6 +120,27 @@ private func night(at start: Date) -> NightSummary {
         }
     }
 
+    @Test func readsASessionOfTheFirstVersion() async throws {
+        let start = Date(timeIntervalSinceReferenceDate: 721_692_800.25)
+        let id = try #require(UUID(uuidString: "66666666-7777-8888-9999-AAAAAAAAAAAA"))
+        let subject = try #require(UUID(uuidString: subjectID))
+        let expected = StudySession(
+            id: id, app: .googleDocs, subjectID: subject,
+            subjectConfirmed: false, mode: .overMusic, start: start,
+            end: Date(timeIntervalSinceReferenceDate: 721_694_600.5), endConfirmed: true)
+        #expect(try RecordCoding.encode(expected) == Data(sessionBytes.utf8))
+        try await withFolder { folder in
+            let file = try await StoreFile.open(folder)
+            try await file.write { context in
+                let record = try SessionRecord(expected)
+                record.content = Data(sessionBytes.utf8)
+                context.insert(record)
+            }
+            let store = StoredSessions(file: file)
+            #expect(try await store.sessions(from: start, to: start + 1) == [expected])
+        }
+    }
+
     /// So a field that a later version adds has to be optional, or old records can't be read.
     @Test func aRecordWithoutAFieldThrows() async throws {
         try await withFolder { folder in
@@ -164,6 +191,137 @@ private func night(at start: Date) -> NightSummary {
                 Set(traces.map(\.path)) == [
                     "nightcue.store", "nightcue.store-shm", "nightcue.store-wal",
                 ])
+        }
+    }
+
+    @Test func opensAStoreMadeBeforeThereWereSessions() async throws {
+        try await withFolder { folder in
+            let start = Date(timeIntervalSinceReferenceDate: 721_692_800)
+            let subject = Subject(
+                id: UUID(), name: "One", signatureID: SignatureID(rawValue: "sig-01"),
+                studyApps: [], schedule: [])
+            let score = SelfCheckScore(subjectID: subject.id, date: start, score: 0.5)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            do {
+                let container = try ModelContainer(
+                    for: Schema([SubjectRecord.self, NightRecord.self, ScoreRecord.self]),
+                    configurations: ModelConfiguration(
+                        url: StoreFolder(url: folder).database, cloudKitDatabase: .none))
+                let context = ModelContext(container)
+                context.insert(try SubjectRecord(subject))
+                context.insert(try NightRecord(night(at: start)))
+                context.insert(try ScoreRecord(score))
+                try context.save()
+            }
+            let session: StudySession
+            do {
+                let stores = try await NightcueStores(folder: folder)
+                session = try await stores.sessions.begin(app: .paper, mode: .alone, at: start)
+            }
+            let stores = try await NightcueStores(folder: folder)
+            #expect(try await stores.sessions.sessions(from: start, to: start + 1) == [session])
+            #expect(try await stores.subjects.all() == [subject])
+            #expect(try await stores.nights.nights(last: 5).map(\.plan.night) == [start])
+            #expect(try await stores.selfChecks.scores(from: start, to: start + 1) == [score])
+        }
+    }
+
+    // MARK: Sessions
+
+    /// Minutes count only with a confirmed end, so an estimate must stay one.
+    @Test func onlyFinishingChangesWhetherAnEndIsConfirmed() async throws {
+        try await withFolder { folder in
+            let store = try await NightcueStores(folder: folder).sessions
+            let start = Date(timeIntervalSinceReferenceDate: 721_692_800)
+            for confirmed in [false, true] {
+                let one = try await store.begin(app: .paper, mode: .alone, at: start)
+                try await store.finish(one.id, at: start + 60, confirmed: confirmed)
+                try await store.assign(subject: UUID(), to: one.id, confirmed: !confirmed)
+                await #expect(throws: StoreError.endBeforeStart) {
+                    try await store.finish(one.id, at: start - 1, confirmed: !confirmed)
+                }
+                let again = try await NightcueStores(folder: folder).sessions
+                let found = try await again.sessions(from: start, to: start + 1)
+                    .first { $0.id == one.id }
+                #expect(found?.end == start + 60)
+                #expect(found?.endConfirmed == confirmed)
+                #expect(found?.subjectConfirmed == !confirmed)
+            }
+        }
+    }
+
+    @Test func sessionsWithOddStarts() async throws {
+        try await withFolder { folder in
+            let store = try await NightcueStores(folder: folder).sessions
+            let seconds: [Double] = [.nan, -.infinity, -1.5, 0, 1e9, .infinity]
+            var ids: [UUID] = []
+            for one in seconds {
+                let start = Date(timeIntervalSinceReferenceDate: one)
+                let session = try await store.begin(app: .paper, mode: .alone, at: start)
+                let end = Date(timeIntervalSinceReferenceDate: .infinity)
+                try await store.finish(session.id, at: end, confirmed: one < 1e8)
+                // An end that isn't a number is refused for each of them.
+                await #expect(throws: StoreError.endBeforeStart) {
+                    try await store.finish(
+                        session.id, at: Date(timeIntervalSinceReferenceDate: .nan), confirmed: true)
+                }
+                ids.append(session.id)
+            }
+            let found = try await store.sessions(from: .distantPast, to: .distantFuture)
+            // The start that isn't a number counts as the distant past.
+            #expect(found.map(\.id) == [ids[0], ids[2], ids[3], ids[4]])
+            #expect(found.allSatisfy { $0.end?.timeIntervalSinceReferenceDate == .infinity })
+            #expect(found.map(\.endConfirmed) == [false, true, true, false])
+        }
+    }
+
+    @Test func twoOpeningsChangeTheSameSessions() async throws {
+        try await withFolder { folder in
+            let one = try await NightcueStores(folder: folder).sessions
+            let other = try await NightcueStores(folder: folder).sessions
+            let start = Date(timeIntervalSinceReferenceDate: 721_692_800)
+            let subject = UUID()
+            var begun: [StudySession] = []
+            for number in 0..<100 {
+                begun.append(
+                    try await one.begin(app: .paper, mode: .alone, at: start + Double(number)))
+            }
+            // Each changes other fields, so a change made from an old read would undo the other's.
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for session in begun {
+                    group.addTask {
+                        try await one.finish(session.id, at: start + 1_000, confirmed: true)
+                    }
+                    group.addTask {
+                        try await other.assign(subject: subject, to: session.id, confirmed: true)
+                    }
+                }
+                try await group.waitForAll()
+            }
+            let found = try await other.sessions(from: start, to: start + 100)
+            #expect(found.map(\.id) == begun.map(\.id))
+            #expect(found.allSatisfy { $0.end == start + 1_000 && $0.endConfirmed })
+            #expect(found.allSatisfy { $0.subjectID == subject && $0.subjectConfirmed })
+        }
+    }
+
+    @Test func onlyTheSessionsInTheRangeAreDecoded() async throws {
+        try await withFolder { folder in
+            let file = try await StoreFile.open(folder)
+            let store = StoredSessions(file: file)
+            let start = Date(timeIntervalSinceReferenceDate: 721_692_800)
+            let broken = try await store.begin(app: .paper, mode: .alone, at: start)
+            let good = try await store.begin(app: .paper, mode: .alone, at: start + 1)
+            try await file.write { context in
+                for record in try context.fetch(FetchDescriptor<SessionRecord>())
+                where record.id == RecordCoding.bytes(of: broken.id) {
+                    record.content = Data("broken".utf8)
+                }
+            }
+            #expect(try await store.sessions(from: start + 1, to: start + 2) == [good])
+            await #expect(throws: NightcueStoresError.self) {
+                try await store.sessions(from: start, to: start + 2)
+            }
         }
     }
 

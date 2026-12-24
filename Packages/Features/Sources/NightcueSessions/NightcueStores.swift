@@ -6,6 +6,8 @@ import NightcueCore
 public struct NightcueStores: Sendable {
     /// The subjects.
     public let subjects: any SubjectStore
+    /// The study sessions.
+    public let sessions: any StudySessionStore
     /// The records of the nights.
     public let nights: any NightLogStore
     /// The scores of the self-checks.
@@ -32,6 +34,7 @@ public struct NightcueStores: Sendable {
     public init(folder: URL) async throws {
         file = try await StoreFile.open(folder)
         subjects = StoredSubjects(file: file)
+        sessions = StoredSessions(file: file)
         nights = StoredNights(file: file)
         selfChecks = StoredScores(file: file)
     }

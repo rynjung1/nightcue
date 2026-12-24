@@ -708,6 +708,24 @@ From the audit of task 3b, finding 1, and small points of its review.
 - **What could go wrong:** the change of format of an existing store when a model is added; a failed lookup that ends the process, so that nothing after it is tried.
 - No contract change and no file outside my paths needed.
 
+**Report (implementer, 2026-12-24)**
+- **Files:** `SessionRecord.swift` (new), `StoreFile.swift` (list of models; `StoreError` passes as it is), `NightcueStores.swift` (`sessions`), `RecordTests` (6 new tests), `StoreTests` (1 new, 1 longer).
+- **Run on the final code,** on NC-ws1: `-scheme Features-Package`: exit 0, 97 tests, 33 of them the acceptance tests, no compiler warnings. The store tests 10 times: exit 0, 80 tests each time, no failure.
+  `-scheme Nightcue`: exit 0, 3 tests. `swift format lint` with Tools, `check-privacy.sh`, `check-imports.sh`: exit 0; `test_task17_privacy.py`: OK. Not run: Shared and `Tools/replay`, as nothing there changed.
+- **The manager's tests** compiled and are right as they are. One caught a mistake of mine: for `Date`, `>=` means "not before", so an end that isn't a number passed `guard time >= start`. I now compare the numbers.
+  - **For ws0:** `FakeStudySessionStore.finish` has the same `guard time >= start`, so by reading it accepts such an end. Not run.
+- **Criteria 1 to 5:** done. A start that isn't a number counts as the distant past, so such a session is found from there on and can be ended.
+- **Criterion 6: no value is logged by a failed lookup, so the predicates stay.** Each of the four kinds, through the real `save` or `finish`, failed in three ways: the table missing, an error while SQLite steps
+  through it, and damaged pages on the disk. All 12 threw a `NightcueStoresError` of the step `write`, and none ended the process. Both logs hold the SQLite errors, but not the made-up date, id, name or score, searched
+  as text, number, day, hex in both byte orders, and base64.
+- **Criterion 7: `erase` isn't refused, so I added no rollback there.** After a history that can't be deleted, at an opening and in a clean-up, then a good save and letting go, `erase` succeeds with today's code:
+  the first case 5 of 5 times by itself, and both in all the runs above. My first try seemed to show a refusal; it was the test's own connection, still open.
+- **Known gaps:**
+  - Sessions with the same start have no promised order; the fake returns them in the order they began.
+  - All rows are read for each call, as for nights. Not timed for sessions, and nothing on an iPhone.
+  - A later field of `StudySession` has to be optional, or old sessions can't be read (D11).
+- **Cleaned up:** build files, the scratch copy and its stores are deleted; NC-ws1 is shut down.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
