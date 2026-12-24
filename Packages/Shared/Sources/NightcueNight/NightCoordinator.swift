@@ -69,6 +69,7 @@ public actor NightCoordinator {
     /// Ends the night that runs after ``longestNight``.
     private var lastEnd: Task<Void, Never>?
     private let timer: NightTimer
+    private let extraTime: (@Sendable () -> @Sendable () -> Void)?
     /// The last sleep that a night was started for, as far as it is known here.
     private var sleep: SleepStart?
 
@@ -104,6 +105,10 @@ public actor NightCoordinator {
     ///   - wait: Returns after that time, and throws if the task is cancelled. A night ends by itself with it,
     ///     and an unsaved record is tried again. It must also count while the phone sleeps. Without one, the
     ///     continuous clock counts.
+    ///   - extraTime: Asks iOS for time to save the end of a night, and returns what gives that time back.
+    ///     Called when a night ends through ``endNight()`` or after 12 hours, while the sound is still on. What
+    ///     it returned is called once, when the sound is off and the store has answered, saved or not. The sound
+    ///     stays on while this runs, so it must return at once.
     public init(
         engine: any NightAudioEngine, hearingCheck: any HearingCheck,
         studySound: any StudySoundPlayer,
@@ -116,7 +121,9 @@ public actor NightCoordinator {
         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
         // Nil, and no async closure or function: with Swift 6.3.3 a call of such a default value could jump to a
         // wrong address, depending on unrelated code.
-        wait: (@Sendable (Duration) async throws -> Void)? = nil
+        wait: (@Sendable (Duration) async throws -> Void)? = nil,
+        // Not async: a call that hangs would leave the sound on.
+        extraTime: (@Sendable () -> @Sendable () -> Void)? = nil
     ) {
         self.engine = engine
         checkGate = HearingCheckGate(check: hearingCheck, now: now)
@@ -132,6 +139,7 @@ public actor NightCoordinator {
         self.sleepSignal = sleepSignal
         self.makeController = makeController
         self.calendar = calendar
+        self.extraTime = extraTime
     }
 
     /// Returns the latest nights, oldest first and at most `count`, with a record that isn't saved yet in place
@@ -301,10 +309,13 @@ public actor NightCoordinator {
     /// After ``close()`` nothing is saved, and the study sound stays refused.
     public func endNight() async {
         dismissals += 1
-        // Before the engine is told: from here on nothing is asked or played.
+        // Before the engine is told: iOS may stop the app once the sound is off.
+        let giveBack = night.flatMap(askForExtraTime)
+        // From here on nothing is asked or played.
         stopNight()
         await endInTurn()
         await saver.finish(isolation: self)
+        giveBack?()
     }
 
     /// Closes the coordinator for good, before everything is deleted. Ends the night without saving it, stops
@@ -336,6 +347,11 @@ public actor NightCoordinator {
 
     private static func end(_ engine: any NightAudioEngine, if isNeeded: Bool) async {
         if isNeeded { await engine.endNight() }
+    }
+
+    /// Returns what gives the time back; nil if the night is over, as its end has asked already.
+    private func askForExtraTime(_ night: RunningNight) -> (@Sendable () -> Void)? {
+        night.isOver ? nil : extraTime?()
     }
 
     /// Stops the night here, without telling the engine.
@@ -387,9 +403,16 @@ public actor NightCoordinator {
         guard !night.isOver else { return }
         // Or the end would cancel this task, which has to finish it.
         lastEnd = nil
+        let giveBack = askForExtraTime(night)
         stopNight()
         // A memory that hangs would keep the turn, and the noise on.
         if isRemembering { await engine.endNight() }
+        await endInTurn(only: night)
+        await saver.finish(isolation: self)
+        giveBack?()
+    }
+
+    private func endInTurn(only night: RunningNight) async {
         await turns.take()
         defer { turns.pass() }
         // Someone may have ended it meanwhile, and opened Start Night or begun another night.

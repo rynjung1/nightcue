@@ -45,9 +45,11 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 10d | The built-in timer must not be a function value | accepted at b819efb (round 1) |
 | 11 | A night that can't be saved | accepted at 24491e6 (round 1) |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
-| 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
+| 12a | Extra time at a night's end, and the file that remembers the last sleep | accepted at 180c1b0 (round 2) |
+| 12b | Composition root: the real store and tracker with the coordinator, and "Delete everything" | accepted at 80e4981 (round 2) |
+| 12c | The app shell's extra time from iOS, and the sleep file on a real iPhone; no fakes in Release | after 12b |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
-| 14 | App Intents reach the real StudySoundPlayer; the extension hosts ws1's widget and control | waits for ws1 |
+| 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
@@ -2288,6 +2290,207 @@ On the simulator a really full disk never ended the app or lost saved data, but 
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
 
+### Pull request 25 (ws1, task 5e: an old damaged session blocks nothing), checked at 4a82706 (2026-12-24)
+Review PASS, 3 low; audit 0 critical, 0 high, 0 medium, 1 low. No contract change. CI: still to pass before the merge.
+- A damaged start field that still gives a valid date drops a session without an error (review 1): ws1, with its next change; the reviewer calls it unlikely, as the damage must leave a valid date.
+- An end whose row was damaged after it was noted blocks every start until a restart of the app (review 2): ws1 names a task for it.
+- No test of `stop` with a damaged session in the last 3 hours (review 3): ws1, with its next change. The code is right.
+- An open session from more than 12 weeks ago isn't asked about (audit 1): intended; the sentence in ws1's brief now names the limit.
+- Missing test across both modules: a damaged session earlier in the study day, then `prepare()` with the real tracker must throw `studyDataUnreadable`. Owner ws0: I add it to the app's tests after 12b's first round, so that the tests don't change under the implementer.
+
+**Decision: how an App Intent gets the tracker.** `AppDependencyManager`, registered in the app's `init`, with a concrete struct of ws1's module that holds a closure to `AppData.tracker()`. Apple registers there "as soon as possible" (Creating your first app intent). Rejected: a protocol type, as a developer
+reports that it wasn't found (forum thread 762113); a global variable, as an intent in the extension could then open the store. Not sourced, for ws1's device trials: that `App.init` comes before `perform()` without a scene, and in which process a control's `AudioPlaybackIntent` runs.
+
+### Task 12b, round 2: ACCEPTED at 80e4981 (2026-12-24)
+I read the diff: the three changes and nothing else. My own run on the Mac: 22/22 five times, warnings as errors; lint and imports pass. The app's tests at this commit run in CI, on pull request 26, which also has the audit on its final commit; it isn't merged without both.
+**On a full phone:** ws1's task 3d. If the mark can't be written, `erase` removes the main file first, syncs, then the rest; an opening that finds other store files without the main file finishes the deletion. This replaces the `-shm` file of round 1, as nothing new has to be written then. If the app's own mark
+can't be written either and the app is ended before the sleep file is removed, that file stays, with times of the last sleep and no subject. Low; ws0 looks at it with the test after 3d.
+
+### Task 12b, round 1 at 129ecd4: CHANGES REQUESTED, 3 items (2026-12-24)
+Verifier: 21/21 ten times on the Mac with the real store, twice with the thread sanitizer, each test alone; scripts and lint pass; no folder stays behind. In the app on NC-ws0: the implementer's run, 25 tests, 2 skipped; CI repeats it. Review: 1 medium, 3 low. Audit: 0 critical, 0 high, 1 medium, 2 low.
+**The changes**
+1. `removeMark()` syncs the folder again after the mark is removed (review 1, medium; audit 2). Else the mark can come back when the power goes, and the next opening erases data saved since. ws1 had the same gap and fixed it the same way.
+2. `AppData.parts` becomes private (review 2, audit 3): through it, a screen could reach the raw player and hearing check, past the coordinator's gates. The test makes its own `NightParts`.
+3. The comment of `withoutItsMarkTheDeletionGoesOn` says that it stands for a full phone. It doesn't: ws1's `erase` writes a mark too, and on a full phone fails as well.
+
+**On a full phone nothing is deleted (audit 1, medium, confirmed).** `erase` writes its own mark first, that fails, and after a new start of the app the old data opens again. Tried on a full 30 MB APFS image on the Mac: even an empty file can't be written, removing files works, and after that an
+empty file can be written. Owner: ws1, in `eraseStore()`: if its mark can't be written, first remove what the store doesn't need, such as the `-shm` file, and try again. Until that is on main, no screen offers "Delete everything". Test in the app: ws0, after it. Rejected: a spare file in our folder that
+is removed to make room, as another app could take the room at once, and it would have to be made while there is still room.
+
+**Findings with an owner**
+- Extra time that the app gives back itself, and the iPhone tests of the sleep file's folder (review 3): 12c, as the task list says.
+- Deleting everything also reloads widgets and controls, removes delivered notifications, and clears the App Group's settings (review 3, report): task 14 for the first two, 15 for the settings. None of them holds anything yet.
+- `Tests/AppTests/` belongs to ws0's implementer (review 4): added to the brief.
+- `NightParts.maxCueTime` must not ask `AppData` for anything, or a deletion could wait for itself (audit, note): 12c and 15.
+- What `AppData` returns holds the store, so a screen must not keep it, else the deletion fails (report): added to ws5's brief.
+- If the engine, the store or the player never answers, every call to `AppData` waits (report, review): accepted, as the mark is written before that and the next start finishes the deletion. ws2 has to show that its calls return within a second before it is connected.
+- Two copies of a module in the app's tests (review): settled, as the app's tests recognise the store's error types, which two copies would not.
+
+**New acceptance tests**, for round 2: `aDamagedSessionOfTodayRefusesTheNight` (from the review of pull request 25), and `aDeletionThatFailsIsFinishedAtTheNextStart` now also starts the app anew while the store is still held. Both pass with the code of 129ecd4, and each catches a planted fault.
+
+**Report (implementer), round 1, code at 3cdbf92.** All three are done, and nothing else changed. Files: `AppFiles.swift`, `AppData.swift`, `AppDataUnitTests.swift`, this log. If the new sync fails, the deletion throws, the mark is written
+again and the next opening goes through the deletion once more, before anything new is saved.
+
+| Check | Result |
+| --- | --- |
+| The 10 acceptance tests and my 12, on the Mac with the real store, warnings as errors | 22 of 22, ten runs in a row |
+| Strict lint, `check-imports.sh`, `check-privacy.sh` | pass |
+
+After the ten runs I only broke two long comment lines, and ran lint again. No test shows the new sync, as that takes a power loss. Not run: the app's tests and `test_task6_project.py`, which GitHub's CI runs after the push, and planted faults.
+
+### Task 12b: the app's data, and "Delete everything" (2026-12-24)
+**Goal.** One place in the app opens the real store and joins it to ws1's `SessionTracker` and our `NightCoordinator`, and can delete everything. Sound and sensing are passed in, so tests give fakes, and nothing of ws2 or ws3 is needed yet.
+
+**Interface** (in `App/`, internal; the tests use it through `@testable import Nightcue`)
+- `struct NightParts: Sendable`, with a memberwise initializer in this order: `engine`, `hearingCheck`, `studySound`, `microphoneIsAllowed: @Sendable () -> Bool`, `planner`, `maxCueTime: @Sendable () async -> TimeInterval`, `sleepSignal`,
+  `makeController: @Sendable (NightPlan) -> any CueControlling`, `clock`, `uptime: @Sendable () -> ContinuousClock.Instant` (default `{ .now }`), `extraTime: (@Sendable () -> @Sendable () -> Void)?`.
+- `actor AppData`: `init(folder: URL, parts: NightParts)`, which opens nothing; `tracker()`, `coordinator()`, `subjects()`, `selfChecks()`, all `async throws`, which open the store if it isn't open; `deleteEverything() async throws`.
+
+**Criteria**
+1. `folder` holds the store in a folder of its own, the sleep file in another folder of its own, and the mark of a deletion.
+2. There is one store, one tracker and one coordinator at a time, also when several callers ask at once. The tracker's player is `coordinator.studySound`; the tracker gets `uptime`, and so does the coordinator as `now`.
+3. The coordinator's `settle` and `usableSessions` go to the tracker. If there is no tracker, both throw; never an empty list. No cycle keeps the store open after the app has let go of it.
+4. An opening that fails throws, deletes nothing, and the next call tries again. No fallback to another store.
+5. `deleteEverything()` follows the brief's order in point 6: write the mark; `close()`; `settle()`, and go on if it throws; let go of the store, tracker and coordinator; `erase(folder:)`, tried again for a few seconds while it says `stillOpen`; delete the
+   sleep file's whole folder; remove the mark. If the mark can't be written because the phone is full, it goes on all the same. Calls that come meanwhile wait, and then get new objects.
+6. If the deletion fails, it throws and the mark stays. From then on, also after a new start of the app, nothing opens before the deletion is finished.
+7. No subject's name, file content or error value in a log, `print` or crash text. No force unwrap, no `try!`.
+8. The app doesn't make an `AppData` yet, as there is no real engine. No fakes and no `NightcueTestSupport` in the app target; the app's test targets may link it. Privacy manifest: say in the report whether these files need an entry for a "required reason" API, with Apple's page as the source.
+
+**Tests.** `Tests/AppAcceptanceTests/AppDataTests.swift`, 9 tests. Your unit tests add: a deletion while a start of the study sound is held by the player; one while `endNight()` waits for a save that is held (the wait ends, and nothing is saved afterwards); the tracker let go after at least one of its own
+watch checks, then `erase` works; every save fails, then everything is deleted, saving works again, and the store stays empty. For the last two, what can't be reached through the app's interface may be tested on the store's own types.
+
+**Checked before handing out.** I ran the 9 tests on the Mac with the real store and a throwaway solution: six runs in a row pass, in 13 seconds each, and no folder stays behind. Planted faults that are caught: no `close()`, no mark, only the sleep file deleted, no second try, erasing when an opening
+fails, no turns, the store kept after a failed deletion, the player past the coordinator. Not caught: `settle()` left out, as `close()` already stops the sound. The reviewer checks that by reading.
+
+**Rejected.** An actor that opens everything when the app starts: before the first unlock the store can't open, and the app would have to be restarted. Deleting through the stores' `deleteAll()`: it needs a store that opens, and four calls can be cut short between two of them.
+
+**Build turn.** ws1 has it now, for task 5e; ws0 is next. Write the code and check it on the Mac until then: the app's files can be built in a scratch package with `NightcueSessions`, as plain `swift build`. No `xcodebuild` before I give the turn.
+
+**Plan (implementer; written down only after the code, which was my mistake).** Three files in `App/`: `NightParts`, `AppFiles` (the folders and the mark) and `AppData`. One opening or deletion at a time, in the order they came. The deletion runs in a task of its
+own, so that a screen that closes doesn't cut it short. The coordinator knows the tracker only through a weak link, set after both are made. A deletion that failed is also remembered in memory, for a phone too full for the mark. My tests go into a new
+target, `AppTests` in `Tests/AppTests`, in the project and the scheme; both test targets link the fakes.
+
+**Report (implementer), code at acff560.** Files: `App/AppData.swift`, `App/AppFiles.swift`, `App/NightParts.swift`; `Tests/AppTests/AppDataUnitTests.swift` (12 tests); the project and its scheme; this log.
+- A deletion waits 5 seconds for whoever still holds the store. An opening that has to finish one waits only for `erase`'s own half second, and then throws.
+- What `tracker()`, `coordinator()`, `subjects()` and `selfChecks()` return holds the store. A screen that keeps one makes the deletion fail, so ws5 has to be told.
+- **Privacy manifest: no entry needed for these files.** They look whether a file exists, make and remove files and folders, call `open`, `fcntl` with `F_FULLFSYNC` and `fsync`, and read `ContinuousClock`. None of these is on Apple's list
+  (page "NSPrivacyAccessedAPIType" in Apple's documentation, read 2026-12-24). ws1's files and the libraries below ours weren't checked for this.
+- **The flag in memory (`isDeletionDue`) is needed:** if the mark can't be written and the deletion then fails, only the flag keeps the store closed while the app runs. `aFailedDeletionWithoutAMarkIsRemembered` fails without it. What no test
+  catches is only that it is set back after a deletion that worked. Left set, it would run one more deletion before the next opening, and there is nothing to delete then; after that the store stays open until the next deletion. I keep the
+  line: if the app ever closes and reopens its store, a flag still set would delete new data. Setting it in `open()` when the mark is there does nothing that the mark doesn't, and could go.
+
+| Check, on the Mac in a scratch package with the real store | Result |
+| --- | --- |
+| The 9 acceptance tests and my 12, with warnings as errors | 21 of 21, thirteen runs in all, about 8 seconds each; three more with the thread sanitizer, no data race |
+| 22 faults planted, one at a time, with a limit from outside | 15 caught at first, 20 after more tests. Not caught: `settle()` left out of the deletion, and the flag above |
+| Strict lint (also `Tests/AppTests`), `check-imports.sh`, `check-privacy.sh` | pass |
+
+| Check, in the app | Result |
+| --- | --- |
+| `xcodebuild test`, scheme Nightcue, on NC-ws0 | succeeded; 13 acceptance tests, 2 of them skipped as they need an iPhone, and my 12. Twice more without building: the same |
+| `test_task6_project.py`, with a Release build without fakes and no warnings | 9 of 9 |
+| `test_task7_ci.py` | 11 of 11 |
+
+The first `xcodebuild` was stopped before it was done, as free space fell to 15,438,716 KB, below the limit. In the later runs the lowest was 22,220,652 KB.
+
+Not run by me: an iPhone, a phone that is really full, a phone that is really locked, the thread sanitizer in the simulator. The Shared, replay, Features and other script tests didn't run again, as nothing there
+changed.
+
+Known gaps
+- If the engine, the store or the player never answers, `close()` doesn't return, and every call to `AppData` waits with it. The mark is written before that, so the next start of the app finishes the deletion.
+- If the mark can't be written, the deletion fails and the app is then closed, nobody knows of it any more, unless `erase` had left its own mark.
+- "Delete everything" doesn't reach the App Group, widgets, notifications or settings yet. None of them holds anything so far.
+
+### Task 12a, round 2: ACCEPTED at 180c1b0 (2026-12-24)
+Verifier: 432/432, the night's 204 tests twenty times and each on its own three times, 7/7, scripts and lint pass; the tests leave no folder behind. Audit of e88a393..180c1b0: 0 critical, 0 high, 0 medium, 2 low, both in documents and
+corrected: the brief's "Delete everything" now names the sleep file's whole folder, and the list below names every finding's number. The medium finding is settled in the code. That iOS leaves a marked folder out of a backup is checked in 12b.
+It goes to main with 12b, as no other workstream needs it before.
+
+### Task 12a, round 1 at e88a393: one change, from the audit (2026-12-24)
+Verifier: 430/430, the night's 202 tests forty times, ten times on a full processor and each on its own three times, no data race, 7/7, scripts and lint pass.
+Reviewer PASS on both items, 4 low. Audit of 3757a37..e88a393: 0 critical, 0 high, 1 medium, 2 low.
+**To change: the sleep file's folder is marked as left out of backups before anything is written** (audit 1, medium, privacy). My criterion said "after each save", and the code does that: but a mark that fails leaves the time of a sleep to the next
+iCloud backup. Now `save` makes the folder, marks it, and only then writes; if the mark fails it throws and writes nothing. The folder is the file's own, and the comment says so. The file itself needs no mark. Tests: `theFolderIsLeftOutOfBackups` and
+`theMarkComesBeforeTheFile` in place of `theFileIsLeftOutOfBackups`. Both fail at e88a393.
+Rejected: marking the folder once in the app shell, as whoever makes the memory could forget it.
+Not to change, logged with owners:
+- Extra time isn't given back if the engine, the store or the turn hangs (review 1): in 12b the app shell gives it back itself when iOS says that it runs out, and a later call then does nothing.
+- "Delete everything" deletes the whole folder, so a file left by a write that was cut short goes too (review 2 and 3, audit 1): 12b, with a test.
+- The save after a call or an alarm gets no extra time, though the sound is off then as well (audit 2, low, not shown): task 16 checks it on a locked iPhone. If that save is lost, the coordinator asks there too.
+- A cue that comes back after the end is saved without extra time (review 4, low): left as it is, as ws2's `play` has to return within a second and do nothing after `endNight`.
+- The folder's mark and the file's protection on a real iPhone (audit 3, low, with the known gaps that had no owner): 12b adds them to the tests that run there.
+- Missing test (review): `close()` while an end waits for its save: 12b, with "Delete everything".
+
+**Report (implementer), round 1, code at 914b27a.** Done, and nothing else changed. Files: `SleepMemory.swift`, `RunningNightUnitTests.swift`, this log. A new test of mine, on macOS only, takes away the right to mark the folder but not
+to write in it: `save` throws and no file appears.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 432 of 432 |
+| The 204 tests of `NightcueNight` together, twenty times more | all pass |
+| Replay tests | 7 of 7 |
+| 9 faults planted in `SleepMemory.swift`, in a scratch copy | all caught |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+After the twenty runs, the replay tests, the faults and the scripts I only moved a `var` into the part for Apple's systems, as Linux would warn about it. The Shared tests, lint, imports and privacy, and the three tests of the mark, each alone, ran
+again. Not run: Linux, the thread sanitizer, `test_task1_packages.py`, the app build, `test_task6_project.py`, Features, an iPhone.
+
+### Task 12a: extra time at a night's end, and the last sleep's file
+Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
+1. **`NightCoordinator.init` gets a last parameter `extraTime: (@Sendable () -> @Sendable () -> Void)? = nil`.** The coordinator calls it when a night ends, through `endNight()` or by itself after 12 hours, before the engine is told, so while
+   the sound is still on. It calls what it got back exactly once, as soon as the store has answered the last save, saved or not. The retry a minute later asks for nothing. Without a night `endNight()` doesn't ask, and neither do `prepare`, `leave`
+   and `close()`. The cues and the sound don't wait for it: it is synchronous on purpose, as an `await` that hangs would leave the sound on.
+2. **`SleepMemory(file: URL)`** keeps the last `SleepStart` in that file, and `load` and `save` become public. No file means nil; a file that can't be read throws, and can be replaced. `save` makes the folder if it is missing, replaces the
+   file in one step and leaves nothing beside it, throws what fails, and isn't stopped by cancellation. After each save the file is marked as left out of backups (only Apple's Foundation has that mark; the package also builds on Linux). It sets no
+   file protection of its own, so the default stays and it can be written on a locked phone.
+Acceptance tests: `ExtraTimeTests` (5) and `SleepFileTests` (6). Eleven faults planted in a throwaway solution: all caught. It passes 424/424 and each night test alone.
+Why extra time (researcher, 2026-12-24): Apple documents no time that an app keeps after its background audio ends. `beginBackgroundTask` is meant for saves like this one. It should be asked for before the work, as it is granted asynchronously, and
+gives about 30 seconds, not guaranteed (an Apple engineer's figure). So it doesn't cover the retry after 60 seconds: that one runs when the app runs again, as the wait's clock goes on meanwhile. The app shell passes the call in, in 12b.
+Rejected: saving before the sound is off, as a slow store would keep the noise on; keeping the audio session active for the save, which Apple's archived audio guide advises against; and a scheduled background task (BGProcessingTask), which promises no
+time, needs another background mode, and is lost when the app is closed by hand.
+For task 16, on a locked iPhone: how long the app lives after the sound ends, with and without the extra time, and whether the end is saved.
+
+**Plan (implementer).** Both ends ask right before they stop the night, if it isn't over already, so two ends at once ask only once. They give the time back after the engine's end and the store's answer, with the turn passed on already, as
+nobody else may wait for the store. The last end gives it back also if someone else ended its night meanwhile. The file is JSON, written with Foundation's atomic write. Only the error for a missing file counts as "nothing saved".
+
+**Report (implementer), code at f99d801.** Both items are done. Files: `NightCoordinator.swift`, `SleepMemory.swift`; `RunningNightUnitTests.swift`; this log.
+- The time is given back once the engine has answered the end and the store the save. Two ends at once ask only once.
+- The end after 12 hours gives its time back also if a `prepare` ended the night first.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 430 of 430 |
+| The 202 tests of `NightcueNight` together, twenty times more, and each once on its own with a limit of 60 seconds | all pass, no hang |
+| Replay tests | 7 of 7 |
+| 17 faults planted in a scratch copy, one at a time, with a limit from outside | one missed at first (a write that fails without a word); with a longer test all 17 are caught |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+After the repeated runs, the runs alone, the replay tests and the scripts, only one test was made longer; the Shared tests and that test alone ran again. No test helper was left running. Not run: the thread sanitizer, `test_task1_packages.py`, the
+app build, `test_task6_project.py` and Features (left to CI), Linux, `beginBackgroundTask`, the file on an iPhone or a locked one, real audio.
+
+Known gaps
+- If the engine or the store never answers, the time isn't given back. In 12b the app has to end it itself when iOS says that it runs out.
+- A cue that comes back from the engine after the end was saved is saved without extra time.
+- If the app is killed between writing the sleep file and marking it, the file can go into a backup until the next save.
+- `close()` doesn't remove the sleep file. "Delete everything" has to, after `close()` has returned.
+
+### Pull request 24 (ws1, task 5b: the tracker checks by itself), checked at 8f7d747 (2026-12-24)
+Merged as 693381e. Main is identical to the audited commit, so that audit covers it. CI passed.
+Reviewer PASS on all 8 criteria, 4 low. Audit of 30b61ba..8f7d747: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. The merge with main adds nothing.
+- **Nobody has seen the 2-hour limit work on a locked iPhone (audit, low):** ws0, task 14, with ws1's test build. Real player, phone locked: the loop ends at 2 hours, and the check comes at once after a suspension. **Until it is shown, Ryan doesn't use
+  the study sound in daily use**, only in tests.
+- **A tracker that is let go while its loop plays leaves the loop without a limit (review 1, low):** task 12b keeps one tracker for as long as the app runs, and calls `settle()` before letting go of it. A test for both.
+- The missing test (review): a tracker let go after the watch has checked at least once, also after a save that failed, and then `erase` on the real store: task 12b.
+- A sleep that fails at once each time would make the watch spin (review 2), an end that can never be saved is tried every 15 seconds (review 3), and a comment that can mislead (review 4), all low: ws1, with its next change of the tracker. The first
+  can't happen with the built-in sleep, and the second is harmless for sound.
+- The damaged old session is ws1's task 5e, in the pull request after this one.
+
+### Pull request 23 merged as 30b61ba (2026-12-24)
+Task 11. Main is identical to the audited commit aa262b2 (0 critical, 0 high, 0 medium, 1 low), so that audit covers it. CI passed. Main's CI on 16186ce had failed on the three store suites' limit of 10 seconds, which this pull request raises.
+
 ### Task 11, round 1: ACCEPTED at 24491e6 (2026-12-24)
 Verifier: 413/413, the night's 185 tests forty times, ten times on a full processor and each on its own three times, no data race, 7/7, scripts and lint pass. Reviewer PASS on all items, 4 low.
 Audit of df830ef..24491e6: 0 critical, 0 high, 0 medium, 2 low, no privacy finding.
@@ -2305,6 +2508,7 @@ Audit of df830ef..24491e6: 0 critical, 0 high, 0 medium, 2 low, no privacy findi
 CI passed on the rerun; the first run failed on time limits. Audit of main as merged: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. The merge adds nothing to the two audited sides.
 - **One study session or subject that can't be decoded, however old, refuses every Start Night and every study start** (audit 1, low), as the tracker reads all sessions: ws1, task 5b or later, reads no further back than it needs. What the
   screen offers for damaged data that is needed waits for Ryan, together with the night record. Until then new stored fields stay optional, for sessions and subjects too.
+- (Audit of pull request 23, 0 critical, 0 high, 0 medium, 1 low: this point wasn't in ws1's log yet. ws1's manager has it by message; look for it at their next pull request.)
 - The player's `stop()` during a night must touch nothing of the night: now a rule in ws2's brief. The real player isn't connected before ws2 has shown it on main.
 - Task 12: as long as the tracker isn't there yet, `usableSessions` throws. An empty list would look like a day without study.
 - Main's own CI runs for 2ad985c and 2446119 show as failed: one job got no machine each time. The same commits passed in their pull requests.
