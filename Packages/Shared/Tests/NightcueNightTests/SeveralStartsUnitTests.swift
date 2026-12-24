@@ -320,19 +320,83 @@ func aSleepKnownOnlyFromItsRecordEndsTheSameWay(
     #expect(await after.coordinator.plan?.maxCueTime == 1_780)
 }
 
-/// At home the calendar decides, also when the clocks change: this study day has only 23 hours, and what was
-/// studied at 04:30 belongs to the next one.
+/// Only known from its record, at home: the calendar decides, also when the clocks change. This study day has
+/// only 23 hours, and what was studied at 04:30 belongs to the next one.
 @Test func aSleepOnAShortDayReadsOnlyThatDay() async throws {
-    let night = Starts()
+    let before = Starts()
+    let night = Starts(nights: before.nights)
     let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
+    before.zone.value.withLock { $0 = berlin }
     night.zone.value.withLock { $0 = berlin }
     // 2025-03-29, 23:00 in Berlin; at 02:00 the clocks go to 03:00.
     let evening = Date(timeIntervalSince1970: 1_743_285_600)
     let hours = evening.timeIntervalSince(ten) / hour
     try await night.study(hours - 1)
-    try await night.start(hours)
-    try await night.end(cues: 1)
+    try await before.start(hours)
+    try await before.end(cues: 1)
     try await night.study(hours + 4.5)
     try await night.start(hours + 6)
     #expect(night.planner.sessions.withLock { $0.map(\.start) } == [evening - hour])
+}
+
+/// Without a day in the right order, what is remembered of the sleep still counts, and its `night` gives the
+/// day. The next start then finds a whole memory.
+@Test(arguments: [nil, ten + 6 * hour, ten - 18 * hour, Date(timeIntervalSince1970: .nan)])
+func aMemoryWithoutItsDayUsesTheNight(_ dayStart: Date?) async throws {
+    let sleep = SleepStart(
+        night: ten - 4 * hour, start: ten, dayStart: dayStart, dayEnd: ten - 18 * hour)
+    let night = Starts(memory: Memory(sleep))
+    try await night.study(-5)
+    try await night.start(6.5)
+    #expect(night.planner.sessions.withLock { $0.count } == 1)
+    let whole = SleepStart(
+        night: sleep.night, start: ten, dayStart: ten - 18 * hour, dayEnd: ten + 6 * hour)
+    #expect(night.memory.sleep.withLock { $0 } == whole)
+}
+
+/// What an older version saved has no day.
+@Test func aSleepIsReadBackAsItWasSaved() throws {
+    let whole = SleepStart(night: ten, start: ten + 1, dayStart: ten - 2, dayEnd: ten + 3)
+    let decoder = JSONDecoder()
+    #expect(try decoder.decode(SleepStart.self, from: JSONEncoder().encode(whole)) == whole)
+    let old = Data(#"{"night": 1000, "start": 2000}"#.utf8)
+    let read = try decoder.decode(SleepStart.self, from: old)
+    #expect(read.dayStart == nil && read.dayEnd == nil)
+}
+
+/// Only known from its record, after a flight: the day keeps the hours of the place where the night began.
+@Test(arguments: ["Asia/Tokyo", "America/Vancouver"])
+func aRecordKeepsItsDayAfterAFlight(_ zone: String) async throws {
+    let before = Starts()
+    try await before.start(0)
+    try await before.end(cues: 1)
+    let after = Starts(nights: before.nights)
+    let place = try #require(TimeZone(identifier: zone))
+    after.zone.value.withLock { $0 = place }
+    // 03:59, 04:00, and the same on the next morning.
+    let minute = 1.0 / 60
+    for time in [-18 - minute, -18, 6 - minute, 6] { try await after.study(time) }
+    try await after.start(7)
+    let read = after.planner.sessions.withLock { $0.map(\.start) }
+    #expect(read == [ten - 18 * hour, ten + (6 - minute) * hour])
+}
+
+/// After a nap and a flight east, 18:00 of the nap's zone is 23:00 here. A restart later in the same evening
+/// still belongs to the sleep that began at 18:00 or 22:00.
+@Test(arguments: [18.0, 22])
+func bedtimeAfterAFlightEastIsOneSleep(_ bedtime: Double) async throws {
+    let night = Starts()
+    let toronto = try #require(TimeZone(identifier: "America/Toronto"))
+    let london = try #require(TimeZone(identifier: "Europe/London"))
+    night.zone.value.withLock { $0 = toronto }
+    // 11:00 in Toronto is 16:00 in London, and 22:00 UTC is 23:00 there.
+    try await night.start(-7)
+    try await night.end(cues: 1)
+    night.zone.value.withLock { $0 = london }
+    try await night.start(bedtime - 23)
+    let began = ten + (bedtime - 23) * hour
+    #expect(night.memory.sleep.withLock { $0?.start } == began)
+    try await night.end(cues: 1)
+    try await night.start(0.5)
+    #expect(night.memory.sleep.withLock { $0?.start } == began)
 }
