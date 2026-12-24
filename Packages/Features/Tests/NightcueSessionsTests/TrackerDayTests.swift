@@ -17,7 +17,7 @@ private let minute = 60.0
 
     private func at(_ minutes: Double) -> Date { nine + minutes * minute }
 
-    private func tracker(_ stores: NightcueStores) -> SessionTracker {
+    private func makeTracker(_ stores: NightcueStores) -> SessionTracker {
         SessionTracker(
             subjects: stores.subjects, sessions: stores.sessions, player: player, clock: clock,
             uptime: { [clock, zero] in zero + .seconds(clock.now.timeIntervalSince(nine)) },
@@ -41,7 +41,7 @@ private let minute = 60.0
         func untilIOSEndsTheApp() async throws -> [UUID] {
             let stores = try await NightcueStores(folder: folder)
             try await stores.subjects.save(math)
-            let tracker = tracker(stores)
+            let tracker = makeTracker(stores)
             // Docs, with a break of a minute, which makes one session of both parts.
             let docs = try await tracker.start(app: .googleDocs, mode: .alone)
             #expect(player.playing == nil)
@@ -73,7 +73,7 @@ private let minute = 60.0
         clock.set(at(250))
 
         func evening() async throws {
-            let tracker = try await tracker(NightcueStores(folder: folder))
+            let tracker = try await makeTracker(NightcueStores(folder: folder))
             // On the iPad Ryan writes on, whatever happened to the app.
             let during = try await tracker.overview(from: nine, to: at(1_440))
             #expect(during.running?.id == ids[3])
@@ -91,7 +91,7 @@ private let minute = 60.0
         try await evening()
 
         // What is on disk, read after another start of the app.
-        let tracker = try await tracker(NightcueStores(folder: folder))
+        let tracker = try await makeTracker(NightcueStores(folder: folder))
         let day = try await tracker.overview(from: nine, to: at(1_440))
         #expect(day.running == nil)
         #expect(day.usable.map(\.id) == [ids[0], ids[1], ids[3]])

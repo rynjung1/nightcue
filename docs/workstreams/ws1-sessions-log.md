@@ -1051,6 +1051,34 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 - **What could go wrong:** the main risk. My tests: a start at the very moment at which the watch ends, a start that fails, and the default sleep, which no other test uses (15 s, once).
 - No contract change and no file outside my paths needed.
 
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `SessionTracker.swift`, `SessionOverview.swift`, `SessionRules.swift`; tests: `SessionTrackerTests.swift` (1 new), new `SessionWatchTests.swift` (5) and `TrackerDayTests.swift` (1: a day of five sessions on the real store, with a new start of the app in the middle); `DeletionExperiment.swift` removed; this log.
+
+*Commands* (NC-ws1, one at a time; lowest free space 16,778,508 KB)
+- `xcodebuild test -scheme Features-Package`, Sessions tests only: the first two runs, exit 65, didn't compile, because of two mistakes in my new tests (a closure without `@Sendable`, a name used twice). Then exit 0: 107 unit and 91 acceptance tests.
+- All of Features-Package: exit 0, 204 tests (these 198 and 6 placeholders).
+- The tracker, watch, day and TrackerWithStore suites, `-test-iterations 30`: exit 0, 1,080 unit and 1,320 acceptance tests passed (36 and 44 each time). `RealSleepTests` wasn't repeated, as it takes 15 s; it passed in both runs above.
+- `-scheme Nightcue`: exit 0, 4 tests, 2 of them skipped as they need an iPhone.
+- Lint clean. `check-privacy.sh`: 72 files, `check-imports.sh`: 50 files, no violations. `test_task17_privacy.py`: 43 OK. No compiler warnings from Swift files.
+- `swift test` for Packages/Shared and Tools/replay: not run, nothing of mine there changed.
+- Criterion 3, a small program on the Mac: a sleep of 4 s on the continuous clock, the process stopped after 1 s and resumed about 9 s after its start: it woke after 8.85 s, so at once. **That is macOS and a stopped process, not iOS and a suspended app.**
+
+*Night edge cases* (the auditor's list), what changed since 5c
+- 1, 2, 3 (call, another app, earbuds): the watch goes on while the app is awake; a lost loop doesn't come back.
+- 6 (iOS ends the app): no watch until the next call that needs one; nothing starts by itself. A GoodNotes session now shows as running after it, up to 2 hours.
+- 7 (locked): 5d. 9 (time zone, clock): the watch sleeps on a clock that can't be set.
+- 10 (full disk): the watch tries a waiting end every 15 s, also at night, until there is room. It touches only the store.
+- 4, 5, 8, 11, 12: nothing in the tracker depends on them.
+
+*Known gaps*
+- **The limit still needs the app to be awake.** A playing loop keeps it awake on the iPhone; that this watch then fires on time there is not tested.
+- A session begun during the night, silent, reaches its limit after 2 hours, and the tracker then calls `player.stop()` once. ws0's `StudySoundGate` passes it on, so the real study player's `stop` must not touch the night's sound. For ws0 and ws2.
+- A call to the player or the store that never returns holds up the watch too.
+- Those of 5c stay, but for the 2-hour limit that needed a caller.
+
+*Not verified:* the real player, the iPhone, a suspended app; the new tests against the old code or a broken watch.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.

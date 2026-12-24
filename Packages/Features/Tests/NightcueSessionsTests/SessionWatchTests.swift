@@ -68,12 +68,15 @@ private struct Rig {
         _ store: (any StudySessionStore)? = nil, usesRealSleep: Bool = false
     ) -> SessionTracker {
         let zero = ContinuousClock.now
+        let stepped: @Sendable (Duration) async throws -> Void = { [sleep] _ in
+            await sleep.sleep()
+        }
         return SessionTracker(
             subjects: FakeSubjectStore(subjects: [math]), sessions: store ?? sessions,
             player: player, clock: clock,
             uptime: { [clock] in zero + .seconds(clock.now.timeIntervalSince(nine)) },
             calendar: Calendar(identifier: .gregorian),
-            sleep: usesRealSleep ? nil : { [sleep] _ in await sleep.sleep() })
+            sleep: usesRealSleep ? nil : stepped)
     }
     func today() async throws -> [StudySession] {
         try await sessions.sessions(from: nine, to: .distantFuture)
