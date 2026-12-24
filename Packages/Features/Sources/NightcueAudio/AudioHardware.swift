@@ -11,8 +11,11 @@ struct AudioOutput: Hashable, Sendable {
     /// Wired, Bluetooth A2DP, Bluetooth LE or USB. iOS can't tell a Bluetooth speaker from Bluetooth
     /// headphones. Whatever isn't on this list is refused, also a type that iOS adds one day.
     var isHeadphones: Bool {
-        ["Headphones", "BluetoothA2DPOutput", "BluetoothLE", "USBAudio"].contains(type)
+        isBluetooth || ["Headphones", "USBAudio"].contains(type)
     }
+
+    /// Headphones or a loudspeaker.
+    var isBluetooth: Bool { ["BluetoothA2DPOutput", "BluetoothLE"].contains(type) }
 }
 
 /// What the audio is used for. One use at a time.

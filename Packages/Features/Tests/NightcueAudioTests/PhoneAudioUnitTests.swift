@@ -193,7 +193,7 @@ import Testing
         let player = StudyLoop(owner: AudioOwner(hardware: muted))
         try await player.start(signature: SignatureID(rawValue: "sig-01"), mode: .overMusic)
         let engine = try #require(phone.engine)
-        muted.present.withLock { $0 = [AudioOutput(type: "BluetoothA2DPOutput", id: "others")] }
+        muted.present.withLock { $0 = [AudioOutput(type: "USBAudio", id: "others")] }
         let began = ContinuousClock.now
         center.post(name: AVAudioSession.routeChangeNotification, object: nil)
         reportChange(of: engine)

@@ -1022,6 +1022,32 @@ warnings. Two runaway test processes of another session used about 3 cores meanw
 | audit 2, rest | Bluetooth headphones off, a Bluetooth loudspeaker connected: the loop may move to it | Can't be told apart. Check on the iPhone what iOS does; known limit, told to Ryan |
 | implementer | Choices in the report | Accepted |
 
+#### Report for task 7d2, round 1 fixes (implementer, 2026-12-24)
+1. A claim that is cancelled or refused in its turn ends the loop that its call has silenced: engine halted, session inactive.
+2. While a sound waits, a failed activation is tried again after 0.2 s, like a failed `play`. If it never succeeds, the start ends with `noHeadphones`
+   after its 3 s, and a move after its 2 s. With headphones in at the call, a failed activation still ends the start at once.
+3. A loop that was let out again but not yet rendered counts as one that plays: a loss then is a new move with its own 2 s, away from the headphones it
+   was just let out in. After a halt alone, those same headphones still get nothing. A loss during a start still ends the start.
+4. After a cable (wired or USB) only another cable is accepted.
+5. `inOtherHeadphonesALossFades` tries up to 20 times, and fails if it never looked in time.
+
+**The two flaky tests: in both the test was the cause, not the owner.** Measured on a copy of the old tests.
+- *"sounded"* (`.call`, `.servicesReset`): the manager's explanation is right. With 1 ms between the switch and the notice, 23 of 30 rounds heard
+  something in the first 0.2 s, which fits the fade. Later than 0.2 s: none of 120 rounds. Without the pause, none at all.
+- *"unknown"*: the cause is another one. If the loop comes in during a look, sig-01 was recognised in all 50 cases. But a loop that has come back and plays
+  steadily isn't recognised at 1 of the 280 positions where a look can end: `recognise` then compares only the last 0.1 s, and there the loop is
+  nearly silent. That needs no load. The next look, half a second later, recognises it, so the change in `heard()` does help.
+- Neither failure was reproduced as such: the old versions passed 8 of 8 runs under load. The new ones passed 24 of 24, 12 of them next to 14 busy loops
+  on 10 cores.
+
+**Checked** (code as in the commit of this report)
+- NC-ws2: audio tests 153 of 153, twice (once with all Features tests); S4's 64. No compiler warnings.
+- Mac, without `PhoneAudio`: 2 complete runs of 137 tests, no failure.
+- 8 planted faults: 7 caught. The eighth (a start may move too) changes nothing, because a start that throws ends its sound anyway.
+- Lint, privacy and import checks: clean. Build files deleted, NC-ws2 off.
+
+**Not run in this round:** the app's tests, Shared, Tools/replay, a Release build, the iPhone.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
