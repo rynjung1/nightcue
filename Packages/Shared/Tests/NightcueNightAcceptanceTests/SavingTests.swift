@@ -65,11 +65,15 @@ func whyAnEventStoppedTheCuesIsSavedAtOnce(_ event: AudioEvent) async throws {
     let bench = try await DayBench.running(scripted([[cue], [.stopCues(reason)], []]))
     try await bench.waitUntilSaved { $0.cues.isEmpty }
     try await bench.sleep()
+    // A call that begins while the cue is on its way to the engine silences it.
+    try await bench.waitFor { $0.cues.count == 1 }
     try await bench.hear(event)
     try await bench.waitUntilSaved { $0.stops == [reason] && $0.cues.count == 1 }
     let count = bench.saved.count
     try await bench.hear(.interruptionEnded)
     _ = await bench.coordinator.plan
+    // Nothing shows that no save is on its way.
+    try await Task.sleep(for: .milliseconds(50))
     #expect(bench.saved.count == count, "an event that changes nothing saves nothing")
 }
 
