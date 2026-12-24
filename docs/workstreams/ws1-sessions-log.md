@@ -959,6 +959,21 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 **Main risk.** Sound that starts when a subject is confirmed although the session is over, for example from a question answered in bed.
 **Builds.** ws2 has the turn; the manager says when. **May change:** as in task 5a. **Audit:** the changes, together with the first pull request.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `SessionTracker.swift`, the documentation of `erase(folder:)` in `NightcueStores.swift`, `SessionTrackerTests.swift`.
+- **`confirmEnd`:** for the running session the answer takes the place of the tracker's own end, then the sound stops, then the store. For any other the store is asked directly, as it knows whether the session exists and when it started; if it
+  can't answer, the end is kept and tried again. An end that turns out impossible then is dropped, or it would hold up every later start.
+- **`confirm(subject:)`:** the subject must exist, then the store, and only then the sound. So if it throws, nothing has changed.
+- **A start** now removes the confirmation of an old end as its last call to a store. **`settle`** first notes every end, then tries them all.
+- **My readings, say so if one is wrong:**
+  - A session whose end Ryan gave is never continued, also not within 2 minutes: the next start would replace the answer. Only until the app is started again, as the store can't tell an answer from an observed end.
+  - Another subject, chosen while the loop is silent for the moment (perhaps changing headphones): the old loop is stopped and no new one starts, as nobody can tell it from a loop that was lost. Costs the sound in a window of 2 s.
+  - A silent session with regular checks can get a certain end once its sound plays, however long it was silent: before the choice only the 60 s count.
+  - "The mode the session was started in" is that of the last start, if it was continued.
+  - If the running session was deleted from the store, `confirmEnd` stops the sound and doesn't throw.
+- **What could go wrong:** the main risk. A session that began silent and is still open gets its sound when its subject is chosen, for up to 2 hours, also in bed. That is criterion 2; only `settle` at Start Night, or the lock in 5b, ends it before.
+- No contract change and no file outside my paths needed.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
