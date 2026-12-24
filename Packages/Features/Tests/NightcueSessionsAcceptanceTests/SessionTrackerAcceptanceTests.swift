@@ -711,7 +711,7 @@ private actor SlowPlayer: StudySoundPlayer {
         let nine = Date(timeIntervalSince1970: 1_700_000_000)
         let docs = Rig.openSession(.googleDocs, start: nine - 3 * hour)
         let notes = Rig.openSession(.goodNotes, start: nine - 40 * minute)
-        let rig = Rig(open: [docs, notes], refusedEnds: 2)
+        let rig = Rig(open: [docs, notes], refusedEnds: 3)
         await #expect(throws: (any Error).self) {
             try await rig.tracker.confirmEnd(of: docs.id, at: nine - 2 * hour)
         }

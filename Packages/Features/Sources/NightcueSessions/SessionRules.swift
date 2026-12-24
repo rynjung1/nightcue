@@ -32,6 +32,12 @@ public enum SessionRules {
     }
 }
 
+extension StudyApp {
+    /// Whether it is studied away from this phone, which may then be locked meanwhile, and without
+    /// a sound. The one place that says so.
+    var isAwayFromPhone: Bool { self == .paper || self == .goodNotes }
+}
+
 extension StudySession {
     /// The start in seconds, for sorting and for ranges. A start that isn't a number counts as the
     /// distant past, as in the store.

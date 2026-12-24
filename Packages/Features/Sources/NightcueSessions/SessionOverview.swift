@@ -32,7 +32,7 @@ public struct SessionOverview: Equatable, Sendable {
         let withoutEnd = sorted.filter { $0.end == nil && $0.startSeconds < to }
 
         let running = withoutEnd.last {
-            ($0.id == playing || silent.contains($0.id) || $0.app == .paper)
+            ($0.id == playing || silent.contains($0.id) || $0.app.isAwayFromPhone)
                 && now.timeIntervalSince($0.start) < SessionRules.limit
         }
         self.running = running

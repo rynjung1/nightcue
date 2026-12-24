@@ -47,7 +47,7 @@ Simulator: `NC-ws1`
        04:00 to 04:00 local time, a report is a week) and returns the usable sessions, those whose end needs confirming, and the running
        one. Usable means ended, with an end that was observed or confirmed, at least 5 minutes. A guessed subject counts too: this isn't
        `subjectConfirmed`. ws5's screens get this through the app shell.
-     - A session without an end counts as running only if its loop is playing, or if it is silent or on paper, and then only up to 2 hours.
+     - A session without an end counts as running only if its loop is playing, or if it is silent, on paper or in GoodNotes on the iPad, and then only up to 2 hours.
        Otherwise it is returned as one whose end needs confirming, whatever `from` is. Test it with a session whose loop stopped unseen.
 4. **App Intents:** `StartStudySession(app:)` (AudioPlaybackIntent; starts the study loop via
    `StudySoundPlayer`), `StopStudySession`, `ConfirmSubject(session:subject:)`. They run without
