@@ -1555,6 +1555,24 @@ Verifier: Shared 413, Features 215, Nightcue 2 (2 need an iPhone), 90 tests of t
 - **What this costs:** the weeks count back from now, so a damaged session less than a week old hides all that Ryan chose in that week, and there is no guess from the last choice until it is a week old. Class times and choosing by hand still work.
 - **What could go wrong:** a session shown twice, or in a range it isn't in. Both are tested.
 
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `SessionTracker.swift`, `SessionTrackerTests.swift` (2 new tests, `nothingIsReadTwiceOrLeftOutAtAnEdge` also at the 3 hours); this log.
+
+*Commands* (a83bd89, on NC-ws1, one at a time; lowest free space 16,802,432 KB)
+- Sessions tests only: at 3077191 exit 65, `anOldDamagedSessionBlocksNothing` failed (see the plan). At a83bd89 exit 0, 117 unit and 96 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 219 tests: these 213 and 6 placeholders.
+- The same 11 suites with `-test-iterations 30`: exit 0, 1,350 unit and 1,470 acceptance tests passed. `RealSleepTests` not repeated; it passed in the two runs above.
+- `swift format lint`: clean. `check-privacy.sh`: 73 files, `check-imports.sh`: 51 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- Not run: the Nightcue scheme (not needed, says the manager), `swift test` for Packages/Shared and Tools/replay.
+
+*Night edge cases:* 6 (iOS ends the app): a GoodNotes or paper session is found again also with damage in the week before the range. 12 (several subjects): with damage no subject from before it is played. Nothing else changed.
+
+*Known gaps*
+- No guess from the last choice while a damaged session is less than a week old, also after Ryan has chosen again, unless that choice is in the last 3 hours. Then only class times and choosing by hand give a sound.
+- After a new start of the app, a GoodNotes or paper session is still left out of `overview` if the damaged one is in the same 3 hours before the range.
+- `overview` reads the store up to 15 times with damage, `start` 14 times. Without damage both read it twice, as before. The time wasn't measured again.
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
