@@ -23,7 +23,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5e | Session tracker: a damaged session blocks nothing but its own time | accepted at 17898f8 and audited |
 | 5d | Session tracker: the lock rule (takes in what was task 4) | proposed; waits for S1 trial 5 |
 | 5f | Session tracker: small repairs | proposed; goes with 5d |
-| 3d | Store: "Delete everything" works on a full phone too | proposed; next after 6a |
+| 3d | Store: "Delete everything" works on a full phone too | handed out 2026-12-24 |
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
@@ -1232,7 +1232,7 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 
 *Not verified:* everything on the iPhone (locked, force-quit, before the first unlock, the 30 s), real sound, controls and widgets.
 
-### Task 3d: "Delete everything" on a full phone (not handed out; next after 6a)
+### Task 3d: "Delete everything" on a full phone (handed out 2026-12-24)
 Medium, from ws0's audit of its task 12b (2026-12-24). On a full phone `erase(folder:)` can't write its mark, so it deletes nothing, and after a restart of the app the old data opens again. ws0 tried it on a full 30 MB APFS image on a Mac: an empty file can't be written, removing files works, and after that it can.
 Until this is on main, no screen offers "Delete everything".
 Criteria, agreed with ws0 (2026-12-24):
@@ -1245,6 +1245,15 @@ Criteria, agreed with ws0 (2026-12-24):
 
 - **Why the main file first** (researcher, 2026-12-24): nothing new has to be written, and the missing file is the mark itself. Rejected: ws0's first idea, making room by removing `-shm`. SQLite confirms that this loses nothing (sqlite.org/walformat.html), but not that the file is always there after a close, and no source
   says that freed space can be used at once. An Apple engineer says only that APFS keeps space back so that deleting works (forum thread 807771). Rejected too: a rename or an extended attribute as the mark, as both may fail for lack of space (their man pages).
+
+- **Tests.** `EraseCutShortAcceptanceTests` (4): what a cut-short deletion leaves is made by hand. Type-checked, not run.
+- **Yours to test.** The mark refused, by a stand-in for writing it: everything goes, the main file first and the `-wal` file last; cut short after each file, the next opening and a second `erase` both finish it; if the main file can't go, it throws and the store opens as before.
+  With the mark, the order is the one of today.
+- **To measure once,** by hand on a full 20 MB APFS image as in task 9a, not in the repo: `erase` with 0, 16 KB, 100 KB and 1 MB left, then opening with room again. Nothing of the old store may be left.
+- **Also in this task** (audit of 6a): the unit test `noActionKeepsTheTracker` uses one `TrackerAccess` for the whole test, as the app will.
+- **Out of scope.** `deleteAll()` of one store, which also needs its mark; the iPhone (9b); ws0's own mark and sleep file.
+- **Main risk.** The look whether the store is still in use, `isInUse`, runs without a main file now: it must neither make an empty one nor take the rest for a store in use. And two callers at once: a new store that another opening has just made must never be taken for a rest.
+- **Audit:** yes, it deletes data.
 
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
