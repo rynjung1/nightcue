@@ -1754,6 +1754,30 @@ Verifier: Shared 432, Features 235, Nightcue 31 (3 need an iPhone), 105 tests 20
 - **2:** the two ways out of `stop` with nothing to end leave out an error of saving. If the last hours can't be read, that error is thrown, as before.
 - **What could go wrong:** an opening that never ends would hold up every later action. The tracker's own turns have the same risk (gap of 5a).
 
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `TrackerAccess.swift`, `StudyIntents.swift`, `SessionTracker.swift` (`stop` only), `StudyIntentsTests.swift` (7 tests, 1 new); this log.
+
+*Commands* (8c0cd29, on NC-ws1, one at a time; lowest free space 18,164,840 KB)
+- `xcodebuild test -scheme Features-Package`: exit 0, 238 tests: 124 unit and 108 acceptance tests of Sessions, and 6 placeholders.
+- 15 suites (tracker, watch, day, actions, setup guide) with `-test-iterations 30`: exit 0, 1,650 unit and 1,980 acceptance tests passed. `RealSleepTests` not repeated; the watch didn't change.
+- **The first repeats, at d584611: exit 65,** `performDoesTheRun` failed once in 30. See below. After the fix also the two suites of the actions 300 times with the Mac busy: exit 0, 2,100 unit and 2,400 acceptance tests.
+- `swift format lint`: clean. `check-privacy.sh`: 79 files, `check-imports.sh`: 53 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- Not run: the Nightcue scheme and the look at Shortcuts (not needed, says the manager), `swift test` for Packages/Shared and Tools/replay.
+
+*Why it failed once:* **an access that is set by hand on one action is set for every action in the process.** Shown on NC-ws1 with a test that I removed again: three actions, of two types, got one access each, and all three used the last one. My new test for all eight ran beside the old one and set another access in between.
+The suite now runs one test at a time, and no other suite sets an access. In the app nothing sets one by hand, so only the tests were wrong.
+
+*Night edge cases:* 6 (iOS ends the app): the actions wait for the opening of the store in the order in which they came. 10 (full disk): a stop with nothing to stop no longer reports an old end; it stays noted, and the watch and the next call try again. Nothing else changed.
+
+*Known gaps*
+- **For ws0:** make one `TrackerAccess`, keep it in a constant and register that. Two accesses don't wait for each other.
+- An opening or a call that never ends holds up every later action until the app is started again.
+- A stop that is tried again after its end couldn't be saved now succeeds in silence while that end still waits.
+- Those of round 1 stay.
+
+*Not verified:* everything on the iPhone; that iOS hands over two actions in the order in which the apps were opened and closed.
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
