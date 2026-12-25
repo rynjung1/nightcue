@@ -194,6 +194,7 @@ private func subject(_ name: String, id: SubjectID = UUID()) -> Subject {
             try await store.save(subject("One"))
         }
         let file = try database(under: folder)
+        try await untilClosed(file)
         let damaged = Data(repeating: 0x5A, count: 40_000)
         try damaged.write(to: file)
         await #expect(throws: (any Error).self) { try await NightcueStores(folder: folder) }

@@ -11,15 +11,17 @@ import Testing
             ])
     }
 
-    /// Only the wanted trigger is left on, whatever was on before.
-    @Test func eachAutomationTurnsOneTriggerOnAndTheOtherOff() {
+    /// Shortcuts begins with "Is Opened" on, so only "Is Closed" needs a change.
+    @Test func onlyIsClosedNeedsTheTriggersChanged() {
         for one in SetupGuide.automations {
-            let isOpened = one.trigger == .opened
-            let on = one.steps.filter { $0.hasPrefix("Turn on ") }
-            let off = one.steps.filter { $0.hasPrefix("Turn off ") }
-            #expect(on.count == 1 && off.count == 1)
-            #expect(on.first?.contains(isOpened ? "Is Opened" : "Is Closed") == true)
-            #expect(off.first?.contains(isOpened ? "Is Closed" : "Is Opened") == true)
+            let turned = one.steps.filter { $0.hasPrefix("Turn ") }
+            if one.trigger == .opened {
+                #expect(turned.isEmpty, "\(one.id)")
+            } else {
+                #expect(turned.count == 2, "\(one.id)")
+                #expect(turned.first?.hasPrefix("Turn on Is Closed") == true, "\(one.id)")
+                #expect(turned.last?.hasPrefix("Turn off Is Opened") == true, "\(one.id)")
+            }
         }
     }
 

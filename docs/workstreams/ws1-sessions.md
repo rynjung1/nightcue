@@ -49,8 +49,8 @@ Simulator: `NC-ws1`
        `subjectConfirmed`. ws5's screens get this through the app shell.
      - A session without an end counts as running only if its loop is playing, or if it is silent, on paper or in GoodNotes on the iPad, and then only up to 2 hours.
        Otherwise it is returned as one whose end needs confirming, whatever `from` is, if it starts within 12 weeks before it. Test it with a session whose loop stopped unseen.
-4. **App Intents** (since 2026-12-24 one start and one stop action for each study app, such as `StartGoogleDocsSession`, as an action with a chosen app still asked for it; the names below mean these)**:** `StartStudySession(app:)` (AudioPlaybackIntent; starts the study loop via
-   `StudySoundPlayer`), `StopStudySession`, `ConfirmSubject(session:subject:)`. They run without
+4. **App Intents:** one to start and one to stop for each study app, without a parameter (D15 in the log), such as `StartGoogleDocsSession` (AudioPlaybackIntent; starts the study loop via
+   `StudySoundPlayer`) and `StopGoogleDocsSession`; and `ConfirmSubject(session:subject:)`. They run without
    opening the app.
 5. **Widget and Control Center control views** with Start/Stop buttons that run the intents
    (ws0 hosts them in the extension).
@@ -73,7 +73,7 @@ Simulator: `NC-ws1`
   automation takes a subject; no `IndexedEntity`, no donations. Test on the iPhone that a hidden intent still runs from the widget, the
   control and a notification: Apple's text names only the app and widgets.
 - A notification button that confirms a subject requires an unlocked phone by its own option (`authenticationRequired`).
-- From the start of the hearing check until the night ends, or the user leaves Start Night without a night, `StartStudySession` makes no sound: ws0's action refuses. The
+- From the start of the hearing check until the night ends, or the user leaves Start Night without a night, a start makes no sound: ws0's action refuses. The
   session is still recorded.
 - Deleting everything leaves nothing behind: after `deleteAll()` no file of the store holds an earlier subject name, also not
   the side files.
@@ -106,7 +106,7 @@ Simulator: `NC-ws1`
 ## GoodNotes on the iPad (Ryan, 2026-12-23)
 Ryan studies in GoodNotes on the iPad; the iPhone doesn't have it. The iPhone makes the sound and keeps the session.
 - **Bridge for the prototype:** a shared Focus named "Study". The iPad turns it on when GoodNotes opens, or Ryan does so by hand. Focus sharing turns it on on
-  the iPhone, where "Study turns on" runs `StartStudySession(app: goodNotes)` and "Study turns off" runs `StopStudySession`. **Spike S1, trial 10, decides
+  the iPhone, where "Study turns on" runs `StartGoodNotesSession` and "Study turns off" runs `StopGoodNotesSession`. **Spike S1, trial 10, decides
   whether it is used.**
 - **Fallback:** the widget or the Control Center button on the iPhone, which needs a way to start a GoodNotes session. **Later, not now:** an iPad app with iCloud sync.
 - One Focus for all subjects. Never one per subject: its name can be seen on a locked phone and is shared between devices (CLAUDE.md rule 11).

@@ -8,14 +8,17 @@ private let minute = 60.0
 private let hour = 3_600.0
 private struct Refused: Error {}
 
-/// Refuses to save the first ends, as with full storage. All else goes on to the store.
-private actor FullStore: StudySessionStore {
+/// Refuses to save the first ends, as with full storage, and to read any range with a damaged
+/// session in it. All else goes on to the store.
+private actor FaultyStore: StudySessionStore {
     private let store: FakeStudySessionStore
     private var refusals: Int
+    private let damaged: Date?
 
-    init(_ store: FakeStudySessionStore, refusals: Int) {
+    init(_ store: FakeStudySessionStore, refusals: Int, damaged: Date?) {
         self.store = store
         self.refusals = refusals
+        self.damaged = damaged
     }
     func begin(app: StudyApp, mode: ListeningMode, at time: Date) async throws -> StudySession {
         try await store.begin(app: app, mode: mode, at: time)
@@ -31,7 +34,8 @@ private actor FullStore: StudySessionStore {
         try await store.assign(subject: subject, to: session, confirmed: confirmed)
     }
     func sessions(from: Date, to: Date) async throws -> [StudySession] {
-        try await store.sessions(from: from, to: to)
+        if let damaged, damaged >= from, damaged < to { throw Refused() }
+        return try await store.sessions(from: from, to: to)
     }
     func deleteAll() async throws { try await store.deleteAll() }
 }
@@ -53,7 +57,7 @@ private final class Rig: Sendable {
     init(
         knowsSubject: Bool = true, open: [StudySession] = [],
         player other: (any StudySoundPlayer)? = nil,
-        refusedEnds: Int = 0
+        refusedEnds: Int = 0, damaged: Date? = nil
     ) {
         let (nine, math) = (nine, math)
         let old = StudyApp.allCases.map {
@@ -68,7 +72,8 @@ private final class Rig: Sendable {
         self.real = real
         let zero = ContinuousClock.now
         tracker = SessionTracker(
-            subjects: subjects, sessions: FullStore(sessions, refusals: refusedEnds),
+            subjects: subjects,
+            sessions: FaultyStore(sessions, refusals: refusedEnds, damaged: damaged),
             player: other ?? player, clock: clock,
             uptime: { zero.advanced(by: .seconds(real.now.timeIntervalSince(nine))) },
             calendar: Calendar(identifier: .gregorian))
@@ -756,5 +761,135 @@ private actor SlowPlayer: StudySoundPlayer {
         let again = try await rig.tracker.start(app: .googleDocs, mode: .alone)
         #expect(again.id == first.id && again.subjectID == other.id && !again.subjectConfirmed)
         #expect(rig.player.playing == other.signatureID)
+    }
+}
+
+/// One session in the store can't be decoded.
+@Suite struct DamagedSessionAcceptanceTests {
+    private let nine = Date(timeIntervalSince1970: 1_700_000_000)
+
+    /// Only its own week is lost: older and younger sessions still count for the guess and get
+    /// their end.
+    @Test func anOldDamagedSessionBlocksNothing() async throws {
+        for days in [1.0, 10, 30, 400] {
+            let older = Rig.openSession(.quizlet, start: nine - (days + 8) * 24 * hour)
+            let younger = Rig.openSession(.quizlet, start: nine - 5 * hour)
+            let rig = Rig(open: [older, younger], damaged: nine - days * 24 * hour)
+            let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            #expect(session.start == nine, "\(days)")
+            // The guess comes from two days ago, which is in the same week as one day ago.
+            #expect((rig.player.playing != nil) == (days > 7), "\(days)")
+            try await rig.run(10 * minute)
+            let day = try await rig.tracker.overview(from: nine - 6 * hour, to: nine + hour)
+            #expect(day.running?.id == session.id, "\(days)")
+            #expect(day.needsEnd.map(\.id) == [younger.id], "\(days)")
+            try await rig.tracker.stop(app: .googleDocs)
+            try await rig.tracker.settle()
+            let all = try await rig.sessions.sessions(from: .distantPast, to: .distantFuture)
+            // In the damaged week itself it stays open, and the overview goes on asking.
+            #expect((all.first { $0.id == younger.id }?.end != nil) == (days > 7), "\(days)")
+            if days < 70 { #expect(all.first { $0.id == older.id }?.end != nil, "\(days)") }
+        }
+    }
+
+    /// The phone is full, and another app's end still waits. The user stopped nothing, so there is
+    /// nothing to report; the end isn't lost either.
+    @Test func aStopWithNothingToStopReportsNoOldEnd() async throws {
+        let rig = Rig(refusedEnds: 2)
+        let past = try await rig.sessions.sessions(from: .distantPast, to: nine)
+        let old = try #require(past.first { $0.app == .paper })
+        try await rig.tracker.start(app: .quizlet, mode: .alone)
+        let answer = nine - 46.5 * hour
+        await #expect(throws: (any Error).self) {
+            try await rig.tracker.confirmEnd(of: old.id, at: answer)
+        }
+        try await rig.tracker.stop(app: .googleDocs)
+        #expect(rig.player.playing != nil)
+        try await rig.tracker.check()
+        let after = try await rig.sessions.sessions(from: .distantPast, to: nine)
+        #expect(after.first { $0.id == old.id }?.end == answer)
+
+        // After Start Night no session is running at all.
+        let night = Rig(refusedEnds: 2)
+        try await night.tracker.start(app: .googleDocs, mode: .alone)
+        await #expect(throws: (any Error).self) { try await night.tracker.settle() }
+        try await night.tracker.stop(app: .quizlet)
+        try await night.tracker.check()
+        #expect(try await night.all().allSatisfy { $0.end != nil })
+    }
+
+    /// Which session to end can't be known then. One that is running is known, and ends.
+    @Test func aDamagedSessionOfTheLastHoursStopsOnlyABlindStop() async throws {
+        let left = Rig.openSession(.googleDocs, start: nine - 30 * minute)
+        let blind = Rig(open: [left], damaged: nine - hour)
+        await #expect(throws: (any Error).self) { try await blind.tracker.stop(app: nil) }
+
+        let rig = Rig()
+        try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        try await rig.run(10 * minute)
+        try await rig.tracker.stop(app: .googleDocs)
+        #expect(rig.player.playing == nil)
+        #expect(try await rig.all().first?.end == nine + 10 * minute)
+    }
+
+    /// The study day begins at four, in the middle of a session. The screen must not say that nothing
+    /// is running while the loop plays.
+    @Test func aRunningSessionFromBeforeTheRangeIsNeverLeftOut() async throws {
+        let damaged = nine - 3 * 24 * hour
+        let rig = Rig(damaged: damaged)
+        let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        try await rig.tracker.confirm(subject: rig.math.id, for: session.id)
+        try await rig.run(30 * minute)
+        #expect(rig.player.playing != nil)
+        let day = try await rig.tracker.overview(from: nine + 10 * minute, to: nine + 24 * hour)
+        #expect(day.running?.id == session.id && day.needsEnd.isEmpty)
+
+        // On the iPad, and iOS has ended the app meanwhile: only the store knows of it.
+        let notes = Rig.openSession(.goodNotes, start: nine - 20 * minute)
+        let relaunched = Rig(open: [notes], damaged: damaged)
+        let after = try await relaunched.tracker.overview(
+            from: nine - 10 * minute, to: nine + 24 * hour)
+        #expect(after.running?.id == notes.id && after.needsEnd.isEmpty)
+    }
+
+    /// The choice that counts may lie in the week that can't be read. Silence is better than the
+    /// sound of a subject from before.
+    @Test func noGuessIsMadeFromBeforeADamagedWeek() async throws {
+        for (days, guesses) in [(3.0, false), (30, true)] {
+            let other = Subject(
+                id: UUID(), name: "Other", signatureID: SignatureID(rawValue: "sig-b"),
+                studyApps: [], schedule: [])
+            let before = StudySession(
+                id: UUID(), app: .googleDocs, subjectID: other.id, subjectConfirmed: true,
+                mode: .alone, start: nine - 21 * 24 * hour, end: nine - 21 * 24 * hour + hour,
+                endConfirmed: true)
+            let rig = Rig(open: [before], damaged: nine - days * 24 * hour)
+            try await rig.subjects.save(other)
+            let session = try await rig.tracker.start(app: .googleDocs, mode: .alone)
+            #expect(session.subjectID == (guesses ? rig.math.id : nil), "\(days)")
+            #expect(rig.player.playing == (guesses ? rig.math.signatureID : nil), "\(days)")
+        }
+    }
+
+    /// Never left out in silence: a plan or a report would be wrong without anyone knowing.
+    @Test func aDamagedSessionInTheRangeIsThrown() async throws {
+        let rig = Rig(damaged: nine - 30 * 24 * hour)
+        await #expect(throws: Refused.self) {
+            try await rig.tracker.overview(from: nine - 31 * 24 * hour, to: nine)
+        }
+        await #expect(throws: Refused.self) {
+            try await rig.tracker.overview(
+                from: nine - 30 * 24 * hour, to: nine - 29 * 24 * hour)
+        }
+    }
+
+    /// The last hours decide whether a session is continued, so there nothing is left out.
+    @Test func aDamagedSessionOfTheLastHoursStopsAStart() async throws {
+        let rig = Rig(damaged: nine - hour)
+        await #expect(throws: Refused.self) {
+            try await rig.tracker.start(app: .googleDocs, mode: .alone)
+        }
+        #expect(rig.player.playing == nil)
+        #expect(try await rig.all().isEmpty)
     }
 }

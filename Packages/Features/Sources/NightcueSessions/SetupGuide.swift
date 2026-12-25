@@ -4,14 +4,9 @@ import NightcueCore
 /// screen may say that something is set up.
 ///
 /// The automations are for iOS 26 only; Apple describes another way for iOS 27. The steps were seen
-/// in Shortcuts on the iOS 26.5 simulator, and a part of them on Ryan's iPhone. Choosing the app in
-/// the action, and the steps for the AirPods, were not seen on any device yet.
+/// in Shortcuts on the iOS 26.5 simulator, and a part of them on Ryan's iPhone. The steps for the
+/// AirPods were not seen on any device yet.
 public enum SetupGuide {
-    /// The name of the action that starts a session. The intent must use this very text.
-    public static let startActionTitle = "Start Study Session"
-    /// The name of the action that stops a session. The intent must use this very text.
-    public static let stopActionTitle = "Stop Study Session"
-
     /// One automation to create in Shortcuts on the iPhone.
     public struct Automation: Identifiable, Hashable, Sendable {
         /// What the study app does to run the automation.
@@ -32,6 +27,8 @@ public enum SetupGuide {
         public let trigger: Trigger
         /// What it does.
         public let action: Action
+        /// The name of the action to look for in Shortcuts. The action must have this very title.
+        public let actionTitle: String
         /// What to do, one thing at a time, in this order.
         public let steps: [String]
     }
@@ -43,6 +40,15 @@ public enum SetupGuide {
         automation(.quizlet, named: "Quizlet", .opened),
         automation(.quizlet, named: "Quizlet", .closed),
     ]
+
+    /// To show beside the list of automations: Shortcuts keeps one that was left before the end.
+    public static let unfinishedAutomation =
+        "If the list in Shortcuts shows an automation with \"No actions\", it was never finished. "
+        + "Delete it and create it again."
+
+    /// Who needs the steps in ``airPodsOnIPad``. To show above them.
+    public static let airPodsCondition =
+        "Only if your AirPods switch between the iPhone and the iPad by themselves."
 
     /// Keeps the iPad from taking the AirPods while the iPhone plays the study sound. It is done on
     /// the iPad, and only needed for AirPods that switch between devices by themselves.
@@ -59,26 +65,30 @@ public enum SetupGuide {
         _ app: StudyApp, named name: String, _ trigger: Automation.Trigger
     ) -> Automation {
         let isOpened = trigger == .opened
-        let (wanted, other) = isOpened ? ("Is Opened", "Is Closed") : ("Is Closed", "Is Opened")
-        let title = isOpened ? startActionTitle : stopActionTitle
+        // Shortcuts begins with a checkmark at Is Opened only, and keeps it if Is Closed gets one.
+        let triggers =
+            isOpened
+            ? ["Make sure Is Opened has a checkmark."]
+            : [
+                "Turn on Is Closed, so that it has a checkmark.",
+                "Turn off Is Opened, so that it has no checkmark.",
+            ]
+        let title = "\(isOpened ? "Start" : "Stop") \(name) Session"
         return Automation(
             id: "\(app.rawValue)-\(trigger.rawValue)", app: app, trigger: trigger,
-            action: isOpened ? .start : .stop,
+            action: isOpened ? .start : .stop, actionTitle: title,
             steps: [
                 "Open Shortcuts on the iPhone and tap Automation at the bottom.",
                 "Tap New Automation. If you already have one, tap the plus sign at the top instead.",
                 "Search for App and tap it.",
                 "Tap Choose, then tap \(name).",
                 "Tap the blue checkmark at the top.",
-                "Turn on \(wanted), so that it has a checkmark.",
-                "Turn off \(other), so that it has no checkmark.",
+            ] + triggers + [
                 "Tap Run Immediately.",
                 "Tap Next.",
                 "Tap Create New Shortcut.",
                 "Tap Search Actions, type \(title) and tap that action.",
-                isOpened
-                    ? "In the action, choose \(name). Then tap the blue checkmark at the top."
-                    : "Tap the blue checkmark at the top.",
+                "Tap the blue checkmark at the top.",
             ])
     }
 }

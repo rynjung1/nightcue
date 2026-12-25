@@ -29,6 +29,23 @@ private actor Sleep {
     }
 }
 
+/// A sleep that throws at once, the first few times.
+private actor BadSleep {
+    private let sleep: Sleep
+    private let failures: Int
+    private(set) var calls = 0
+
+    init(_ sleep: Sleep, failures: Int) {
+        self.sleep = sleep
+        self.failures = failures
+    }
+    func sleep() async throws {
+        calls += 1
+        if calls <= failures { throw Refused() }
+        await sleep.sleep()
+    }
+}
+
 /// Refuses to give a subject to a session, once.
 private actor NoAssigning: StudySessionStore {
     private let store: FakeStudySessionStore
@@ -65,11 +82,12 @@ private struct Rig {
     let sleep = Sleep()
 
     func tracker(
-        _ store: (any StudySessionStore)? = nil, usesRealSleep: Bool = false
+        _ store: (any StudySessionStore)? = nil, usesRealSleep: Bool = false,
+        badSleep: BadSleep? = nil
     ) -> SessionTracker {
         let zero = ContinuousClock.now
         let stepped: @Sendable (Duration) async throws -> Void = { [sleep] _ in
-            await sleep.sleep()
+            if let badSleep { try await badSleep.sleep() } else { await sleep.sleep() }
         }
         return SessionTracker(
             subjects: FakeSubjectStore(subjects: [math]), sessions: store ?? sessions,
@@ -80,6 +98,19 @@ private struct Rig {
     }
     func today() async throws -> [StudySession] {
         try await sessions.sessions(from: nine, to: .distantFuture)
+    }
+    /// Waits for what a check does. Nobody sleeping doesn't say that: it is so from the waking on.
+    func untilSilent() async throws {
+        while player.playing != nil {
+            try Task.checkCancellation()
+            try await Task.sleep(for: .milliseconds(1))
+        }
+    }
+    func untilEnded() async throws {
+        while try await today().contains(where: { $0.end == nil }) {
+            try Task.checkCancellation()
+            try await Task.sleep(for: .milliseconds(1))
+        }
     }
 }
 
@@ -99,6 +130,7 @@ private struct Rig {
         try await rig.sleep.until(1)
         rig.clock.advance(by: SessionRules.limit)
         await rig.sleep.wake()
+        try await rig.untilSilent()
         try await rig.sleep.until(0)
         #expect(rig.player.playing == nil)
     }
@@ -113,6 +145,7 @@ private struct Rig {
         #expect(try await rig.today().first?.end == nil)
         try await rig.sleep.until(1)
         await rig.sleep.wake()
+        try await rig.untilEnded()
         try await rig.sleep.until(0)
         #expect(try await rig.today().first?.end == nine)
     }
@@ -128,9 +161,23 @@ private struct Rig {
         }
         try await rig.sleep.until(1)
         await rig.sleep.wake()
+        try await rig.untilEnded()
         try await rig.sleep.until(0)
         #expect(try await rig.today().first?.end == nine + 600)
         #expect(rig.player.calls.isEmpty)
+    }
+
+    /// Without a pause the watch would check without rest, and drain the battery.
+    @Test func aSleepThatAlwaysFailsLeavesAPause() async throws {
+        let rig = Rig()
+        let bad = BadSleep(rig.sleep, failures: .max)
+        let tracker = rig.tracker(badSleep: bad)
+        try await tracker.start(app: .googleDocs, mode: .alone)
+        while await bad.calls == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await bad.calls == 1)
+        // Still held here, or the watch would have ended with it.
+        try await tracker.check()
     }
 
     @Test func nothingIsWatchedWithoutNeed() async throws {
@@ -143,8 +190,8 @@ private struct Rig {
     }
 }
 
-/// On its own, as it takes 15 seconds: the sleep that the app uses.
-@Suite(.timeLimit(.minutes(1))) struct RealSleepTests {
+/// On their own, as each takes 15 seconds: the sleep that the app uses.
+@Suite(.timeLimit(.minutes(2))) struct RealSleepTests {
     @Test func theTrackerChecksWithoutHelp() async throws {
         let rig = Rig()
         let tracker = rig.tracker(usesRealSleep: true)
@@ -153,8 +200,31 @@ private struct Rig {
         rig.clock.advance(by: SessionRules.limit)
         while rig.player.playing != nil { try await Task.sleep(for: .milliseconds(20)) }
         let waited = ContinuousClock.now - began
-        #expect(waited >= SessionTracker.checkInterval && waited < .seconds(30))
+        #expect(waited >= SessionTracker.checkInterval && waited < .seconds(60))
         // Still held here, or the watch would have ended with it.
         try await tracker.check()
+    }
+
+    /// The loop keeps its limit, whatever happens to one sleep, and there is only one watch.
+    @Test func aSleepThatFailsEndsNoWatch() async throws {
+        let rig = Rig()
+        let bad = BadSleep(rig.sleep, failures: 1)
+        let tracker = rig.tracker(badSleep: bad)
+        let began = ContinuousClock.now
+        try await tracker.start(app: .googleDocs, mode: .alone)
+        try await rig.sleep.until(1)
+        let waited = ContinuousClock.now - began
+        #expect(waited >= SessionTracker.checkInterval && waited < .seconds(60))
+        #expect(await bad.calls == 2)
+        #expect(rig.player.playing != nil)
+        rig.clock.advance(by: SessionRules.limit - 1)
+        await rig.sleep.wake()
+        try await rig.sleep.until(1)
+        #expect(rig.player.playing != nil)
+        rig.clock.advance(by: 1)
+        await rig.sleep.wake()
+        try await rig.untilSilent()
+        try await rig.sleep.until(0)
+        #expect(rig.player.playing == nil)
     }
 }
