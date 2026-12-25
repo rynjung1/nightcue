@@ -126,8 +126,8 @@ public actor SessionTracker {
     ///   - sessions: Where sessions are kept.
     ///   - player: Plays the study loop.
     ///   - clock: The clock on the wall, which can be set. Sessions are saved with its times.
-    ///   - uptime: A clock that can't be set, for the 2-hour limit and the time between checks. It
-    ///     has to go on while the phone sleeps.
+    ///   - uptime: A clock that can't be set, for the 2-hour limit, the time between checks and the
+    ///     limits for the player. It has to go on while the phone sleeps.
     ///   - calendar: Has the time zone for the class times.
     ///   - sleep: Waits between two checks. Nil waits on the clock that goes on while the phone
     ///     sleeps, so that a check is due at once when a suspended app goes on.
@@ -138,11 +138,22 @@ public actor SessionTracker {
         calendar: Calendar = .autoupdatingCurrent,
         sleep: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
+        self.init(
+            subjects: subjects, sessions: sessions, player: player, clock: clock,
+            limits: LimitClock(uptime: uptime), calendar: calendar, sleep: sleep)
+    }
+
+    /// - Parameter limits: Gives `uptime` too, and the timers for the player.
+    init(
+        subjects: any SubjectStore, sessions: any StudySessionStore, player: any StudySoundPlayer,
+        clock: any NightcueClock, limits: LimitClock, calendar: Calendar,
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil
+    ) {
         self.subjects = subjects
         self.sessions = sessions
-        self.player = PatientPlayer(player)
+        self.player = PatientPlayer(player, clock: limits)
         self.clock = clock
-        self.uptime = uptime
+        uptime = limits.now
         self.calendar = calendar
         self.sleep = sleep ?? Self.realSleep
     }

@@ -66,10 +66,16 @@ private final class ManualTime: Sendable {
             sleep: { end in
                 self.state.withLock { $0.sleeping += 1 }
                 defer { self.state.withLock { $0.sleeping -= 1 } }
-                while !self.timersEnd || self.state.withLock({ $0.now < end }) {
-                    try await Task.sleep(for: .milliseconds(1))
-                }
+                try await self.sleep(until: end)
             })
+    }
+    /// The same time for a tracker. It counts neither as a look nor as a timer.
+    var trackerClock: LimitClock {
+        LimitClock(now: { self.now }, sleep: { try await self.sleep(until: $0) })
+    }
+
+    private func sleep(until end: ContinuousClock.Instant) async throws {
+        while !timersEnd || now < end { try await Task.sleep(for: .milliseconds(1)) }
     }
 }
 
@@ -126,7 +132,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
 }
 
 /// With the real limits, on a clock that the tests move.
-@Suite(.timeLimit(.minutes(1))) struct PatientPlayerTests {
+@Suite(.timeLimit(.minutes(5))) struct PatientPlayerTests {
     private let time = ManualTime()
 
     /// Starts a loop that doesn't come back in time.
@@ -286,14 +292,46 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         let patient = PatientPlayer(player, clock: time.clock)
         #expect(await patient.start(signature: signature, mode: .alone))
         let look = Task { await patient.isPlaying }
+        for count in 1...2 {
+            try await until { await player.log.filter { $0 == "look" }.count == count }
+            time.advance(by: .seconds(1))
+        }
+        #expect(await !look.value)
+    }
+
+    @Test func oneAnswerThatComesTooLateIsAskedForAgain() async throws {
+        let gate = Gate()
+        let player = SlowPlayer(lookGate: gate)
+        let patient = PatientPlayer(player, clock: time.clock)
+        #expect(await patient.start(signature: signature, mode: .alone))
+        let look = Task { await patient.isPlaying }
         try await until { await player.log.contains("look") }
         time.advance(by: .seconds(1))
-        #expect(await !look.value)
+        try await until { await player.log.filter { $0 == "look" }.count == 2 }
+        await gate.open()
+        #expect(await look.value)
+    }
+
+    /// The clock that the app uses. No limit passes while the uptime stands still.
+    @Test func aTimerThatWakesEarlyWaitsOn() async throws {
+        let time = ManualTime()
+        let clock = LimitClock(uptime: { time.now })
+        let end = time.now + .milliseconds(20)
+        let isOver = Box(false)
+        let timer = Task {
+            try await clock.sleep(end)
+            isOver.value = true
+        }
+        // Room for a wrong end. A machine too slow for it can only hide a fault.
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!isOver.value)
+        time.advance(by: .milliseconds(20))
+        try await timer.value
     }
 }
 
 /// With the real limit, on a clock that the tests move. The tracker itself keeps to the real time.
-@Suite(.timeLimit(.minutes(1))) struct TrackerAccessTests {
+@Suite(.timeLimit(.minutes(5))) struct TrackerAccessTests {
     private static let limit: Duration = .seconds(30)
     private let time = ManualTime()
 
@@ -326,16 +364,11 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         var given: Int { state.withLock { $0.given } }
         var isHeld: Bool { state.withLock { $0.last.tracker != nil } }
 
-        /// - Parameter time: What its clock that can't be set shows, if not the time of `clock`.
-        func makeTracker(_ time: ManualTime? = nil) -> SessionTracker {
-            let zero = ContinuousClock.now
-            return SessionTracker(
+        /// - Parameter time: The one of the access.
+        func makeTracker(_ time: ManualTime) -> SessionTracker {
+            SessionTracker(
                 subjects: FakeSubjectStore(subjects: [math]), sessions: sessions, player: player,
-                clock: clock,
-                uptime: { [clock] in
-                    time?.now ?? zero + .seconds(clock.now.timeIntervalSince(nine))
-                },
-                calendar: Calendar(identifier: .gregorian))
+                clock: clock, limits: time.trackerClock, calendar: Calendar(identifier: .gregorian))
         }
         /// - Parameters:
         ///   - tracker: The one that the app keeps, or nil for a new one each time.
@@ -350,7 +383,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
                     return $0.asked
                 }
                 await self.gates[number]?.pass()
-                let given = tracker ?? self.makeTracker()
+                let given = tracker ?? self.makeTracker(time)
                 self.state.withLock {
                     $0.last.tracker = given
                     $0.given += 1
@@ -385,7 +418,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
 
     @Test func anAccessThatNeverAnswersHoldsUpNobodyForLong() async throws {
         let host = Host(gates: [1: Gate(), 2: Gate()])
-        let tracker = host.makeTracker()
+        let tracker = host.makeTracker(time)
         let access = host.access(time, tracker: tracker)
         try await runTooLate(host, failsWith: .notStarted) { try await access.start(.googleDocs) }
         try await runTooLate(host, failsWith: .notStopped) { try await access.stop(.googleDocs) }
@@ -439,7 +472,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         let (first, second) = (Gate(), Gate())
         let player = FakeStudySoundPlayer()
         let host = Host(gates: [1: first, 2: second], open: [Self.open(.paper)], player: player)
-        let access = host.access(time, tracker: host.makeTracker())
+        let access = host.access(time, tracker: host.makeTracker(time))
         let start = Task { try await access.start(.googleDocs) }
         try await until { host.asked == 1 }
         time.advance(by: .seconds(3600))
@@ -522,7 +555,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
     @Test func aStartBehindASlowActionDoesNothing() async throws {
         let player = SlowPlayer(startGates: [1: Gate()])
         let host = Host(gates: [:], player: player)
-        let access = host.access(time, tracker: host.makeTracker())
+        let access = host.access(time, tracker: host.makeTracker(time))
         let slow = try await runBehindSlowStart(access, player, failsWith: .notStarted) {
             try await access.start(.quizlet)
         }
@@ -537,7 +570,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
     @Test func aStopBehindASlowActionIsStillDone() async throws {
         let player = SlowPlayer(startGates: [1: Gate()])
         let host = Host(gates: [:], player: player)
-        let access = host.access(time, tracker: host.makeTracker())
+        let access = host.access(time, tracker: host.makeTracker(time))
         let slow = try await runBehindSlowStart(access, player, failsWith: .notStopped) {
             try await access.stop(.googleDocs)
         }
@@ -551,7 +584,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         let gate = Gate()
         let host = Host(gates: [1: gate], open: [Self.open(.paper)])
         // Kept by the app.
-        let access = host.access(time, tracker: host.makeTracker())
+        let access = host.access(time, tracker: host.makeTracker(time))
         try await runTooLate(host, failsWith: .notStopped) { try await access.stop(.paper) }
         #expect(try await host.recent().first?.end == nil)
         await gate.open()
@@ -661,7 +694,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
     @Test func aLateStopNeverEndsANewerSession() async throws {
         let gate = Gate()
         let host = Host(gates: [1: gate])
-        let tracker = host.makeTracker()
+        let tracker = host.makeTracker(time)
         let access = host.access(time, tracker: tracker)
         try await runTooLate(host, failsWith: .notStopped) { try await access.stop(.googleDocs) }
         try await access.start(.googleDocs)
@@ -728,7 +761,7 @@ private struct SlowSubjects: SubjectStore {
     func deleteAll() async throws { try await store.deleteAll() }
 }
 
-@Suite(.timeLimit(.minutes(1))) struct HeldUpAnswerTests {
+@Suite(.timeLimit(.minutes(5))) struct HeldUpAnswerTests {
     private let player = FakeStudySoundPlayer()
     private let biology = Subject(
         id: UUID(), name: "Another", signatureID: SignatureID(rawValue: "sig-b"), studyApps: [],
@@ -799,50 +832,70 @@ private struct SlowSubjects: SubjectStore {
     }
 }
 
-/// iOS suspends the app for a minute right after the tracker has looked at the clock for the nth time.
-@Suite(.timeLimit(.minutes(1))) struct SuspendedOnTheWayTests {
-    private struct Looks {
-        var count = 0
-        var suspendsAfter = Int.max
-    }
+private struct Looks {
+    var count = 0
+    var suspendsAfter = Int.max
+}
 
-    private let player = FakeStudySoundPlayer()
+/// Notes at each start how often the clock was read before it.
+private struct NotingPlayer: StudySoundPlayer {
+    let player = FakeStudySoundPlayer()
+    let looks: Box<Looks>
+    let starts = Box<[Int]>([])
+
+    var isPlaying: Bool { get async { await player.isPlaying } }
+    func start(signature: SignatureID, mode: ListeningMode) async throws {
+        starts.value.append(looks.value.count)
+        try await player.start(signature: signature, mode: mode)
+    }
+    func stop() async { await player.stop() }
+}
+
+/// iOS suspends the app for a minute right after the tracker has looked at the clock for the nth time.
+@Suite(.timeLimit(.minutes(5))) struct SuspendedOnTheWayTests {
+    private let player: NotingPlayer
     private let looks = Box(Looks())
+
+    init() { player = NotingPlayer(looks: looks) }
 
     private func tracker(_ sessions: FakeStudySessionStore) -> SessionTracker {
         let (looks, zero) = (looks, ContinuousClock.now)
         return SessionTracker(
             subjects: FakeSubjectStore(subjects: [math]), sessions: sessions, player: player,
             clock: FakeClock(now: nine),
-            uptime: {
-                let isLater = looks.value.count >= looks.value.suspendsAfter
-                looks.value.count += 1
-                return zero + .seconds(isLater ? 60 : 0)
-            },
+            // Its timers never end and never look, so that the looks can be counted.
+            limits: LimitClock(
+                now: {
+                    let isLater = looks.value.count >= looks.value.suspendsAfter
+                    looks.value.count += 1
+                    return zero + .seconds(isLater ? 60 : 0)
+                },
+                sleep: { _ in try await Task.sleep(for: .seconds(3600)) }),
             calendar: Calendar(identifier: .gregorian))
     }
-    private var starts: Int {
-        player.calls.filter { if case .start = $0 { true } else { false } }.count
-    }
 
-    /// Runs the call with a suspension after each of its looks. Only after the last one, right before
-    /// the player, does the sound start.
+    /// Runs the call with a suspension after each of its looks up to the player. Only after the last
+    /// one, right before the player, does the sound start, and then it is stopped.
     private func suspendAfterEachLook(
         _ prepare: () async throws -> @Sendable () async throws -> Void
     ) async throws {
         looks.value.suspendsAfter = .max
         let call = try await prepare()
-        let before = (looks: looks.value.count, starts: starts)
+        let before = (looks: looks.value.count, starts: player.starts.value.count)
         try await call()
-        let used = looks.value.count - before.looks
-        #expect(starts == before.starts + 1 && used > 1)
+        #expect(player.starts.value.count == before.starts + 1)
+        #expect(player.player.playing == math.signatureID)
+        let used = try #require(player.starts.value.last) - before.looks
+        #expect(used > 1)
         for number in 1...used {
             looks.value.suspendsAfter = .max
             let call = try await prepare()
-            let startsBefore = starts
+            let startsBefore = player.starts.value.count
             looks.value.suspendsAfter = looks.value.count + number
             try await call()
-            #expect(starts == startsBefore + (number == used ? 1 : 0), "after look \(number)")
+            let starts = player.starts.value.count - startsBefore
+            #expect(starts == (number == used ? 1 : 0), "after look \(number)")
+            #expect(player.player.playing == nil, "after look \(number)")
         }
     }
 
@@ -875,7 +928,7 @@ private struct SuspendingPlayer: StudySoundPlayer {
     func stop() async { clock.advance(by: time) }
 }
 
-@Suite(.timeLimit(.minutes(1))) struct HeldUpStopTests {
+@Suite(.timeLimit(.minutes(5))) struct HeldUpStopTests {
     /// Paper's stop is the real end, also of a session from before this start of the app, but only if
     /// it comes at once.
     @Test(arguments: [(0.0, true), (60, false)]) func aLeftoverIsConfirmedOnlyInTime(

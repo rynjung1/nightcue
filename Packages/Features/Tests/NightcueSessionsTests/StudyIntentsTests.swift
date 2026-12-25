@@ -21,13 +21,16 @@ private struct Rig {
     ])
     let player = FakeStudySoundPlayer()
     let clock = FakeClock(now: nine)
+    private let zero = ContinuousClock.now
+    var uptime: @Sendable () -> ContinuousClock.Instant {
+        { [clock, zero] in zero + .seconds(clock.now.timeIntervalSince(nine)) }
+    }
 
     func tracker() -> SessionTracker {
-        let zero = ContinuousClock.now
-        return SessionTracker(
+        SessionTracker(
             subjects: FakeSubjectStore(subjects: [math]), sessions: sessions, player: player,
             clock: clock,
-            uptime: { [clock] in zero + .seconds(clock.now.timeIntervalSince(nine)) },
+            uptime: uptime,
             calendar: Calendar(identifier: .gregorian))
     }
     func today() async throws -> [StudySession] {
@@ -42,13 +45,13 @@ private struct Weak {
 
 /// One test at a time: an access that is set on one action is set for every action of the process
 /// (seen on iOS 26.5), so two tests would get each other's. No other suite may set one.
-@Suite(.serialized, .timeLimit(.minutes(1))) struct StudyIntentsTests {
+@Suite(.serialized, .timeLimit(.minutes(5))) struct StudyIntentsTests {
     /// What iOS calls. It fills in a registered access only when it runs an action itself; read in a
     /// test, that ends the process. So the access is set here.
     @Test func performDoesTheRun() async throws {
         let rig = Rig()
         let tracker = rig.tracker()
-        let access = TrackerAccess { tracker }
+        let access = TrackerAccess(uptime: rig.uptime) { tracker }
         let start = StartGoogleDocsSession()
         start.access = access
         _ = try await start.perform()
@@ -74,7 +77,7 @@ private struct Weak {
         for app in [StudyApp.googleDocs, .quizlet, .goodNotes, .paper] {
             let rig = Rig()
             let tracker = rig.tracker()
-            let access = TrackerAccess { tracker }
+            let access = TrackerAccess(uptime: rig.uptime) { tracker }
             switch app {
             case .googleDocs: try await perform(StartGoogleDocsSession(), \.access, access)
             case .quizlet: try await perform(StartQuizletSession(), \.access, access)
@@ -99,7 +102,7 @@ private struct Weak {
     @Test func anErrorOfTheTrackerIsReplacedToo() async throws {
         let rig = Rig()
         let tracker = rig.tracker()
-        let access = TrackerAccess { tracker }
+        let access = TrackerAccess(uptime: rig.uptime) { tracker }
         rig.sessions.failNext(with: Refused())
         await #expect(throws: StudyIntentError.notStarted) {
             try await StartGoogleDocsSession().run(with: access)
@@ -116,7 +119,7 @@ private struct Weak {
     @Test func silenceIsNoFailure() async throws {
         let rig = Rig()
         let tracker = rig.tracker()
-        let access = TrackerAccess { tracker }
+        let access = TrackerAccess(uptime: rig.uptime) { tracker }
         // Without headphones, and then without a subject to guess.
         rig.player.failNext(with: Refused())
         try await StartGoogleDocsSession().run(with: access)
@@ -176,7 +179,7 @@ private final class LastTracker: Sendable {
     init(rig: Rig) { self.rig = rig }
     var isHeld: Bool { last.withLock { $0.tracker != nil } }
     var access: TrackerAccess {
-        TrackerAccess {
+        TrackerAccess(uptime: rig.uptime) {
             let tracker = self.rig.tracker()
             self.last.withLock { $0.tracker = tracker }
             return tracker

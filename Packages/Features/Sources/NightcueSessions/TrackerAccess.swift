@@ -21,16 +21,22 @@ public struct TrackerAccess: Sendable {
 
     /// Creates an access.
     ///
-    /// - Parameter tracker: Gives the one tracker of the app, and opens the stores first if need be.
-    ///   It is asked once for each run, as the app may have another tracker after everything was
-    ///   deleted, and not at all for a start whose turn comes too late. It may be asked again while it
-    ///   still works on an earlier answer.
-    public init(_ tracker: @escaping @Sendable () async throws -> SessionTracker) {
-        self.init(limit: .seconds(30), tracker)
+    /// - Parameters:
+    ///   - uptime: A clock that can't be set and goes on while the phone sleeps. It has to be the one
+    ///     of the tracker, which compares its times with those of the actions.
+    ///   - tracker: Gives the one tracker of the app, and opens the stores first if need be. It is
+    ///     asked once for each run, as the app may have another tracker after everything was deleted,
+    ///     and not at all for a start whose turn comes too late. It may be asked again while it still
+    ///     works on an earlier answer.
+    public init(
+        uptime: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
+        _ tracker: @escaping @Sendable () async throws -> SessionTracker
+    ) {
+        self.init(limit: .seconds(30), clock: LimitClock(uptime: uptime), tracker)
     }
 
     init(
-        limit: Duration, clock: LimitClock = LimitClock(),
+        limit: Duration, clock: LimitClock,
         _ tracker: @escaping @Sendable () async throws -> SessionTracker
     ) {
         line = ActionLine(limit: limit, clock: clock, tracker)

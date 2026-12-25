@@ -3,9 +3,22 @@ import Synchronization
 
 /// The clock for limits, which goes on while the phone sleeps. A test can pass its own.
 struct LimitClock: Sendable {
-    var now: @Sendable () -> ContinuousClock.Instant = { .now }
-    var sleep: @Sendable (_ until: ContinuousClock.Instant) async throws -> Void = {
-        try await Task.sleep(until: $0, clock: .continuous)
+    let now: @Sendable () -> ContinuousClock.Instant
+    /// Waits until `now` has reached the time.
+    let sleep: @Sendable (_ until: ContinuousClock.Instant) async throws -> Void
+}
+
+extension LimitClock {
+    /// Counts on `uptime`. Only that decides when a time is reached: a timer that wakes earlier waits
+    /// again for what is left.
+    init(uptime: @escaping @Sendable () -> ContinuousClock.Instant) {
+        self.init(now: uptime) { end in
+            while true {
+                let left = end - uptime()
+                guard left > .zero else { return }
+                try await Task.sleep(until: .now + left, clock: .continuous)
+            }
+        }
     }
 }
 
@@ -80,7 +93,7 @@ actor PatientPlayer {
     init(
         _ player: any StudySoundPlayer, startLimit: Duration = .seconds(7),
         stopLimit: Duration = .seconds(2), lookLimit: Duration = .seconds(1),
-        clock: LimitClock = LimitClock()
+        clock: LimitClock
     ) {
         self.player = player
         self.startLimit = startLimit
@@ -89,12 +102,17 @@ actor PatientPlayer {
         self.clock = clock
     }
 
-    /// False also if the player doesn't answer.
+    /// False also if the player doesn't answer, twice. One answer that comes too late says nothing:
+    /// iOS may have suspended the app in the middle.
     var isPlaying: Bool {
         get async {
-            await within(until: clock.now() + lookLimit, on: clock) { [player] in
-                await player.isPlaying
-            } ?? false
+            for _ in 1...2 {
+                let answer = await within(until: clock.now() + lookLimit, on: clock) { [player] in
+                    await player.isPlaying
+                }
+                if let answer { return answer }
+            }
+            return false
         }
     }
 

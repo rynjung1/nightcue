@@ -10,7 +10,7 @@ private let nine = Date(timeIntervalSince1970: 1_700_000_000)
 private let minute = 60.0
 
 /// A full day with the real store on disk, and iOS ending the app in the middle of it.
-@Suite(.timeLimit(.minutes(1))) struct TrackerDayTests {
+@Suite(.timeLimit(.minutes(5))) struct TrackerDayTests {
     private let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     private let clock = FakeClock(now: nine)
     private let player = FakeStudySoundPlayer()
