@@ -13,7 +13,8 @@ import Synchronization
 /// register that, as `add(dependency:)` may ask for its argument again for each action.
 ///
 /// An action waits at most 30 seconds for the tracker, and then fails. A start is over with that. A
-/// stop isn't: it is still done when the tracker comes, unless a newer start was.
+/// stop isn't: it is still done when the tracker comes, but never ends a session that was started after
+/// it, also not one that a button in the app has started.
 public struct TrackerAccess: Sendable {
     private let line: ActionLine
 
@@ -71,11 +72,12 @@ private actor ActionLine {
     func run(_ action: StudyAction) async throws {
         arrived += 1
         let number = arrived
-        let deadline = clock.now() + limit
+        let arrival = clock.now()
+        let deadline = arrival + limit
         let ticket = Ticket()
         let turn = Task { [last] in
             await last?.value
-            try await serve(action, number, ticket, until: deadline)
+            try await serve(action, number, ticket, since: arrival, until: deadline)
         }
         last = Task { _ = await turn.result }
         if let result = await within(until: deadline, on: clock, { await turn.result }) {
@@ -88,7 +90,7 @@ private actor ActionLine {
 
     private func serve(
         _ action: StudyAction, _ number: Int, _ ticket: Ticket,
-        until deadline: ContinuousClock.Instant
+        since arrival: ContinuousClock.Instant, until deadline: ContinuousClock.Instant
     ) async throws {
         var end = deadline
         switch action {
@@ -100,7 +102,7 @@ private actor ActionLine {
             await Self.result { try await tracker() }
         } late: { answer in
             guard case .stop(let app) = action, let tracker = try? answer.get() else { return }
-            await self.stopLate(app, number, tracker)
+            await self.stopLate(app, number, since: arrival, tracker)
         }
         guard let tracker = try answer?.get() else { throw TooLate() }
         // Both: the timer that ends the ticket may be late, if the app was suspended.
@@ -110,20 +112,24 @@ private actor ActionLine {
             guard isInTime else { throw TooLate() }
             newestStart = number
             // An action can't know whether music plays, and over music the sound is right either way.
-            try await tracker.start(app: app, mode: .overMusic)
+            try await tracker.start(app: app, mode: .overMusic, asked: arrival)
         case .stop(let app):
-            try await tracker.stop(app: app, isLate: !isInTime)
+            try await tracker.stop(app: app, lateSince: isInTime ? nil : arrival)
         }
     }
 
-    /// Does a stop whose tracker came too late, after all that waits now.
-    private func stopLate(_ app: StudyApp, _ number: Int, _ tracker: SessionTracker) {
-        last = Task { [last] in
+    /// Does a stop whose tracker came too late, after all that waits now. Until then it doesn't keep
+    /// the tracker: after "Delete everything" that has to go, and with it there is nothing to stop.
+    private func stopLate(
+        _ app: StudyApp, _ number: Int, since arrival: ContinuousClock.Instant,
+        _ tracker: SessionTracker
+    ) {
+        last = Task { [last, weak tracker] in
             await last?.value
             // A newer start has ended everything already, and its own session must go on.
             guard newestStart < number else { return }
             // Its error was reported already. An end that isn't saved stays noted.
-            try? await tracker.stop(app: app, isLate: true)
+            try? await tracker?.stop(app: app, lateSince: arrival)
         }
     }
 

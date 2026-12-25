@@ -2041,6 +2041,13 @@ Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests
 - **Main risk.** A late stop that is dropped although its session still runs: with point 3 a sound would play on. When in doubt, stop.
 - Rejected for 1: 4 s in ws2's brief, as slow headphones need the time.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `PatientPlayer.swift`, `TrackerAccess.swift`, `SessionTracker.swift`, `PatienceTests.swift`. No contract change and no file outside my paths.
+- **1 and 4:** the number and the documentation. **2:** the late stop holds the tracker weakly in the line.
+- **3:** a late stop carries the time of its arrival, and a running session the time at which its start was asked for. If that is later, the session goes on; at the same moment it stops.
+- **The main risk:** a start through `TrackerAccess` can wait for the tracker, and so reach it after a stop that arrived later. Compared with that moment, the stop would be dropped and the loop would play on. So such a start brings its own arrival along. The 30 s in the tracker still count from the call.
+- **What could go wrong:** both times have to come from one clock. In the app both are the `ContinuousClock`; a test has to link them.
+
 ### Task 3d: ACCEPTED at db22dbb, round 1 (2026-12-24)
 - Verifier: Features 249, Nightcue 31 (3 need an iPhone), 87 tests with the real store 30 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all six criteria, 4 low. Paths: only the module, its tests and this log.
 - The manager's four tests also pass on the old code; the implementer's unit tests show the change. Two more tests by the manager since then, `theNextOpeningRemovesEveryFileOfTheRest` and `aFolderThatCannotBeReadLosesNothing`: run on the Mac 10 times, and each failed when its fault was put in. They run on the simulator with 6c.

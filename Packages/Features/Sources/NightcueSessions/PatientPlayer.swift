@@ -62,6 +62,9 @@ private final class FirstAnswer<Value: Sendable>: Sendable {
 ///
 /// A start that took too long may still play when nobody waits for it any more. So it is silenced
 /// when it comes back, unless a newer loop is wanted by then.
+///
+/// The player itself may take 5 seconds for a start, while headphones connect. The limit leaves room
+/// for the way there and back.
 actor PatientPlayer {
     private let player: any StudySoundPlayer
     private let startLimit: Duration
@@ -75,7 +78,7 @@ actor PatientPlayer {
     private var silencing: Task<Void, Never>?
 
     init(
-        _ player: any StudySoundPlayer, startLimit: Duration = .seconds(5),
+        _ player: any StudySoundPlayer, startLimit: Duration = .seconds(7),
         stopLimit: Duration = .seconds(2), lookLimit: Duration = .seconds(1),
         clock: LimitClock = LimitClock()
     ) {
