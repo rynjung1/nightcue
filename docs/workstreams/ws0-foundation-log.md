@@ -51,7 +51,9 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 12d | After iOS ended the app during a night, the study sound stays off | accepted at a185822 (round 2) |
 | 12e | A study start that comes back late leaves nothing playing after a later stop | accepted at 9846196 (round 1) |
 | 12f | A study player that never answers holds up neither Start Night nor "Delete everything" | accepted at dc906f2 (round 1) |
-| 12g | "Delete everything" in the app on a full phone, and tests that are too slow | handed out; before task 14 |
+| 12g | "Delete everything" in the app on a full phone, and tests that are too slow | accepted at 9176f8a (round 1) |
+| 12h | A study start that hangs is still known after "Delete everything", and one that iOS froze stays silent | handed out; before task 14 |
+| 14a | The actions from Shortcuts reach the app's real store; there is no sound yet | written; after 12h |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
@@ -2317,8 +2319,50 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - A plain `AppIntent` may run in the widget extension (review 2, audit 1): ws1's task 7, before any Stop button. The extension never registers a real access.
 - A stop that worked can report an older end (review 3): ws1's 5f. A second stop is silent about an unsaved end (review 4): accepted, the watch keeps trying.
 - Old action names (review 5): corrected on our branch.
-- Task 15: the app's own start and stop buttons go through the same one `TrackerAccess` as the Shortcuts, as a late stop from Shortcuts only knows of starts that came through it (ws1, audit of 6c). Or ws1's 5f has made the tracker compare the times first. No start button is wired before one of the two.
+- Task 15: the app's own start and stop buttons go through the same one `TrackerAccess` as the Shortcuts, as a late stop from Shortcuts only knows of starts that came through it (ws1, audit of 6c). ws1's 6d doesn't change that: a button that waits for the stores and then calls the tracker itself could miss a stop that came meanwhile. ws1 gives `TrackerAccess` a public start and stop for buttons; no start button is wired before that is on main.
 - `TrackerAccess` for task 14: one, in a constant, as two don't wait for each other; the tracker is fetched inside the closure each time.
+
+### Task 14a: the actions from Shortcuts reach the real store (written 2026-12-25)
+**Goal.** Ryan can set up the automations for Google Docs and Quizlet, and the app records subject and minutes. There is no sound yet, so every session is a silent one. That also lets us see early how iOS runs the actions on a locked iPhone, before the sound comes.
+**Criteria**
+1. The app makes one `AppData` for as long as it runs, in a folder of its own in Application Support (D54), and one `TrackerAccess`, both kept in constants. The access asks `AppData.tracker()` anew for each action and never keeps what it gets.
+2. The access is registered with `AppDependencyManager` in the app's `init`, before iOS can run an action, also when iOS starts the app in the background without a screen.
+3. The real parts that exist are used: `NightPlanner` and `CueController` from NightcuePolicy, the clock, `ExtraTime(UIApplication.shared).ask` without a default and without a closure around the expiration handler. For the parts that don't exist yet (engine, hearing check, study player, sleep signal) there is one honest stand-in in `App/`, not a fake from the test support:
+   its engine, check and player throw an error of their own in `App/`, as the frozen contracts have none for this, they never say that something plays, and `microphoneIsAllowed` is false. So no night can start.
+4. `appWasOpened()` is called each time a scene becomes active, and never when iOS starts the app for an action. If the store can't be opened then, nothing happens and nothing is shown.
+5. Launching the app without an action opens or writes nothing before a scene is active.
+6. Nothing names a subject, and nothing is logged. The screen stays the placeholder.
+**Tests by the manager,** hosted in the app: the app's own access starts and stops a Google Docs session, and it is in the app's store with the right minutes; a night is refused; a scene that becomes active calls `appWasOpened()`. Written with the implementer's names, after the plan.
+**To find out first, by a run on the simulator and not from memory (rule 9):** whether an action that iOS starts, for example from the Shortcuts app, finds the registered access when the app wasn't running, in Debug and in Release. ws1's log, tasks 1b and 6a, says how the actions were run there. No `AppIntentsPackage` without that check.
+**Not on Ryan's iPhone** before ws1's 6e is on main and Ryan has said yes to the installation. Then: a Release build, the setup from ws1's guide, a start and a stop with the phone locked, after a restart, and with the app swiped away.
+**Out of scope.** Sound (ws2), the widget and Control Center (14b, after ws1's 7), the 2-hour limit on a locked phone (14c, with the real player), screens (ws5).
+**Rejected.** Registering an access that only throws until the sound exists: it is safe, but Ryan would see an error at every opening of Google Docs, and we would learn nothing about iOS.
+
+### Task 12h: a study start that hangs over a deletion, or that iOS froze (2026-12-24)
+**Why.** Audit of pull requests 33 and 34 together (3ceb84d; 0 critical, 0 high, 0 medium, 2 low), and what is left of 12g's review. Pull request 34 is main 7666e19.
+**Criteria**
+1. The app has one real study player for as long as it runs, so what that player hasn't answered yet is known there and not only in one gate. After "Delete everything" the new coordinator's `prepare()` and `startNight` still throw `studySoundNotStopped` while an old start is unanswered, and work again once it is answered. No loop of the old coordinator plays then, and
+   its late stop doesn't end a loop that was started since.
+2. A start that waited more than 5 seconds for the memory is refused before the player is called, counted on a clock that goes on while the phone sleeps: iOS may have suspended the app, and it is hours later.
+3. The implementer's points from 12g: `closingAgainStillWaitsForAnOldStart` fails if the second `close()` returns too early; the documentation of `deleteEverything` names a kill before the store was touched; the comment of `removeSleepForGood` says that it throws if the folder stays.
+**Tests.** In `AppDataTests`: `aStartThatHangsOutlivesNoDeletionUnseen` fails today, `aLoopThatComesAfterItsSessionIsSilenced` passes already and connects ws1's tracker with the gate. Both need ws1's 6c, so main 7666e19 is brought in first. Criterion 2: unit tests.
+**Rejected.** Leaving it to ws2's rule that a stopped start plays nothing: 12f wanted two guards before a night.
+**How** is the implementer's choice; no public type outside NightcueNight and the app changes, and NightcueCore stays as it is.
+
+**Plan (implementer).** What the player was asked for moves out of the gate into a new `StudySoundLedger` in NightcueNight: a small class with a lock, so that a gate checks and notes a start without an `await` between. `NightCoordinator` gets one as a last, optional parameter, and `AppData` gives the same one to every coordinator. Each start belongs to
+a gate: closing a gate stops everything, a plain `stop()` of an old gate only its own. 2: the gate looks at the coordinator's `now` before and after the memory. 3: as named.
+
+### Task 12g, round 1 at 9176f8a: ACCEPTED (2026-12-24)
+Review PASS, 1 medium on a test, 3 low. Audit of origin/main..9176f8a: 0 critical, 0 high, 0 medium, 2 low. App tests in a Mac package: 26 of 26.
+**On a disk image of 30 MB, filled until not even an empty file could be made:** 10 runs in all. Eight deletions, half of them during a night, left nothing but the empty store folder. Two with a store that was still held: an error, no mark, the sleep gone, the store whole. A new start couldn't open the store while the disk was full, deleted nothing, and
+asking again deleted everything. So the condition of ws1's audit of 3d is met on the Mac; on an iPhone it is part of task 16.
+**With the implementer's next task**
+- `closingAgainStillWaitsForAnOldStart` has to fail if the second `close()` returns too early (review 1).
+- The documentation of `deleteEverything` also names a kill before the store was touched, with nobody holding it (audit 1), and the comment of `removeSleepForGood` says that it throws if the folder stays (review 2).
+**Logged**
+- After a kill during a deletion on a full phone the user has seen no error, and the data may still be there (audit 1): the screen that deletes says "Deleted" only when it is done, and says before that not to close the app. Task 15 and ws5.
+- A failed deletion without a mark takes the sleep, so a start in the same night counts as a new study day with its own cue time (audit 2): accepted, four rare things at once, and a new hearing check sets the level.
+- A mark that was written but not synced, and a power cut (review 3): accepted.
 
 ### Task 12g: "Delete everything" in the app on a full phone (2026-12-24)
 **Why.** The three points of ws1's audit of 3d and the low one of the trial merge of pull request 31, see below. 3d is on main now.
