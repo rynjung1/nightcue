@@ -1,29 +1,30 @@
 import NightcueCore
 import Synchronization
 
-/// The only way from an action in Shortcuts to the app's tracker.
+/// The only way from an action in Shortcuts, or a start or stop button in the app, to the app's
+/// tracker.
 ///
 /// iOS can run an action before the app has opened its stores. So the app registers how to get the
 /// tracker, not the tracker: in the `init` of the app, before anything else can wait, with
 /// `AppDependencyManager.shared.add(dependency:)`. Without it an action can't run at all.
 ///
-/// The actions run one after the other, in the order in which they came, also while the stores are
-/// opening: else a stop could overtake the start before it, and the loop would play on without the
-/// study app. That holds for one access and its copies. So make one, keep it in a constant and
-/// register that, as `add(dependency:)` may ask for its argument again for each action.
+/// Actions and buttons run one after the other, in the order in which they came, also while the stores
+/// are opening: else a stop could overtake the start before it, and the loop would play on without the
+/// study app. That holds for one access and its copies. So make one, keep it in a constant, register
+/// that, as `add(dependency:)` may ask for its argument again for each action, and give the same one
+/// to the buttons.
 ///
-/// An action waits at most 30 seconds for the tracker, and then fails. A start is over with that. A
-/// stop isn't: it is still done when the tracker comes, but never ends a session that was started after
-/// it, also not one that a button in the app has started.
+/// Each waits at most 30 seconds for the tracker, and then fails. A start is over with that. A stop
+/// isn't: it is still done when the tracker comes, but never ends a session that was started after it.
 public struct TrackerAccess: Sendable {
     private let line: ActionLine
 
     /// Creates an access.
     ///
     /// - Parameter tracker: Gives the one tracker of the app, and opens the stores first if need be.
-    ///   It is asked once for each run of an action, as the app may have another tracker after
-    ///   everything was deleted, and not at all for a start whose turn comes too late. It may be asked
-    ///   again while it still works on an earlier answer.
+    ///   It is asked once for each run, as the app may have another tracker after everything was
+    ///   deleted, and not at all for a start whose turn comes too late. It may be asked again while it
+    ///   still works on an earlier answer.
     public init(_ tracker: @escaping @Sendable () async throws -> SessionTracker) {
         self.init(limit: .seconds(30), tracker)
     }
@@ -35,21 +36,41 @@ public struct TrackerAccess: Sendable {
         line = ActionLine(limit: limit, clock: clock, tracker)
     }
 
-    /// One run, in its turn. It goes on if iOS gives up on the action, and nothing keeps the tracker
-    /// after it.
-    func run(_ action: StudyAction) async throws { try await line.run(action) }
+    /// Starts a session for a button in the app, see ``SessionTracker/start(app:mode:)``.
+    ///
+    /// Throws ``TrackerAccessError/tooLate``, and else whatever opening the stores or the tracker
+    /// throws. That may name a file, so show words of your own.
+    ///
+    /// - Returns: The session as it is running, so without an end.
+    @discardableResult
+    public func start(app: StudyApp, mode: ListeningMode) async throws -> StudySession {
+        try await line.start(app, mode)
+    }
+
+    /// Ends a session for a button in the app, see ``SessionTracker/stop(app:)``. Throws like
+    /// ``start(app:mode:)``.
+    ///
+    /// - Parameter app: The app whose session it is. If another one is running, nothing changes. Nil
+    ///   ends any.
+    public func stop(app: StudyApp?) async throws { try await line.stop(app) }
 }
 
-/// What an action in Shortcuts asks for.
-enum StudyAction: Sendable {
-    case start(StudyApp)
-    case stop(StudyApp)
+/// Why a button in the app failed before it reached the tracker.
+public enum TrackerAccessError: Error, Equatable, Sendable {
+    /// The tracker didn't come within 30 seconds. A start is over: no session began. A stop is still
+    /// done when the tracker comes.
+    case tooLate
 }
 
-/// The actions, one after the other.
+/// The actions and the buttons, one after the other.
 private actor ActionLine {
-    /// The tracker didn't come in time.
-    private struct TooLate: Error {}
+    /// When an action came, and what became of it.
+    private struct Arrival: Sendable {
+        let number: Int
+        let time: ContinuousClock.Instant
+        let deadline: ContinuousClock.Instant
+        let ticket = Ticket()
+    }
 
     private let limit: Duration
     private let clock: LimitClock
@@ -69,67 +90,78 @@ private actor ActionLine {
         self.tracker = tracker
     }
 
-    func run(_ action: StudyAction) async throws {
-        arrived += 1
-        let number = arrived
-        let arrival = clock.now()
-        let deadline = arrival + limit
-        let ticket = Ticket()
-        let turn = Task { [last] in
-            await last?.value
-            try await serve(action, number, ticket, since: arrival, until: deadline)
+    func start(_ app: StudyApp, _ mode: ListeningMode) async throws -> StudySession {
+        try await inTurn { arrival in
+            guard self.clock.now() < arrival.deadline else { throw TrackerAccessError.tooLate }
+            let tracker = try await self.askForTracker(until: arrival.deadline)
+            guard self.isInTime(arrival) else { throw TrackerAccessError.tooLate }
+            await self.noteStart(arrival)
+            return try await tracker.start(app: app, mode: mode, asked: arrival.time)
         }
-        last = Task { _ = await turn.result }
-        if let result = await within(until: deadline, on: clock, { await turn.result }) {
-            return try result.get()
-        }
-        if ticket.expire() { throw TooLate() }
-        // It has the tracker, and what that does has limits of its own.
-        try await turn.value
     }
 
-    private func serve(
-        _ action: StudyAction, _ number: Int, _ ticket: Ticket,
-        since arrival: ContinuousClock.Instant, until deadline: ContinuousClock.Instant
-    ) async throws {
-        var end = deadline
-        switch action {
-        case .start: guard clock.now() < deadline else { throw TooLate() }
-        // It waited for the others, not for the tracker, which may be there at once.
-        case .stop: end = max(end, clock.now() + .seconds(1))
+    func stop(_ app: StudyApp?) async throws {
+        try await inTurn { arrival in
+            // It waited for the others, not for the tracker, which may be there at once.
+            let end = max(arrival.deadline, self.clock.now() + .seconds(1))
+            let tracker = try await self.askForTracker(until: end) { tracker in
+                await self.stopLate(app, arrival, tracker)
+            }
+            let lateSince = self.isInTime(arrival) ? nil : arrival.time
+            try await tracker.stop(app: app, lateSince: lateSince)
         }
+    }
+
+    /// Does the work after all that came before, and waits for it as long as the tracker may take.
+    private func inTurn<Value: Sendable>(
+        _ work: @escaping @Sendable (Arrival) async throws -> Value
+    ) async throws -> Value {
+        arrived += 1
+        let now = clock.now()
+        let arrival = Arrival(number: arrived, time: now, deadline: now + limit)
+        let turn = Task { [last] in
+            await last?.value
+            return try await work(arrival)
+        }
+        last = Task { _ = await turn.result }
+        if let result = await within(until: arrival.deadline, on: clock, { await turn.result }) {
+            return try result.get()
+        }
+        if arrival.ticket.expire() { throw TrackerAccessError.tooLate }
+        // It has the tracker, and what that does has limits of its own.
+        return try await turn.value
+    }
+
+    /// - Parameter late: Gets a tracker that comes too late.
+    private func askForTracker(
+        until end: ContinuousClock.Instant,
+        late: @escaping @Sendable (SessionTracker) async -> Void = { _ in }
+    ) async throws -> SessionTracker {
         let answer = await within(until: end, on: clock) { [tracker] in
             await Self.result { try await tracker() }
         } late: { answer in
-            guard case .stop(let app) = action, let tracker = try? answer.get() else { return }
-            await self.stopLate(app, number, since: arrival, tracker)
+            if let tracker = try? answer.get() { await late(tracker) }
         }
-        guard let tracker = try answer?.get() else { throw TooLate() }
-        // Both: the timer that ends the ticket may be late, if the app was suspended.
-        let isInTime = clock.now() < deadline && ticket.begin()
-        switch action {
-        case .start(let app):
-            guard isInTime else { throw TooLate() }
-            newestStart = number
-            // An action can't know whether music plays, and over music the sound is right either way.
-            try await tracker.start(app: app, mode: .overMusic, asked: arrival)
-        case .stop(let app):
-            try await tracker.stop(app: app, lateSince: isInTime ? nil : arrival)
-        }
+        guard let tracker = try answer?.get() else { throw TrackerAccessError.tooLate }
+        return tracker
     }
+
+    /// Asks both: the timer that ends the ticket may be late, if the app was suspended.
+    nonisolated private func isInTime(_ arrival: Arrival) -> Bool {
+        clock.now() < arrival.deadline && arrival.ticket.begin()
+    }
+
+    private func noteStart(_ arrival: Arrival) { newestStart = arrival.number }
 
     /// Does a stop whose tracker came too late, after all that waits now. Until then it doesn't keep
     /// the tracker: after "Delete everything" that has to go, and with it there is nothing to stop.
-    private func stopLate(
-        _ app: StudyApp, _ number: Int, since arrival: ContinuousClock.Instant,
-        _ tracker: SessionTracker
-    ) {
+    private func stopLate(_ app: StudyApp?, _ arrival: Arrival, _ tracker: SessionTracker) {
         last = Task { [last, weak tracker] in
             await last?.value
             // A newer start has ended everything already, and its own session must go on.
-            guard newestStart < number else { return }
+            guard newestStart < arrival.number else { return }
             // Its error was reported already. An end that isn't saved stays noted.
-            try? await tracker?.stop(app: app, lateSince: arrival)
+            try? await tracker?.stop(app: app, lateSince: arrival.time)
         }
     }
 

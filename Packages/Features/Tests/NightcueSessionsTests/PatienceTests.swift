@@ -369,6 +369,29 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         #expect(try await host.recent().first?.end != nil)
     }
 
+    /// A button in the app hears why, and its stop is done all the same.
+    @Test func aButtonThatWaitsTooLongSaysSo() async throws {
+        let gate = Gate()
+        let host = Host(gates: [1: Gate(), 2: gate])
+        let tracker = host.makeTracker(time)
+        try await tracker.start(app: .googleDocs, mode: .alone)
+        time.advance(by: .seconds(1))
+        let access = host.access(time, tracker: tracker)
+        let start = Task { try await access.start(app: .quizlet, mode: .alone) }
+        try await until { host.asked == 1 }
+        time.advance(by: Self.limit)
+        await #expect(throws: TrackerAccessError.tooLate) { try await start.value }
+        let stop = Task { try await access.stop(app: nil) }
+        try await until { host.asked == 2 }
+        time.advance(by: Self.limit)
+        await #expect(throws: TrackerAccessError.tooLate) { try await stop.value }
+        #expect(await tracker.player.isPlaying)
+        await gate.open()
+        try await until { try await host.recent().first?.end != nil }
+        #expect(try await host.recent().map(\.app) == [.googleDocs])
+        #expect(await !tracker.player.isPlaying)
+    }
+
     @Test func aStartWhoseTrackerComesLateDoesNothing() async throws {
         let gate = Gate()
         let player = FakeStudySoundPlayer()
@@ -670,8 +693,10 @@ private struct SlowSubjects: SubjectStore {
         tracker = SessionTracker(
             subjects: subjects, sessions: FakeStudySessionStore(), player: player, clock: clock,
             uptime: {
+                // The time first: whoever sees the count may let time pass at once.
+                let now = zero + .seconds(clock.now.timeIntervalSince(nine))
                 looks.value += 1
-                return zero + .seconds(clock.now.timeIntervalSince(nine))
+                return now
             },
             calendar: Calendar(identifier: .gregorian))
     }
@@ -717,6 +742,72 @@ private struct SlowSubjects: SubjectStore {
         try await tracker.confirm(subject: biology.id, for: session.id)
         #expect(player.playing == nil)
         #expect(player.calls.last == .stop)
+    }
+}
+
+/// iOS suspends the app for a minute right after the tracker has looked at the clock for the nth time.
+@Suite(.timeLimit(.minutes(1))) struct SuspendedOnTheWayTests {
+    private struct Looks {
+        var count = 0
+        var suspendsAfter = Int.max
+    }
+
+    private let player = FakeStudySoundPlayer()
+    private let looks = Box(Looks())
+
+    private func tracker(_ sessions: FakeStudySessionStore) -> SessionTracker {
+        let (looks, zero) = (looks, ContinuousClock.now)
+        return SessionTracker(
+            subjects: FakeSubjectStore(subjects: [math]), sessions: sessions, player: player,
+            clock: FakeClock(now: nine),
+            uptime: {
+                let isLater = looks.value.count >= looks.value.suspendsAfter
+                looks.value.count += 1
+                return zero + .seconds(isLater ? 60 : 0)
+            },
+            calendar: Calendar(identifier: .gregorian))
+    }
+    private var starts: Int {
+        player.calls.filter { if case .start = $0 { true } else { false } }.count
+    }
+
+    /// Runs the call with a suspension after each of its looks. Only after the last one, right before
+    /// the player, does the sound start.
+    private func suspendAfterEachLook(
+        _ prepare: () async throws -> @Sendable () async throws -> Void
+    ) async throws {
+        looks.value.suspendsAfter = .max
+        let call = try await prepare()
+        let before = (looks: looks.value.count, starts: starts)
+        try await call()
+        let used = looks.value.count - before.looks
+        #expect(starts == before.starts + 1 && used > 1)
+        for number in 1...used {
+            looks.value.suspendsAfter = .max
+            let call = try await prepare()
+            let startsBefore = starts
+            looks.value.suspendsAfter = looks.value.count + number
+            try await call()
+            #expect(starts == startsBefore + (number == used ? 1 : 0), "after look \(number)")
+        }
+    }
+
+    @Test func aStart() async throws {
+        try await suspendAfterEachLook {
+            let past = StudySession(
+                id: UUID(), app: .googleDocs, subjectID: math.id, subjectConfirmed: true,
+                mode: .alone, start: nine - 90_000, end: nine - 89_000, endConfirmed: true)
+            let tracker = tracker(FakeStudySessionStore(sessions: [past]))
+            return { try await tracker.start(app: .googleDocs, mode: .alone) }
+        }
+    }
+
+    @Test func anAnswer() async throws {
+        try await suspendAfterEachLook {
+            let tracker = tracker(FakeStudySessionStore())
+            let session = try await tracker.start(app: .googleDocs, mode: .alone)
+            return { try await tracker.confirm(subject: math.id, for: session.id) }
+        }
     }
 }
 

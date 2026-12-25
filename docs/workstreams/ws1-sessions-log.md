@@ -2031,6 +2031,12 @@ Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests
 - **Main risk.** A second way to do the same: the calls for the buttons must not get a line of their own.
 - Rejected: buttons that call `SessionTracker` directly, see the audit of 6d.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `TrackerAccess.swift`, `StudyIntents.swift`, `SessionTracker.swift`, `PatientPlayer.swift`, `PatienceTests.swift`. No contract change and no file outside my paths.
+- **1 to 3, one line for all:** the actions call the two new public calls themselves and only replace the error, so there is no second way. The new error is `TrackerAccessError.tooLate`.
+- **4:** the look at the 30 s moves into the player's closure, beside the one at the 7 s, and replaces the earlier one, as in 6d. A start that is too late then costs one more `stop()` of the player. The test suspends the app after each look in turn, not only after one.
+- **What could go wrong:** the error of a button is passed on as it is, so it may name a file. The documentation says to show words of one's own; ws5 has to know it.
+
 ### Task 6d: CHANGES REQUESTED at 2ae6a31, round 1 (2026-12-24)
 Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests of the limits, the tracker and the actions 20 times; lint, privacy and imports passed. Reviewer: PASS on all four criteria, 5 low. Audit: 0 critical, 0 high, 1 medium, 2 low; no privacy finding. Small points, the first from ws0's audit of pull request 34:
 1. **Low, but it can be heard.** iOS can suspend the app between the last look at the clock in `PatientPlayer.start` and the call of the player. Look at it once more as the first step inside the work closure: too late means no `player.start`. With a test.

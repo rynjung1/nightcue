@@ -98,8 +98,12 @@ actor PatientPlayer {
         }
     }
 
+    /// - Parameter isTooLate: Whether the caller has a limit of its own that has passed.
     /// - Returns: Whether the loop plays. If not, for whatever reason, it is stopped.
-    func start(signature: SignatureID, mode: ListeningMode) async -> Bool {
+    func start(
+        signature: SignatureID, mode: ListeningMode,
+        unless isTooLate: @escaping @Sendable () -> Bool = { false }
+    ) async -> Bool {
         // First, so that no late start is silenced from here on: that stop could hit this loop.
         isWanted = true
         let deadline = clock.now() + startLimit
@@ -107,7 +111,7 @@ actor PatientPlayer {
         let isPlaying = await within(until: deadline, on: clock) { [player, clock] in
             // The last step before the player: iOS may have suspended the app since, and a start
             // would be heard for a moment before it is silenced.
-            guard clock.now() < deadline else { return false }
+            guard clock.now() < deadline, !isTooLate() else { return false }
             return (try? await player.start(signature: signature, mode: mode)) != nil
         } late: { isPlaying in
             if isPlaying { await self.silenceIfUnwanted() }

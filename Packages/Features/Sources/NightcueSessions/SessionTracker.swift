@@ -158,6 +158,9 @@ public actor SessionTracker {
     /// It also goes on in silence if more than 30 seconds have passed since the call, for example
     /// because iOS suspended the app: nobody expects the sound any more.
     ///
+    /// A button in the app goes through ``TrackerAccess``, so that it keeps its place among the actions
+    /// from Shortcuts.
+    ///
     /// - Returns: The session as it is running, so without an end.
     @discardableResult
     public func start(app: StudyApp, mode: ListeningMode) async throws -> StudySession {
@@ -255,8 +258,11 @@ public actor SessionTracker {
     // MARK: Each call, in its turn
 
     /// Whether a call has been on its way for too long.
-    private func isLate(_ begun: ContinuousClock.Instant) -> Bool {
-        uptime() - begun > Self.longestWay
+    private func isLate(_ begun: ContinuousClock.Instant) -> Bool { lateness(begun)() }
+
+    /// The same question for later, to be asked right before the player is called.
+    private func lateness(_ begun: ContinuousClock.Instant) -> @Sendable () -> Bool {
+        { [uptime] in uptime() - begun > Self.longestWay }
     }
 
     private func startNow(
@@ -314,12 +320,10 @@ public actor SessionTracker {
         var new = Running(
             session: session, mode: mode, started: look.uptime, asked: asked,
             wasWatched: wasWatched, seen: look.time, checked: look.uptime)
-        if let subject = subjects.first(where: { $0.id == session.subjectID }),
-            !isLate(begun)
-        {
-            // Without headphones nothing is playing.
-            new.hasLoop =
-                await player.start(signature: subject.signatureID, mode: mode)
+        if let subject = subjects.first(where: { $0.id == session.subjectID }) {
+            // Without headphones, or too late, nothing is playing.
+            new.hasLoop = await player.start(
+                signature: subject.signatureID, mode: mode, unless: lateness(begun))
         }
         running = new
         watch()
@@ -451,9 +455,10 @@ public actor SessionTracker {
         now.session.subjectConfirmed = true
         let isFirstInTime =
             !now.hasLoop && look.uptime - now.started < Self.latestFirstSound
-        if !isLate(begun) && (isFirstInTime || (isOther && look.isPlaying)) {
+        if (isFirstInTime || (isOther && look.isPlaying)) {
             let isPlaying =
-                await player.start(signature: subject.signatureID, mode: now.mode)
+                await player.start(
+                    signature: subject.signatureID, mode: now.mode, unless: lateness(begun))
             now.hasLoop = now.hasLoop || isPlaying
         } else if isOther {
             // The old loop may only be changing headphones, and would come back.
