@@ -25,7 +25,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5f | Session tracker: small repairs | proposed; goes with 5d |
 | 3d | Store: "Delete everything" works on a full phone too | accepted at db22dbb and audited |
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
-| 6c | A start that hangs or comes late never keeps the sound on or the limit off | handed out 2026-12-24; before ws0's task 14 |
+| 6c | A start that hangs or comes late never keeps the sound on or the limit off | changes requested at 208b7ba, round 2; before ws0's task 14 |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
@@ -1360,7 +1360,7 @@ From ws0's review and audit of pull request 29 (2026-12-24): one medium, one low
 | the same if the player answers nothing | start up to 10 s (look 1, stop 2, start 5, stop 2), then the stop up to 3 s |
 | an action, for the tracker | 30 s from its arrival |
 
-*Night edge cases:* 6 (iOS ends the app): a stop that is still waiting for the tracker is lost with the app; the loop is off then too, and the open session ends as a leftover. Start Night gets its turn after the times above, and a loop that comes later is silenced. A first start in the evening that hangs can't sound in the night by itself.
+*Night edge cases:* 6 (iOS ends the app): a stop that is still waiting for the tracker is lost with the app; the loop is off then too, and the open session ends as a leftover. The tracker's `settle()` gets its turn after the times above, and a loop that comes later is silenced. (Manager: Start Night itself also waits for ws0's gate. From ws0's task 12f on it fails with an error if the player still hangs 10 s after the gate was closed.) A first start in the evening that hangs can't sound in the night by itself.
 
 *Known gaps*
 - A stop of the player that takes over 2 s and works later could silence the loop of the next session.
@@ -1923,6 +1923,24 @@ The suite now runs one test at a time, and no other suite sets an access. In the
 | --- | --- | --- | --- |
 | 1 | low | The tests that no action keeps the tracker make a new access for each run, so they wouldn't see the access itself keeping it. Today's code doesn't | with task 3d: one access for the whole test, also in the manager's |
 | 2 | low | A stop that worked can still report an unrelated older end that can't be saved | task 5f, point 0 |
+
+### Task 6c: CHANGES REQUESTED at 208b7ba, round 1 (2026-12-24)
+Verifier: not green. Features-Package 266 of 270; four of `TrackerAccessTests` failed, and one of them again in 2 of 20 repeats. Nightcue 31 passed, 3 need an iPhone; lint, privacy and imports passed. Reviewer: criteria 2 and 4 fail in one order each. Audit: 0 critical, 0 high, 1 medium, 3 low; no privacy finding. The four decisions in the report are accepted.
+1. **Criterion 4, medium: "in time" has to look at the clock.** `TrackerAccess.swift:96` only asks whether the timer has fired. After iOS suspended the app, the answer and the timer are ready together, and either may go first. So also compare the time with the deadline there: too late means that a start throws and a stop is done as a late one, unconfirmed.
+2. **Criterion 4, medium: the same inside the tracker.** The app can be suspended after a start got the tracker, while it reads the stores. If more than 30 s have passed since the call began its work, on `uptime`, it goes on in silence, with no `player.start`. The same for the sound after `confirm(subject:for:)`, where Ryan is looking at the phone: only if it needs no more than that line, else say so in the report. Test: `aStartThatIsHeldUpOnTheWayPlaysNothing`.
+3. **Criterion 2, low: a newer start that fails has not taken the place of the late one.** `PatientPlayer.swift:86-89` stops the player then too, as its comment says. Test: `aLateStartIsSilencedIfTheNewerOneFails`.
+4. **Criterion 5: the tests must not depend on how fast the machine is.** With real limits of 200 and 300 ms, a slow machine lets the time pass before an action gets its turn (`host.asked → 0`, `.notStarted`, and one that waits for good). Let the test decide when the limit passes, for example with a clock and a sleep that are passed in, as `SessionTracker` has them. Point 1 then has a test as well.
+- **Done when:** `Features-Package` and 30 repeats of the suites with limits pass, also with the Mac busy during the simulator run.
+- The manager's test `startNightAndTheLimitWorkWhileAStartHangs` promised more than it checked (audit). It is two now, `settlingWorksWhileAStartHangs` and `theLimitEndsASessionWhoseStartHung`. The new tests for points 2 and 3 fail on 208b7ba, and passed 5 of 5 times on the Mac with both fixes in a scratch copy.
+
+| # | Severity | Finding of the audit | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | A start can begin to sound hours late, and a late stop can count as confirmed | points 1 and 2 |
+| 2 | low | Start Night and "Delete everything" wait for good in ws0's gate if the player never answers | ws0's task 12f, before its task 14; the sentence in the report is corrected |
+| 3 | low | A newer start that throws leaves a late loop on | point 3 |
+| 4 | low | A test of the manager checked neither Start Night nor the limit | fixed, see above |
+| review | low | A start right behind an action that hangs has hardly any of its 30 s left | accepted: it fails with a message, and plays nothing |
+| review | low | The longest start is about 12 s, not 10: it may wait 2 s for the stop of a late one | noted here |
 
 ### Task 3d: ACCEPTED at db22dbb, round 1 (2026-12-24)
 - Verifier: Features 249, Nightcue 31 (3 need an iPhone), 87 tests with the real store 30 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all six criteria, 4 low. Paths: only the module, its tests and this log.
