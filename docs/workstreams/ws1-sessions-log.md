@@ -1473,6 +1473,16 @@ the iPhone. The extension never registers an access that gives a tracker.
 - **Tests:** both orders of a start and a stop whose times and places disagree, in time and late; an hour between them; the time is read outside the line; 2 s for a stop and 1 s for a look, not less.
 - **What could go wrong:** the added 1 s is a guess at "the same moment". A start tapped less than 1 s after the study app closed, that also gets its place before the stop, is ended if the stop is late. When in doubt, stop.
 
+**Report (implementer, 2026-12-25): ready for review**
+- **Changed:** `StudyIntents.swift`, `TrackerAccess.swift`, `SessionTracker.swift` (documentation only), `PatienceTests.swift`, this log. All four criteria are done as planned.
+- **Runs on NC-ws1** (iOS 26.5): `Features-Package` succeeded, 173 unit, 132 acceptance and 1 placeholder test, among them `theActionsAreWhatTheSetupGuideSays` and `aTapWaits30SecondsForTheStores`. 20 repeats of the four suites of the access, the player and the actions: 700 and 280 passed. Scheme `Nightcue` succeeded, 30 and 20.
+- **In the built app** the metadata of all four stops carries the same audio protocol as the starts (`AudioStarting`).
+- **Planted faults,** on the Mac: the stop's time not matched to the start, matched at any distance, the time of a start or of a stop read on the line, a stop limit of 1.5 s, a look limit of 0.5 s. Each was found by a new test. The first version of the test for the reading missed starts, and was changed.
+- **Checks:** lint 0, `check-imports` and `check-privacy` no violations, `test_task17_privacy.py` OK.
+- **Night edge cases:** the night isn't touched. Suspended app, late tracker and the two orders of a start and a stop are covered above.
+- **Not verified:** an iPhone, so also a stop from a real automation or on a locked phone. `swift test` of `Packages/Shared` and `Tools/replay` not run, as nothing there changed in this task.
+- **Known gap:** the 1 s for "the same moment", as in the plan.
+
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
 1. An end that was noted, whose row is damaged before the save, no longer makes every start throw until the app is started again. The tracker has to tell a damaged row from full storage (ws0's review of pull request 25).
