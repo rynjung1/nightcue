@@ -104,12 +104,11 @@ actor PatientPlayer {
         isWanted = true
         let deadline = clock.now() + startLimit
         await silencing?.value
-        guard clock.now() < deadline else {
-            await stop()
-            return false
-        }
-        let isPlaying = await within(until: deadline, on: clock) { [player] in
-            (try? await player.start(signature: signature, mode: mode)) != nil
+        let isPlaying = await within(until: deadline, on: clock) { [player, clock] in
+            // The last step before the player: iOS may have suspended the app since, and a start
+            // would be heard for a moment before it is silenced.
+            guard clock.now() < deadline else { return false }
+            return (try? await player.start(signature: signature, mode: mode)) != nil
         } late: { isPlaying in
             if isPlaying { await self.silenceIfUnwanted() }
         }

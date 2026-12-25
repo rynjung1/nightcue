@@ -2031,6 +2031,12 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 - **The 10 s of ws0's task 12f** cover only the player's own answers. Start Night waits for them first and calls `settle()` only after that, with no limit around both (ws0, 2026-12-24). So 7 s are fine, and the 12 s of `settle()` can't come up while the player answers nothing.
 - Rejected: the time of the tap as a parameter of the public `start`, as each button would then have to get it right.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `PatientPlayer.swift`, `PatienceTests.swift`.
+- **1:** the look at the clock moves into the work closure, right before the player is called. It replaces the look before the closure: whatever that one saw, this one sees too.
+- **2 to 4:** as asked. For 2 the test counts how often the tracker reads its clock, so it knows that the answer waits in the queue.
+- **What could go wrong:** iOS can still suspend the app inside the player's own `start`. That is the player's part; the tracker silences it when it comes back.
+
 ### Task 6c: ACCEPTED at 2bc1e52, round 3 (2026-12-24)
 - 2bc1e52 is 18afa96 with main (c28578c) merged in; ws1's files are the same in both. Verifier: Shared 470, Features-Package 282, Nightcue 32 (3 need an iPhone), 142 tests of the limits, the tracker and the actions 20 times: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on every criterion and both points, 4 low. Paths: only ws1's.
 - After that the manager changed only HangingPlayerAcceptanceTests, run 8 times on the Mac: two tests now wait for the stop that silences the late loop, and the one for Paper's stop also waits 13, 30 and 31 s. It is called `aStopThatWaitsTooLongInTheQueueConfirmsNoEnd` now, and it fails if the 30 s are cut to 5.
