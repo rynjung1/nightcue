@@ -1323,6 +1323,7 @@ From ws0's review and audit of pull request 29 (2026-12-24): one medium, one low
 - **Yours to test.** Criterion 4, with a shorter limit in place of the 30 s: an access that never returns, and one that returns late; a start and then a stop behind it; the tracker that came late is let go.
   And from the audit of 3d: the folder's sync fails after the main file has gone. `erase` throws, the `-wal` file is still there, `isEraseDue()` is true, and the next opening finishes it. The old test `nothingIsRemovedIfTheMarkCannotBeWritten` gets a name that is true now.
 - **May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task. **Audit:** yes, sound.
+- **Not ws1's part** (ws0, 2026-12-24): a late loop behind an error of ws0's gate is closed by ws0's task 12e, before its task 14. That a start which was overtaken never begins to play is a requirement in ws2's brief. The tracker silences only a late start that comes back without an error.
 - Rejected: a stop that goes round the tracker straight to the player, as start and stop could then change places. Rejected: relying on ws2's own limits (5 s and 1 s) alone.
 - **Main risk.** A late start that is silenced takes the loop of a newer one with it.
 - Accepted, not changed (ws0 agrees): a second stop succeeds while the end of the first isn't saved yet. The end stays noted, and the next call tries again.
