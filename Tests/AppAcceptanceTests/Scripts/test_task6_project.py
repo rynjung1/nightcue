@@ -70,6 +70,24 @@ class Project(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)["project"]["targets"]
 
+    # Task 14a. Apple's texts disagree on where an action runs that the app and an extension both contain. A stop in the
+    # extension would find no tracker, and the study loop would play on. So only the app has them until ws1's trial 7a.
+    def test_only_the_app_has_the_study_actions(self):
+        apps = ["GoogleDocs", "Quizlet", "GoodNotes", "Paper"]
+        actions = [f"{verb}{app}Session" for verb in ["Start", "Stop"] for app in apps]
+        for name, app in self.apps.items():
+            with self.subTest(name):
+                known = (app / "Metadata.appintents/extract.actionsdata").read_text()
+                missing = [action for action in actions if f'"{action}"' not in known]
+                self.assertEqual(missing, [], "iOS doesn't learn of these")
+                extension = self.extension(name)
+                found = [
+                    file.name
+                    for file in extension.rglob("*")
+                    if file.is_file() and any(action.encode() in file.read_bytes() for action in actions)
+                ]
+                self.assertEqual(found, [], "the extension contains study actions")
+
     def test_scheme_is_shared(self):
         path = "Nightcue.xcodeproj/xcshareddata/xcschemes/Nightcue.xcscheme"
         self.assertEqual(run("git", "ls-files", path).stdout.strip(), path)
