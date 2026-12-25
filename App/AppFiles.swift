@@ -38,6 +38,13 @@ struct AppFiles: Sendable {
     /// Removes the whole folder of the sleep file.
     func removeSleep() throws { try remove(sleep.deletingLastPathComponent()) }
 
+    /// The same, and returns once that is on the disk. It counts too if only the empty folder is left.
+    func removeSleepForGood() throws {
+        let result = Result { try removeSleep() }
+        try sync()
+        try result.get()
+    }
+
     private func remove(_ url: URL) throws {
         do {
             try FileManager.default.removeItem(at: url)

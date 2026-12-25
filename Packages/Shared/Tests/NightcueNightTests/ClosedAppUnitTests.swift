@@ -61,6 +61,8 @@ private final class Memory: Sendable {
 private final class SlowPlayer: StudySoundPlayer {
     let starting = Hold()
     let stopping = Hold()
+    /// How many stops are done.
+    let stops = Mutex(0)
     let isFailing = Mutex(false)
     private let isLooping = Mutex(false)
     var isPlaying: Bool { get async { isLooping.withLock { $0 } } }
@@ -74,6 +76,7 @@ private final class SlowPlayer: StudySoundPlayer {
     func stop() async {
         await stopping.pass()
         isLooping.withLock { $0 = false }
+        stops.withLock { $0 += 1 }
     }
 }
 
@@ -511,9 +514,34 @@ private func waitUntil(_ isTrue: () async -> Bool) async throws {
             try await app.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
         }
         await player.stopping.open()
+        // Or it could still end the next loop.
+        try await waitUntil { player.stops.withLock { $0 } == 1 }
         try await app.coordinator.studySound.start(signature: sigA, mode: .alone)
         #expect(await player.isPlaying)
         await app.coordinator.studySound.stop()
+    }
+
+    /// The start of a session hangs. As long as it isn't answered, every try gives up.
+    @Test func startNightWorksOnceTheOldStartIsAnswered() async throws {
+        let player = SlowPlayer()
+        let app = App(studySound: player)
+        let sound = app.coordinator.studySound
+        await player.starting.arm()
+        let studying = Task { try await sound.start(signature: sigA, mode: .alone) }
+        try await waitUntil { await player.starting.count == 1 }
+        for _ in 0..<2 {
+            await #expect(throws: NightCoordinatorError.studySoundNotStopped) {
+                try await app.coordinator.prepare()
+            }
+        }
+        await player.starting.open()
+        await #expect(throws: NightCoordinatorError.studySoundNotAllowed) {
+            try await studying.value
+        }
+        #expect(await !player.isPlaying)
+        try await app.start()
+        #expect(app.engine.isNoisePlaying)
+        await app.coordinator.endNight()
     }
 
     @Test func aStartThatIsNoNumberKeepsItOff() async {

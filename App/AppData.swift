@@ -60,8 +60,10 @@ actor AppData {
     /// asks for it, and never because an opening failed. Works on a damaged store too. Whoever asks for something
     /// meanwhile waits, and then gets new, empty data.
     ///
-    /// Throws if something couldn't be removed, for example because someone still holds the store. From then on, also
-    /// after a new start of the app, nothing opens before the rest is gone. Every call tries that first.
+    /// Throws if something couldn't be removed, for example because someone still holds the store. From then on nothing
+    /// opens before the rest is gone, and every call tries that first. A new start of the app knows of it only from a
+    /// mark on the disk, which may not fit on a full phone. If someone also held the store then, the new start opens it
+    /// whole, only without the last sleep, and the user has to ask again.
     ///
     /// Goes on if its task is cancelled.
     func deleteEverything() async throws {
@@ -95,8 +97,11 @@ actor AppData {
         try? await last.tracker.settle()
     }
 
-    /// Removes the files. The mark goes last, so that a deletion that is cut short is known.
+    /// Removes the files. The mark goes last, so that a deletion that is cut short is known. Without a mark nobody
+    /// would know, so the sleep goes first: it must not outlive the store, or the next night could continue it.
     private func finishDeletion(patience: Duration) async throws {
+        // If this fails, it is tried again below.
+        if !files.hasMark { try? files.removeSleepForGood() }
         let deadline = ContinuousClock.now + patience
         while true {
             do {
