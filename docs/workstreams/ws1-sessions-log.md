@@ -1950,6 +1950,30 @@ Verifier: not green. Features-Package 266 of 270; four of `TrackerAccessTests` f
 - **4:** the clock and the sleep of the limits can be passed in. In the tests time passes only when they say so, with the real limits. A timer can also be told not to end, which gives point 1 its tests.
 - **What could go wrong:** the tracker's own player keeps to real time in the tests of the actions, so two of them take 5 s.
 
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `PatientPlayer.swift`, `TrackerAccess.swift`, `SessionTracker.swift`, `PatienceTests.swift` (18 tests); this log.
+1. In `within` and just before the tracker is used, the clock is compared with the deadline. Tests: `aStartIsTooLateAlsoIfTheTimerIsLater`, `theClockDecidesWhetherAnActionIsInTime`, `theClockIsReadAgainBeforeTheTrackerIsUsed`.
+2. A start or an answer held up for over 30 s starts no sound. For `confirm(subject:for:)` it needed no more than that line. Tests: yours, and `HeldUpAnswerTests` (2).
+3. A start that fails stops the player. Your test passes.
+4. In `PatienceTests` the limits run on a clock that the test moves, so a slow machine can't pass one.
+
+*Commands* (on NC-ws1, one at a time; lowest free space 18,041,460 KB)
+- `xcodebuild test -scheme Features-Package`, at 07ab83a: exit 0, 278 tests: 150 unit and 122 acceptance tests of Sessions, and 6 placeholders.
+- 16 suites (tracker, watch, day, actions, `HangingPlayerAcceptanceTests`, the ones with limits) with `-test-iterations 30`, at 6314873: exit 0, 2,040 unit and 1,980 acceptance tests. After it only `HeldUpAnswerTests` was added.
+- With the Mac busy (24 `yes`, load up to 45 on 10 cores): all of Features-Package once, at 6314873: exit 0, 276 tests. The suites with limits and those of the actions 30 times, at 07ab83a: exit 0, 540 unit and 450 acceptance tests. All `yes` are ended.
+- `swift format lint`: clean. `check-privacy.sh`: 80 files, `check-imports.sh`: 54 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- Not run: the Nightcue scheme, `swift test` for Packages/Shared and Tools/replay.
+
+*Do the tests notice a fault?* Eight faults put in one by one, on the Mac: each point undone, the ticket ignored, a late stop dropped or done after a newer start. All eight were found, also the one that was missed last time.
+
+*Known gaps*
+- **A stop that is held up inside the tracker** can still count as confirmed: if iOS suspends the app after the stop got the tracker, Paper's session would end, confirmed, at the time the app goes on. As before this task; the audit only named the way before that. One line could settle it, if you want it.
+- If a start fails, the player gets one more `stop()`. Nothing plays then, so it changes nothing.
+- The others of the first report stay.
+
+*Not verified:* everything on the iPhone, and a real suspension by iOS: the tests only let the time pass.
+
 ### Task 3d: ACCEPTED at db22dbb, round 1 (2026-12-24)
 - Verifier: Features 249, Nightcue 31 (3 need an iPhone), 87 tests with the real store 30 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all six criteria, 4 low. Paths: only the module, its tests and this log.
 - The manager's four tests also pass on the old code; the implementer's unit tests show the change. Two more tests by the manager since then, `theNextOpeningRemovesEveryFileOfTheRest` and `aFolderThatCannotBeReadLosesNothing`: run on the Mac 10 times, and each failed when its fault was put in. They run on the simulator with 6c.
