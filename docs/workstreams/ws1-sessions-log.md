@@ -1407,6 +1407,8 @@ the iPhone. The extension never registers an access that gives a tracker.
 
 **The trials** (manager with Ryan, after the review and Ryan's OK): each action from the widget, the control and an automation, with the app closed by force and with it in the background; then with the phone locked.
 
+**Added after ws0's audit of pull request 40:** nobody knows what a stop of the audio kind does to other audio when nothing of ours plays, such as Spotify when Docs closes. So music plays first in the two steps "App closed: Stop A", from the widget and from the control, and Ryan says whether it went on. The manager says so in the sitting; the app doesn't change. If the music pauses, the stops need another way.
+
 **What the answers decide.** Stop A runs in the app everywhere: all stops become `AudioPlaybackIntent`. Stop A runs in the extension from a control: no Stop in Control Center for now, only in the widget and the app. Start doesn't run from an automation: back to the shape of S1's Start.
 
 **Rejected:** building the widget first and trying it in Nightcue, as a stop that lands in the wrong process leaves the loop on without a sign, and Nightcue has no player yet. `LiveActivityIntent` for the stops, as they change no Live Activity.
@@ -2231,6 +2233,11 @@ Verifier: Shared 489, Features-Package 311, Nightcue 47 and 3 that need an iPhon
 | 3 | low | ws0's list for the install doesn't name 6f and 7a | told ws0; the order was agreed today: 7a's sitting, 6f on main, then the install |
 | 4 | low | the test above | repaired before the merge |
 | reviewer | low | A stop that was held up for seconds, but is in time, ends a session started after it. A late stop is compared only with the last start in the line | accepted: errs towards silence, or needs three calls out of order with a failed start |
+
+**From ws0's review of pull request 40 (PASS, audit 0/0/0/1), all rare:**
+1. A start that was asked for 1 to 30 s before a stop, but has its place behind it, still plays until the 2-hour limit, and the comment at `TrackerAccess` is wrong for that. The same as audit 2 above, which was accepted; ws0 asks for a repair. **Owner ws1: repaired before ws2's player is connected**, by remembering the time of the last stop, with a test and the comment. Goes with 5f, or alone if the player comes first.
+2. A stop in time can end a really newer session and save that end as confirmed: wrong data, no sound. Same repair, or logged there with a reason.
+3. The rule of 1 s looks only at the last start in the line, also if that one failed. Same.
 
 ### Task 7a: ACCEPTED at c4619dd, round 3 (2026-12-25)
 Verifier: 15 package tests, the Release build for the simulator and the unsigned one for iOS, lint, privacy and imports all pass; app and extension list the same three actions. The manager read the last diff against the five points of round 2: all done. No new audit, as it changes only texts and warnings of the checklist: the player, the actions and the project file are those of the audited 171c548. Paths: only ws1's.
