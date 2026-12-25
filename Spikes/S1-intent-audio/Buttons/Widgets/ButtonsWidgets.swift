@@ -18,6 +18,8 @@ struct ButtonsWidgets: WidgetBundle {
 private struct NotesEntry: TimelineEntry {
     let date: Date
     let notes: [Note]
+    /// They are gone once iOS ends the extension.
+    var unsaved = 0
 }
 
 private struct NotesProvider: TimelineProvider {
@@ -34,7 +36,8 @@ private struct NotesProvider: TimelineProvider {
     }
 
     private func entry() async -> NotesEntry {
-        NotesEntry(date: .now, notes: await NoteLog.shared.all())
+        NotesEntry(
+            date: .now, notes: await NoteLog.shared.all(), unsaved: await NoteLog.shared.unsaved)
     }
 }
 
@@ -53,7 +56,8 @@ private struct ActionButtons: View {
 private struct HomeWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "Home", provider: NotesProvider()) { entry in
-            HomeView(notes: entry.notes).containerBackground(.background, for: .widget)
+            HomeView(notes: entry.notes, unsaved: entry.unsaved).containerBackground(
+                .background, for: .widget)
         }
         .configurationDisplayName("Trial buttons")
         .description("Start and stop, and what ran in the extension.")
@@ -63,12 +67,14 @@ private struct HomeWidget: Widget {
 
 private struct HomeView: View {
     let notes: [Note]
+    let unsaved: Int
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ActionButtons()
-            Text("Ran in the extension:").font(.caption.bold())
+            Text(unsaved > 0 ? "Not saved, write it down:" : "Ran in the extension:")
+                .font(.caption.bold())
             if notes.isEmpty { Text("Nothing yet").font(.caption2) }
             let shown = notes.suffix(family == .systemLarge ? 10 : 2)
             ForEach(Array(shown.enumerated().reversed()), id: \.offset) { _, note in

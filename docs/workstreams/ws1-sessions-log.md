@@ -1421,6 +1421,33 @@ the iPhone. The extension never registers an access that gives a tracker.
 - **`App.init`:** its last line sets a mark, which each action reads.
 - **What could go wrong:** the simulator has no headphones, so there the check for them is off. In a Debug build Shortcuts on the iPhone listed nothing in S1; the trials should use a Release build.
 
+**Report (implementer, 2026-12-25): ready for review**
+- **Changed:** only `Spikes/S1-intent-audio/Buttons/` (new) and this log. S1's app is untouched.
+- **Builds,** NC-ws1 (iOS 26.5): Debug and Release succeeded, no warning from our sources. Xcode gives one of its own, "not stripping binary because it is signed", for the embedded extension. Release for iOS without signing: succeeded, no warning.
+- **Tests:** `ButtonsKitTests`, 5 of 5. Lint 0, `check-imports` and `check-privacy` no violations, `ws1-sessions-s1-check.py Source` 6 of 6, `test_task17_privacy.py` OK. The team comes only from the ignored file.
+- **Actions listed:** Shortcuts on NC-ws1 lists all three without an `AppIntentsPackage`; app and extension both have them in their metadata.
+- **Where they ran on NC-ws1,** Release build, driven by a UI test in the scratch folder:
+
+  | From | App | Start | Stop A | Stop B |
+  | --- | --- | --- | --- | --- |
+  | App's own buttons | in front | app, sound | app, stopped | app, stopped |
+  | Widget | not running | app, sound | app | **extension** |
+  | Widget | background | app, sound | app, stopped | **extension, sound went on** |
+  | Control | not running | app, sound | app | **extension** |
+  | Control | background | app, sound | app, stopped | **extension** |
+  | Shortcuts, play button | not running | app, sound | app | **extension** |
+
+  `App.init` had finished each time in the app. "Not running" means ended by the test, not swiped away. "Sound" means that the player's position moved. "Sound went on" is shown by the next Stop A, which still found it playing. After 60 s in the background the sound ended by itself.
+- **What that suggests, on the simulator only:** a plain `AppIntent` that both targets contain goes to the extension, also from Shortcuts. So Nightcue's plain stops may stop working as soon as the extension links NightcueSessions. As `AudioPlaybackIntent` they ran in the app everywhere. The iPhone decides.
+- **Not verified:** an iPhone, an automation that runs by itself, a locked phone, real headphones and the check for them, taps on the Lock Screen widget (iOS made its placeholder, nothing more was seen).
+- **Known gaps:**
+  - On the simulator the extension's notes went to the simulator's own Library folder, not into the extension's container. If an iPhone refuses to write there, the widget says "Not saved, write it down".
+  - The app can't clear the notes of the extension. They have times, and go with the app.
+  - The widget shows 2 lines of notes in the medium size, 10 in the large. For the trials the large one is better.
+  - Headphones means wired, Bluetooth and Bluetooth LE. A USB adapter could be refused.
+  - *Night edge cases:* 6 (iOS ends the app): the sound goes with it. The others don't apply, as the app has no night.
+- **For the trials:** a Release build. The first signed build registers two new bundle ids in Ryan's developer account, for the app and its extension.
+
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
 1. An end that was noted, whose row is damaged before the save, no longer makes every start throw until the app is started again. The tracker has to tell a damaged row from full storage (ws0's review of pull request 25).
