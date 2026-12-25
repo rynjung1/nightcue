@@ -2037,6 +2037,25 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 - **2 to 4:** as asked. For 2 the test counts how often the tracker reads its clock, so it knows that the answer waits in the queue.
 - **What could go wrong:** iOS can still suspend the app inside the player's own `start`. That is the player's part; the tracker silences it when it comes back.
 
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `PatientPlayer.swift`, `PatienceTests.swift` (3 new tests); this log.
+1. `aStartThatIsSuspendedOnTheWayToThePlayerNeverGetsThere`. The new look replaces the one after the wait for a stop; that one's test still passes, and fails without the new look.
+2. `anAnswerThatWaitedInTheQueueStartsNoSound`.
+3. `aLateStopLeavesASessionAloneThatWasContinued`.
+4. The comment is above `sleeping`.
+
+*Commands* (2a79372, on NC-ws1, one at a time; lowest free space 17,649,952 KB)
+- `xcodebuild test -scheme Features-Package`: exit 0, 290 tests: 159 unit and 125 acceptance tests of Sessions, and 6 placeholders.
+- The 5 suites with limits with `-test-iterations 30`: exit 0, 810 unit and 300 acceptance tests.
+- `swift format lint`: clean. `check-privacy.sh`, `check-imports.sh`: no violations. `test_task17_privacy.py`: OK. No compiler warnings from Swift files.
+- Three faults put in one by one, on the Mac: no look right before the player; `begun` of an answer read in its turn; a late stop that compares with the first start of a continued session. Each was found by the new test for it.
+- Not run: the Nightcue scheme, `swift test` for Packages/Shared and Tools/replay, a run with the Mac busy.
+
+*Known gap:* between that look and the first line of the player there is still a moment, only much shorter. The others of the first report stay.
+
+*Not verified:* everything on the iPhone, and a real suspension by iOS.
+
 ### Task 6c: ACCEPTED at 2bc1e52, round 3 (2026-12-24)
 - 2bc1e52 is 18afa96 with main (c28578c) merged in; ws1's files are the same in both. Verifier: Shared 470, Features-Package 282, Nightcue 32 (3 need an iPhone), 142 tests of the limits, the tracker and the actions 20 times: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on every criterion and both points, 4 low. Paths: only ws1's.
 - After that the manager changed only HangingPlayerAcceptanceTests, run 8 times on the Mac: two tests now wait for the stop that silences the late loop, and the one for Paper's stop also waits 13, 30 and 31 s. It is called `aStopThatWaitsTooLongInTheQueueConfirmsNoEnd` now, and it fails if the 30 s are cut to 5.
