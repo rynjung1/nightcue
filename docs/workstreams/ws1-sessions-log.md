@@ -28,9 +28,9 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 6c | A start that hangs or comes late never keeps the sound on or the limit off | accepted at 2bc1e52 and audited |
 | 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | accepted at 71533ef and audited |
 | 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | accepted at 9601440; sources audited at 4824bbd |
-| 6f | The stops become `AudioPlaybackIntent`, before the first install on Ryan's iPhone; small repairs of 6e | written 2026-12-25; handed out after 7a |
+| 6f | The stops become `AudioPlaybackIntent`, before the first install on Ryan's iPhone; small repairs of 6e | handed out 2026-12-25 |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | put off to task 7 (D17) |
-| 7a | Trial app: where a start and a stop run from a widget, a control and an automation | changes requested, round 2; the trials on the iPhone need Ryan's OK |
+| 7a | Trial app: where a start and a stop run from a widget, a control and an automation | app accepted at c4619dd and audited; the trials wait for Ryan's OK |
 | 7 | Widget and Control Center control, without subject names | proposed; waits for the trials of 7a |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
@@ -2196,6 +2196,13 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 *Known gap:* between that look and the first line of the player there is still a moment, only much shorter. The others of the first report stay.
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
+
+### Task 7a: ACCEPTED at c4619dd, round 3 (2026-12-25)
+Verifier: 15 package tests, the Release build for the simulator and the unsigned one for iOS, lint, privacy and imports all pass; app and extension list the same three actions. The manager read the last diff against the five points of round 2: all done. No new audit, as it changes only texts and warnings of the checklist: the player, the actions and the project file are those of the audited 171c548. Paths: only ws1's.
+- **On the simulator (iOS 26.5):** a plain stop ran in the extension from the widget, the control and Shortcuts. A start and a stop as `AudioPlaybackIntent` ran in the app from everywhere.
+- **Left for Ryan's iPhone:** the 17 steps. The first signed build registers two bundle ids in Ryan's developer account, so Ryan is told that before saying yes.
+- Most likely way it is still wrong: the simulator starts processes differently from an iPhone. That is what the trials are for.
+- Known: "It didn't", answered more than 60 s after the start, offers the step again though the answer was right.
 
 ### Task 7a: CHANGES REQUESTED at 171c548, round 2 (2026-12-25)
 Reviewer: all of round 1 and the criteria pass, except that an old line of the widget can be taken for the result of a step. Audit: 0 critical, 0 high, 1 medium, 4 low, no privacy finding. The verifier runs once, on the final state. **Last changes:**
