@@ -88,6 +88,21 @@ class Project(unittest.TestCase):
                 ]
                 self.assertEqual(found, [], "the extension contains study actions")
 
+    # Task 14a. No test in the app can see these lines: without the first an action ends the app, without the second the
+    # study sound stays refused after a night that iOS cut short. What they do was tried by hand on the simulator.
+    def test_the_app_registers_its_actions_and_notes_that_it_was_opened(self):
+        code = {
+            file.name: re.sub(r"//.*", "", file.read_text()) for file in (ROOT / "App").glob("*.swift")
+        }
+        app = code["NightcueApp.swift"]
+        self.assertRegex(app, r"(?m)^    init\(\) \{\s*AppRoot\.register\(\)")
+        opened = r"AppRoot\.sceneChanged\(to: phase, in: AppRoot\.data\)"
+        self.assertRegex(app, r"\.onChange\(of: phase, initial: true\)[^}]*" + opened)
+        # One of each, and the data in the folder that the other tests look at.
+        everything = "\n".join(code.values())
+        self.assertEqual(re.findall(r"\bAppData\((.*?),", everything), ["folder: folder"])
+        self.assertEqual(len(re.findall(r"\bTrackerAccess\s*[({]", everything)), 1)
+
     def test_scheme_is_shared(self):
         path = "Nightcue.xcodeproj/xcshareddata/xcschemes/Nightcue.xcscheme"
         self.assertEqual(run("git", "ls-files", path).stdout.strip(), path)

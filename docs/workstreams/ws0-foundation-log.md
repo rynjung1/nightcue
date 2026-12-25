@@ -53,7 +53,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 12f | A study player that never answers holds up neither Start Night nor "Delete everything" | accepted at dc906f2 (round 1) |
 | 12g | "Delete everything" in the app on a full phone, and tests that are too slow | accepted at 9176f8a (round 1) |
 | 12h | A study start that hangs is still known after "Delete everything", and one that iOS froze stays silent | accepted at 42899bc (round 1) |
-| 14a | The actions from Shortcuts reach the app's real store; there is no sound yet | handed out |
+| 14a | The actions from Shortcuts reach the app's real store; there is no sound yet | accepted at fd705a9 (round 1); the shared `uptime` follows after pull request 37 |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
@@ -2395,6 +2395,17 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - The access and `NightParts` don't share an `uptime` yet; that follows after pull request 37.
 
 *Not verified:* an iPhone, a locked phone, and an automation that runs by itself: only the play button was used.
+
+### Task 14a, round 1 at fd705a9: ACCEPTED (2026-12-25)
+`test_task6_project.py` 10/10 by the manager: only the app has the study actions, in Debug and Release. Review PASS, 1 medium on the tests, 3 low. Audit of 42899bc..fd705a9: 0 critical, 0 high, 0 medium, 2 low.
+| Source | Point | Where it goes |
+|---|---|---|
+| review 1 and 3, audit 1 | No test notices if the app loses the registration or `appWasOpened()`, uses another folder, or makes a second `AppData` | manager: `test_the_app_registers_its_actions_and_notes_that_it_was_opened`, catches three planted faults |
+| review 2 | A launch that opens the store by itself would go unnoticed | stays: the rule is in the code's comment, and `AppRoot` has one user |
+| review 4 | What `URL.applicationSupportDirectory` returns if there is no such folder isn't known | stays: opening then fails, and nothing is deleted |
+| audit 2 | "Open Nightcue to check" leads to an empty screen, and "Delete everything" has no button yet | told to Ryan with the question about the installation; the screen is ws5's, the button task 15 |
+
+**Before Nightcue goes on Ryan's iPhone:** 37 and 14a on main, audited as merged; Ryan's yes, knowing that Docs and Quizlet record no minutes that count, that the app shows nothing yet, and that only deleting the app deletes its data. From then on there is real data: before any change of a stored model, ws1 checks the migration (its D16). Tests hosted in the app don't run on that iPhone without a reason, as the app beside them opens the real store.
 
 ### Task 12h, round 1 at 42899bc: ACCEPTED (2026-12-25)
 `AppDataTests` and `AppDataUnitTests` 28/28 on the Mac, three runs. Review PASS, 4 low. Audit of 38c7dc4..42899bc: 0 critical, 0 high, 0 medium, 2 low. Its pull request comes together with 14a.
