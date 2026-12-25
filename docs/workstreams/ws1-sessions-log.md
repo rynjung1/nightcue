@@ -25,7 +25,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5f | Session tracker: small repairs | proposed; goes with 5d |
 | 3d | Store: "Delete everything" works on a full phone too | accepted at db22dbb and audited |
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
-| 6c | A start that hangs or comes late never keeps the sound on or the limit off | changes requested at 208b7ba, round 2; before ws0's task 14 |
+| 6c | A start that hangs or comes late never keeps the sound on or the limit off | changes requested at 9455609, round 3; before ws0's task 14 |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
@@ -1973,6 +1973,20 @@ Verifier: not green. Features-Package 266 of 270; four of `TrackerAccessTests` f
 - The others of the first report stay.
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS: the tests only let the time pass.
+
+### Task 6c: CHANGES REQUESTED at 9455609, round 2 (2026-12-24)
+Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests of the tracker, the actions and the damaged store 20 times, 40 of them 20 times with the Mac busy; lint, privacy and imports passed. Reviewer: all criteria and the four points of round 1 are met as worded. Audit: 0 critical, 0 high, 1 medium, 2 low; no privacy finding. Reviewer and auditor found the same hole:
+1. **Criterion 4, medium: the 30 s have to count from when the call reached the tracker.** `begun` is read only when the call has its turn (`SessionTracker.swift:232`), so a suspension while it waits behind another call isn't seen, and the sound begins hours late. Read `uptime()` in the public `start`, `confirm(subject:for:)` and `stop` before `turns.run`. A stop that is older than 30 s when its turn comes is done as a late one: its end isn't confirmed. That also settles the implementer's question about Paper. Tests: `aStartThatIsHeldUpInTheQueuePlaysNothing`, `aStopThatIsHeldUpInTheQueueConfirmsNoEnd`.
+2. **The same in `PatientPlayer.start`, low:** its 5 s begin only after the wait for `silencing`. Let the 5 s begin before that wait and look at the clock after it: too late means no start of the player. Only if it stays that small, else say so and it is logged.
+- **Done when:** `Features-Package` passes, and the suites with limits, the tracker and the actions pass 30 times. A run with the Mac busy isn't needed again.
+- Both tests fail on 9455609, and passed 5 of 5 times on the Mac with point 1 done in a scratch copy.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| audit 1 | medium | A start that waits in the tracker's queue can sound hours late | point 1 |
+| audit 2 | low | A late stop knows only of newer starts that came through `TrackerAccess`. A start by a button in the app could be ended by it | **a condition for the first start button in the app** (ws5, wired by ws0): either it goes through the one `TrackerAccess`, or the tracker compares the times first. ws1 does it with task 5f |
+| audit 3 | low | The player's 5 s begin only after an earlier wait | point 2 |
+| review | low | `runBehindSlowStart` in the unit tests still needs the machine to be faster than 5 s | accepted: passed 20 of 20 times with the Mac busy |
 
 ### Task 3d: ACCEPTED at db22dbb, round 1 (2026-12-24)
 - Verifier: Features 249, Nightcue 31 (3 need an iPhone), 87 tests with the real store 30 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all six criteria, 4 low. Paths: only the module, its tests and this log.

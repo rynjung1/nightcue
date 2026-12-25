@@ -11,19 +11,38 @@ private struct NoHeadphones: Error {}
 /// Subjects that take their time to be read.
 private struct SlowSubjects: SubjectStore {
     private let store: FakeSubjectStore
-    private let whileReading: @Sendable () -> Void
+    private let whileReading: @Sendable () async -> Void
 
-    init(subjects: [Subject], whileReading: @escaping @Sendable () -> Void) {
+    init(subjects: [Subject], whileReading: @escaping @Sendable () async -> Void) {
         store = FakeSubjectStore(subjects: subjects)
         self.whileReading = whileReading
     }
     func all() async throws -> [Subject] {
-        whileReading()
+        await whileReading()
         return try await store.all()
     }
     func save(_ subject: Subject) async throws { try await store.save(subject) }
     func delete(_ id: SubjectID) async throws { try await store.delete(id) }
     func deleteAll() async throws { try await store.deleteAll() }
+}
+
+/// Holds up whoever passes until it is open.
+private actor Door {
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func pass() async {
+        if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+    }
+    func waitForSomeone() async {
+        while waiting.isEmpty { try? await Task.sleep(for: .milliseconds(1)) }
+    }
+    func open() {
+        isOpen = true
+        for one in waiting { one.resume() }
+        waiting = []
+    }
+    func close() { isOpen = false }
 }
 
 /// A player whose first start doesn't come back until it is let go, and then plays all the same.
@@ -169,6 +188,51 @@ private actor HangingPlayer: StudySoundPlayer {
         let today = try await sessions.sessions(from: nine, to: .distantFuture)
         #expect(today.count == 1 && today.first?.end != nil)
     }
+
+    /// The same, but the app is suspended while the start waits behind another call.
+    @Test func aStartThatIsHeldUpInTheQueuePlaysNothing() async throws {
+        let player = FakeStudySoundPlayer()
+        let clock = FakeClock(now: nine)
+        let door = Door()
+        let tracker = tracker(
+            player, subjects: SlowSubjects(subjects: [subject]) { await door.pass() }, clock: clock)
+        let first = Task { try? await tracker.confirm(subject: UUID(), for: UUID()) }
+        await door.waitForSomeone()
+        let start = Task { try await tracker.start(app: .googleDocs, mode: .overMusic) }
+        try await letItQueue()
+        clock.advance(by: 3600)
+        await door.open()
+        await first.value
+        _ = try await start.value
+        #expect(!player.calls.contains { if case .start = $0 { true } else { false } })
+        #expect(await !player.isPlaying)
+        try await tracker.stop(app: .googleDocs)
+    }
+
+    /// Paper's stop is the real end, but not if nobody knows any more when it was.
+    @Test func aStopThatIsHeldUpInTheQueueConfirmsNoEnd() async throws {
+        let clock = FakeClock(now: nine)
+        let door = Door()
+        let tracker = tracker(
+            FakeStudySoundPlayer(),
+            subjects: SlowSubjects(subjects: [subject]) { await door.pass() }, clock: clock)
+        await door.open()
+        try await tracker.start(app: .paper, mode: .alone)
+        await door.close()
+        let first = Task { try? await tracker.confirm(subject: UUID(), for: UUID()) }
+        await door.waitForSomeone()
+        let stop = Task { try await tracker.stop(app: .paper) }
+        try await letItQueue()
+        clock.advance(by: 3600)
+        await door.open()
+        await first.value
+        try await stop.value
+        let today = try await sessions.sessions(from: nine, to: .distantFuture)
+        #expect(today.count == 1 && today.first?.end != nil && today.first?.endConfirmed == false)
+    }
+
+    /// Nothing outside shows that a call waits for its turn, so give it time to get there.
+    private func letItQueue() async throws { try await Task.sleep(for: .seconds(1)) }
 
     @Test func aLateStartIsSilencedIfTheNewerOneFails() async throws {
         let player = HangingPlayer(secondFails: true)
