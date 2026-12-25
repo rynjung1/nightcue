@@ -2343,6 +2343,23 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 **Out of scope.** Sound (ws2), the widget and Control Center (14b, after ws1's 7), the 2-hour limit on a locked phone (14c, with the real player), screens (ws5).
 **Rejected.** Registering an access that only throws until the sound exists: it is safe, but Ryan would see an error at every opening of Google Docs, and we would learn nothing about iOS.
 
+**Criterion 7 (implementer): done at 912d9a0,** in a commit of its own. `swift test` Packages/Shared, warnings as errors: 489 of 489, two runs, and once with the thread sanitizer. The new test for 7b fails on the old code. The one for 7a (5,000 waits with a limit of zero) passes on the old code too: the gap is too short to hit, so 7a rests on reading the code.
+
+**Plan (implementer, 2026-12-25)**
+- **`App/AppRoot.swift`,** new: `@MainActor enum AppRoot`, what the app has once.
+  - `static let data: AppData`, in `Application Support/Nightcue` (`static let folder: URL`), with `NightParts.real`. Swift makes it at its first use, once.
+  - `nonisolated static let access: TrackerAccess`, which asks `data.tracker()` each time.
+  - `static func register()` gives `access` to `AppDependencyManager.shared`. `NightcueApp.init` calls it, and nothing else.
+  - `static func sceneChanged(to phase: ScenePhase, in data: AppData) async`: only for `.active` it calls `appWasOpened()` of the coordinator, and an error is dropped. `NightcueApp` calls it with `AppRoot.data` for the first phase and for each change.
+- **Why `data` waits for its first use:** `UIApplication.shared` may not exist yet in the `init` of a SwiftUI app. I don't know that, and this way it doesn't matter: the first use is on the main actor, after `init` has returned. The run on the simulator has to show it.
+- **`App/NotBuiltYet.swift`,** new: `struct NotBuiltYet` is the engine, the check, the study player and the sleep signal, and `NotBuiltYet.Failure` is what they throw. Their streams end at once, `isPlaying` is false, stops do nothing.
+- **`App/NightParts.swift`:** `static func real(_ application: UIApplication) -> NightParts` in an extension, in its own file `App/RealParts.swift` so that the Mac can still build the rest; `microphoneIsAllowed` false, `NightPlanner`, `CueController`, a `PhoneClock`, 1,800 s of cue time as in the contract until there are settings.
+- **Project:** NightcuePolicy is linked to the app. No `AppIntentsPackage`.
+- **For the manager's tests:** `AppRoot.access` with `StartGoogleDocsSession().run(with:)`, then `AppRoot.data.tracker()`. The app that hosts the tests has an active scene, so it opens its store in the simulator by itself, beside the tests.
+- **Open:** the id of the control signature. Nothing in the docs names one, and ws2 makes the sounds. I put in `"control"`, which nothing plays or saves, as no night can start. It must be replaced with the engine.
+- **What could go wrong:** iOS makes a scene in the background for an action, and it counts as active: then an action would allow the study sound beside a sleeping person. The run on the simulator looks at that too.
+- **My tests:** in `Tests/AppTests`: the stand-ins throw and end, a night is refused, a scene that isn't active opens nothing, an unreadable folder shows nothing. Those without UIKit run on the Mac first.
+
 ### Task 12h, round 1 at 42899bc: ACCEPTED (2026-12-25)
 `AppDataTests` and `AppDataUnitTests` 28/28 on the Mac, three runs. Review PASS, 4 low. Audit of 38c7dc4..42899bc: 0 critical, 0 high, 0 medium, 2 low. Its pull request comes together with 14a.
 | Source | Point | Where it goes |
