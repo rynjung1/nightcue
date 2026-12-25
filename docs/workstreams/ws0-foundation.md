@@ -55,8 +55,8 @@ Simulator: `NC-ws0`
    `NightSummary.stops` only if the estimate before didn't give the same reason. Test an estimate that gives two reasons each time.
    Give `NightPlanner` at least `nights(last: 365)`: it works out from them whose turn it is to stay uncued. Use ws4's modules only once
    they are in main.
-3. Wire App Intents dependencies so `StartStudySession` can reach the real `StudySoundPlayer`
-   (researcher: confirm the current App Intents dependency-injection API).
+3. Wire App Intents dependencies so ws1's start and stop actions, two for each study app, can reach the real `StudySoundPlayer`: register ws1's `TrackerAccess`
+   in the app's `init` with `AppDependencyManager`. Without it, an action ends the app, so no build with the actions goes on Ryan's iPhone before that.
    Add no `AppIntentsPackage` declaration for NightcueSessions without checking what the system really lists: in S1 it made iOS on the
    simulator refuse the intents of the whole app, while the built metadata looked complete (ws1-sessions-log.md, task 1b).
 4. Host ws1's widget and Control Center control in the extension.
@@ -70,7 +70,7 @@ Simulator: `NC-ws0`
    a night unsafe; one action deletes all data (D55), and nothing offers or starts erasing because opening the store failed, since a healthy store can fail before the first unlock; the setting that shows subject names has one place in the App Group, and is off if missing.
    Changing that setting, or deleting everything, reloads widgets and controls and removes delivered notifications. A night ends by itself
    12 hours (elapsed time) after its latest start, and Start Night first ends a night that is still running;
-   both are saved as `.userEnded` if the last estimate was recent and had `signalOK`; otherwise the last real stop stays, so that the report can say so. After a restart the app never starts sound by itself. ws5 can
+   both are saved as `.userEnded` if the last estimate was recent and had `signalOK`; otherwise the last real stop stays, so that the report can say so. After a restart the app never starts sound by itself, and an automation can't start the study sound while a night that nobody ended is less than 12 hours old, until Ryan opens the app. ws5 can
    ask whether a night is running.
    Each night edge case in `.claude/agents/auditor.md` has a test in the coordinator, or a line in the log saying who handles it.
    **When the store fails** (with full storage every call can throw, reading too, and an existing store may not open; it all works again once there is room):
