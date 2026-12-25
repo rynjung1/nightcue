@@ -22,6 +22,8 @@ struct TrialScreen: View {
                     }
                 }
             }
+            // A new step begins at its top.
+            .id(checklist.number)
             .navigationTitle(
                 checklist.step == nil
                     ? "Done" : "Step \(checklist.number + 1) of \(Step.all.count)"

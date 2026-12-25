@@ -2207,6 +2207,25 @@ No `AppIntentsPackage`: accepted, as Nightcue has none (task 6a, task 1b). Crite
 - **A closed app and Stop A:** closing the app ends any beat, so nothing can be heard to stop. The answers are "Stayed silent", "A beat came" and "Can't tell" there.
 - **3 to 5** as asked. The new pitch is 990 Hz, S1's is 660. The widget comes in the large size only, for its ten lines.
 
+**Report (implementer, 2026-12-25): ready for review, round 1**
+- **Changed:** only `Spikes/S1-intent-audio/Buttons/` and this log. New in `ButtonsKit`: `Step.swift` (the steps), `Checklist.swift` (how far Ryan is, and what the notes prove), `Line.swift` (one line for each action).
+- **Points 1 to 5** are done as in the plan. 17 screens: get ready, step 0, the 14 trials, clean up.
+- **Builds:** Debug and Release for NC-ws1 (iOS 26.5) and Release for iOS without signing succeeded, no warning from our sources. Xcode's own "not stripping binary because it is signed" is still there on the simulator.
+- **Tests:** `ButtonsKitTests` 11 of 11. Lint 0, `check-imports` and `check-privacy` no violations, `ws1-sessions-s1-check.py Source` 6 of 6, `test_task17_privacy.py` OK.
+- **Seen on NC-ws1,** Release build, driven by UI tests in the scratch folder:
+  - All 17 screens in their order. The widget and control trials (the first nine) were done for real, the rest only answered.
+  - Closed app: "FIRST in this process, app init done 0.4 s before", for the widget and the control. When the test left the app open, it said so and offered the step again.
+  - Stop B in the control in the background: nothing noted in the app, the beat went on, and the widget showed the line of the extension.
+  - Ten lines fit into the widget, with the time it was drawn. "Clear notes" goes back to step 1.
+- **Found and fixed on the way:** a new step kept the scroll position of the one before, so its first lines were hidden.
+- **Not verified:** an iPhone, real headphones, a locked phone (the check for it only in a unit test), the new pitch by ear, `Stopped while starting` with a real sound. A cancelled action was not tried.
+- **Automation:** made with Trial Start and Trial Stop A, "Maps is opened, Run Immediately", but on the simulator none ran when the test opened Maps. For Stop B the test didn't find the action, so that one says nothing. The iPhone decides.
+- **Known gaps:**
+  - "This app was still running" goes by 5 s between the app's `init` and the action. An iPhone that needs longer would be told so wrongly; the line shows the seconds.
+  - The first action of an extension's process shows only that iOS had started the extension anew, not that the app was closed.
+  - The trials of the automation leave the app in the background. Whether one also starts a closed app is not asked.
+- **Team id:** it stood in 18 of my own old build logs in the scratch folder, never in git. Replaced in all, and each new log is cleaned after its run.
+
 ### Task 6e: ACCEPTED at 9601440, sources at 4824bbd (2026-12-25)
 - 4824bbd is fdb2861 with main (38c7dc4) merged in. Verifier: Shared 481, Features-Package 303, Nightcue 35 (3 need an iPhone), 163 tests of the limits, the tracker, the watch, the actions and the buttons 20 times with the Mac busy: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on all nine points and the main risk, 6 low. Paths: only ws1's.
 - **Why the tests need a repair:** in CI of pull request 36 a quick test took up to 41 s. All that failed there came from three real limits, and 6e takes all three off real time. The next would be the tracker's own check every 15 real seconds, in the middle of a test that doesn't expect it. So trackers in tests that aren't about the watch get a sleep that never ends by itself: the acceptance tests by the manager (`untilCancelled`), the unit tests by the implementer.

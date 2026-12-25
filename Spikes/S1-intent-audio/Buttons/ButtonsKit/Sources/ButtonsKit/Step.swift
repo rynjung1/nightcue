@@ -69,7 +69,7 @@ public struct Step: Identifiable, Sendable {
         what: [
             "Disconnect every Bluetooth speaker. The app can't tell one from headphones.",
             "Put your headphones on, and tap Start the beat below. You hear a soft beat, for a minute at most.",
-            "Add the large widget Trial buttons to the Home Screen.",
+            "Add the large widget of Button trials to the Home Screen.",
             "Add Trial Start, Trial Stop A and Trial Stop B to Control Center.",
             "Close this app and open it from the Home Screen, not from Xcode.",
         ], hear: beat, question: .ready, needsBeat: true)
