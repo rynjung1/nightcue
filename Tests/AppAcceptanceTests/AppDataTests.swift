@@ -60,6 +60,19 @@ private struct SlowEngine: NightAudioEngine {
     func micLevels() -> AsyncStream<MicLevelSample> { base.micLevels() }
 }
 
+/// A study player whose starts wait at the hold. They play when they are let go, however late that is.
+private struct SlowPlayer: StudySoundPlayer {
+    let base: FakeStudySoundPlayer
+    let hold: Hold
+
+    var isPlaying: Bool { get async { await base.isPlaying } }
+    func start(signature: SignatureID, mode: ListeningMode) async throws {
+        await hold.wait()
+        try await base.start(signature: signature, mode: mode)
+    }
+    func stop() async { await base.stop() }
+}
+
 /// Waits until no connection has the file open. SQLite closes a moment after the last store is let go, and still writes
 /// to the file. As in ws1's tests, which this target can't import.
 private func untilClosed(_ file: URL) async throws {
@@ -86,6 +99,7 @@ private final class Bench {
     let player = FakeStudySoundPlayer()
     let planner: FakeNightPlanner
     let hold = Hold()
+    let playerHold = Hold()
     private(set) var data: AppData
 
     init() throws {
@@ -95,13 +109,14 @@ private final class Bench {
         clock = FakeClock(now: now)
         planner = FakeNightPlanner(
             plan: samplePlan(night: now))
-        data = Self.data(folder, clock, engine, player, planner, hold)
+        data = Self.data(folder, clock, engine, player, planner, hold, playerHold)
     }
     deinit { try? FileManager.default.removeItem(at: folder) }
 
     private static func data(
         _ folder: URL, _ clock: FakeClock, _ engine: FakeNightAudioEngine,
-        _ player: FakeStudySoundPlayer, _ planner: FakeNightPlanner, _ hold: Hold
+        _ player: FakeStudySoundPlayer, _ planner: FakeNightPlanner, _ hold: Hold,
+        _ playerHold: Hold
     ) -> AppData {
         let begin = (clock.now, ContinuousClock.now)
         return AppData(
@@ -109,7 +124,8 @@ private final class Bench {
             parts: NightParts(
                 engine: SlowEngine(base: engine, hold: hold),
                 hearingCheck: FakeHearingCheck(levelWhenHeard: ceiling, engine: engine),
-                studySound: player, microphoneIsAllowed: { true }, planner: planner,
+                studySound: SlowPlayer(base: player, hold: playerHold),
+                microphoneIsAllowed: { true }, planner: planner,
                 maxCueTime: { 1_800 },
                 sleepSignal: FakeSleepSignalSource {
                     SleepEstimate(
@@ -123,7 +139,7 @@ private final class Bench {
             ))
     }
 
-    func restart() { data = Self.data(folder, clock, engine, player, planner, hold) }
+    func restart() { data = Self.data(folder, clock, engine, player, planner, hold, playerHold) }
 
     /// A subject with a name to look for, and a loop that plays for it.
     func beginStudying() async throws {
@@ -423,6 +439,61 @@ private final class Bench {
         try Data("half".utf8).write(to: folder.appending(path: "sleep.json.sb-1234"))
         try await bench.data.deleteEverything()
         #expect(!FileManager.default.fileExists(atPath: folder.path), "\(bench.files)")
+    }
+
+    /// Task 12h. The player never answers a start. The tracker, the gate and the deletion all give up on it after a while.
+    /// The app still has one player afterwards, so a night waits until that start is answered.
+    @Test(.timeLimit(.minutes(2))) func aStartThatHangsOutlivesNoDeletionUnseen() async throws {
+        let bench = try Bench()
+        try await bench.beginStudying()
+        try await bench.data.tracker().stop(app: .googleDocs)
+        await bench.playerHold.arm()
+        let begin = ContinuousClock.now
+        do {
+            let tracker = try await bench.data.tracker()
+            // It is recorded in silence.
+            try await tracker.start(app: .googleDocs, mode: .alone)
+        }
+        try await bench.data.deleteEverything()
+        #expect(ContinuousClock.now - begin < .seconds(60))
+        #expect(bench.filesWithTheName().isEmpty)
+
+        await #expect(throws: NightCoordinatorError.studySoundNotStopped) {
+            try await bench.data.coordinator().prepare()
+        }
+        #expect(!bench.engine.isNoisePlaying)
+
+        // It comes after all: silenced, and everything works again.
+        await bench.playerHold.open()
+        while true {
+            do {
+                try await bench.data.coordinator().prepare()
+                break
+            } catch NightCoordinatorError.studySoundNotStopped { try Task.checkCancellation() }
+        }
+        #expect(bench.player.playing == nil)
+        try await bench.data.coordinator().leave()
+        try await bench.expectNothingLeft()
+    }
+
+    /// The tracker gives up on a start, and the gate behind it stops the loop that comes later.
+    @Test(.timeLimit(.minutes(1))) func aLoopThatComesAfterItsSessionIsSilenced() async throws {
+        let bench = try Bench()
+        try await bench.beginStudying()
+        let tracker = try await bench.data.tracker()
+        try await tracker.stop(app: .googleDocs)
+        await bench.playerHold.arm()
+        try await tracker.start(app: .googleDocs, mode: .alone)
+        try await tracker.stop(app: .googleDocs)
+        let starts = bench.player.calls.count
+        await bench.playerHold.open()
+        while bench.player.calls.count < starts + 2 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(bench.player.playing == nil)
+        // The next session is heard.
+        try await tracker.start(app: .googleDocs, mode: .alone)
+        #expect(bench.player.playing != nil)
+        try await tracker.stop(app: .googleDocs)
+        #expect(bench.player.playing == nil)
     }
 
     /// A healthy store can fail to open, for example before the first unlock.

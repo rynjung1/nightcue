@@ -113,6 +113,8 @@ public actor NightCoordinator {
     ///     Called when a night ends through ``endNight()`` or after 12 hours, while the sound is still on. What
     ///     it returned is called once, when the sound is off and the store has answered, saved or not. The sound
     ///     stays on while this runs, so it must return at once.
+    ///   - studySoundLedger: What `studySound` was asked for before. Needed if another coordinator has used
+    ///     the same player.
     public init(
         engine: any NightAudioEngine, hearingCheck: any HearingCheck,
         studySound: any StudySoundPlayer,
@@ -127,11 +129,14 @@ public actor NightCoordinator {
         // wrong address, depending on unrelated code.
         wait: (@Sendable (Duration) async throws -> Void)? = nil,
         // Not async: a call that hangs would leave the sound on.
-        extraTime: (@Sendable () -> @Sendable () -> Void)? = nil
+        extraTime: (@Sendable () -> @Sendable () -> Void)? = nil,
+        studySoundLedger: StudySoundLedger? = nil
     ) {
         self.engine = engine
         checkGate = HearingCheckGate(check: hearingCheck, now: now)
-        studyGate = StudySoundGate(player: studySound) {
+        studyGate = StudySoundGate(
+            player: studySound, ledger: studySoundLedger ?? StudySoundLedger(), now: now
+        ) {
             do {
                 guard let start = try await sleepMemory.load()?.openNight else { return true }
                 // False for a start in the future too, and for one that is no number.
