@@ -45,7 +45,9 @@ actor StoreFile {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         }
         // If this fails the store must stay closed: what is saved now would be erased next time.
-        if folder.has(.erase) { try await erase(folder, isDue: true) }
+        if try attempt(.open, { try folder.isEraseDue() }) {
+            try await erase(folder, isDue: true)
+        }
         try attempt(.excludeFromBackup) {
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
@@ -55,7 +57,7 @@ actor StoreFile {
         let container = try attempt(.open) {
             try Openings.shared.open(folder) {
                 // Looked at again, now that nothing can be erased until the store is open.
-                guard !folder.has(.erase) else { throw NightcueStoresError(.erase, code: 0) }
+                guard try !folder.isEraseDue() else { throw NightcueStoresError(.erase, code: 0) }
                 return try ModelContainer(
                     for: Schema(models),
                     configurations: ModelConfiguration(
@@ -78,20 +80,17 @@ actor StoreFile {
 
     /// Removes the store in the folder without opening it. Throws, and changes nothing, while the
     /// folder is open in this process.
-    static func erase(_ url: URL) async throws {
-        try await erase(StoreFolder(url: url), isDue: false)
-    }
-
+    ///
     /// - Parameter isDue: Whether this finishes an earlier erasing. If another opening has finished
     ///   it by the time it is this one's turn, nothing is left to do, and a new store may be open.
-    private static func erase(_ folder: StoreFolder, isDue: Bool) async throws {
+    static func erase(_ folder: StoreFolder, isDue: Bool = false) async throws {
         // An opening that was just let go may need a moment to close, and SQLite a little longer:
         // it must not lose its files while it works on them.
         let deadline = ContinuousClock.now + .milliseconds(500)
         while true {
             let isDone = try attempt(.erase) {
                 try Openings.shared.whileNothingOpens(folder) { isOpen in
-                    if !folder.has(.erase) {
+                    if try !folder.isEraseDue() {
                         guard try !isDue && !folder.storeFiles().isEmpty else { return true }
                     }
                     guard !isOpen && !isInUse(folder.database.path) else { return false }

@@ -23,8 +23,9 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5e | Session tracker: a damaged session blocks nothing but its own time | accepted at 17898f8 and audited |
 | 5d | Session tracker: the lock rule (takes in what was task 4) | proposed; waits for S1 trial 5 |
 | 5f | Session tracker: small repairs | proposed; goes with 5d |
-| 3d | Store: "Delete everything" works on a full phone too | proposed; next after 6a |
+| 3d | Store: "Delete everything" works on a full phone too | accepted at db22dbb and audited |
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
+| 6c | A start that hangs or comes late never keeps the sound on or the limit off | handed out 2026-12-24; before ws0's task 14 |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
@@ -1232,7 +1233,7 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 
 *Not verified:* everything on the iPhone (locked, force-quit, before the first unlock, the 30 s), real sound, controls and widgets.
 
-### Task 3d: "Delete everything" on a full phone (not handed out; next after 6a)
+### Task 3d: "Delete everything" on a full phone (handed out 2026-12-24)
 Medium, from ws0's audit of its task 12b (2026-12-24). On a full phone `erase(folder:)` can't write its mark, so it deletes nothing, and after a restart of the app the old data opens again. ws0 tried it on a full 30 MB APFS image on a Mac: an empty file can't be written, removing files works, and after that it can.
 Until this is on main, no screen offers "Delete everything".
 Criteria, agreed with ws0 (2026-12-24):
@@ -1245,6 +1246,91 @@ Criteria, agreed with ws0 (2026-12-24):
 
 - **Why the main file first** (researcher, 2026-12-24): nothing new has to be written, and the missing file is the mark itself. Rejected: ws0's first idea, making room by removing `-shm`. SQLite confirms that this loses nothing (sqlite.org/walformat.html), but not that the file is always there after a close, and no source
   says that freed space can be used at once. An Apple engineer says only that APFS keeps space back so that deleting works (forum thread 807771). Rejected too: a rename or an extended attribute as the mark, as both may fail for lack of space (their man pages).
+
+- **Tests.** `EraseCutShortAcceptanceTests` (4): what a cut-short deletion leaves is made by hand. Type-checked, not run.
+- **Yours to test.** The mark refused, by a stand-in for writing it: everything goes, the main file first and the `-wal` file last; cut short after each file, the next opening and a second `erase` both finish it; if the main file can't go, it throws and the store opens as before.
+  With the mark, the order is the one of today.
+- **To measure once,** by hand on a full 20 MB APFS image as in task 9a, not in the repo: `erase` with 0, 16 KB, 100 KB and 1 MB left, then opening with room again. Nothing of the old store may be left.
+- **Also in this task** (audit of 6a): the unit test `noActionKeepsTheTracker` uses one `TrackerAccess` for the whole test, as the app will.
+- **Out of scope.** `deleteAll()` of one store, which also needs its mark; the iPhone (9b); ws0's own mark and sleep file.
+- **Main risk.** The look whether the store is still in use, `isInUse`, runs without a main file now: it must neither make an empty one nor take the rest for a store in use. And two callers at once: a new store that another opening has just made must never be taken for a rest.
+- **Audit:** yes, it deletes data.
+
+**Plan (implementer, 2026-12-24)**
+- **Files:** `Folder.swift`, `StoreFile.swift` (`open`, `erase`), `NightcueStores.swift` (documentation), `EraseTests.swift`, `StudyIntentsTests.swift`. No contract change and no file outside my paths.
+- **Without the mark:** if writing it fails, whatever the reason, half a mark is removed again, then the main file goes, the folder is synced, the rest goes, the `-wal` file last. If the main file can't go, it throws; a mark of an earlier `erase` stays.
+  If the sync after the main file fails, it throws too, before the rest goes: else the main file could come back alone after a power cut, and open.
+- **Cut short:** the mark, or files of the store without the main one, both from one listing of the folder: asking for the main file alone can't tell "not there" from an error, and an error must never erase a healthy store. `open` and `erase` ask the same question, and again under the lock in which nothing else opens or erases.
+- **`isInUse` without a main file** (tried on the Mac with SQLite alone): false, and it makes no file, as it opens without `SQLITE_OPEN_CREATE`.
+- **Tests:** the steps on the disk (make, remove, sync) can be replaced, so that each can fail and the order is noted.
+- **What could go wrong:** a store that another opening is just making looks like a rest for a moment. Only the second look, under the lock, counts. Files of ours beside a missing main file are now removed at an opening; before, a new store was made beside them.
+
+**First results, on the Mac only** (2026-12-24; no simulator yet, as ws1 doesn't have the build turn)
+- The code and all tests of the module compile for the simulator with `swiftc`.
+- The store's sources and its tests, as a package in the scratch folder with `swift test`: 74 tests in 11 suites, 14 runs with the final code. In 13, only `sessionsFollowTheContract` failed: `deleteAll` took over 3 s. It fails in the same way with the code before this task. In one run all passed.
+- In the run before those, with one of my own tests still wrong, `aDamagedStoreThrowsAndIsNotReplaced` and `theFolderIsLeftOutOfBackupsAtEveryOpening` failed once each, and never again. The first overwrites the store's file without waiting until it is closed, which may be the reason; for the second I have none. To be watched on the simulator.
+- `EraseCutShortAcceptanceTests` also passes with the code before this task, so it doesn't show the change. My tests with the replaced steps do.
+- `erase` on a full 20 MB APFS image, the store left open by a process that ended: with 0 (three times) and 16 KB left the mark was refused (640), and all went, the main file first, the `-wal` file last. With 100 KB and 1 MB left it went with the mark. Each time no file was left, a new store opened empty while the disk was still full, and with room again no file held a name.
+- Not run: anything on the simulator, and the measurement there.
+
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `Folder.swift`, `StoreFile.swift` (`open`, `erase`), `NightcueStores.swift` (documentation), `EraseTests.swift` (7 new tests), `StudyIntentsTests.swift` (one access for the whole test); this log.
+
+*Commands* (95ca52b, on NC-ws1, one at a time; lowest free space 17,955,956 KB)
+- Sessions tests only: exit 0, 131 unit and 112 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 249 tests: these 243 and 6 placeholders.
+- `EraseTests`, `StoreTests`, `EraseCutShort…` and `DamagedStoreAcceptanceTests` with `-test-iterations 30`: exit 0, 1,080 unit and 270 acceptance tests.
+- `SubjectStore…` and `SessionStoreAcceptanceTests` with `-test-iterations 30`: **exit 65,** 450 tests, one failure: `aDamagedStoreThrowsAndIsNotReplaced`, once in 30. See below.
+- `swift format lint`: clean. `check-privacy.sh`: 79 files, `check-imports.sh`: 53 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- Not run: the Nightcue scheme, `swift test` for Packages/Shared and Tools/replay (nothing there changed).
+
+*The measurement* (iOS 26.5 simulator, a full 20 MB APFS image, `erase` in a process of its own, the store left as by a process that iOS ended)
+| Left | The mark | Result |
+| --- | --- | --- |
+| 0 (three times), 16 KB | refused, 640 (no space) | all gone: the main file, sync, `-shm`, `-wal`, sync |
+| 100 KB, 1 MB | written | all gone, in the order of today |
+
+Each time no file was left in the folder, a new store opened empty while the disk was still full and again with room, and no file held a name. The same on the Mac. Before this task `erase` threw 640 there (task 9a).
+
+*Do the new tests fail without the change?* Run on the Mac with the erasing logic of before, and only the steps made replaceable:
+- Fail: `withoutRoomForTheMarkTheMainFileIsIt`, `cutShortWithoutAMarkIsFinishedLater`, `halfAMarkDoesNotStay`, `anOldMarkStaysIfNothingCanBeRemoved`.
+- Pass, as they hold what must not change: `ifNothingCanBeRemovedEitherTheStoreIsAsBefore`, `withRoomTheMarkComesFirstAndGoesLast`, `severalOpeningsFindARest`.
+- `halfAMarkDoesNotStay` shows an old fault that is gone now: if the mark was made but its sync failed, `erase` threw, and the next opening erased the store all the same.
+
+*The tests that failed now and then*
+- **`aDamagedStoreThrowsAndIsNotReplaced`: the test is wrong, not the store.** It overwrites the store's file while the store may still be closing, and closing writes to that file. Tried on the Mac: overwritten while surely open, the file changed in 50 of 50; the way of the test, 8 of 4,000; after waiting until it is closed, 0 of 4,000. Not changed by me, as it is an acceptance test. What it needs, before `damaged.write`: `try await Task.sleep(for: .seconds(1))`, as in `EraseCutShortAcceptanceTests`.
+- **`theFolderIsLeftOutOfBackupsAtEveryOpening`: not explained.** It failed once, on the Mac, with 73 other tests beside it: `SubjectStoreAcceptanceTests.swift:46: Expectation failed: (values.isExcludedFromBackup → false) == true`. The code that sets the mark didn't change. It passed in 14 later runs on the Mac and in all 32 on the simulator.
+- `sessionsFollowTheContract` over 3 s: not on the simulator, 32 of 32 passed.
+
+*Night edge cases:* 10 (full disk) is what this is about. 6 (iOS ends the app): cut short after each file, the next opening and a second `erase` both finish it. Nothing else changed.
+
+*Known gaps*
+- `deleteAll()` of one store still needs its mark, so on a full phone it deletes nothing (out of scope).
+- If the sync of the folder fails after the main file has gone, `erase` throws, with the rest still there; the next opening or call goes on.
+- A power cut can't be tried; that the order holds then rests on `F_FULLFSYNC`.
+
+*Not verified:* the iPhone, where iOS may free space by itself and files are protected (9b).
+
+### Task 6c: a start that hangs or comes late (handed out 2026-12-24)
+From ws0's review and audit of pull request 29 (2026-12-24): one medium, one low. **A condition for ws0's task 14.** Criteria, tests follow with the task:
+1. The tracker waits at most 5 s for `player.start`, and 2 s for `player.stop`. After that the session goes on as a silent one, and the tracker is free for the next call: `stop`, `check()` with the 2-hour limit, and `settle()`.
+2. A start of the player that comes back after that is silenced at once, unless a newer start has taken its place: that one's loop goes on.
+3. A stop silences the sound within a few seconds, also while a start hangs. After a start and then a stop the loop is off. No stop is ever dropped.
+4. An action waits at most 30 s for the tracker, counted from when it arrived, on a clock that goes on while the phone sleeps. A start whose turn comes later plays nothing, records nothing and fails; the next action isn't held up by it. A tracker that arrives late is let go.
+5. Tests with a closure and with a player that never return, and with ones that return late.
+- **Tests.** `HangingPlayerAcceptanceTests` (4), with the real limits, so each takes some seconds. Type-checked, not run.
+- **Yours to test.** Criterion 4, with a shorter limit in place of the 30 s: an access that never returns, and one that returns late; a start and then a stop behind it; the tracker that came late is let go.
+  And from the audit of 3d: the folder's sync fails after the main file has gone. `erase` throws, the `-wal` file is still there, `isEraseDue()` is true, and the next opening finishes it. The old test `nothingIsRemovedIfTheMarkCannotBeWritten` gets a name that is true now.
+- **May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task. **Audit:** yes, sound.
+- **Not ws1's part** (ws0, 2026-12-24): a late loop behind an error of ws0's gate is closed by ws0's task 12e, before its task 14. That a start which was overtaken never begins to play is a requirement in ws2's brief. The tracker silences only a late start that comes back without an error.
+- Rejected: a stop that goes round the tracker straight to the player, as start and stop could then change places. Rejected: relying on ws2's own limits (5 s and 1 s) alone.
+- **Main risk.** A late start that is silenced takes the loop of a newer one with it.
+- Accepted, not changed (ws0 agrees): a second stop succeeds while the end of the first isn't saved yet. The end stays noted, and the next call tries again.
+
+### Task 7, a question before any Stop button (from ws0, 2026-12-24)
+In which process does a plain `AppIntent` run from a widget or a control? If it is the extension, no access is registered there and the loop plays on. Apple's text names `AudioPlaybackIntent` as running in the app from a widget, and says nothing for controls. The likely answer is to make the stops `AudioPlaybackIntent` too; it needs a source or
+the iPhone. The extension never registers an access that gives a tracker.
 
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
@@ -1791,6 +1877,24 @@ The suite now runs one test at a time, and no other suite sets an access. In the
 | --- | --- | --- | --- |
 | 1 | low | The tests that no action keeps the tracker make a new access for each run, so they wouldn't see the access itself keeping it. Today's code doesn't | with task 3d: one access for the whole test, also in the manager's |
 | 2 | low | A stop that worked can still report an unrelated older end that can't be saved | task 5f, point 0 |
+
+### Task 3d: ACCEPTED at db22dbb, round 1 (2026-12-24)
+- Verifier: Features 249, Nightcue 31 (3 need an iPhone), 87 tests with the real store 30 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all six criteria, 4 low. Paths: only the module, its tests and this log.
+- The manager's four tests also pass on the old code; the implementer's unit tests show the change. Two more tests by the manager since then, `theNextOpeningRemovesEveryFileOfTheRest` and `aFolderThatCannotBeReadLosesNothing`: run on the Mac 10 times, and each failed when its fault was put in. They run on the simulator with 6c.
+- Most likely way it is still wrong: the iPhone treats a full disk differently from a 20 MB image. 9b.
+
+### Audit of task 3d, f6dcea2..db22dbb (2026-12-24)
+0 critical, 0 high, 0 medium, 3 low. Privacy: no finding. No way was found to erase a healthy store, or to report success while a file is left.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | On a full phone, a deletion that fails before the main file goes, as someone still holds the store, is forgotten at the next start of the app | told ws0: its error text has to say that nothing is deleted yet, and its own documentation promises more |
+| 2 | low | No test for a folder sync that fails after the main file has gone | with task 6c |
+| 3 | low | Texts of ws0 and ws5 still say that nothing is deleted on a full phone | told ws0 |
+| review | low | If half a mark is written and then nothing at all can be removed, the mark stays, and the store stays closed until files can be removed; then it is erased | accepted: Ryan asked for the deletion |
+
+- **A test that was wrong** (from CI of pull request 29): a store's file changed after a test had damaged it. Measured on the Mac: opening a damaged store never changes it (0 of 90); the old store that was still closing did (60 of 60). The tests now wait with `untilClosed`.
+- **Not explained:** `theFolderIsLeftOutOfBackupsAtEveryOpening` failed once on the Mac, never on the simulator. Looked at again on the iPhone in 9b.
 
 ## Needs Ryan
 

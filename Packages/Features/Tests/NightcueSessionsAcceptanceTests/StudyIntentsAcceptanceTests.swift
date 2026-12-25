@@ -110,9 +110,11 @@ private typealias Run = @Sendable (TrackerAccess) async throws -> Void
     /// After "Delete everything" the app has another tracker.
     @Test func eachRunAsksForTheTrackerOnce() async throws {
         let host = Host()
-        try await StartGoogleDocsSession().run(with: host.access)
+        // The app keeps one access for as long as it runs.
+        let access = host.access
+        try await StartGoogleDocsSession().run(with: access)
         #expect(host.timesAsked == 1)
-        try await StopGoogleDocsSession().run(with: host.access)
+        try await StopGoogleDocsSession().run(with: access)
         #expect(host.timesAsked == 2)
     }
 

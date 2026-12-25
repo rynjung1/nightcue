@@ -1,5 +1,6 @@
 import Foundation
 import NightcueCore
+import Synchronization
 import Testing
 
 @testable import NightcueSessions
@@ -8,6 +9,47 @@ private func subject(_ name: String) -> Subject {
     Subject(
         id: UUID(), name: name, signatureID: SignatureID(rawValue: "sig-01"), studyApps: [],
         schedule: [])
+}
+
+private struct Refused: Error {}
+
+/// Real steps on the disk, which are noted, and which fail as on a full phone.
+private final class Disk: Sendable {
+    private let done = Mutex<[String]>([])
+    var log: [String] { done.withLock { $0 } }
+    var removed: [String] {
+        log.filter { $0.hasPrefix("remove ") }.map { String($0.dropFirst("remove ".count)) }
+    }
+
+    /// - Parameters:
+    ///   - isFull: Whether no file can be made.
+    ///   - removals: How many files can be removed before that fails too.
+    func folder(_ url: URL, isFull: Bool = true, removals: Int = .max) -> StoreFolder {
+        let real = FileSteps()
+        @Sendable func note(_ step: String, _ file: URL) {
+            let name =
+                file.lastPathComponent == url.lastPathComponent
+                ? "folder" : file.lastPathComponent
+            done.withLock { $0.append("\(step) \(name)") }
+        }
+        return StoreFolder(
+            url: url,
+            steps: FileSteps(
+                create: {
+                    if isFull { throw Refused() }
+                    try real.create($0)
+                    note("create", $0)
+                },
+                remove: {
+                    guard self.removed.count < removals else { throw Refused() }
+                    try real.remove($0)
+                    note("remove", $0)
+                },
+                sync: {
+                    try real.sync($0)
+                    note("sync", $0)
+                }))
+    }
 }
 
 /// Waits until SQLite has closed a store that was let go. Under load that can be a moment later, and
@@ -132,6 +174,154 @@ func waitUntilClosed(_ folder: URL) async throws {
             try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
             let found = try await NightcueStores(folder: folder).subjects.all()
             #expect(found.map(\.name) == [mark.long])
+        }
+    }
+
+    // MARK: A full phone
+
+    /// Every file that a store can have, with the name of the subject in the `-wal` file.
+    private func saveWithAllFiles(_ mark: Mark, in folder: URL) async throws {
+        let side = try await save(mark, in: folder)
+        try side.write(to: sideFile(folder))
+        try Data(mark.long.utf8).write(to: folder.appending(path: "nightcue.store-shm"))
+        try Data().write(to: folder.appending(path: "clean-up-due"))
+        #expect(try StoreFolder(url: folder).storeFiles().count >= 4)
+    }
+
+    @Test func withoutRoomForTheMarkTheMainFileIsIt() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            try await saveWithAllFiles(mark, in: folder)
+            let count = try StoreFolder(url: folder).storeFiles().count
+            let disk = Disk()
+            try await StoreFile.erase(disk.folder(folder))
+            #expect(Array(disk.log.prefix(2)) == ["remove nightcue.store", "sync folder"])
+            #expect(Array(disk.log.suffix(2)) == ["remove nightcue.store-wal", "sync folder"])
+            #expect(disk.removed.count == count)
+            #expect(try files.contentsOfDirectory(atPath: folder.path).isEmpty)
+            try await expectFreshStore(in: folder, without: mark)
+        }
+    }
+
+    /// With room or still without, by an opening or by a second erasing.
+    @Test func cutShortWithoutAMarkIsFinishedLater() async throws {
+        for way in 0..<3 {
+            var removals = 1
+            while true {
+                var wasCutShort = false
+                try await withFolder { folder in
+                    let mark = Mark("name")
+                    try await saveWithAllFiles(mark, in: folder)
+                    guard try StoreFolder(url: folder).storeFiles().count > removals else { return }
+                    wasCutShort = true
+                    let error = await #expect(throws: NightcueStoresError.self) {
+                        try await StoreFile.erase(Disk().folder(folder, removals: removals))
+                    }
+                    #expect(error?.step == .erase)
+                    #expect(try StoreFolder(url: folder).isEraseDue())
+                    // Always the last to go. The look whether the store is in use has emptied it, so
+                    // the name is written again.
+                    #expect(files.fileExists(atPath: sideFile(folder).path))
+                    try Data(mark.long.utf8).write(to: sideFile(folder))
+                    if way > 0 {
+                        try await StoreFile.erase(Disk().folder(folder, isFull: way == 1))
+                        #expect(try files.contentsOfDirectory(atPath: folder.path).isEmpty)
+                    }
+                    try await expectFreshStore(in: folder, without: mark)
+                }
+                guard wasCutShort else { break }
+                removals += 1
+            }
+            #expect(removals >= 4)
+        }
+    }
+
+    @Test func ifNothingCanBeRemovedEitherTheStoreIsAsBefore() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            try await save(mark, in: folder)
+            let before = try files.contentsOfDirectory(atPath: folder.path).sorted()
+            let error = await #expect(throws: NightcueStoresError.self) {
+                try await StoreFile.erase(Disk().folder(folder, removals: 0))
+            }
+            #expect(error?.step == .erase)
+            #expect(try files.contentsOfDirectory(atPath: folder.path).sorted() == before)
+            #expect(
+                try await NightcueStores(folder: folder).subjects.all().map(\.name) == [mark.long])
+        }
+    }
+
+    /// The mark was made, but it can't be known whether it is on the disk.
+    @Test func halfAMarkDoesNotStay() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            try await save(mark, in: folder)
+            var broken = StoreFolder(url: folder)
+            broken.steps.sync = { _ in throw Refused() }
+            broken.steps.remove = {
+                guard $0.lastPathComponent == "erase-due" else { throw Refused() }
+                try FileSteps().remove($0)
+            }
+            let refusing = broken
+            await #expect(throws: NightcueStoresError.self) { try await StoreFile.erase(refusing) }
+            #expect(!StoreFolder(url: folder).has(.erase))
+            #expect(
+                try await NightcueStores(folder: folder).subjects.all().map(\.name) == [mark.long])
+        }
+    }
+
+    /// One that is due stays due, even if it can't be written again.
+    @Test func anOldMarkStaysIfNothingCanBeRemoved() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            try await save(mark, in: folder)
+            try StoreFolder(url: folder).write(.erase)
+            await #expect(throws: NightcueStoresError.self) {
+                try await StoreFile.erase(Disk().folder(folder, removals: 0))
+            }
+            #expect(StoreFolder(url: folder).has(.erase))
+            try await StoreFile.erase(Disk().folder(folder))
+            #expect(try files.contentsOfDirectory(atPath: folder.path).isEmpty)
+        }
+    }
+
+    @Test func withRoomTheMarkComesFirstAndGoesLast() async throws {
+        try await withFolder { folder in
+            try await saveWithAllFiles(Mark("name"), in: folder)
+            let inOrder = try StoreFolder(url: folder).storeFiles().map(\.lastPathComponent)
+            let disk = Disk()
+            try await StoreFile.erase(disk.folder(folder, isFull: false))
+            #expect(
+                disk.log == ["create erase-due", "sync erase-due", "sync folder"]
+                    + inOrder.map { "remove \($0)" }
+                    + ["sync folder", "remove erase-due", "sync folder"])
+        }
+    }
+
+    /// The first opening finishes the erasing and keeps its new store. No other may take that for a
+    /// rest, nor be refused.
+    @Test func severalOpeningsFindARest() async throws {
+        try await withFolder { folder in
+            for _ in 0..<10 {
+                let mark = Mark("name")
+                try await saveWithAllFiles(mark, in: folder)
+                try files.removeItem(at: StoreFolder(url: folder).database)
+                let names = try await withThrowingTaskGroup(of: String.self) { group in
+                    for number in 0..<4 {
+                        group.addTask {
+                            let store = try await NightcueStores(folder: folder).subjects
+                            try await store.save(subject("Name \(number)"))
+                            return "Name \(number)"
+                        }
+                    }
+                    return try await group.reduce(into: Set<String>()) { $0.insert($1) }
+                }
+                let all = try await NightcueStores(folder: folder).subjects.all()
+                #expect(Set(all.map(\.name)) == names)
+                #expect(try !isThere(mark, in: folder))
+                try await waitUntilClosed(folder)
+                try await NightcueStores.erase(folder: folder)
+            }
         }
     }
 
