@@ -2043,6 +2043,21 @@ Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests
 - **9:** `PatientPlayer.isPlaying` asks a second time after an answer that came too late or not at all. A player that hangs costs 2 s then, not 1.
 - **What could go wrong:** the error of a button is passed on as it is, so it may name a file. The documentation says to show words of one's own; ws5 has to know it.
 
+**Report (implementer, 2026-12-25): ready for review**, code at fe8d8f1
+- **Changed:** in Sources `TrackerAccess.swift`, `SessionTracker.swift`, `PatientPlayer.swift`, `StudyIntents.swift`; in the unit tests `PatienceTests.swift`, `StudyIntentsTests.swift`, `SessionWatchTests.swift`, `TrackerDayTests.swift`.
+- **Points 1 to 9** are done as in the plan. In `RealSleepTests` I took out the upper bound of 60 s of real time; the lower one stays. The time limits of my timed suites are 5 minutes, only as a guard.
+- **Features-Package**, once, NC-ws1 (iOS 26.5): passed, 166 unit and 131 acceptance tests, and 6 placeholders.
+- **30 repeats with 24 `yes` running** (load average 54.81 right after the run): `TrackerAccessTests`, `PatientPlayerTests`, `HeldUpAnswerTests`, `HeldUpStopTests`, `SuspendedOnTheWayTests`, `StudyIntentsTests`, and the acceptance suites `HangingPlayer`, `StudyIntents`, `AppButton`, `SessionTracker`: all passed, 1230 and 720 test runs.
+- **Planted faults**, on the Mac, all eight found: one look only; a timer that ends early; the player on real time; no look at the 30 s before the player; that look only before the closure; fresh 30 s for a start; the same for a stop; `>=` for `>`. For three of them, tests fail only by the time limit of their suite. I ran those with 1 minute in place of 5 for `PatienceTests`.
+- **Earlier failure:** at 4b4fb63 `aLateStopOfTheEarlierAppChangesNothing` failed every time, because access and tracker were on two clocks. The acceptance tests of 9928a6d hand over one, and it passes.
+- **Checks:** `swift format lint` 0; `check-imports` 55 files and `check-privacy` 81 files, no violations; `test_task17_privacy.py` 43 OK.
+- **Not run:** `swift test` for Shared and replay, the Nightcue scheme, CI, anything on an iPhone. How long iOS really suspends the app on the way is not measured.
+- **Known gaps:**
+  - The acceptance tests that let a limit pass take 6 to 7 s each, as the timer sleeps for the time that is left on its own clock. That is a wait, not a limit: a slow machine only makes them slower.
+  - If the app is suspended after the very last look, the player is still called. The start then comes back too late and is stopped, so a loop can be heard for a moment.
+  - A player that hangs costs 2 s for each look.
+- **For ws0 and ws5:** the access and the tracker need the same `uptime`; with the defaults they have it. An error of a button is passed on as it is and may name a file, so the screen shows words of its own.
+
 ### Task 6d: CHANGES REQUESTED at 2ae6a31, round 1 (2026-12-24)
 Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests of the limits, the tracker and the actions 20 times; lint, privacy and imports passed. Reviewer: PASS on all four criteria, 5 low. Audit: 0 critical, 0 high, 1 medium, 2 low; no privacy finding. Small points, the first from ws0's audit of pull request 34:
 1. **Low, but it can be heard.** iOS can suspend the app between the last look at the clock in `PatientPlayer.start` and the call of the player. Look at it once more as the first step inside the work closure: too late means no `player.start`. With a test.
