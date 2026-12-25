@@ -26,7 +26,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 3d | Store: "Delete everything" works on a full phone too | accepted at db22dbb and audited |
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
 | 6c | A start that hangs or comes late never keeps the sound on or the limit off | accepted at 2bc1e52 and audited |
-| 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | proposed; before ws0's task 14 |
+| 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | handed out 2026-12-24; before ws0's task 14 |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
@@ -2031,11 +2031,14 @@ Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests
 | review | low | A new start behind the stop of a late one has less than 5 s | better with task 6d |
 | review | low | The documentation of `start`, `stop` and `confirm` doesn't mention the 30 s | task 6d |
 
-### Task 6d: repairs from the audits of 6c (not handed out; before ws0's task 14)
+### Task 6d: repairs from the audits of 6c (handed out 2026-12-24; before ws0's task 14)
 1. The tracker waits 7 s for `player.start` instead of 5, so that a player that takes its full 5 s isn't cut off. All that depends on it stays below the 10 s of ws0's task 12f, counted from the closing of the gate.
 2. A late stop holds the tracker weakly while it waits. If the tracker is gone, there is nothing to stop.
 3. A late stop never ends a session that began after the stop arrived, also if a button in the app started it and not a `TrackerAccess`. That settles the condition for the first start button.
 4. The documentation of `start(app:mode:)`, `stop(app:)` and `confirm(subject:for:)` names the 30 s.
+- **Tests.** `aStartThatNeedsAllOfThePlayersTimeStillPlays`, type-checked, not run; it fails on today's code by reading. Yours: 2 (a tracker that is let go while a late stop waits) and 3 (a session begun directly on the tracker, after the stop arrived), with the clock that the test moves.
+- **May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task. **Audit:** yes, sound.
+- **Main risk.** A late stop that is dropped although its session still runs: with point 3 a sound would play on. When in doubt, stop.
 - Rejected for 1: 4 s in ws2's brief, as slow headphones need the time.
 
 ### Task 3d: ACCEPTED at db22dbb, round 1 (2026-12-24)

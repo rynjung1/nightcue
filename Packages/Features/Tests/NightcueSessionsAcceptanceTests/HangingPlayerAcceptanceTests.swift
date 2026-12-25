@@ -259,6 +259,22 @@ private actor HangingPlayer: StudySoundPlayer {
         try await tracker.stop(app: .quizlet)
     }
 
+    /// The player may take its full 5 s for Bluetooth headphones, and the way to it takes time too.
+    @Test func aStartThatNeedsAllOfThePlayersTimeStillPlays() async throws {
+        let player = HangingPlayer()
+        let tracker = tracker(player)
+        let start = Task { try await tracker.start(app: .googleDocs, mode: .overMusic) }
+        while await player.starts == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        let before = await player.stops
+        try await Task.sleep(for: .milliseconds(5500))
+        await player.letGo()
+        _ = try await start.value
+        #expect(await player.isPlaying)
+        #expect(await player.stops == before)
+        try await tracker.stop(app: .googleDocs)
+        #expect(await !player.isPlaying)
+    }
+
     @Test func aLateStartDoesNotSilenceTheNextSession() async throws {
         let player = HangingPlayer()
         let tracker = tracker(player)
