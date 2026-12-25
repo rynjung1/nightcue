@@ -2023,6 +2023,8 @@ Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests
 3. They throw the error as it is, for the app's own screen. If the tracker came too late they throw a public error of their own. The actions still throw only `StudyIntentError`.
 4. From the audit of 6d: the tracker's own look at its 30 s is asked again as the last step before `player.start`, in the same place as the look at the 7 s, for `start` and for `confirm(subject:for:)`. A test lets `uptime` jump right after the tracker's own look.
 5. `anAnswerThatWaitedInTheQueueStartsNoSound` reads the time before it counts the look.
+6. From ws0's review of pull request 36: a call through `TrackerAccess` brings its arrival along, and the tracker counts its 30 s from that, for the sound of a start and for the confirmed end of a stop. So no fresh 30 s begin on the way from one actor to the other, and there is one limit for the whole way, not two that add up. Tests: the time jumps on that way, for a start and for Paper's stop.
+7. A test in which a late stop arrives at exactly the instant at which the running session was asked for: it stops. `>=` in place of `>` must fail it.
 - **Tests.** `AppButtonAcceptanceTests` (5), type-checked with an empty version of the two calls, not run. They don't compile until the calls are there.
 - **May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task. No contract change. **Audit:** yes, sound.
 - **Out of scope.** The buttons themselves (ws5), their wiring (ws0), the widget (7).
