@@ -60,6 +60,24 @@ private struct SlowEngine: NightAudioEngine {
     func micLevels() -> AsyncStream<MicLevelSample> { base.micLevels() }
 }
 
+/// Waits until no connection has the file open. SQLite closes a moment after the last store is let go, and still writes
+/// to the file. As in ws1's tests, which this target can't import.
+private func untilClosed(_ file: URL) async throws {
+    while true {
+        try Task.checkCancellation()
+        var connection: OpaquePointer?
+        defer { sqlite3_close(connection) }
+        try #require(
+            sqlite3_open_v2(file.path, &connection, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+        // With this mode the first read needs the file for itself.
+        sqlite3_exec(connection, "PRAGMA locking_mode = EXCLUSIVE", nil, nil, nil)
+        let read = sqlite3_exec(connection, "SELECT 1 FROM sqlite_master", nil, nil, nil)
+        if read == SQLITE_OK { return }
+        try #require(read == SQLITE_BUSY)
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}
+
 /// A folder of its own for each test, with the app's data in it. `restart()` is a new start of the app.
 private final class Bench {
     let folder = FileManager.default.temporaryDirectory.appending(path: "nightcue-app-\(UUID())")
@@ -378,7 +396,7 @@ private final class Bench {
         let file = try #require(
             bench.files.first { $0.hasSuffix(".store") }.map { bench.folder.appending(path: $0) })
         bench.restart()
-        try await Task.sleep(for: .milliseconds(200))
+        try await untilClosed(file)
         let damaged = Data(repeating: 7, count: 5_000)
         try damaged.write(to: file)
         for _ in 0..<2 {
