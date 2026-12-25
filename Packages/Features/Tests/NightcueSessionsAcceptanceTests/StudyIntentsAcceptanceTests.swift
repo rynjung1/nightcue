@@ -17,6 +17,7 @@ private final class Host: Sendable {
     let player = FakeStudySoundPlayer()
     let clock = FakeClock(now: nine)
     let tracker: SessionTracker
+    let uptime: @Sendable () -> ContinuousClock.Instant
     private let asked = Mutex(0)
 
     init() {
@@ -29,17 +30,21 @@ private final class Host: Sendable {
         }
         sessions = FakeStudySessionStore(sessions: old)
         let (clock, zero) = (clock, ContinuousClock.now)
+        let uptime: @Sendable () -> ContinuousClock.Instant = {
+            zero.advanced(by: .seconds(clock.now.timeIntervalSince(nine)))
+        }
+        self.uptime = uptime
         tracker = SessionTracker(
             subjects: FakeSubjectStore(subjects: [subject]), sessions: sessions, player: player,
             clock: clock,
-            uptime: { zero.advanced(by: .seconds(clock.now.timeIntervalSince(nine))) },
-            calendar: Calendar(identifier: .gregorian))
+            uptime: uptime,
+            calendar: Calendar(identifier: .gregorian), sleep: untilCancelled)
     }
 
     var timesAsked: Int { asked.withLock { $0 } }
 
     var access: TrackerAccess {
-        TrackerAccess {
+        TrackerAccess(uptime: uptime) {
             self.asked.withLock { $0 += 1 }
             return self.tracker
         }
@@ -137,7 +142,7 @@ private typealias Run = @Sendable (TrackerAccess) async throws -> Void
     @Test func aStopNeverOvertakesTheStartBeforeIt() async throws {
         let host = Host()
         let door = Door()
-        let access = TrackerAccess {
+        let access = TrackerAccess(uptime: host.uptime) {
             await door.pass()
             return host.tracker
         }

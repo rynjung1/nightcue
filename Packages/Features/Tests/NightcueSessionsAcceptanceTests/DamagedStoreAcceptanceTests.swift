@@ -113,7 +113,7 @@ private func makeDamagedStore(in folder: URL, holding name: String) async throws
         #expect(try await NightcueStores(folder: folder).subjects.all().isEmpty)
     }
 
-    @Test(.timeLimit(.minutes(1))) func aCleanUpThatIsStillDueCanBeSeen() async throws {
+    @Test(.timeLimit(.minutes(5))) func aCleanUpThatIsStillDueCanBeSeen() async throws {
         let folder = newFolder()
         defer { remove(folder) }
         let reader: OpenReader

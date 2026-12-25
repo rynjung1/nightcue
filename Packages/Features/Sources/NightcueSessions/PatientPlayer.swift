@@ -3,9 +3,22 @@ import Synchronization
 
 /// The clock for limits, which goes on while the phone sleeps. A test can pass its own.
 struct LimitClock: Sendable {
-    var now: @Sendable () -> ContinuousClock.Instant = { .now }
-    var sleep: @Sendable (_ until: ContinuousClock.Instant) async throws -> Void = {
-        try await Task.sleep(until: $0, clock: .continuous)
+    let now: @Sendable () -> ContinuousClock.Instant
+    /// Waits until `now` has reached the time.
+    let sleep: @Sendable (_ until: ContinuousClock.Instant) async throws -> Void
+}
+
+extension LimitClock {
+    /// Counts on `uptime`. Only that decides when a time is reached: a timer that wakes earlier waits
+    /// again for what is left.
+    init(uptime: @escaping @Sendable () -> ContinuousClock.Instant) {
+        self.init(now: uptime) { end in
+            while true {
+                let left = end - uptime()
+                guard left > .zero else { return }
+                try await Task.sleep(until: .now + left, clock: .continuous)
+            }
+        }
     }
 }
 
@@ -62,6 +75,9 @@ private final class FirstAnswer<Value: Sendable>: Sendable {
 ///
 /// A start that took too long may still play when nobody waits for it any more. So it is silenced
 /// when it comes back, unless a newer loop is wanted by then.
+///
+/// The player itself may take 5 seconds for a start, while headphones connect. The limit leaves room
+/// for the way there and back.
 actor PatientPlayer {
     private let player: any StudySoundPlayer
     private let startLimit: Duration
@@ -75,9 +91,9 @@ actor PatientPlayer {
     private var silencing: Task<Void, Never>?
 
     init(
-        _ player: any StudySoundPlayer, startLimit: Duration = .seconds(5),
+        _ player: any StudySoundPlayer, startLimit: Duration = .seconds(7),
         stopLimit: Duration = .seconds(2), lookLimit: Duration = .seconds(1),
-        clock: LimitClock = LimitClock()
+        clock: LimitClock
     ) {
         self.player = player
         self.startLimit = startLimit
@@ -86,27 +102,35 @@ actor PatientPlayer {
         self.clock = clock
     }
 
-    /// False also if the player doesn't answer.
+    /// False also if the player doesn't answer, twice. One answer that comes too late says nothing:
+    /// iOS may have suspended the app in the middle.
     var isPlaying: Bool {
         get async {
-            await within(until: clock.now() + lookLimit, on: clock) { [player] in
-                await player.isPlaying
-            } ?? false
+            for _ in 1...2 {
+                let answer = await within(until: clock.now() + lookLimit, on: clock) { [player] in
+                    await player.isPlaying
+                }
+                if let answer { return answer }
+            }
+            return false
         }
     }
 
+    /// - Parameter isTooLate: Whether the caller has a limit of its own that has passed.
     /// - Returns: Whether the loop plays. If not, for whatever reason, it is stopped.
-    func start(signature: SignatureID, mode: ListeningMode) async -> Bool {
+    func start(
+        signature: SignatureID, mode: ListeningMode,
+        unless isTooLate: @escaping @Sendable () -> Bool = { false }
+    ) async -> Bool {
         // First, so that no late start is silenced from here on: that stop could hit this loop.
         isWanted = true
         let deadline = clock.now() + startLimit
         await silencing?.value
-        guard clock.now() < deadline else {
-            await stop()
-            return false
-        }
-        let isPlaying = await within(until: deadline, on: clock) { [player] in
-            (try? await player.start(signature: signature, mode: mode)) != nil
+        let isPlaying = await within(until: deadline, on: clock) { [player, clock] in
+            // The last step before the player: iOS may have suspended the app since, and a start
+            // would be heard for a moment before it is silenced.
+            guard clock.now() < deadline, !isTooLate() else { return false }
+            return (try? await player.start(signature: signature, mode: mode)) != nil
         } late: { isPlaying in
             if isPlaying { await self.silenceIfUnwanted() }
         }

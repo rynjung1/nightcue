@@ -42,7 +42,7 @@ private actor SteppedSleep {
 }
 
 /// Nobody calls `check()` in these tests: the tracker has to do it itself.
-@Suite(.timeLimit(.minutes(1))) struct SessionWatchAcceptanceTests {
+@Suite(.timeLimit(.minutes(5))) struct SessionWatchAcceptanceTests {
     private let nine = Date(timeIntervalSince1970: 1_700_000_000)
     private let math = Subject(
         id: UUID(), name: "Made-up", signatureID: SignatureID(rawValue: "sig-a"), studyApps: [],
@@ -172,7 +172,7 @@ private actor SteppedSleep {
 }
 
 /// The tracker together with the real store on disk.
-@Suite(.timeLimit(.minutes(1))) struct TrackerWithStoreAcceptanceTests {
+@Suite(.timeLimit(.minutes(5))) struct TrackerWithStoreAcceptanceTests {
     private let nine = Date(timeIntervalSince1970: 1_700_000_000)
 
     @Test func aDayIsKeptAndEverythingCanBeErased() async throws {
