@@ -186,7 +186,31 @@ private final class Player: StudySoundPlayer {
         #expect(player.loop == nil)
     }
 
-    /// The same, and no night begins beside that loop either.
+    /// The old gate stops its loop while the new gate's start is on its way, and that start fails.
+    @Test func anOldLoopIsSilencedIfTheNewStartFails() async throws {
+        let (a, loop) = try await start("a")
+        player.answer(a)
+        try await loop.value
+        let (b, failing) = try await start("b", at: Self.gate(player, ledger))
+        await gate.stop()
+        #expect(player.stopCount == 0, "a stop now could end the new start")
+        player.answer(b, fails: true)
+        await #expect(throws: Failed.self) { try await failing.value }
+        #expect(player.loop == nil)
+    }
+
+    /// The time runs out at once, also before the waiter is noted.
+    @Test func aWaitAlwaysEnds() async {
+        ledger.beginStoppingAll()
+        for _ in 1...5_000 {
+            let isAnswered = await ledger.waitForAnswers(atMost: .zero)
+            #expect(!isAnswered)
+        }
+        ledger.answered()
+        #expect(await ledger.waitForAnswers(atMost: .zero))
+    }
+
+    /// An old loop plays, and no night begins beside it.
     @Test func closingStopsTheLoopOfAnyGate() async throws {
         let (a, loop) = try await start("a")
         player.answer(a)

@@ -25,7 +25,8 @@ public final class StudySoundLedger: Sendable {
         var wantedStarts: [Int: Int] = [:]
         /// The latest start that has succeeded, if neither a stop nor a later start that failed came after it.
         var wantedLoop: (number: Int, gate: Int)?
-        /// Whether a stopped start came back late and its loop was left on, because a later start was still wanted.
+        /// Whether a stopped loop was left on, because a later start was still wanted: its start came back late, or
+        /// its gate stopped it meanwhile.
         var isStoppedLoopOn = false
         /// Starts that the player hasn't answered yet, and the stops of a gate that closes.
         var pending = 0
@@ -89,7 +90,11 @@ public final class StudySoundLedger: Sendable {
     func stop(for gate: Int) -> Bool {
         state.withLock {
             $0.wantedStarts = $0.wantedStarts.filter { $0.value > gate }
-            if let loop = $0.wantedLoop, loop.gate <= gate { $0.wantedLoop = nil }
+            if let loop = $0.wantedLoop, loop.gate <= gate {
+                $0.wantedLoop = nil
+                // It is still on, and has to be silenced if the later start fails.
+                $0.isStoppedLoopOn = true
+            }
             guard $0.isNothingWanted else { return false }
             $0.isStoppedLoopOn = false
             return true
@@ -124,17 +129,19 @@ public final class StudySoundLedger: Sendable {
             $0.lastWaiter += 1
             return $0.lastWaiter
         }
-        let end = Task {
-            try? await Task.sleep(for: limit, clock: .continuous)
-            state.withLock { $0.waiting.removeValue(forKey: number) }?.resume(returning: false)
-        }
-        defer { end.cancel() }
+        var end: Task<Void, Never>?
+        defer { end?.cancel() }
         return await withCheckedContinuation { waiter in
             let isDone = state.withLock {
                 if $0.pending > 0 { $0.waiting[number] = waiter }
                 return $0.pending == 0
             }
-            if isDone { waiter.resume(returning: true) }
+            if isDone { return waiter.resume(returning: true) }
+            // Only now: a time that ran out before the waiter was noted would never wake it.
+            end = Task {
+                try? await Task.sleep(for: limit, clock: .continuous)
+                state.withLock { $0.waiting.removeValue(forKey: number) }?.resume(returning: false)
+            }
         }
     }
 }
