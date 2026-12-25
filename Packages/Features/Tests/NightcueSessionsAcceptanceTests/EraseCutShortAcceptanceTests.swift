@@ -76,6 +76,38 @@ import Testing
         }
     }
 
+    /// A file that SQLite never touches: only finishing the deletion removes it, not the new store.
+    @Test func theNextOpeningRemovesEveryFileOfTheRest() async throws {
+        let folder = newFolder()
+        defer { remove(folder) }
+        let name = unusualName()
+        let support = folder.appending(path: ".nightcue_SUPPORT")
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        try Data(name.utf8).write(to: support.appending(path: "large"))
+        #expect(try await NightcueStores(folder: folder).subjects.all().isEmpty)
+        #expect(try files(holding: name, under: folder).isEmpty)
+    }
+
+    /// The main file isn't seen then. That must never look like a deletion that was cut short.
+    @Test func aFolderThatCannotBeReadLosesNothing() async throws {
+        let folder = newFolder()
+        defer { remove(folder) }
+        let saved = subject("One")
+        do { try await NightcueStores(folder: folder).subjects.save(saved) }
+        try await untilClosed(try database(under: folder))
+        func allow(_ mode: Int) throws {
+            try FileManager.default.setAttributes(
+                [.posixPermissions: mode], ofItemAtPath: folder.path)
+        }
+        // Files may be made and removed, but not listed.
+        try allow(0o333)
+        defer { try? allow(0o755) }
+        await #expect(throws: (any Error).self) { try await NightcueStores(folder: folder) }
+        await #expect(throws: (any Error).self) { try await NightcueStores.erase(folder: folder) }
+        try allow(0o755)
+        #expect(try await NightcueStores(folder: folder).subjects.all() == [saved])
+    }
+
     /// A folder with other files only holds no store, and nothing that was cut short.
     @Test func filesThatAreNotOursStay() async throws {
         let folder = newFolder()
