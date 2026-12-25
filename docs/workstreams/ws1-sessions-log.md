@@ -27,7 +27,8 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
 | 6c | A start that hangs or comes late never keeps the sound on or the limit off | accepted at 2bc1e52 and audited |
 | 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | accepted at 71533ef and audited |
-| 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
+| 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | handed out 2026-12-24; before a build of ws0's task 14 goes on the iPhone |
+| 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | put off to task 7 (D17) |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
@@ -1488,6 +1489,8 @@ the iPhone. The extension never registers an access that gives a tracker.
 - **D16. Condition for the first change of a stored model** (from ws0, 2026-12-24). Since task 3d, store files without the main file mean a deletion that was cut short, and the next opening erases them. If SwiftData swaps the main file while it migrates, a kill in the middle would look the same, and what was saved would be lost.
   So before any `@Model` type changes: find out what the migration does with the files, from a source or by killing it in the middle, and only then change it. ws1 owns this. Every model has only `Data` fields (D10), so that a new value in the content needs no migration.
 
+- **D17. `ConfirmSubject` is built only when something needs it** (2026-12-24). The app's screens call the tracker for it, a notification button is handled by the app, and a widget may name no subject, so it can't offer one to choose. Today nobody would run this action, and it would be one more place that must not leak a name. Decided again with task 7. Rejected: building it now because the brief lists it. The brief's privacy rules for it stay.
+
 ## Reviews
 
 ### Task 1, part A: ACCEPTED at d14fef5, round 1 (2026-12-23)
@@ -2012,6 +2015,20 @@ Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
 
+### Task 6e: the app's buttons, and the last gap for a late start (handed out 2026-12-24)
+**Goal.** A button in the app starts and stops a session in the same line as the actions from Shortcuts, so that neither overtakes the other. ws0 needs it for its task 15, ws5 for its screens. And no start sounds late if iOS suspends the app between the tracker and the player.
+1. `TrackerAccess` gets two public calls:
+   `@discardableResult public func start(app: StudyApp, mode: ListeningMode) async throws -> StudySession` and `public func stop(app: StudyApp?) async throws`. Nil ends any session.
+2. They take their turn with the actions, with the same 30 s from their arrival and the same rules for what comes late. A stop that arrived after a tap ends that session, also if the stores were still opening; a tap after a stop goes on.
+3. They throw the error as it is, for the app's own screen. If the tracker came too late they throw a public error of their own. The actions still throw only `StudyIntentError`.
+4. From the audit of 6d: the tracker's own look at its 30 s is asked again as the last step before `player.start`, in the same place as the look at the 7 s, for `start` and for `confirm(subject:for:)`. A test lets `uptime` jump right after the tracker's own look.
+5. `anAnswerThatWaitedInTheQueueStartsNoSound` reads the time before it counts the look.
+- **Tests.** `AppButtonAcceptanceTests` (5), type-checked with an empty version of the two calls, not run. They don't compile until the calls are there.
+- **May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task. No contract change. **Audit:** yes, sound.
+- **Out of scope.** The buttons themselves (ws5), their wiring (ws0), the widget (7).
+- **Main risk.** A second way to do the same: the calls for the buttons must not get a line of their own.
+- Rejected: buttons that call `SessionTracker` directly, see the audit of 6d.
+
 ### Task 6d: CHANGES REQUESTED at 2ae6a31, round 1 (2026-12-24)
 Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests of the limits, the tracker and the actions 20 times; lint, privacy and imports passed. Reviewer: PASS on all four criteria, 5 low. Audit: 0 critical, 0 high, 1 medium, 2 low; no privacy finding. Small points, the first from ws0's audit of pull request 34:
 1. **Low, but it can be heard.** iOS can suspend the app between the last look at the clock in `PatientPlayer.start` and the call of the player. Look at it once more as the first step inside the work closure: too late means no `player.start`. With a test.
@@ -2065,9 +2082,9 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 
 | # | Severity | Finding | What is done |
 | --- | --- | --- | --- |
-| 1 | low | The tracker looks at its 30 s and then goes over to `PatientPlayer`, which begins its 7 s only there. If iOS suspends the app on that short way, the start gets fresh 7 s and the loop plays on, hours late | **owner ws1, with the next task that changes the module (6b), and before anything of ws0's task 14 goes on Ryan's iPhone:** the tracker's own look is asked again beside the one in the work closure, for `confirm` too |
+| 1 | low | The tracker looks at its 30 s and then goes over to `PatientPlayer`, which begins its 7 s only there. If iOS suspends the app on that short way, the start gets fresh 7 s and the loop plays on, hours late | **owner ws1, task 6e, before anything of ws0's task 14 goes on Ryan's iPhone:** the tracker's own look is asked again beside the one in the work closure, for `confirm` too |
 | 2 | low | In the app the player behind the tracker is ws0's gate. It reads the sleep file before it calls the real player, so the moment that is left after our last look is longer than the report says | told ws0, which had planned a look at the clock there |
-| review | low | `anAnswerThatWaitedInTheQueueStartsNoSound` counts the look before it reads the time, so a paused machine could make it fail | with task 6b: read the time first |
+| review | low | `anAnswerThatWaitedInTheQueueStartsNoSound` counts the look before it reads the time, so a paused machine could make it fail | with task 6e: read the time first |
 | review | low | `aStartThatIsSuspendedOnTheWayToThePlayerNeverGetsThere` also passes if the look stands before the closure. It doesn't guard the place | noted; the comment in the code says why it stands there. Better with point 1 |
 | review | low | Some checks ask `isPlaying` through the real 1 s limit | accepted; passed 20 of 20 times |
 
