@@ -2048,6 +2048,32 @@ Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests
 - **The main risk:** a start through `TrackerAccess` can wait for the tracker, and so reach it after a stop that arrived later. Compared with that moment, the stop would be dropped and the loop would play on. So such a start brings its own arrival along. The 30 s in the tracker still count from the call.
 - **What could go wrong:** both times have to come from one clock. In the app both are the `ContinuousClock`; a test has to link them.
 
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `PatientPlayer.swift`, `TrackerAccess.swift`, `SessionTracker.swift`, `PatienceTests.swift` (4 new tests, 2 changed: there the app keeps its tracker, as a late stop doesn't any more); this log. All four points are done as in the plan.
+
+*Commands* (62ca254, on NC-ws1, one at a time; lowest free space 17,902,884 KB)
+- `xcodebuild test -scheme Features-Package`: exit 0, 287 tests: 156 unit and 125 acceptance tests of Sessions, and 6 placeholders.
+- 18 suites (limits, tracker, watch, day, actions) with `-test-iterations 30`: exit 0, 2,280 unit and 2,070 acceptance tests.
+- `swift format lint`: clean. `check-privacy.sh`: 81 files, `check-imports.sh`: no violations. `test_task17_privacy.py`: OK. No compiler warnings from Swift files.
+- Five faults put in one by one, on the Mac: 5 s instead of 7; a late stop that keeps the tracker, that ends any session, that ends none; a start compared by the moment at which it reached the tracker. All five were found.
+- Not run: the Nightcue scheme, `swift test` for Packages/Shared and Tools/replay, a run with the Mac busy.
+
+*For ws0's 10 s* (added up from the limits, not measured). Start Night comes while a start hangs in the player:
+| | Longest wait of `settle()` |
+| --- | --- |
+| only the start hangs, the player answers the rest | about 7 s |
+| the player answers nothing any more | **about 12 s:** start 7, its stop 2, look 1, stop 2 |
+
+So the second case goes over the 10 s; with 5 s it was just at them. Other calls that already wait in the tracker's queue, and a slow store, come on top in both cases. No change made: a shorter limit for stopping would be the place to save time, if ws0 needs it.
+
+*Known gaps*
+- A button's session that was asked for in the same moment as the stop arrived is ended. When in doubt, stop.
+- Only a stop that comes late from `TrackerAccess` compares the times. One that got its tracker in time ends the running session of its app, also if a button started that while the stop waited, for at most 30 s.
+- The others of 6c stay.
+
+*Not verified:* everything on the iPhone, and real headphones that need all of the 5 s.
+
 ### Task 3d: ACCEPTED at db22dbb, round 1 (2026-12-24)
 - Verifier: Features 249, Nightcue 31 (3 need an iPhone), 87 tests with the real store 30 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all six criteria, 4 low. Paths: only the module, its tests and this log.
 - The manager's four tests also pass on the old code; the implementer's unit tests show the change. Two more tests by the manager since then, `theNextOpeningRemovesEveryFileOfTheRest` and `aFolderThatCannotBeReadLosesNothing`: run on the Mac 10 times, and each failed when its fault was put in. They run on the simulator with 6c.
