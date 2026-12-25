@@ -28,13 +28,15 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 6c | A start that hangs or comes late never keeps the sound on or the limit off | accepted at 2bc1e52 and audited |
 | 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | accepted at 71533ef and audited |
 | 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | accepted at 9601440; sources audited at 4824bbd |
+| 6f | The stops become `AudioPlaybackIntent`, before the first install on Ryan's iPhone; small repairs of 6e | accepted at 711b99e; sources audited at 8a23da8 |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | put off to task 7 (D17) |
-| 7 | Widget and Control Center control, without subject names | proposed |
+| 7a | Trial app: where a start and a stop run from a widget, a control and an automation | app accepted at c4619dd and audited; the trials wait for Ryan's OK |
+| 7 | Widget and Control Center control, without subject names | proposed; waits for the trials of 7a |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; the last waits for 5d to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; 6d and 6e together are merged (37, as ee68434, identical to the audited commit); the last waits for 5d to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -1377,6 +1379,111 @@ From ws0's review and audit of pull request 29 (2026-12-24): one medium, one low
 In which process does a plain `AppIntent` run from a widget or a control? If it is the extension, no access is registered there and the loop plays on. Apple's text names `AudioPlaybackIntent` as running in the app from a widget, and says nothing for controls. The likely answer is to make the stops `AudioPlaybackIntent` too; it needs a source or
 the iPhone. The extension never registers an access that gives a tracker.
 
+**What the researcher found (2026-12-25)**
+- Widget: Apple documents that `AudioPlaybackIntent` runs in the app's process and a plain `AppIntent` in the extension's (WidgetKit, "Adding interactivity to widgets and Live Activities").
+- Control: open. The page "Configuring the runtime behavior of your app intents" says a control's intent runs "from the extension in the background". The page of `LiveActivityIntent` gives a control as an example of launching the app. Nothing names `AudioPlaybackIntent` in a control.
+- A plain `AppIntent` that app and extension both contain: Apple's texts and developers' reports contradict each other. **So our plain stops could also go to the extension when an automation runs them**, once the extension links NightcueSessions. In S1 only the app had the types.
+- Whether `App.init` is finished before `perform()` isn't documented. A missing `@Dependency` is reported as an error or a crash.
+- Locked phone: the default policy allows it, but the widget article says buttons are inactive until the phone is unlocked. Reports of controls that ask for Face ID are weak.
+- Choosing the process (`allowedExecutionTargets`) is documented for iOS 27 only.
+
+**Until 7a has settled it (ws0, 2026-12-25):** the widget extension linked NightcueSessions since the project was made, unused. ws0's 14a takes it out, and a test keeps it out.
+
+### Task 7a: a trial app for the buttons (handed out 2026-12-25)
+**Goal.** Know, before the widget is built, in which process a start and a stop run from each place, and whether an automation runs an action of the new shape by itself. The code is thrown away.
+
+**Where.** `Spikes/S1-intent-audio/Buttons/`, a project of its own with its own bundle id. S1's app stays as it is: trial 5 needs its signed build. What the implementer kept from the Shortcuts trial app may be used.
+
+**Criteria**
+1. An app and a widget extension, both linking one local Swift package that holds the actions, without `AppIntentsPackage`, as Nightcue (changed in round 1). That is the shape Nightcue will have.
+2. Three actions without a parameter: Start (`AudioPlaybackIntent`), Stop A (`AudioPlaybackIntent`), Stop B (plain `AppIntent`). No dialog, no value, not opening the app, no `@Dependency`.
+3. Each action notes: which one, app or extension process, whether `App.init` had finished in that process, whether the phone was locked as far as the process can tell, and whether the sound started or stopped. If it can't tell something, it notes that and doesn't guess.
+4. The notes are readable without an App Group, which would need a new registration in Ryan's developer account: each process keeps its own. The app shows its own; the widget shows the extension's last ones.
+5. A widget for the Home Screen and one for the Lock Screen, and one control for each action.
+6. The sound is S1's soft loop, mixed with other audio, through headphones only, and ends by itself after 60 s, however it was started. An action that lands in the extension makes no sound and says so.
+7. The app has a screen with the trials as a short checklist in plain words, and one button that clears its notes. No subject names. Nothing leaves the phone.
+8. It builds for the simulator without warnings from our sources, opens on NC-ws1, and Start and Stop A work from the app's process there. The privacy and import checks pass. A new kind of file: ask first.
+9. No Team ID in any file; signing only through the ignored `Config/Local.xcconfig`. No signed build and no install in this task.
+
+**The trials** (manager with Ryan, after the review and Ryan's OK): each action from the widget, the control and an automation, with the app closed by force and with it in the background; then with the phone locked.
+
+**What the answers decide.** Stop A runs in the app everywhere: all stops become `AudioPlaybackIntent`. Stop A runs in the extension from a control: no Stop in Control Center for now, only in the widget and the app. Start doesn't run from an automation: back to the shape of S1's Start.
+
+**Rejected:** building the widget first and trying it in Nightcue, as a stop that lands in the wrong process leaves the loop on without a sign, and Nightcue has no player yet. `LiveActivityIntent` for the stops, as they change no Live Activity.
+
+**Out of scope:** Nightcue's sources, the look of the widget, `@Dependency`, timing measurements.
+
+**Main risk:** the trial app differs from Nightcue in how the types are linked, and the answer doesn't carry over. Criterion 1 is there for that.
+
+**Plan (implementer, 2026-12-25)**
+- **Files,** all in `Spikes/S1-intent-audio/Buttons/`: a project with an app and a widget extension, and the local package `ButtonsKit` with the three actions, the notes and the player. Both targets link the package statically, as Nightcue's do with NightcueSessions. No new kind of file, no entitlement, no App Group.
+- **Criterion 1, no `AppIntentsPackage`:** in task 1b iOS on the simulator refused all actions of the app with it, rule 7 of task 6a excludes it, and `ws1-sessions-s1-check.py` refuses it in this folder. Nightcue has none, so without it the shape is Nightcue's. On the simulator I look at what the system lists.
+- **Notes:** two lines for each action, the first before the sound is touched, so an action that is ended halfway still leaves one. "Locked" comes from the app's protected files; just after locking and without a passcode they are still open, and the note says so. An extension can't ask that, so it notes "can't tell".
+- **`App.init`:** its last line sets a mark, which each action reads.
+- **What could go wrong:** the simulator has no headphones, so there the check for them is off. In a Debug build Shortcuts on the iPhone listed nothing in S1; the trials should use a Release build.
+
+**Report (implementer, 2026-12-25): ready for review**
+- **Changed:** only `Spikes/S1-intent-audio/Buttons/` (new) and this log. S1's app is untouched.
+- **Builds,** NC-ws1 (iOS 26.5): Debug and Release succeeded, no warning from our sources. Xcode gives one of its own, "not stripping binary because it is signed", for the embedded extension. Release for iOS without signing: succeeded, no warning.
+- **Tests:** `ButtonsKitTests`, 5 of 5. Lint 0, `check-imports` and `check-privacy` no violations, `ws1-sessions-s1-check.py Source` 6 of 6, `test_task17_privacy.py` OK. The team comes only from the ignored file.
+- **Actions listed:** Shortcuts on NC-ws1 lists all three without an `AppIntentsPackage`; app and extension both have them in their metadata.
+- **Where they ran on NC-ws1,** Release build, driven by a UI test in the scratch folder:
+
+  | From | App | Start | Stop A | Stop B |
+  | --- | --- | --- | --- | --- |
+  | App's own buttons | in front | app, sound | app, stopped | app, stopped |
+  | Widget | not running | app, sound | app | **extension** |
+  | Widget | background | app, sound | app, stopped | **extension, sound went on** |
+  | Control | not running | app, sound | app | **extension** |
+  | Control | background | app, sound | app, stopped | **extension** |
+  | Shortcuts, play button | not running | app, sound | app | **extension** |
+
+  `App.init` had finished each time in the app. "Not running" means ended by the test, not swiped away. "Sound" means that the player's position moved. "Sound went on" is shown by the next Stop A, which still found it playing. After 60 s in the background the sound ended by itself.
+- **What that suggests, on the simulator only:** a plain `AppIntent` that both targets contain goes to the extension, also from Shortcuts. So Nightcue's plain stops may stop working as soon as the extension links NightcueSessions. As `AudioPlaybackIntent` they ran in the app everywhere. The iPhone decides.
+- **Not verified:** an iPhone, an automation that runs by itself, a locked phone, real headphones and the check for them, taps on the Lock Screen widget (iOS made its placeholder, nothing more was seen).
+- **Known gaps:**
+  - On the simulator the extension's notes went to the simulator's own Library folder, not into the extension's container. If an iPhone refuses to write there, the widget says "Not saved, write it down".
+  - The app can't clear the notes of the extension. They have times, and go with the app.
+  - The widget shows 2 lines of notes in the medium size, 10 in the large. For the trials the large one is better.
+  - Headphones means wired, Bluetooth and Bluetooth LE. A USB adapter could be refused.
+  - *Night edge cases:* 6 (iOS ends the app): the sound goes with it. The others don't apply, as the app has no night.
+- **For the trials:** a Release build. The first signed build registers two new bundle ids in Ryan's developer account, for the app and its extension.
+
+### Task 6f: the stops change their kind (written 2026-12-25; before the first install on Ryan's iPhone)
+**Goal.** A stop reaches the app also when the widget extension contains the actions, and Ryan sets up the automations only once.
+
+**Criteria**
+1. The four stops conform to `AudioPlaybackIntent`. Names, titles, modes and the way they run stay. Test: `theActionsAreWhatTheSetupGuideSays`.
+2. The time of a start or stop is read as the first thing in `TrackerAccess.start` and `stop`, before the step to the line's actor (audit of 6e, 1). The place in the line is still given on the actor. Two calls whose times and places disagree, as they came at the same moment, leave no loop on without a session and drop no stop that is in time.
+3. The documentation of `SessionTracker` says 2 s for a look, as it is asked twice (audit of 6e, 2).
+4. The real 30 s of the public init are guarded. Test: `aTapWaits30SecondsForTheStores`. The implementer guards the player's 2 s for a stop and 1 s for a look against being shorter (ws0's review of pull request 37).
+
+**Why now, before the trials of 7a:** Apple says of `AudioPlaybackIntent` that it "plays, pauses, or otherwise modifies audio playback state", which is what our stops do. S1's Start has that kind and ran by itself from Ryan's automations. No Nightcue with these actions has been on the iPhone, so no stop set up earlier has to survive the change. If 7a shows otherwise for the stops, this is taken back before the install.
+
+**Rejected:** leaving them plain and keeping the extension without the actions for good, as the widget needs them. `LiveActivityIntent`: they change no Live Activity.
+
+**Out of scope:** the widget, the lock rule, the direct calls of `SessionTracker`, whose time is still read on the actor.
+
+**Main risk:** the time is now read outside the line, so a start could carry a later time than a stop that is behind it, and the late stop would spare it.
+
+**Plan (implementer, 2026-12-25)**
+- **Kind:** the four stops become `AudioPlaybackIntent` in `StudyIntents.swift`, nothing else in them.
+- **Time:** `TrackerAccess.start` and `stop` read the clock first and hand the time to the line. The place still comes from the actor, and the 30 s count from the time.
+- **Main risk:** a stop behind a start whose time is later by less than 1 s passes for one of the same moment. The tracker gets the time of the start for it, for the comparison and for its own count of the 30 s, which so begins less than 1 s later. The limit of the access still counts from the time of the stop. So it ends that session also when it is late. With a longer distance the start really is newer (iOS suspended the app between time and place), and a late stop spares it as before. A stop in time ends whatever is before it in the line anyway.
+- **Tests:** both orders of a start and a stop whose times and places disagree, in time and late; an hour between them; the time is read outside the line; 2 s for a stop and 1 s for a look, not less.
+- **What could go wrong:** the added 1 s is a guess at "the same moment". A start tapped less than 1 s after the study app closed, that also gets its place before the stop, is ended if the stop is late. When in doubt, stop.
+
+**Report (implementer, 2026-12-25): ready for review**
+- **Changed:** `StudyIntents.swift`, `TrackerAccess.swift`, `SessionTracker.swift` (documentation only), `PatienceTests.swift`, this log. All four criteria are done as planned.
+- **Runs on NC-ws1** (iOS 26.5): `Features-Package` succeeded, 173 unit, 132 acceptance and 1 placeholder test, among them `theActionsAreWhatTheSetupGuideSays` and `aTapWaits30SecondsForTheStores`. 20 repeats of the four suites of the access, the player and the actions: 700 and 280 passed. Scheme `Nightcue` succeeded, 30 and 20.
+- **In the built app** the metadata of all four stops carries the same audio protocol as the starts (`AudioStarting`).
+- **Planted faults,** on the Mac: the stop's time not matched to the start, matched at any distance, the time of a start or of a stop read on the line, a stop limit of 1.5 s, a look limit of 0.5 s. Each was found by a new test. The first version of the test for the reading missed starts, and was changed.
+- **Checks:** lint 0, `check-imports` and `check-privacy` no violations, `test_task17_privacy.py` OK.
+- **Night edge cases:** the night isn't touched. Suspended app, late tracker and the two orders of a start and a stop are covered above.
+- **Not verified:** an iPhone, so also a stop from a real automation or on a locked phone. `swift test` of `Packages/Shared` and `Tools/replay` not run, as nothing there changed in this task.
+- **Known gap:** the 1 s for "the same moment", as in the plan.
+- **Repair of `theTimeIsReadBeforeTheLine`, 2026-12-25:** it waits up to 2 minutes, counts in one step, runs its cases one after the other, and blocks only threads of its own. Both planted faults are still found. `TrackerAccessTests` 50 times with 24 `yes`: 1050 of 1050. `Features-Package`: 173, 132 and 1 passed.
+
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
 1. An end that was noted, whose row is damaged before the save, no longer makes every start throw until the app is started again. The tracker has to tell a damaged row from full storage (ws0's review of pull request 25).
@@ -2108,6 +2215,100 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
 
+### Task 6f: ACCEPTED at 711b99e, sources at 8a23da8 (2026-12-25)
+Verifier: Shared 489, Features-Package 311, Nightcue 47 and 3 that need an iPhone, 171 tests 20 times with the Mac busy: all passed. In the built app all eight actions carry the audio protocol; the extension lists none. Lint, privacy and imports pass. Reviewer: the four criteria and the main risk pass. Paths: only ws1's.
+- The implementer's rule of 1 s is accepted: always the place would let a stop that was held up end a newer session, and always the time would leave the loop on.
+- **Repaired at 711b99e, test and comments only** (Features-Package 306 passed and `TrackerAccessTests` 1050 of 1050 under load, run by the implementer; CI is the second run): `theTimeIsReadBeforeTheLine` could fail on correct code: a real limit of 5 s, a count that can lose one, and threads of the shared pool blocked by both cases at once. Reviewer and auditor found it independently.
+- Two texts are made exact with it: `TrackerAccess`'s "never ends a session that was started after it" (not within 1 s, if the start is ahead), and the plan's "for the comparison only".
+
+### Audit of task 6f, 8a23da8 (2026-12-25)
+0 critical, 0 high, 1 medium, 3 low. Privacy: no finding.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | S1's Stop is still a plain `AppIntent`, so S1's trials 8 and 10 would test another kind than Nightcue uses, trial 10 on a locked phone | **owner ws1: S1's Stop gets the audio kind before trial 8 or 10. Until trial 10 passed that way, the Focus bridge isn't offered with a real player (8b).** Trial 5, the lock test, runs no Stop action and isn't touched |
+| 2 | low, suspected | A start that was held up before the line for some seconds, with its stop ahead of it, still plays with the study app closed | accepted: a window of a few instructions, headphones only, the 2-hour limit. Not made worse by 6f |
+| 3 | low | ws0's list for the install doesn't name 6f and 7a | told ws0; the order was agreed today: 7a's sitting, 6f on main, then the install |
+| 4 | low | the test above | repaired before the merge |
+| reviewer | low | A stop that was held up for seconds, but is in time, ends a session started after it. A late stop is compared only with the last start in the line | accepted: errs towards silence, or needs three calls out of order with a failed start |
+
+### Task 7a: ACCEPTED at c4619dd, round 3 (2026-12-25)
+Verifier: 15 package tests, the Release build for the simulator and the unsigned one for iOS, lint, privacy and imports all pass; app and extension list the same three actions. The manager read the last diff against the five points of round 2: all done. No new audit, as it changes only texts and warnings of the checklist: the player, the actions and the project file are those of the audited 171c548. Paths: only ws1's.
+- **On the simulator (iOS 26.5):** a plain stop ran in the extension from the widget, the control and Shortcuts. A start and a stop as `AudioPlaybackIntent` ran in the app from everywhere.
+- **Left for Ryan's iPhone:** the 17 steps. The first signed build registers two bundle ids in Ryan's developer account, so Ryan is told that before saying yes.
+- Most likely way it is still wrong: the simulator starts processes differently from an iPhone. That is what the trials are for.
+- Known: "It didn't", answered more than 60 s after the start, offers the step again though the answer was right.
+
+### Task 7a: CHANGES REQUESTED at 171c548, round 2 (2026-12-25)
+Reviewer: all of round 1 and the criteria pass, except that an old line of the widget can be taken for the result of a step. Audit: 0 critical, 0 high, 1 medium, 4 low, no privacy finding. The verifier runs once, on the final state. **Last changes:**
+1. **Which line of the widget counts (wrong conclusion):** the question names the action and the time the step began, also after "Do this step again": only a top line with that action and a later time counts. If "Drawn" is earlier than the tap, wait and look again. Answers: "Widget says extension", "Nothing new in the widget", "Can't tell". A test with an older line.
+2. **Stopping early (audit, medium):** every step up to the last shows one line: "Stopping for today? Delete the Calculator automation if you made it, then this app." The same after "No" in step 0.
+3. **A stop that proves nothing says so:** a stop that found no sound on, or a beat that ended by its 60 s or by its headphones within the step, gives a warning and offers the step again. "Start the beat" shows on the step whether it started.
+4. **Warnings that are right:** a closed step counts if any matching line of the step started the app. "Can't tell if locked" gets words of its own. A background step whose action started the app says that the app was closed.
+5. **"Automation: Start" with this app swiped away first**, as Nightcue will often be closed then. It is marked as a closed step. The two stops stay in the background, as a beat has to be on.
+
+Logged, not changed: "Clear notes" doesn't ask again (the last step should name the button to leave alone); one question about unlocking for two taps in the locked stop; the 5 s after `App.init`.
+
+**Report (implementer, 2026-12-25): ready for review, round 2**, code at d576069
+- **Changed:** only `Spikes/S1-intent-audio/Buttons/` and this log. Points 1 to 5 are done as asked.
+- **How it decides:** for a stop that the app noted, its own outcome counts: "no sound was on" gives the warning. For one that the app didn't note, a beat must have been started in the step and not have ended by itself before the answer.
+- **More than asked:** a warning stands above the question about the widget. A step done again begins at its top. The last step says not to tap Clear notes.
+- **Builds:** Debug and Release for NC-ws1 (iOS 26.5) and Release for iOS without signing succeeded, no warning from our sources; Xcode's own "not stripping binary because it is signed" as before.
+- **Tests:** `ButtonsKitTests` 15 of 15, new ones for an older line of the widget, a stop without a beat, an app that was closed in a background step, and the line of the button. Lint 0, `check-imports` and `check-privacy` no violations, `ws1-sessions-s1-check.py Source` 6 of 6, `test_task17_privacy.py` OK.
+- **Seen on NC-ws1,** Release build, by UI tests in the scratch folder:
+  - On d576069, steps 1 to 8: a closed app in a background step, a stop without a beat, and Stop B tapped in place of Stop A each got the right words, the last one with the time of the second try.
+  - On the version before, steps 1 to 12 with their taps and 12 to 17 only answered. "It didn't" for Stop B in the control: the beat still played, and the newer of two lines in the widget was the one that counted.
+  - "Clear notes" left the notes in one run of that version, where the test tapped right after scrolling. On d576069 it cleared them, also after a restart. I take the first for a missed tap, but didn't prove it.
+- **Not verified:** as in round 1: an iPhone, real headphones, a locked phone, an automation that runs by itself. The warnings for a locked phone and for a beat that ended by itself only in unit tests.
+- **Known gap:** if Ryan answers "It didn't" more than 60 s after the start, the beat has ended by then and the step is offered again, although the answer was right.
+
+### Task 7a: CHANGES REQUESTED at f498de6, round 1 (2026-12-25)
+Verifier: builds for the simulator and the unsigned Release for iOS succeed without warnings from our sources, 5 package tests pass, app and extension each list the three actions, lint and checks pass. Reviewer: the actions, the player and the process detection are sound; criteria 4 and 7 fail in practice, as the notes can't be matched to the trials and some steps can't be followed. Audit: 0 critical, 0 high, 1 medium, 3 low, no privacy finding. Paths: only ws1's.
+
+The trials are cut from 27 combinations to the 14 below. **Changes:**
+1. **Checklist (criterion 7): one fixed order, one step on the screen at a time, each with what to do and what should be heard.** The answers are "Beat started" or "Beat stopped", "It didn't", and "Can't tell". An answer is kept with its time.
+   - Step 0: Shortcuts lists all three actions. If not, stop: that says nothing about processes.
+   - App swiped away before each tap: widget Start, Stop A; control Start, Stop A.
+   - App in the background: the same four, then control Stop B.
+   - Automation "app is opened, Run Immediately", with a harmless app, one step each: Start, Stop A, Stop B. The setup is on the screen, step by step, for one automation whose action is exchanged.
+   - Phone locked: control Start, Stop A. The face kept away from the phone, the padlock closed at the tap, and the question whether it asked to unlock.
+   - Every stop within 10 s of its start. If the beat goes on, Stop A before the next step.
+2. **Notes (criterion 4):** one line for each action, and a mark on the first action of a new process, so that "app closed" can be checked. The widget shows ten lines and the time it was drawn. After each answer the app says which action it noted since the step before, or "nothing noted in the app: look at the widget", with a field to choose "widget says extension" or "widget says nothing".
+3. **Start's note (criterion 3):** the wait runs in a task of its own, as in S1, so that a cancelled action isn't noted as a failed sound. "Stopped while starting" is an outcome of its own.
+4. **Can't be mistaken for S1 and doesn't stay (audit, medium):** another pitch than S1's. The first step says to disconnect Bluetooth speakers. The last step says to delete the automation, then the app, the same day; never a time of day or a Focus as the trigger.
+5. **The scheme's Run uses Release.** The app is opened from the Home Screen for the trials.
+
+Logged, not changed: a Bluetooth speaker counts as headphones (as in the contracts); a note waiting for a full disk is lost when the app is closed; "60 seconds over" can carry a late time. "Clear notes" also clears the answers, as part of 1.
+No `AppIntentsPackage`: accepted, as Nightcue has none (task 6a, task 1b). Criterion 1 is changed to that. The locked automation is left out: Nightcue's automations run when an app opens, on an unlocked phone. The one from the Focus is S1's trial 10.
+
+**For the change of the stops, after the trials (from ws0):** the names of the types stay, and a stop that was set up in Shortcuts before the update goes on working after it. To be checked on the simulator. (Later the same day: not needed, as ws0 installs only after the change, task 6f.)
+
+**Plan (implementer, 2026-12-25)**
+- **1 and 2:** the answers go into the same list of notes as the actions, so "since the step before" is their order in one file, and an app that is closed between two steps goes on at the right one. The steps and the check of the notes are in `ButtonsKit`, with tests. An action is one line on the screen, but two in the file, so that one that is ended halfway is seen.
+- **More than asked:** each line says how long the app had run. A "first" action alone doesn't show that the app was closed, as Ryan may have opened it before. For a closed or a locked step the app says so if its note contradicts that, and offers the step again.
+- **Start before a stop:** for the stops in the background and of the automation a button in the step starts the beat. It is no action and has a line of its own, so it can't be taken for one. Answering a step ends a beat that still plays.
+- **A closed app and Stop A:** closing the app ends any beat, so nothing can be heard to stop. The answers are "Stayed silent", "A beat came" and "Can't tell" there.
+- **3 to 5** as asked. The new pitch is 990 Hz, S1's is 660. The widget comes in the large size only, for its ten lines.
+
+**Report (implementer, 2026-12-25): ready for review, round 1**
+- **Changed:** only `Spikes/S1-intent-audio/Buttons/` and this log. New in `ButtonsKit`: `Step.swift` (the steps), `Checklist.swift` (how far Ryan is, and what the notes prove), `Line.swift` (one line for each action).
+- **Points 1 to 5** are done as in the plan. 17 screens: get ready, step 0, the 14 trials, clean up.
+- **Builds:** Debug and Release for NC-ws1 (iOS 26.5) and Release for iOS without signing succeeded, no warning from our sources. Xcode's own "not stripping binary because it is signed" is still there on the simulator.
+- **Tests:** `ButtonsKitTests` 11 of 11. Lint 0, `check-imports` and `check-privacy` no violations, `ws1-sessions-s1-check.py Source` 6 of 6, `test_task17_privacy.py` OK.
+- **Seen on NC-ws1,** Release build, driven by UI tests in the scratch folder:
+  - All 17 screens in their order. The widget and control trials (the first nine) were done for real, the rest only answered.
+  - Closed app: "FIRST in this process, app init done 0.4 s before", for the widget and the control. When the test left the app open, it said so and offered the step again.
+  - Stop B in the control in the background: nothing noted in the app, the beat went on, and the widget showed the line of the extension.
+  - Ten lines fit into the widget, with the time it was drawn. "Clear notes" goes back to step 1.
+- **Found and fixed on the way:** a new step kept the scroll position of the one before, so its first lines were hidden.
+- **Not verified:** an iPhone, real headphones, a locked phone (the check for it only in a unit test), the new pitch by ear, `Stopped while starting` with a real sound. A cancelled action was not tried.
+- **Automation:** made with Trial Start and Trial Stop A, "Maps is opened, Run Immediately", but on the simulator none ran when the test opened Maps. For Stop B the test didn't find the action, so that one says nothing. The iPhone decides.
+- **Known gaps:**
+  - "This app was still running" goes by 5 s between the app's `init` and the action. An iPhone that needs longer would be told so wrongly; the line shows the seconds.
+  - The first action of an extension's process shows only that iOS had started the extension anew, not that the app was closed.
+  - The trials of the automation leave the app in the background. Whether one also starts a closed app is not asked.
+- **Team id:** it stood in 18 of my own old build logs in the scratch folder, never in git. Replaced in all, and each new log is cleaned after its run.
+
 ### Task 6e: ACCEPTED at 9601440, sources at 4824bbd (2026-12-25)
 - 4824bbd is fdb2861 with main (38c7dc4) merged in. Verifier: Shared 481, Features-Package 303, Nightcue 35 (3 need an iPhone), 163 tests of the limits, the tracker, the watch, the actions and the buttons 20 times with the Mac busy: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on all nine points and the main risk, 6 low. Paths: only ws1's.
 - **Why the tests need a repair:** in CI of pull request 36 a quick test took up to 41 s. All that failed there came from three real limits, and 6e takes all three off real time. The next would be the tracker's own check every 15 real seconds, in the middle of a test that doesn't expect it. So trackers in tests that aren't about the watch get a sleep that never ends by itself: the acceptance tests by the manager (`untilCancelled`), the unit tests by the implementer.
@@ -2123,6 +2324,8 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 | --- | --- | --- | --- |
 | 1 | low, suspected | The arrival is read on the actor, not where the call is made. If iOS suspends the app on that one step, a start gets fresh 30 s. The same for the direct calls of `SessionTracker` | **owner ws1, with the next task that changes the module.** The time and the place in the line must still agree then. Doesn't hold up a build on the iPhone: one step, headphones only, and ws0's gate holds at night |
 | 2 | low | The documentation says 1 s for whether the player plays; it is 2, as it is asked twice. `settle()` behind a player that answers nothing takes about 13 s | with the same task; ws0 has the number |
+| ws0's review of pull request 37 | low | No test fails if the real 30 s of `TrackerAccess` change: they stand only in the public init | with the same task, by the manager: the public init, a tracker that never comes, still waiting at 29 s, `tooLate` at 30 |
+| ws0's review of pull request 37 | low | The 2 s for a stop of the player and the 1 s for a look are guarded against being longer, not shorter | with the same task, by the implementer |
 
 ### Task 6d: ACCEPTED at 71533ef, round 2 (2026-12-24)
 - Verifier: Shared 480, Features-Package 290, Nightcue 32 (3 need an iPhone), 137 tests of the limits, the tracker and the actions 20 times: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on all four points, 3 low, all in tests. Paths: only ws1's.

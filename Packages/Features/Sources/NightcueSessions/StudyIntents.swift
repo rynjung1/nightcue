@@ -45,6 +45,9 @@ extension TrackerAccess {
 // Xcode reads the title, the modes and the rest from the source of each action, so they can't be shared.
 // The names of the types may never change: Shortcuts keeps them in what Ryan has set up.
 //
+// The stops are of the audio kind too: it is for what plays, pauses or otherwise changes sound, and runs in
+// the app, where the session is, also if a widget has the button.
+//
 // `access` is what the app has registered. iOS fills it in only when it runs the action. A test sets it,
 // and then for all the actions at once.
 
@@ -75,7 +78,7 @@ public struct StartGoogleDocsSession: AudioPlaybackIntent {
 }
 
 /// Stops the study session in Google Docs, without opening Nightcue.
-public struct StopGoogleDocsSession: AppIntent {
+public struct StopGoogleDocsSession: AudioPlaybackIntent {
     public static let title: LocalizedStringResource = "Stop Google Docs Session"
     public static let description: IntentDescription? = IntentDescription(
         "Stops the study session in Google Docs. A session of another app goes on.")
@@ -127,7 +130,7 @@ public struct StartQuizletSession: AudioPlaybackIntent {
 }
 
 /// Stops the study session in Quizlet, without opening Nightcue.
-public struct StopQuizletSession: AppIntent {
+public struct StopQuizletSession: AudioPlaybackIntent {
     public static let title: LocalizedStringResource = "Stop Quizlet Session"
     public static let description: IntentDescription? = IntentDescription(
         "Stops the study session in Quizlet. A session of another app goes on.")
@@ -179,7 +182,7 @@ public struct StartGoodNotesSession: AudioPlaybackIntent {
 }
 
 /// Stops the study session in GoodNotes, without opening Nightcue.
-public struct StopGoodNotesSession: AppIntent {
+public struct StopGoodNotesSession: AudioPlaybackIntent {
     public static let title: LocalizedStringResource = "Stop GoodNotes Session"
     public static let description: IntentDescription? = IntentDescription(
         "Stops the study session in GoodNotes. A session of another app goes on.")
@@ -231,7 +234,7 @@ public struct StartPaperSession: AudioPlaybackIntent {
 }
 
 /// Stops the study session on paper, without opening Nightcue.
-public struct StopPaperSession: AppIntent {
+public struct StopPaperSession: AudioPlaybackIntent {
     public static let title: LocalizedStringResource = "Stop Paper Session"
     public static let description: IntentDescription? = IntentDescription(
         "Stops the study session on paper. A session of another app goes on.")
