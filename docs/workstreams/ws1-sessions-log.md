@@ -28,7 +28,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 6c | A start that hangs or comes late never keeps the sound on or the limit off | accepted at 2bc1e52 and audited |
 | 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | accepted at 71533ef and audited |
 | 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | accepted at 9601440; sources audited at 4824bbd |
-| 6f | The stops become `AudioPlaybackIntent`, before the first install on Ryan's iPhone; small repairs of 6e | sources accepted at 8a23da8 and audited; one test to repair |
+| 6f | The stops become `AudioPlaybackIntent`, before the first install on Ryan's iPhone; small repairs of 6e | accepted at 711b99e; sources audited at 8a23da8 |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | put off to task 7 (D17) |
 | 7a | Trial app: where a start and a stop run from a widget, a control and an automation | app accepted at c4619dd and audited; the trials wait for Ryan's OK |
 | 7 | Widget and Control Center control, without subject names | proposed; waits for the trials of 7a |
@@ -2215,10 +2215,10 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
 
-### Task 6f: sources ACCEPTED at 8a23da8, one test to repair (2026-12-25)
+### Task 6f: ACCEPTED at 711b99e, sources at 8a23da8 (2026-12-25)
 Verifier: Shared 489, Features-Package 311, Nightcue 47 and 3 that need an iPhone, 171 tests 20 times with the Mac busy: all passed. In the built app all eight actions carry the audio protocol; the extension lists none. Lint, privacy and imports pass. Reviewer: the four criteria and the main risk pass. Paths: only ws1's.
 - The implementer's rule of 1 s is accepted: always the place would let a stop that was held up end a newer session, and always the time would leave the loop on.
-- **To repair, test only:** `theTimeIsReadBeforeTheLine` can fail on correct code: a real limit of 5 s, a count that can lose one, and threads of the shared pool blocked by both cases at once. Reviewer and auditor found it independently.
+- **Repaired at 711b99e, test and comments only** (Features-Package 306 passed and `TrackerAccessTests` 1050 of 1050 under load, run by the implementer; CI is the second run): `theTimeIsReadBeforeTheLine` could fail on correct code: a real limit of 5 s, a count that can lose one, and threads of the shared pool blocked by both cases at once. Reviewer and auditor found it independently.
 - Two texts are made exact with it: `TrackerAccess`'s "never ends a session that was started after it" (not within 1 s, if the start is ahead), and the plan's "for the comparison only".
 
 ### Audit of task 6f, 8a23da8 (2026-12-25)
