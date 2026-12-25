@@ -154,10 +154,12 @@ private final class Starts: Sendable {
     night.engine.failNext(with: CocoaError(.featureUnsupported))
     await #expect(throws: CocoaError.self) { try await night.start(14) }
     #expect(night.memory.sleep.withLock { $0 } == before)
-    #expect(night.memory.saves.withLock { $0 } == 1)
+    #expect(night.memory.saves.withLock { $0 } == 2, "a start and its end")
     // Still the first sleep, and not the one that failed at 12:00.
     try await night.start(11)
-    #expect(night.memory.sleep.withLock { $0 } == before)
+    var open = before
+    open?.openNight = ten + 11 * hour
+    #expect(night.memory.sleep.withLock { $0 } == open)
 }
 
 /// Other stops tell what happened. Only the earlier end is none any more.
@@ -352,7 +354,8 @@ func aMemoryWithoutItsDayUsesTheNight(_ dayStart: Date?) async throws {
     try await night.start(6.5)
     #expect(night.planner.sessions.withLock { $0.count } == 1)
     let whole = SleepStart(
-        night: sleep.night, start: ten, dayStart: ten - 18 * hour, dayEnd: ten + 6 * hour)
+        night: sleep.night, start: ten, dayStart: ten - 18 * hour, dayEnd: ten + 6 * hour,
+        openNight: ten + 6.5 * hour)
     #expect(night.memory.sleep.withLock { $0 } == whole)
 }
 

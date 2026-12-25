@@ -10,13 +10,19 @@ public struct SleepStart: Codable, Equatable, Sendable {
     public var dayStart: Date?
     /// The end that belongs to ``dayStart``.
     public var dayEnd: Date?
+    /// When the latest night of this sleep started, if nobody has ended it. If iOS closed the app during that
+    /// night, a new start of the app knows from this that someone may be asleep.
+    public var openNight: Date?
 
     /// Creates a sleep from its parts.
-    public init(night: Date, start: Date, dayStart: Date? = nil, dayEnd: Date? = nil) {
+    public init(
+        night: Date, start: Date, dayStart: Date? = nil, dayEnd: Date? = nil, openNight: Date? = nil
+    ) {
         self.night = night
         self.start = start
         self.dayStart = dayStart
         self.dayEnd = dayEnd
+        self.openNight = openNight
     }
 }
 

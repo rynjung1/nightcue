@@ -60,6 +60,24 @@ private struct SlowEngine: NightAudioEngine {
     func micLevels() -> AsyncStream<MicLevelSample> { base.micLevels() }
 }
 
+/// Waits until no connection has the file open. SQLite closes a moment after the last store is let go, and still writes
+/// to the file. As in ws1's tests, which this target can't import.
+private func untilClosed(_ file: URL) async throws {
+    while true {
+        try Task.checkCancellation()
+        var connection: OpaquePointer?
+        defer { sqlite3_close(connection) }
+        try #require(
+            sqlite3_open_v2(file.path, &connection, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+        // With this mode the first read needs the file for itself.
+        sqlite3_exec(connection, "PRAGMA locking_mode = EXCLUSIVE", nil, nil, nil)
+        let read = sqlite3_exec(connection, "SELECT 1 FROM sqlite_master", nil, nil, nil)
+        if read == SQLITE_OK { return }
+        try #require(read == SQLITE_BUSY)
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}
+
 /// A folder of its own for each test, with the app's data in it. `restart()` is a new start of the app.
 private final class Bench {
     let folder = FileManager.default.temporaryDirectory.appending(path: "nightcue-app-\(UUID())")
@@ -116,6 +134,14 @@ private final class Bench {
         let session = try await tracker.start(app: .googleDocs, mode: .alone)
         try await tracker.confirm(subject: subject.id, for: session.id)
         #expect(player.playing != nil)
+    }
+
+    /// Starts a session as an automation does, for the subject that is there.
+    func beginSession() async throws {
+        let subject = try #require(try await data.subjects().all().first)
+        let tracker = try await data.tracker()
+        let session = try await tracker.start(app: .googleDocs, mode: .alone)
+        try await tracker.confirm(subject: subject.id, for: session.id)
     }
 
     /// Lets the time pass as in an app that is awake.
@@ -260,6 +286,30 @@ private final class Bench {
         #expect(!bench.engine.isNoisePlaying && bench.planner.calls.isEmpty)
     }
 
+    /// iOS ended the app during the night, and an automation starts it again. Task 12d.
+    @Test(.timeLimit(.minutes(1))) func anAutomationAtNightRecordsInSilence() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        try await bench.startNight()
+        let old = try await bench.data.coordinator()
+        bench.restart()
+        bench.clock.advance(by: 4 * 60 * minute)
+
+        try await bench.beginSession()
+        #expect(bench.player.playing == nil, "beside someone who sleeps")
+        let overview = try await bench.data.tracker().overview(
+            from: .distantPast, to: .distantFuture)
+        #expect(overview.running != nil, "the session is recorded")
+        try await bench.data.tracker().stop(app: .googleDocs)
+
+        // In the morning Ryan opens Nightcue.
+        try await bench.data.coordinator().appWasOpened()
+        try await bench.beginSession()
+        #expect(bench.player.playing != nil)
+        try await bench.data.tracker().stop(app: .googleDocs)
+        await old.endNight()
+    }
+
     // MARK: Delete everything
 
     @Test(.timeLimit(.minutes(1))) func everythingIsDeletedDuringANight() async throws {
@@ -346,7 +396,7 @@ private final class Bench {
         let file = try #require(
             bench.files.first { $0.hasSuffix(".store") }.map { bench.folder.appending(path: $0) })
         bench.restart()
-        try await Task.sleep(for: .milliseconds(200))
+        try await untilClosed(file)
         let damaged = Data(repeating: 7, count: 5_000)
         try damaged.write(to: file)
         for _ in 0..<2 {
