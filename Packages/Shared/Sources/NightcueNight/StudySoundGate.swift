@@ -12,13 +12,21 @@ actor StudySoundGate: StudySoundPlayer {
     private var stops = 0
     /// Starts that the player has not answered yet, and that nobody has stopped.
     private var wantedStarts = 0
-    /// Whether a start has succeeded, and neither a stop nor a start that failed came after it.
-    private var isLoopWanted = false
+    /// The number of the last start. They count up.
+    private var lastNumber = 0
+    /// The latest start that has succeeded, if neither a stop nor a later start that failed came after it.
+    private var wantedLoop: Int?
+    /// Whether a refused start came back late and its loop was left on, because a later start was still wanted.
+    private var isRefusedLoopOn = false
     /// Starts that wait until the memory has said whether a night is open.
     private var waitingForMemory: [CheckedContinuation<Bool, Never>] = []
-    /// Starts that the player has not answered yet.
+    /// Starts that the player has not answered yet, and stops of ``close()``.
     private var pending = 0
-    private var waitingForStarts: [CheckedContinuation<Void, Never>] = []
+    private var waitingForPlayer: [Int: CheckedContinuation<Bool, Never>] = [:]
+    private var lastWaiter = 0
+
+    /// How long ``close()`` waits for the player, which should answer within 5 seconds.
+    private static let longestWait = Duration.seconds(10)
 
     /// - Parameter noNightIsOpen: Asks the memory. It is called before a loop starts, and may take its time.
     init(player: any StudySoundPlayer, noNightIsOpen: @escaping @Sendable () async -> Bool) {
@@ -40,25 +48,33 @@ actor StudySoundGate: StudySoundPlayer {
         }
         pending += 1
         wantedStarts += 1
-        defer { startIsOver() }
+        lastNumber += 1
+        let number = lastNumber
+        defer { playerHasAnswered() }
         do {
             try await player.start(signature: signature, mode: mode)
         } catch {
             if stops == stopsBefore {
                 wantedStarts -= 1
                 // The loop before it is gone too.
-                isLoopWanted = false
+                if let loop = wantedLoop, loop < number { wantedLoop = nil }
+                if isRefusedLoopOn, isNothingWanted {
+                    isRefusedLoopOn = false
+                    await player.stop()
+                }
             }
             throw isOpen ? error : NightCoordinatorError.studySoundNotAllowed
         }
         // The stop may have reached the player before this start did.
         guard isOpen, stops == stopsBefore else {
             // A later start that is still wanted goes on.
-            if wantedStarts == 0, !isLoopWanted { await player.stop() }
+            if isNothingWanted { await player.stop() } else { isRefusedLoopOn = true }
             throw NightCoordinatorError.studySoundNotAllowed
         }
         wantedStarts -= 1
-        isLoopWanted = true
+        wantedLoop = max(number, wantedLoop ?? number)
+        // This loop has taken its place.
+        isRefusedLoopOn = false
     }
 
     /// Stops the loop. A start that is still going is refused, or it could play after this.
@@ -67,16 +83,27 @@ actor StudySoundGate: StudySoundPlayer {
         await player.stop()
     }
 
-    /// Refuses new starts and stops the loop. When this returns, nothing plays, waits for headphones, or
-    /// is still on its way.
-    func close() async {
+    /// Refuses new starts and stops the loop. When this returns true, nothing plays, waits for headphones, or
+    /// is still on its way. Returns false if the player hasn't answered everything after 10 seconds: then a loop
+    /// may still come, and is silenced as soon as it does.
+    func close() async -> Bool {
         isOpen = false
         refuseStartsSoFar()
         // Always, not only if something plays: a loop that waits for other headphones looks silent.
-        await player.stop()
-        if pending > 0 {
-            await withCheckedContinuation { waitingForStarts.append($0) }
+        // In its own task, as it may hang too.
+        pending += 1
+        Task {
+            await player.stop()
+            playerHasAnswered()
         }
+        lastWaiter += 1
+        let waiter = lastWaiter
+        let limit = Task {
+            try? await Task.sleep(for: Self.longestWait, clock: .continuous)
+            waitingForPlayer.removeValue(forKey: waiter)?.resume(returning: false)
+        }
+        defer { limit.cancel() }
+        return await withCheckedContinuation { waitingForPlayer[waiter] = $0 }
     }
 
     /// Allows starts again. Starts nothing.
@@ -90,10 +117,13 @@ actor StudySoundGate: StudySoundPlayer {
         answerThoseWaiting(true)
     }
 
+    private var isNothingWanted: Bool { wantedStarts == 0 && wantedLoop == nil }
+
     private func refuseStartsSoFar() {
         stops += 1
         wantedStarts = 0
-        isLoopWanted = false
+        wantedLoop = nil
+        isRefusedLoopOn = false
         answerThoseWaiting(false)
     }
 
@@ -113,10 +143,10 @@ actor StudySoundGate: StudySoundPlayer {
         waitingForMemory = []
     }
 
-    private func startIsOver() {
+    private func playerHasAnswered() {
         pending -= 1
         guard pending == 0 else { return }
-        for waiter in waitingForStarts { waiter.resume() }
-        waitingForStarts = []
+        for waiter in waitingForPlayer.values { waiter.resume(returning: true) }
+        waitingForPlayer = [:]
     }
 }

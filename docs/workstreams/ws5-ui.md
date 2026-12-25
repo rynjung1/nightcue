@@ -83,7 +83,8 @@ protection: it would also change files that the extension makes (Apple's text on
 - UI test: complete the Start Night flow with fakes; the start-night action is called once,
   after `heard()` returned a level, and never without one. The UI never calls `beginNight` itself: ws0's coordinator does.
 - **Don't keep what the app's data gives you.** The coordinator, the tracker and the stores all hold the open store, and while a screen keeps one, "Delete everything" fails. Ask for them anew each time, and let go of them when the screen closes.
-  Offer no "Delete everything" before ws0 says so: on a full phone it deletes nothing yet (ws0's log, task 12b, round 1).
+  Offer no "Delete everything" before ws0 says so: its test on a full phone is still missing (ws0's log, "From ws1's audit of 3d").
+- **Starting and stopping a session goes through the action that the app shell hands you,** never straight to `SessionTracker.start`. Otherwise a late stop from Shortcuts could end the session that was just started here.
 - Dynamic Type up to the largest accessibility size without clipping on the night screens;
   VoiceOver labels on every control.
 - The report never claims a cue was in deep sleep without Health stages.
