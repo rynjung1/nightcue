@@ -196,6 +196,8 @@ private typealias Run = @Sendable (TrackerAccess) async throws -> Void
             #expect(action.supportedModes == .background, "\(title)")
             #expect(action.authenticationPolicy == .alwaysAllowed, "\(title)")
             #expect(action.isDiscoverable == true, "\(title)")
+            // The kind that a widget runs in the app, where the session is. The extension has none.
+            #expect(action is any AudioPlaybackIntent.Type, "\(title)")
         }
         #expect(SetupGuide.automations.map(\.actionTitle) == actions.prefix(4).map(\.0))
     }

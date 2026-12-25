@@ -28,6 +28,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 6c | A start that hangs or comes late never keeps the sound on or the limit off | accepted at 2bc1e52 and audited |
 | 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | accepted at 71533ef and audited |
 | 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | accepted at 9601440; sources audited at 4824bbd |
+| 6f | The stops become `AudioPlaybackIntent`, before the first install on Ryan's iPhone; small repairs of 6e | written 2026-12-25; handed out after 7a |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | put off to task 7 (D17) |
 | 7a | Trial app: where a start and a stop run from a widget, a control and an automation | changes requested, round 2; the trials on the iPhone need Ryan's OK |
 | 7 | Widget and Control Center control, without subject names | proposed; waits for the trials of 7a |
@@ -1448,6 +1449,23 @@ the iPhone. The extension never registers an access that gives a tracker.
   - *Night edge cases:* 6 (iOS ends the app): the sound goes with it. The others don't apply, as the app has no night.
 - **For the trials:** a Release build. The first signed build registers two new bundle ids in Ryan's developer account, for the app and its extension.
 
+### Task 6f: the stops change their kind (written 2026-12-25; before the first install on Ryan's iPhone)
+**Goal.** A stop reaches the app also when the widget extension contains the actions, and Ryan sets up the automations only once.
+
+**Criteria**
+1. The four stops conform to `AudioPlaybackIntent`. Names, titles, modes and the way they run stay. Test: `theActionsAreWhatTheSetupGuideSays`.
+2. The time of a start or stop is read as the first thing in `TrackerAccess.start` and `stop`, before the step to the line's actor (audit of 6e, 1). The place in the line is still given on the actor. Two calls whose times and places disagree, as they came at the same moment, leave no loop on without a session and drop no stop that is in time.
+3. The documentation of `SessionTracker` says 2 s for a look, as it is asked twice (audit of 6e, 2).
+4. The real 30 s of the public init are guarded. Test: `aTapWaits30SecondsForTheStores`. The implementer guards the player's 2 s for a stop and 1 s for a look against being shorter (ws0's review of pull request 37).
+
+**Why now, before the trials of 7a:** Apple says of `AudioPlaybackIntent` that it "plays, pauses, or otherwise modifies audio playback state", which is what our stops do. S1's Start has that kind and ran by itself from Ryan's automations. No Nightcue with these actions has been on the iPhone, so no stop set up earlier has to survive the change. If 7a shows otherwise for the stops, this is taken back before the install.
+
+**Rejected:** leaving them plain and keeping the extension without the actions for good, as the widget needs them. `LiveActivityIntent`: they change no Live Activity.
+
+**Out of scope:** the widget, the lock rule, the direct calls of `SessionTracker`, whose time is still read on the actor.
+
+**Main risk:** the time is now read outside the line, so a start could carry a later time than a stop that is behind it, and the late stop would spare it.
+
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
 1. An end that was noted, whose row is damaged before the save, no longer makes every start throw until the app is started again. The tracker has to tell a damaged row from full storage (ws0's review of pull request 25).
@@ -2208,7 +2226,7 @@ The trials are cut from 27 combinations to the 14 below. **Changes:**
 Logged, not changed: a Bluetooth speaker counts as headphones (as in the contracts); a note waiting for a full disk is lost when the app is closed; "60 seconds over" can carry a late time. "Clear notes" also clears the answers, as part of 1.
 No `AppIntentsPackage`: accepted, as Nightcue has none (task 6a, task 1b). Criterion 1 is changed to that. The locked automation is left out: Nightcue's automations run when an app opens, on an unlocked phone. The one from the Focus is S1's trial 10.
 
-**For the change of the stops, after the trials (from ws0):** the names of the types stay, and a stop that was set up in Shortcuts before the update goes on working after it. To be checked on the simulator.
+**For the change of the stops, after the trials (from ws0):** the names of the types stay, and a stop that was set up in Shortcuts before the update goes on working after it. To be checked on the simulator. (Later the same day: not needed, as ws0 installs only after the change, task 6f.)
 
 **Plan (implementer, 2026-12-25)**
 - **1 and 2:** the answers go into the same list of notes as the actions, so "since the step before" is their order in one file, and an app that is closed between two steps goes on at the right one. The steps and the check of the notes are in `ButtonsKit`, with tests. An action is one line on the screen, but two in the file, so that one that is ended halfway is seen.
