@@ -2396,6 +2396,11 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 
 *Not verified:* an iPhone, a locked phone, and an automation that runs by itself: only the play button was used.
 
+**The shared clock (implementer), code at 48981aa, with main ee68434.** `AppRoot.uptime` is the one clock, and both `NightParts.real` and `TrackerAccess` get it. `NightParts.uptime` has no default any more, so leaving it out doesn't compile. `TrackerAccess` still has one, in ws1's code: leaving it out there does compile.
+- `swift test`: Packages/Shared 489 of 489 with warnings as errors, Tools/replay 7 of 7. Strict lint, `check-imports.sh`, `check-privacy.sh` pass, and so does the source check in `test_task6_project.py`, run alone.
+- **App tests on the Mac: two of the manager's hang with 6e,** `aStartThatHangsOutlivesNoDeletionUnseen` and `aLoopThatComesAfterItsSessionIsSilenced`, also past their time limit. ws1's limits count on `uptime` now, and that of `Bench` stands still, so a player that never answers is waited for without end. On the phone the clock goes on. With `uptime: { .now + .seconds(clock.now.timeIntervalSince(begin.0)) }` in a scratch copy, 38 of 39 pass, three runs; the last one needs the real UIKit.
+- Not run: `xcodebuild`.
+
 ### Task 14a, round 1 at fd705a9: ACCEPTED (2026-12-25)
 `test_task6_project.py` 10/10 by the manager: only the app has the study actions, in Debug and Release. Review PASS, 1 medium on the tests, 3 low. Audit of 42899bc..fd705a9: 0 critical, 0 high, 0 medium, 2 low.
 | Source | Point | Where it goes |
