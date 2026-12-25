@@ -101,7 +101,8 @@ class Project(unittest.TestCase):
         # One of each, and the data in the folder that the other tests look at.
         everything = "\n".join(code.values())
         self.assertEqual(re.findall(r"\bAppData\((.*?),", everything), ["folder: folder"])
-        self.assertEqual(len(re.findall(r"\bTrackerAccess\s*[({]", everything)), 1)
+        # With the clock of the tracker, as they compare their times. Left out, it would still compile.
+        self.assertEqual(re.findall(r"\bTrackerAccess\b\s*([({][^)\n]*)", everything), ["(uptime: uptime"])
 
     def test_scheme_is_shared(self):
         path = "Nightcue.xcodeproj/xcshareddata/xcschemes/Nightcue.xcscheme"

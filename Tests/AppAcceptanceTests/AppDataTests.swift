@@ -119,7 +119,7 @@ private final class Bench {
         _ player: FakeStudySoundPlayer, _ planner: FakeNightPlanner, _ hold: Hold,
         _ playerHold: Hold
     ) -> AppData {
-        let begin = (clock.now, ContinuousClock.now)
+        let begin = clock.now
         return AppData(
             folder: folder,
             parts: NightParts(
@@ -135,8 +135,9 @@ private final class Bench {
                 makeController: { _ in
                     FakeCueController(script: [[.play(sigA, level: ceiling)]])
                 }, clock: clock,
-                // Goes on with the clock that the test moves.
-                uptime: { begin.1 + .seconds(clock.now.timeIntervalSince(begin.0)) }, extraTime: nil
+                // Jumps with the clock that the test moves, and also goes on by itself: the limits for a player that
+                // never answers count on it.
+                uptime: { .now + .seconds(clock.now.timeIntervalSince(begin)) }, extraTime: nil
             ))
     }
 
