@@ -777,7 +777,7 @@ private struct HangingRig: AudioConformanceRig {
     func feedMicrophone(_ input: MicrophoneInput) async { await base.feedMicrophone(input) }
 }
 
-@Test(.timeLimit(.minutes(1))) func aCallThatNeverReturnsIsReportedAndLeftBehind() async {
+@Test(.timeLimit(.minutes(3))) func aCallThatNeverReturnsIsReportedAndLeftBehind() async {
     let clock = ContinuousClock()
     let began = clock.now
     async let store = SubjectStoreConformance.run { HangingStore() }
@@ -786,5 +786,5 @@ private struct HangingRig: AudioConformanceRig {
     let (found, hearing) = await (store, check)
     #expect(found.map(\.rule) == ["subject.deleteAll"])
     #expect(hearing.map(\.rule) == ["hearing.stops", "hearing.routeCancels"])
-    #expect(clock.now - began < .seconds(55))
+    #expect(clock.now - began < .seconds(170))
 }

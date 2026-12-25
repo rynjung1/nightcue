@@ -60,6 +60,7 @@ private final class Memory: Sendable {
 /// A start holds before its loop plays, so that a stop can overtake it. `isFailing` lets every start fail.
 private final class SlowPlayer: StudySoundPlayer {
     let starting = Hold()
+    let stopping = Hold()
     let isFailing = Mutex(false)
     private let isLooping = Mutex(false)
     var isPlaying: Bool { get async { isLooping.withLock { $0 } } }
@@ -70,7 +71,10 @@ private final class SlowPlayer: StudySoundPlayer {
         isLooping.withLock { $0 = !isFailing }
         if isFailing { throw CocoaError(.featureUnsupported) }
     }
-    func stop() async { isLooping.withLock { $0 = false } }
+    func stop() async {
+        await stopping.pass()
+        isLooping.withLock { $0 = false }
+    }
 }
 
 private final class App: Sendable {
@@ -324,8 +328,8 @@ private func waitUntil(_ isTrue: () async -> Bool) async throws {
         await app.coordinator.endNight()
         #expect(app.memory.saves.withLock { $0.isEmpty })
         await app.memory.loading.open()
-        try await waitUntil { app.memory.saves.withLock { !$0.isEmpty } }
-        #expect(app.memory.sleep.withLock { $0?.start == ten && $0?.openNight == nil })
+        try await waitUntil { app.memory.sleep.withLock { $0?.openNight == nil } }
+        #expect(app.memory.sleep.withLock { $0?.start } == ten)
     }
 
     @Test func openingTheAppAnswersAStartThatWaits() async throws {
@@ -470,6 +474,46 @@ private func waitUntil(_ isTrue: () async -> Bool) async throws {
         app.microphone.withLock { $0 = false }
         try? await app.coordinator.prepare()
         #expect(await !app.study())
+    }
+
+    /// Task 12f. The player answered when Start Night opened, and hangs when the night begins. Nothing starts, Start
+    /// Night stays open, and the check can be repeated.
+    @Test func aNightWaitsForNoPlayerForEver() async throws {
+        let player = SlowPlayer()
+        let app = App(studySound: player)
+        await app.lastEnd.arm()
+        try await app.openStartNight()
+        await player.stopping.arm()
+        await #expect(throws: NightCoordinatorError.studySoundNotStopped) {
+            try await app.coordinator.startNight(noiseLevel: DBFS(value: -50))
+        }
+        #expect(!app.engine.isNoisePlaying)
+        #expect(!app.engine.calls.contains { if case .beginNight = $0 { true } else { false } })
+        #expect(app.memory.saves.withLock { $0.isEmpty })
+
+        await player.stopping.open()
+        try await app.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+        _ = try await app.coordinator.hearingCheck.heard()
+        try await app.coordinator.startNight(noiseLevel: DBFS(value: -50))
+        #expect(app.engine.isNoisePlaying)
+        await app.coordinator.endNight()
+    }
+
+    /// Start Night didn't open, so nobody has to leave it: the study sound works again once the player has answered.
+    @Test func aStartNightThatGivesUpIsClosed() async throws {
+        let player = SlowPlayer()
+        let app = App(studySound: player)
+        await player.stopping.arm()
+        await #expect(throws: NightCoordinatorError.studySoundNotStopped) {
+            try await app.coordinator.prepare()
+        }
+        await #expect(throws: NightCoordinatorError.hearingCheckNotAllowed) {
+            try await app.coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+        }
+        await player.stopping.open()
+        try await app.coordinator.studySound.start(signature: sigA, mode: .alone)
+        #expect(await player.isPlaying)
+        await app.coordinator.studySound.stop()
     }
 
     @Test func aStartThatIsNoNumberKeepsItOff() async {

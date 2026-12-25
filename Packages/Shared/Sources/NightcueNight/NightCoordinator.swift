@@ -7,6 +7,9 @@ public enum NightCoordinatorError: Error, Equatable, Sendable {
     case microphoneNotAllowed
     /// The study sound can't play now: Start Night is open, or a night runs.
     case studySoundNotAllowed
+    /// The study sound didn't stop within 10 seconds, so it could still be heard. No night begins then. Once the
+    /// player has answered, everything works again.
+    case studySoundNotStopped
     /// A hearing check may run only while Start Night is open, and not once the night starts.
     case hearingCheckNotAllowed
     /// The sessions, the subjects or the nights before can't be read, for example because the storage is full.
@@ -165,8 +168,9 @@ public actor NightCoordinator {
     /// Forgets the level of any check before.
     ///
     /// Throws ``NightCoordinatorError/microphoneNotAllowed`` without the microphone, and
-    /// ``NightCoordinatorError/studyDataUnreadable`` if a part of the data can't be read. Start Night is
-    /// closed then, and a night that ran has ended. Throws `CancellationError`, and changes nothing, if the
+    /// ``NightCoordinatorError/studyDataUnreadable`` if a part of the data can't be read, and
+    /// ``NightCoordinatorError/studySoundNotStopped`` if the study sound doesn't stop within 10 seconds. Start
+    /// Night is closed then, and a night that ran has ended. Throws `CancellationError`, and changes nothing, if the
     /// task was cancelled before the first change. A later cancellation has no effect, unless it makes the
     /// reading fail: then this throws `CancellationError` too, and Start Night is closed. Throws
     /// ``NightCoordinatorError/closed`` after ``close()``, also if that comes meanwhile and early enough. If it
@@ -187,7 +191,10 @@ public actor NightCoordinator {
             throw NightCoordinatorError.microphoneNotAllowed
         }
         phase = .prepared
-        await studyGate.close()
+        guard await studyGate.close() else {
+            await closeStartNight()
+            throw isClosed ? NightCoordinatorError.closed : .studySoundNotStopped
+        }
         await checkGate.close()
         // If this throws, the sound is off all the same, and an unfinished session doesn't count. Not again
         // later: that could end a session which began meanwhile.
@@ -223,6 +230,8 @@ public actor NightCoordinator {
     /// - Throws ``NightCoordinatorError/studyDataUnreadable`` if a part of the data can't be read. Nothing
     ///   has started then, and the level still counts.
     /// - Throws `NightAudioError.hearingCheckNeeded`, and starts nothing, without such a level.
+    /// - Throws ``NightCoordinatorError/studySoundNotStopped``, and starts nothing, if the study sound doesn't stop
+    ///   within 10 seconds.
     /// - Otherwise throws what the engine throws. That can be
     ///   `alreadyRunning` or `hearingCheckNeeded` too.
     ///
@@ -256,11 +265,11 @@ public actor NightCoordinator {
         }
         let tonight = Tonight(
             reading, planner: planner, ceiling: check.ceiling, cueTimeLimit: cueTimeLimit)
-        await studyGate.close()
+        let isStudySoundOff = await studyGate.close()
         // Again, with no `await` until the engine is called: nothing may sound after someone went back.
-        if isGivenUp() {
+        if isGivenUp() || !isStudySoundOff {
             await checkGate.open()
-            throw givenUp
+            throw isGivenUp() ? givenUp : NightCoordinatorError.studySoundNotStopped
         }
 
         var failure: (any Error)?
@@ -357,6 +366,9 @@ public actor NightCoordinator {
     /// sound, and saves nothing. Returns once a save that was on its way is over, as that one would otherwise
     /// land after the deletion. Work that the engine still holds can keep the stores open for a moment after
     /// that. For a new night the app makes a new coordinator.
+    ///
+    /// Waits at most 10 seconds for a study sound that doesn't stop, once the calls before this one are done. If it
+    /// begins later, it is silenced.
     public func close() async {
         isClosed = true
         saver.close()
@@ -364,7 +376,7 @@ public actor NightCoordinator {
         dismissals += 1
         stopNight()
         await endInTurn()
-        await studyGate.close()
+        _ = await studyGate.close()
         await saver.finish(isolation: self)
         await sleepKeeper.finish(isolation: self)
     }

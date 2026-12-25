@@ -49,7 +49,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 12b | Composition root: the real store and tracker with the coordinator, and "Delete everything" | accepted at 80e4981 (round 2) |
 | 12c | The app shell's extra time from iOS, and the sleep file on a real iPhone | accepted at 316122e (round 1); the iPhone part is open |
 | 12d | After iOS ended the app during a night, the study sound stays off | accepted at a185822 (round 2) |
-| 12e | A study start that comes back late leaves nothing playing after a later stop | handed out; before task 14 |
+| 12e | A study start that comes back late leaves nothing playing after a later stop | accepted at 9846196 (round 1) |
+| 12f | A study player that never answers holds up neither Start Night nor "Delete everything" | written; before task 14 |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
@@ -2315,7 +2316,48 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - A plain `AppIntent` may run in the widget extension (review 2, audit 1): ws1's task 7, before any Stop button. The extension never registers a real access.
 - A stop that worked can report an older end (review 3): ws1's 5f. A second stop is silent about an unsaved end (review 4): accepted, the watch keeps trying.
 - Old action names (review 5): corrected on our branch.
+- Task 15: the app's own start and stop buttons go through the same one `TrackerAccess` as the Shortcuts, as a late stop from Shortcuts only knows of starts that came through it (ws1, audit of 6c). Or ws1's 5f has made the tracker compare the times first. No start button is wired before one of the two.
 - `TrackerAccess` for task 14: one, in a constant, as two don't wait for each other; the tracker is fetched inside the closure each time.
+
+### Task 12f: a study player that never answers (2026-12-24)
+**Why.** ws1's audit of 6c: the tracker gives up on a hanging start after 5 s, but `StudySoundGate.close()` waits for it without a limit, so Start Night and "Delete everything" hang until the app is started again. The rest are points of 12e's review and audit.
+**Criteria**
+1. If the player hasn't answered every start and the stop within 10 seconds after the gate was closed, `prepare()` throws the new `NightCoordinatorError.studySoundNotStopped`. A night that ran has ended, Start Night is closed, and the engine isn't started. `startNight` throws the same if it closes the gate itself.
+   Once the player has answered, everything works again.
+2. `close()` goes on after those 10 seconds. A loop that begins later is silenced, as today.
+3. A refused start whose loop was left on because a later start was on its way is silenced if that later start fails.
+4. A start that fails after a later one has succeeded doesn't make that later loop unwanted.
+5. Tests only: `aSlowEndIsStillRemembered` waits for the value and not for the list of saves (it failed once in 40 runs, as `Memory.save` fills the list first). Tests that wait out the 30 s limit get 3 minutes, and the 55 s check in `aCallThatNeverReturnsIsReportedAndLeftBehind` grows with them. In my
+   `suitesSurviveCodeThatBlocksItsThread` enough suites run at once to block more threads than the machine has cores; the implementer may change that test for this.
+**Tests.** `HangingPlayerTests`, 3 tests; criterion 4 and the stop that hangs: the implementer's unit tests.
+**Rejected.** Letting the night begin after the limit, with the late loop silenced when it comes: it could be heard for a moment beside someone who falls asleep, and take the audio session from the engine. An error at bedtime is better.
+
+**Plan (implementer).** 1 and 2: the gate's `close()` stops the player in a task of its own, counts that stop like a start that hasn't been answered, and waits for all of them for 10 seconds of real time. It returns whether all came. `prepare()` then closes Start Night and throws; `startNight` leaves it open, as after its other errors, so
+that the check can be repeated; `close()` ignores the answer. 3: the gate remembers that it left a refused loop on. 4: starts are numbered, and a failure ends only a loop that began before it.
+
+**Report (implementer), code at 99a2863.** Done. Files: `StudySoundGate.swift`, `NightCoordinator.swift`; new `StudyGateUnitTests.swift` (5 tests), two more in `ClosedAppUnitTests.swift`, the manager's `HangingPlayerTests.swift`; for criterion 5 also `ConformanceSuiteTests.swift`, `StoreSuiteTests.swift` and `StoreConformanceTests.swift`.
+- After `prepare()` has thrown the new error, Start Night is closed. After `startNight` has thrown it, Start Night stays open, as after its other errors, and the check has to be repeated.
+- When `prepare()` gives up, it doesn't finish a study session that runs: that comes after the gate. The session stays the tracker's.
+- `close()` waits 10 seconds from when it is its turn. During a `prepare()` that waits for the same player that is up to 20 seconds in all.
+- The 10 seconds run on while iOS has the app paused. Then `prepare()` can fail although the player had less time; a second try works.
+- `suitesSurviveCodeThatBlocksItsThread` runs four suites more than the machine has cores. The 55 seconds became 170.
+
+| Check | Result |
+| --- | --- |
+| `swift test`, `Packages/Shared`, warnings as errors | 480 of 480, two runs; `NightcueNight` alone nine more times |
+| 14 planted faults | all caught, one of them only after I had added `aStartNightThatGivesUpIsClosed` |
+| `Packages/Shared` with the thread sanitizer, before that test was added | four runs, no data race. Two pass, two fail in `aStudySoundOnItsWayEndsInSilence` and `prepareWaitsForEveryStartOnItsWay` with the new error: they hold the player on purpose, and take 16 s there, over the new limit. Without the sanitizer they take 0.1 s. CI doesn't use it |
+| `swift test`, `Tools/replay` | 7 of 7 |
+| Strict lint, `check-imports.sh`, `check-privacy.sh` | pass |
+
+For ws5's brief: Start Night has to show the new error. Not run: `xcodebuild`, so neither the Features tests nor the app's; an iPhone.
+
+### Task 12e, round 1 at 9846196: ACCEPTED (2026-12-24)
+Verified in a copy: 470 of 470, three times; the night's tests with the thread sanitizer without a data race, and 40 times without it, of which one failed in `aSlowEndIsStillRemembered`: the test's own fault, see 12f. Review PASS, 4 low. Audit: 0 critical, 0 high, 0 medium, 2 low.
+- Two rare orders of overlapping starts, tight limits in three tests, and a test that lost its force: task 12f.
+- `StudySoundPlayer` says that nothing plays after a `start` that throws. A start that was overtaken throws while the later loop plays on, as ws2's brief wants. For the next batch of contract changes, as wording only; owner ws0.
+- The end of a store suite at its first call that takes too long wasn't in the criteria: accepted, the hang is always reported.
+- `aHangingCallIsReportedAfterThreeSeconds` is too tight for the thread sanitizer: accepted, as CI doesn't use it.
 
 ### Task 12e: no loop from a study start that comes back late (2026-12-24)
 **Why.** Review and audit of 12d found the same gap. Start A hangs in the player, stop, start B, stop; then A's loop begins, and the gate refuses A without silencing it, because a later start had reached the player. The same if B fails. It can't happen today, as the tracker makes one call at a time; ws1's 6c changes that.

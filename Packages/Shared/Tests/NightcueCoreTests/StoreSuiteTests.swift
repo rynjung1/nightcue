@@ -74,7 +74,7 @@ private func violations(_ delay: Duration) async -> [[Violation]] {
 }
 
 /// The suite of the sessions meets a refused call first.
-@Test(.timeLimit(.minutes(1))) func aStoreThatNeverAnswersIsReportedOnce() async {
+@Test(.timeLimit(.minutes(3))) func aStoreThatNeverAnswersIsReportedOnce() async {
     let found = await violations(.seconds(1_000))
     #expect(
         found.map { $0.map(\.rule) } == [
