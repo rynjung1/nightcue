@@ -48,7 +48,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 12a | Extra time at a night's end, and the file that remembers the last sleep | accepted at 180c1b0 (round 2) |
 | 12b | Composition root: the real store and tracker with the coordinator, and "Delete everything" | accepted at 80e4981 (round 2) |
 | 12c | The app shell's extra time from iOS, and the sleep file on a real iPhone | accepted at 316122e (round 1); the iPhone part is open |
-| 12d | After iOS ended the app during a night, the study sound stays off | in progress; before task 14 |
+| 12d | After iOS ended the app during a night, the study sound stays off | accepted at a185822 (round 2) |
+| 12e | A study start that comes back late leaves nothing playing after a later stop | handed out; before task 14 |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
@@ -2307,12 +2308,42 @@ reports that it wasn't found (forum thread 762113); a global variable, as an int
 ### Pull request 29 (ws1, task 6a: the actions for Shortcuts), checked at f6dcea2 (2026-12-24)
 Review PASS, 1 medium that breaks no criterion, 4 low; audit 0 critical, 0 high, 0 medium, 2 low. No contract change. CI: still to pass before the merge.
 CI failed once on an old test, `aDamagedStoreThrowsAndIsNotReplaced`: the damaged file had changed. Probably the store that was let go still wrote to it, as SQLite closes a little later; not proven. ws1 finds out whether it is the test or the opening. No merge before that.
+It was the test: ws1 measured that opening a damaged file never changes it (0 of 90), and corrected two tests in 6e15f8c. Audit of that commit: 0 findings.
+The next CI run failed on a time limit of ws0's store suite, see task 12e, criterion 3. The job was run again without a change, as the cause is known and only the test's.
 - A run that never returns blocks every later start and stop (review 1, medium), and a start that is held up can begin hours later (audit 2): ws1, one task, **before ws0 registers a real access in task 14**. Nothing registers one now, so it can't happen.
 - The study player's `start` and `stop()` get time limits: added to ws2's brief.
 - A plain `AppIntent` may run in the widget extension (review 2, audit 1): ws1's task 7, before any Stop button. The extension never registers a real access.
 - A stop that worked can report an older end (review 3): ws1's 5f. A second stop is silent about an unsaved end (review 4): accepted, the watch keeps trying.
 - Old action names (review 5): corrected on our branch.
 - `TrackerAccess` for task 14: one, in a constant, as two don't wait for each other; the tracker is fetched inside the closure each time.
+
+### Task 12e: no loop from a study start that comes back late (2026-12-24)
+**Why.** Review and audit of 12d found the same gap. Start A hangs in the player, stop, start B, stop; then A's loop begins, and the gate refuses A without silencing it, because a later start had reached the player. The same if B fails. It can't happen today, as the tracker makes one call at a time; ws1's 6c changes that.
+**Criteria**
+1. A refused start that comes back silences the player, unless a later start is still wanted: one that was neither stopped nor failed, with the gate open.
+2. What holds today still holds: a later start that is wanted isn't stopped, `close()` waits for starts on their way, a closed gate always silences.
+3. The four store suites allow each call 30 seconds instead of 3, also for calls that must be refused. The limit is only there to end a hang. In CI on 6e15f8c `sessionsFollowTheContract` failed because `deleteAll` took over 3 s: ws1's store may itself keep trying for 3 s, and clean-ups run one at a time in the whole
+   process, so other tests hold it up. A `deleteAll` that takes 4 s passes, and one that never answers is still reported. The limits of the other suites stay.
+**Tests.** `LateStudyStartTests`, 3 tests; two of them fail before the change. Criterion 3: the implementer's unit tests. Files: `StudySoundGate.swift`, the store suites and `ConformanceReport.swift` in NightcueTestSupport, unit tests.
+**Rejected.** Relying on the player alone: `StudySoundPlayer` doesn't promise it, and the gate is the only way to the sound for the rest of the app.
+**Out of scope.** Start A coming back while B plays and is wanted: A's loop then takes B's place, and a stop can't repair that. The player has to refuse a start that was overtaken; ws2's player on its branch does, and its brief now requires it.
+
+### Task 12d, round 2 at a185822: ACCEPTED (2026-12-24)
+All four changes of round 1 are in. The one difference, that an end waits up to a second for a memory that hangs, is accepted: it holds no turn, and a night or `close()` ends it at once.
+Verified in a copy: 463 of 463; the night's tests 30 times without a failure; four full runs with the thread sanitizer without a data race. One of those four failed `aHangingCallIsReportedAfterThreeSeconds`, a measured time of 6.1 s instead of at most 6. Such limits are too tight for the sanitizer, which explains the
+implementer's lost failure best; it didn't come back in four runs. Not proven, owner ws0: if `aPhoneThatIsFullAllNight` fails again anywhere, its message is kept and looked into.
+Review: 1 medium, 2 low. Audit of origin/main...a185822: 0 critical, 0 high, 0 medium, 2 low.
+- Medium of the review, low 1 of the audit: task 12e. It breaks no criterion of 12d, and no night, as a closed gate always silences.
+- The stop for an old start can hit a new one that begins in the same moment (review 3): accepted, it errs towards silence.
+- A memory that hangs inside `prepare()` or `startNight()` still holds up Start Night, every end and `close()` (review 2, audit): accepted, as before 12d. It is one small local file, and `prepare()` has ended a running night before it reads.
+- After a read that hangs, "Delete everything" can end in an error until the app is started again (audit 2): accepted, the deletion mark stays and the next start finishes it.
+
+### From ws1's audit of 3d, for ws0 (2026-12-24)
+ws1 accepted 3d at db22dbb; its pull request comes after 29. All three are low, owner ws0, once 3d is on main and before any screen offers "Delete everything":
+1. On a full phone ws0's mark can't be written. If someone still holds the store too, `erase` ends in `stillOpen` before anything is removed, and after a restart nobody knows of the deletion. The documentation of `deleteEverything` promises more. The error's text has to say that nothing was deleted yet and that
+   it must be done again (task 15, with ws5's screen).
+2. Two sentences still say that nothing is deleted on a full phone: the comment on `withoutItsMarkTheDeletionGoesOn` and `ws5-ui.md`.
+3. The test on a full phone also covers a store that is still held, followed by a restart.
 
 ### Task 12d, round 1 at 27d4ffe: CHANGES REQUESTED, 4 items (2026-12-24)
 Review: 1 medium, 2 low. Audit: 0 critical, 0 high, 0 medium, 3 low.

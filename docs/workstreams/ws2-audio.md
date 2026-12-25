@@ -67,7 +67,7 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
   night, other sound never raises ours; what else to do follows from the short device test.
 - **Study sound:** `StudySoundPlayer.start` throws and plays nothing while a hearing check or a night is running, and starting a check
   or a night stops the study loop.
-- **The study player never waits without a limit:** `start` returns or throws within 5 seconds, also while it waits for headphones or the system hangs, and `stop()` returns within 1 second with the sound off. A `start` that is still going when `stop()` comes plays nothing afterwards. Test both. Otherwise one hanging start would hold up every later stop and the 2-hour limit.
+- **The study player never waits without a limit:** `start` returns or throws within 5 seconds, also while it waits for headphones or the system hangs, and `stop()` returns within 1 second with the sound off. A `start` that is still going when `stop()` comes plays nothing afterwards. A `start` that a later one has overtaken never plays either, and never takes the later one's place. Test all three. Otherwise one hanging start would hold up every later stop and the 2-hour limit.
 - **`StudySoundPlayer.stop()` during a night or a hearing check** changes neither the engine nor the audio session: ws1's tracker can call it then, for example when an app automation fires at night.
   Test it: noise, cues and microphone go on.
 - **One cue ends by itself:** each `play` sounds the signature once, for at most 5 s. It never loops; only the study sound does.
