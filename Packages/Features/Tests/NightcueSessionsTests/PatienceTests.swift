@@ -569,3 +569,38 @@ private struct SlowSubjects: SubjectStore {
         #expect(player.calls.last == .stop)
     }
 }
+
+/// A player during whose stop the app is suspended.
+private struct SuspendingPlayer: StudySoundPlayer {
+    let clock: FakeClock
+    let time: TimeInterval
+
+    var isPlaying: Bool { get async { false } }
+    func start(signature: SignatureID, mode: ListeningMode) async throws {}
+    func stop() async { clock.advance(by: time) }
+}
+
+@Suite(.timeLimit(.minutes(1))) struct HeldUpStopTests {
+    /// Paper's stop is the real end, also of a session from before this start of the app, but only if
+    /// it comes at once.
+    @Test(arguments: [(0.0, true), (60, false)]) func aLeftoverIsConfirmedOnlyInTime(
+        time: TimeInterval, isConfirmed: Bool
+    ) async throws {
+        let clock = FakeClock(now: nine)
+        let left = StudySession(
+            id: UUID(), app: .paper, subjectID: nil, subjectConfirmed: false, mode: .alone,
+            start: nine - 600, end: nil, endConfirmed: false)
+        let sessions = FakeStudySessionStore(sessions: [left])
+        let zero = ContinuousClock.now
+        let tracker = SessionTracker(
+            subjects: FakeSubjectStore(), sessions: sessions,
+            player: SuspendingPlayer(clock: clock, time: time), clock: clock,
+            uptime: { zero + .seconds(clock.now.timeIntervalSince(nine)) },
+            calendar: Calendar(identifier: .gregorian))
+        try await tracker.stop(app: .paper)
+        let after = try await sessions.sessions(from: .distantPast, to: .distantFuture)
+        #expect(after.map(\.endConfirmed) == [isConfirmed])
+        // Unconfirmed it ends at its start, as nobody saw it go on.
+        #expect(after.map(\.end) == [isConfirmed ? nine : left.start])
+    }
+}
