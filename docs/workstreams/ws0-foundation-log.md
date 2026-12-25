@@ -2414,6 +2414,17 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 7. (low) ws5's brief promised too much about a late stop. Corrected by the manager.
 **Manager's own mistake:** round 1 was accepted without asking who runs part E.
 
+**Report on round 2 (implementer, 2026-12-25).** Only `docs/DEVICE-RUNBOOK.md`.
+1. Ryan runs **all** blocks in a window of their own, not only D and E: the UDID is typed there, and the window of A is needed later. Not in Claude's window, also not with `!`. The first lines name the three things to agree to. The query shows app, seconds, minutes since the end of the session before, and confirmed.
+2. Each block is one chain that ends with READY or STOP. `here` checks folder, commit and that nothing was changed, before the tests, the build, the installation and the printed steps. The installation also needs a build that succeeded in the same window.
+3. No comments in the blocks. The commit, the folder and the UDID are typed in blocks of their own.
+4. The clean-up says GONE, or STOP if the folder isn't set or still there. Part E can go on in a new window with the folder written down.
+5. The row for 0 or too few seconds is there: iOS ended Nightcue in between, or paused it for more than a minute.
+6. Both have a source now: sqlite.org (a copy made during a write can be damaged) and Apple's iPhone guide (deleting an app deletes its data). Offload App is named as the wrong choice. The place of the crash reports keeps its mark.
+
+*Tried:* all eleven blocks, taken from the file by a script, in `zsh -f -i` on a terminal, with stand-ins for `xcodebuild`, `codesign` and `xcrun` and a made-up store. Everything in order: each block READY, the folder gone, neither the UDID nor the subject id shown. With a fault, the block and those that need it say STOP: no commit put in, no `Local.xcconfig`, the build or the installation or the copy fails, a test skipped, the window back in the repo, a new window without the folder. After a failed preparation `xcodebuild` was never called.
+*Not tried:* the changed blocks with the real tools, as there was no build turn, and anything on the iPhone.
+
 ### Task 16a, round 1 at 6bda2c7: accepted, reopened by the audit (2026-12-25)
 Read by the manager against the criteria; the commands that need no iPhone were tried by the implementer. Agreed changes: the forced close is the first trial, b and c are one, and more than 2 minutes lie between the trials.
 Open, owner ws0, before the sitting: compare the expected result with ws1's 6f; Ryan's yes to installing, to the three tests and to copying the session store to the Mac (asked 2026-12-25). Where iOS lists crash reports is from memory and marked so: looked up only if a session is missing.
