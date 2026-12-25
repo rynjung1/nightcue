@@ -4,6 +4,7 @@ import NightcueNight
 import NightcueSessions
 import NightcueTestSupport
 import SQLite3
+import SwiftUI
 import Synchronization
 import Testing
 
@@ -376,6 +377,30 @@ private final class Bench {
         try await deleting.value
         try await bench.expectNothingLeft()
     }
+
+    #if os(iOS)
+    /// Task 14a. iOS ended the app during the night and starts it again: for an automation without a screen, and
+    /// only when the user opens it with one that is active.
+    @Test(.timeLimit(.minutes(1))) func onlyAnActiveSceneSaysThatTheAppWasOpened() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        try await bench.startNight()
+        let old = try await bench.data.coordinator()
+        bench.restart()
+        let sound = try await bench.data.coordinator().studySound
+        for phase in [ScenePhase.background, .inactive] {
+            await AppRoot.sceneChanged(to: phase, in: bench.data)
+            await #expect(throws: NightCoordinatorError.studySoundNotAllowed) {
+                try await sound.start(signature: sigA, mode: .alone)
+            }
+        }
+        await AppRoot.sceneChanged(to: .active, in: bench.data)
+        try await sound.start(signature: sigA, mode: .alone)
+        #expect(bench.player.playing == sigA)
+        await sound.stop()
+        await old.endNight()
+    }
+    #endif
 
     /// Somebody holds the tracker for good. The user is told, and the next start of the app finishes it.
     @Test(.timeLimit(.minutes(1))) func aDeletionThatFailsIsFinishedAtTheNextStart() async throws {

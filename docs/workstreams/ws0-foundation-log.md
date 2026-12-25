@@ -2337,6 +2337,7 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
    a. `StudySoundLedger.waitForAnswers`: the limit can't run out before the waiter is noted, or `close()` could wait without a limit.
    b. An old gate's `stop()` that drops its loop while a later gate's start is still wanted notes that the old loop may be on, so that it is silenced if that start fails. Unit test: old loop plays, new start pending, old gate stops, new start fails, nothing plays.
    c. The documentation of `studySoundNotAllowed`, `studySound` and `now` in `NightCoordinator` names the refusal after 5 seconds.
+**Tests, written 2026-12-25:** `AppRootTests` (the app's own store, so only on the simulator: on the iPhone they would delete Ryan's data; the implementer's tests that use `AppRoot.data` follow the same rule) and `onlyAnActiveSceneSaysThatTheAppWasOpened`.
 **Tests by the manager,** hosted in the app: the app's own access starts and stops a Google Docs session, and it is in the app's store with the right minutes; a night is refused; a scene that becomes active calls `appWasOpened()`. Written with the implementer's names, after the plan.
 **To find out first, by a run on the simulator and not from memory (rule 9):** whether an action that iOS starts, for example from the Shortcuts app, finds the registered access when the app wasn't running, in Debug and in Release. ws1's log, tasks 1b and 6a, says how the actions were run there. No `AppIntentsPackage` without that check.
 **Not on Ryan's iPhone** before ws1's 6e is on main and Ryan has said yes to the installation. Then: a Release build, the setup from ws1's guide, a start and a stop with the phone locked, after a restart, and with the app swiped away.
@@ -2359,6 +2360,10 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - **Open:** the id of the control signature. Nothing in the docs names one, and ws2 makes the sounds. I put in `"control"`, which nothing plays or saves, as no night can start. It must be replaced with the engine.
 - **What could go wrong:** iOS makes a scene in the background for an action, and it counts as active: then an action would allow the study sound beside a sleeping person. The run on the simulator looks at that too.
 - **My tests:** in `Tests/AppTests`: the stand-ins throw and end, a night is refused, a scene that isn't active opens nothing, an unreadable folder shows nothing. Those without UIKit run on the Mac first.
+
+**Finding before the run on the simulator (implementer, 2026-12-25): without sound, no minutes of Google Docs and Quizlet count.** By ws1's rule for a confirmed end (its log, "A confirmed end"), a stop in an app on this phone confirms the end only if the loop plays at that moment and was watched the whole time. Without a player it never does. So a session there ends unconfirmed, at the last moment it was seen, and Nightcue has no screen yet to ask Ryan. The start is right. GoodNotes and paper need no loop.
+`theActionsReachTheAppsOwnStore` expects `needsEnd` to be empty and fails for this reason, three runs of three on the Mac. The goal "records subject and minutes" isn't met as written either. The manager decides.
+**So far, on the Mac** (scratch package, UIKit replaced by a stub, the app's folder by one in scratch): the other tests of the app pass, three runs, except `iOSGrantsExtraTimeAndGetsItBack`, which needs the real UIKit. Seven planted faults are all caught. Not run yet: anything on the simulator.
 
 ### Task 12h, round 1 at 42899bc: ACCEPTED (2026-12-25)
 `AppDataTests` and `AppDataUnitTests` 28/28 on the Mac, three runs. Review PASS, 4 low. Audit of 38c7dc4..42899bc: 0 critical, 0 high, 0 medium, 2 low. Its pull request comes together with 14a.
