@@ -21,8 +21,7 @@ extension TrackerAccess {
     /// that is no failure. Throws only ``StudyIntentError``.
     func start(_ app: StudyApp) async throws {
         do {
-            // An action can't know whether music plays, and over music the sound is right either way.
-            try await run { _ = try await $0.start(app: app, mode: .overMusic) }
+            try await run(.start(app))
         } catch {
             throw StudyIntentError.notStarted
         }
@@ -32,7 +31,7 @@ extension TrackerAccess {
     /// is no failure. Throws only ``StudyIntentError``.
     func stop(_ app: StudyApp) async throws {
         do {
-            try await run { try await $0.stop(app: app) }
+            try await run(.stop(app))
         } catch {
             throw StudyIntentError.notStopped
         }

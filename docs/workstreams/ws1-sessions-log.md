@@ -25,7 +25,8 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5f | Session tracker: small repairs | proposed; goes with 5d |
 | 3d | Store: "Delete everything" works on a full phone too | accepted at db22dbb and audited |
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
-| 6c | A start that hangs or comes late never keeps the sound on or the limit off | handed out 2026-12-24; before ws0's task 14 |
+| 6c | A start that hangs or comes late never keeps the sound on or the limit off | accepted at 2bc1e52 and audited |
+| 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | proposed; before ws0's task 14 |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
@@ -1328,6 +1329,49 @@ From ws0's review and audit of pull request 29 (2026-12-24): one medium, one low
 - **Main risk.** A late start that is silenced takes the loop of a newer one with it.
 - Accepted, not changed (ws0 agrees): a second stop succeeds while the end of the first isn't saved yet. The end stays noted, and the next call tries again.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `PatientPlayer.swift` (new), `TrackerAccess.swift`, `StudyIntents.swift`, `SessionTracker.swift`, `PatienceTests.swift` (new), `EraseTests.swift`. No contract change and no file outside my paths.
+- **1 to 3:** the tracker talks to the player only through `PatientPlayer`. After 5 s it gives up on a start and stops the player at once, as the loop may play without the call ever coming back. A start that comes back later is stopped if no loop is wanted then: also if a newer one was started and stopped meanwhile.
+- **The main risk:** a new start first says that a loop is wanted, and then waits for a late start's stop that is already on its way. So that stop can't hit the new loop.
+- **Added to the spec:** asking `isPlaying` waits at most 1 s and then counts as false. A player that hangs may not answer that either, and every call asks it first.
+- **4:** the 30 s count from the arrival. A start that didn't get the tracker by then does nothing, ever. **A stop fails for iOS too, but is still done when the tracker comes,** as no stop may be dropped, unless a newer start got the tracker before: that has ended everything already.
+  Nobody knows then when the app was closed, so its end isn't confirmed.
+- **What could go wrong:** a stop of the player that hangs for more than 2 s and then works could silence the next loop. That is silence, never a sound, and is left as it is. A slow phone could reach a limit without any fault; the session then goes on in silence.
+
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `PatientPlayer.swift` (new), `TrackerAccess.swift`, `StudyIntents.swift`, `SessionTracker.swift`, `PatienceTests.swift` (new, 13 tests), `EraseTests.swift` (1 new test, 1 new name); this log.
+
+*Commands* (3777efb, on NC-ws1, one at a time; lowest free space 17,058,512 KB)
+- `xcodebuild test -scheme Features-Package`: exit 0, 269 tests: 145 unit and 118 acceptance tests of Sessions, and 6 placeholders. The two new tests of `EraseCutShortAcceptanceTests` are among them.
+- 18 suites (tracker, watch, day, actions, setup guide, `HangingPlayerAcceptanceTests`, the new ones) with `-test-iterations 30`: exit 0, 2,040 unit and 2,100 acceptance tests.
+- `EraseTests`, `EraseCutShort…` and `DamagedStoreAcceptanceTests` with `-test-iterations 30`: exit 0, 480 unit and 330 acceptance tests.
+- The suites with short limits and those of the actions 40 times with the Mac busy: exit 0, 520 unit and 480 acceptance tests.
+- `swift format lint`: clean. `check-privacy.sh`: 80 files, `check-imports.sh`: 54 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- Not run: the Nightcue scheme, `swift test` for Packages/Shared and Tools/replay.
+
+*Do the tests notice a fault?* Eight faults put in one by one, run on the Mac with `PatienceTests` and `HangingPlayerAcceptanceTests`. Seven were found: a new start that doesn't wait for the stop of a late one; a late start never silenced, or always; no stop at the limit; a late stop dropped, done after a newer start, or confirmed.
+**Not found:** the last look whether a start is still in time, just before it calls the tracker. It only counts if the tracker comes in the same moment in which the 30 s end, which I can't bring about in a test.
+
+*What the limits are now*
+| | Longest wait |
+| --- | --- |
+| the player: start, stop, whether it plays | 5 s, 2 s, 1 s |
+| a stop behind a start that hangs, if the player still answers the rest | about 5 s |
+| the same if the player answers nothing | start up to 10 s (look 1, stop 2, start 5, stop 2), then the stop up to 3 s |
+| an action, for the tracker | 30 s from its arrival |
+
+*Night edge cases:* 6 (iOS ends the app): a stop that is still waiting for the tracker is lost with the app; the loop is off then too, and the open session ends as a leftover. The tracker's `settle()` gets its turn after the times above, and a loop that comes later is silenced. (Manager: Start Night itself also waits for ws0's gate. From ws0's task 12f on it fails with an error if the player still hangs 10 s after the gate was closed.) A first start in the evening that hangs can't sound in the night by itself.
+
+*Known gaps*
+- A stop of the player that takes over 2 s and works later could silence the loop of the next session.
+- While the player hangs without answering, a sound that it already plays can't be stopped by the tracker.
+- A store that hangs, not the player, still holds up the tracker. A start that has the tracker already waits for it without a limit, and later actions fail after 30 s; stops behind it are done afterwards.
+- A late stop counts from when it is done, so a session that was watched ends unconfirmed at the last moment it was seen, and Ryan is asked.
+- An older start that comes back while a newer loop plays is left alone, as the spec says. That it doesn't play is up to ws2's player.
+
+*Not verified:* everything on the iPhone, a real player that hangs, and whether iOS lets an action wait for 30 s.
+
 ### Task 7, a question before any Stop button (from ws0, 2026-12-24)
 In which process does a plain `AppIntent` run from a widget or a control? If it is the extension, no access is registered there and the loop plays on. Apple's text names `AudioPlaybackIntent` as running in the app from a widget, and says nothing for controls. The likely answer is to make the stops `AudioPlaybackIntent` too; it needs a source or
 the iPhone. The extension never registers an access that gives a tracker.
@@ -1440,6 +1484,9 @@ the iPhone. The extension never registers an access that gives a tracker.
 
 - **D15. One action for each app, without a parameter** (2026-12-24). An action with a parameter asked again on the simulator, an entity too; forum thread 827414 has much the same for buttons, by one reply on the simulator only. Without a parameter it works either way, the setup has a step less, and no automation can be saved
   without an app or with "Ask Each Time". It costs eight entries in Shortcuts. Rejected: waiting for a test on Ryan's iPhone, as a working parameter would still be the weaker shape; a text parameter, which ran, but a typed name can be wrong.
+
+- **D16. Condition for the first change of a stored model** (from ws0, 2026-12-24). Since task 3d, store files without the main file mean a deletion that was cut short, and the next opening erases them. If SwiftData swaps the main file while it migrates, a kill in the middle would look the same, and what was saved would be lost.
+  So before any `@Model` type changes: find out what the migration does with the files, from a source or by killing it in the middle, and only then change it. ws1 owns this. Every model has only `Data` fields (D10), so that a new value in the content needs no migration.
 
 ## Reviews
 
@@ -1878,6 +1925,119 @@ The suite now runs one test at a time, and no other suite sets an access. In the
 | 1 | low | The tests that no action keeps the tracker make a new access for each run, so they wouldn't see the access itself keeping it. Today's code doesn't | with task 3d: one access for the whole test, also in the manager's |
 | 2 | low | A stop that worked can still report an unrelated older end that can't be saved | task 5f, point 0 |
 
+### Task 6c: CHANGES REQUESTED at 208b7ba, round 1 (2026-12-24)
+Verifier: not green. Features-Package 266 of 270; four of `TrackerAccessTests` failed, and one of them again in 2 of 20 repeats. Nightcue 31 passed, 3 need an iPhone; lint, privacy and imports passed. Reviewer: criteria 2 and 4 fail in one order each. Audit: 0 critical, 0 high, 1 medium, 3 low; no privacy finding. The four decisions in the report are accepted.
+1. **Criterion 4, medium: "in time" has to look at the clock.** `TrackerAccess.swift:96` only asks whether the timer has fired. After iOS suspended the app, the answer and the timer are ready together, and either may go first. So also compare the time with the deadline there: too late means that a start throws and a stop is done as a late one, unconfirmed.
+2. **Criterion 4, medium: the same inside the tracker.** The app can be suspended after a start got the tracker, while it reads the stores. If more than 30 s have passed since the call began its work, on `uptime`, it goes on in silence, with no `player.start`. The same for the sound after `confirm(subject:for:)`, where Ryan is looking at the phone: only if it needs no more than that line, else say so in the report. Test: `aStartThatIsHeldUpOnTheWayPlaysNothing`.
+3. **Criterion 2, low: a newer start that fails has not taken the place of the late one.** `PatientPlayer.swift:86-89` stops the player then too, as its comment says. Test: `aLateStartIsSilencedIfTheNewerOneFails`.
+4. **Criterion 5: the tests must not depend on how fast the machine is.** With real limits of 200 and 300 ms, a slow machine lets the time pass before an action gets its turn (`host.asked → 0`, `.notStarted`, and one that waits for good). Let the test decide when the limit passes, for example with a clock and a sleep that are passed in, as `SessionTracker` has them. Point 1 then has a test as well.
+- **Done when:** `Features-Package` and 30 repeats of the suites with limits pass, also with the Mac busy during the simulator run.
+- The manager's test `startNightAndTheLimitWorkWhileAStartHangs` promised more than it checked (audit). It is two now, `settlingWorksWhileAStartHangs` and `theLimitEndsASessionWhoseStartHung`. The new tests for points 2 and 3 fail on 208b7ba, and passed 5 of 5 times on the Mac with both fixes in a scratch copy.
+
+| # | Severity | Finding of the audit | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | A start can begin to sound hours late, and a late stop can count as confirmed | points 1 and 2 |
+| 2 | low | Start Night and "Delete everything" wait for good in ws0's gate if the player never answers | ws0's task 12f, before its task 14; the sentence in the report is corrected |
+| 3 | low | A newer start that throws leaves a late loop on | point 3 |
+| 4 | low | A test of the manager checked neither Start Night nor the limit | fixed, see above |
+| review | low | A start right behind an action that hangs has hardly any of its 30 s left | accepted: it fails with a message, and plays nothing |
+| review | low | The longest start is about 12 s, not 10: it may wait 2 s for the stop of a late one | noted here |
+
+**Plan (implementer, 2026-12-24)**
+- **Files:** `PatientPlayer.swift`, `TrackerAccess.swift`, `SessionTracker.swift`, `PatienceTests.swift`.
+- **1:** the race sits in `within`, which every limit uses, so also the 5 s of the player: a start that comes back after hours could count as in time. There the clock decides now. `TrackerAccess` reads it once more just before it uses the tracker.
+- **2:** `start` and `confirm(subject:for:)` note when their work begins, and start no sound more than 30 s later. For `confirm` it is the same line; a loop of the old subject is stopped then.
+- **3:** every start that doesn't end with a loop stops the player.
+- **4:** the clock and the sleep of the limits can be passed in. In the tests time passes only when they say so, with the real limits. A timer can also be told not to end, which gives point 1 its tests.
+- **What could go wrong:** the tracker's own player keeps to real time in the tests of the actions, so two of them take 5 s.
+
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `PatientPlayer.swift`, `TrackerAccess.swift`, `SessionTracker.swift`, `PatienceTests.swift` (18 tests); this log.
+1. In `within` and just before the tracker is used, the clock is compared with the deadline. Tests: `aStartIsTooLateAlsoIfTheTimerIsLater`, `theClockDecidesWhetherAnActionIsInTime`, `theClockIsReadAgainBeforeTheTrackerIsUsed`.
+2. A start or an answer held up for over 30 s starts no sound. For `confirm(subject:for:)` it needed no more than that line. Tests: yours, and `HeldUpAnswerTests` (2).
+3. A start that fails stops the player. Your test passes.
+4. In `PatienceTests` the limits run on a clock that the test moves, so a slow machine can't pass one.
+
+*Commands* (on NC-ws1, one at a time; lowest free space 18,041,460 KB)
+- `xcodebuild test -scheme Features-Package`, at 07ab83a: exit 0, 278 tests: 150 unit and 122 acceptance tests of Sessions, and 6 placeholders.
+- 16 suites (tracker, watch, day, actions, `HangingPlayerAcceptanceTests`, the ones with limits) with `-test-iterations 30`, at 6314873: exit 0, 2,040 unit and 1,980 acceptance tests. After it only `HeldUpAnswerTests` was added.
+- With the Mac busy (24 `yes`, load up to 45 on 10 cores): all of Features-Package once, at 6314873: exit 0, 276 tests. The suites with limits and those of the actions 30 times, at 07ab83a: exit 0, 540 unit and 450 acceptance tests. All `yes` are ended.
+- `swift format lint`: clean. `check-privacy.sh`: 80 files, `check-imports.sh`: 54 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- Not run: the Nightcue scheme, `swift test` for Packages/Shared and Tools/replay.
+
+*Do the tests notice a fault?* Eight faults put in one by one, on the Mac: each point undone, the ticket ignored, a late stop dropped or done after a newer start. All eight were found, also the one that was missed last time.
+
+*Known gaps*
+- **A stop that is held up inside the tracker** can still count as confirmed: if iOS suspends the app after the stop got the tracker, Paper's session would end, confirmed, at the time the app goes on. As before this task; the audit only named the way before that. One line could settle it, if you want it.
+- If a start fails, the player gets one more `stop()`. Nothing plays then, so it changes nothing.
+- The others of the first report stay.
+
+*Not verified:* everything on the iPhone, and a real suspension by iOS: the tests only let the time pass.
+
+### Task 6c: CHANGES REQUESTED at 9455609, round 2 (2026-12-24)
+Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests of the tracker, the actions and the damaged store 20 times, 40 of them 20 times with the Mac busy; lint, privacy and imports passed. Reviewer: all criteria and the four points of round 1 are met as worded. Audit: 0 critical, 0 high, 1 medium, 2 low; no privacy finding. Reviewer and auditor found the same hole:
+1. **Criterion 4, medium: the 30 s have to count from when the call reached the tracker.** `begun` is read only when the call has its turn (`SessionTracker.swift:232`), so a suspension while it waits behind another call isn't seen, and the sound begins hours late. Read `uptime()` in the public `start`, `confirm(subject:for:)` and `stop` before `turns.run`. A stop that is older than 30 s when its turn comes is done as a late one: its end isn't confirmed. That also settles the implementer's question about Paper. Tests: `aStartThatIsHeldUpInTheQueuePlaysNothing`, `aStopThatIsHeldUpInTheQueueConfirmsNoEnd`.
+2. **The same in `PatientPlayer.start`, low:** its 5 s begin only after the wait for `silencing`. Let the 5 s begin before that wait and look at the clock after it: too late means no start of the player. Only if it stays that small, else say so and it is logged.
+- **Done when:** `Features-Package` passes, and the suites with limits, the tracker and the actions pass 30 times. A run with the Mac busy isn't needed again.
+- Both tests fail on 9455609, and passed 5 of 5 times on the Mac with point 1 done in a scratch copy.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| audit 1 | medium | A start that waits in the tracker's queue can sound hours late | point 1 |
+| audit 2 | low | A late stop knows only of newer starts that came through `TrackerAccess`. A start by a button in the app could be ended by it | **a condition for the first start button in the app** (ws5, wired by ws0): either it goes through the one `TrackerAccess`, or the tracker compares the times first. ws1 does it with task 5f |
+| audit 3 | low | The player's 5 s begin only after an earlier wait | point 2 |
+| review | low | `runBehindSlowStart` in the unit tests still needs the machine to be faster than 5 s | accepted: passed 20 of 20 times with the Mac busy |
+
+**Plan (implementer, 2026-12-24)**
+- **Files:** `SessionTracker.swift`, `PatientPlayer.swift`, `PatienceTests.swift` (1 new test).
+- **1:** `start`, `confirm(subject:for:)` and `stop` read `uptime()` before `turns.run`. A stop looks at it together with the time that it takes as the end, so a suspension while the player is asked counts too, not only one in the queue.
+- **2:** the 5 s begin before the wait, with one look after it. It stays that small.
+
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `SessionTracker.swift`, `PatientPlayer.swift`, `PatienceTests.swift` (2 new tests); this log. Both points are done as in the plan.
+
+*Commands* (on NC-ws1, one at a time; lowest free space 18,203,852 KB)
+- `xcodebuild test -scheme Features-Package`, at d284486: exit 0, 282 tests: 152 unit and 124 acceptance tests of Sessions, and 6 placeholders.
+- 17 suites (limits, tracker, watch, day, actions) with `-test-iterations 30`, at 8ec2bee: exit 0, 2,130 unit and 2,040 acceptance tests. After it only `HeldUpStopTests` was added; that and `PatientPlayerTests` 30 times at d284486: exit 0, 270 tests.
+- `swift format lint`: clean. `check-privacy.sh`: 80 files, `check-imports.sh`: 54 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- Four faults put in one by one, on the Mac: no look after the wait for a stop; a stop never late, for a running session and for a leftover one; no call ever late. All four were found, the third only after I had added `HeldUpStopTests`.
+- Not run: the Nightcue scheme, `swift test` for Packages/Shared and Tools/replay, a run with the Mac busy.
+
+*Known gaps*
+- A stop that waits over 30 s behind other calls without any suspension also ends unconfirmed, and Ryan is asked.
+- A suspension just before the call reaches the tracker, or between its last look at the clock and the store, isn't seen.
+- The others of the first two reports stay, without the one about a stop inside the tracker, which is settled.
+
+*Not verified:* everything on the iPhone, and a real suspension by iOS.
+
+### Task 6c: ACCEPTED at 2bc1e52, round 3 (2026-12-24)
+- 2bc1e52 is 18afa96 with main (c28578c) merged in; ws1's files are the same in both. Verifier: Shared 470, Features-Package 282, Nightcue 32 (3 need an iPhone), 142 tests of the limits, the tracker and the actions 20 times: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on every criterion and both points, 4 low. Paths: only ws1's.
+- After that the manager changed only HangingPlayerAcceptanceTests, run 8 times on the Mac: two tests now wait for the stop that silences the late loop, and the one for Paper's stop also waits 13, 30 and 31 s. It is called `aStopThatWaitsTooLongInTheQueueConfirmsNoEnd` now, and it fails if the 30 s are cut to 5.
+- Most likely way it is still wrong: iOS suspends and wakes the app in another way than a clock that jumps. Task 9b, on the iPhone.
+
+### Audit of task 6c, origin/main..2bc1e52 (2026-12-24)
+0 critical, 0 high, 0 medium, 4 low. Privacy: no finding.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | The tracker waits 5 s for a start, and ws2's player may take just as long for Bluetooth headphones. A good start of 4.9 s can be cut off, and the session stays silent | task 6d |
+| 2 | low | If ws0's gate stops a late loop itself, a new start doesn't wait for that stop, which could end the new loop. Silence only | told ws0 and ws2 |
+| 3 | low | A late stop keeps the tracker while it waits, so one "Delete everything" can fail and has to be tried again | task 6d |
+| 4 | low | Two tests of the manager could end before the late loop began | fixed, see above |
+| audit | note | ws2's own 5 s have to count while the phone sleeps, and be looked at before any sound | told ws2, through ws0 |
+| review | low | The 30 s of the action and the 30 s in the tracker add up, so a sound can begin about 60 s late at most | accepted |
+| review | low | A new start behind the stop of a late one has less than 5 s | better with task 6d |
+| review | low | The documentation of `start`, `stop` and `confirm` doesn't mention the 30 s | task 6d |
+
+### Task 6d: repairs from the audits of 6c (not handed out; before ws0's task 14)
+1. The tracker waits 7 s for `player.start` instead of 5, so that a player that takes its full 5 s isn't cut off. All that depends on it stays below the 10 s of ws0's task 12f, counted from the closing of the gate.
+2. A late stop holds the tracker weakly while it waits. If the tracker is gone, there is nothing to stop.
+3. A late stop never ends a session that began after the stop arrived, also if a button in the app started it and not a `TrackerAccess`. That settles the condition for the first start button.
+4. The documentation of `start(app:mode:)`, `stop(app:)` and `confirm(subject:for:)` names the 30 s.
+- Rejected for 1: 4 s in ws2's brief, as slow headphones need the time.
+
 ### Task 3d: ACCEPTED at db22dbb, round 1 (2026-12-24)
 - Verifier: Features 249, Nightcue 31 (3 need an iPhone), 87 tests with the real store 30 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all six criteria, 4 low. Paths: only the module, its tests and this log.
 - The manager's four tests also pass on the old code; the implementer's unit tests show the change. Two more tests by the manager since then, `theNextOpeningRemovesEveryFileOfTheRest` and `aFolderThatCannotBeReadLosesNothing`: run on the Mac 10 times, and each failed when its fault was put in. They run on the simulator with 6c.
@@ -1894,6 +2054,7 @@ The suite now runs one test at a time, and no other suite sets an access. In the
 | review | low | If half a mark is written and then nothing at all can be removed, the mark stays, and the store stays closed until files can be removed; then it is erased | accepted: Ryan asked for the deletion |
 
 - **A test that was wrong** (from CI of pull request 29): a store's file changed after a test had damaged it. Measured on the Mac: opening a damaged store never changes it (0 of 90); the old store that was still closing did (60 of 60). The tests now wait with `untilClosed`.
+- **From ws0's review of pull request 31** (2026-12-24): a damaged main file beside a `-wal` file with content, and no mark. The opening throws, and both files stay as they were. Test by the manager: `aDamagedMainFileBesideASideFileIsLeftAlone`, 15 times on the Mac; on the simulator with 6c.
 - **Not explained:** `theFolderIsLeftOutOfBackupsAtEveryOpening` failed once on the Mac, never on the simulator. Looked at again on the iPhone in 9b.
 
 ## Needs Ryan

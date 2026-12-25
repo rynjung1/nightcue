@@ -1,0 +1,606 @@
+import Foundation
+import NightcueCore
+import NightcueTestSupport
+import Synchronization
+import Testing
+
+@testable import NightcueSessions
+
+private struct Refused: Error {}
+private let nine = Date(timeIntervalSince1970: 1_700_000_000)
+private let signature = SignatureID(rawValue: "sig-a")
+private let math = Subject(
+    id: UUID(), name: "Made-up", signatureID: signature, studyApps: [], schedule: [])
+
+/// Lets nobody through until it is opened.
+private actor Gate {
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func pass() async {
+        if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+    }
+    func open() {
+        isOpen = true
+        for one in waiting { one.resume() }
+        waiting = []
+    }
+}
+
+/// Time that passes only when the test says so.
+private final class ManualTime: Sendable {
+    private struct State {
+        var now = ContinuousClock.now
+        var sleeping = 0
+        var jump: Duration?
+    }
+    private let state = Mutex(State())
+    /// Whether a timer ends when its time has come. If not, it is as after iOS suspended the app:
+    /// whatever else is ready goes first.
+    private let timersEnd: Bool
+
+    init(timersEnd: Bool = true) { self.timersEnd = timersEnd }
+
+    /// How many timers run now.
+    var sleeping: Int { state.withLock { $0.sleeping } }
+    func advance(by time: Duration) { state.withLock { $0.now += time } }
+    /// Lets time pass right after the clock was read once more.
+    func advanceAfterNextLook(by time: Duration) { state.withLock { $0.jump = time } }
+
+    var clock: LimitClock {
+        LimitClock(
+            now: {
+                self.state.withLock {
+                    let now = $0.now
+                    if let jump = $0.jump { $0.now += jump }
+                    $0.jump = nil
+                    return now
+                }
+            },
+            sleep: { end in
+                self.state.withLock { $0.sleeping += 1 }
+                defer { self.state.withLock { $0.sleeping -= 1 } }
+                while !self.timersEnd || self.state.withLock({ $0.now < end }) {
+                    try await Task.sleep(for: .milliseconds(1))
+                }
+            })
+    }
+}
+
+/// Plays whenever a start comes back, also an old one. Each start and each stop can be held.
+private actor SlowPlayer: StudySoundPlayer {
+    private(set) var log: [String] = []
+    private var sounds = false
+    private var starts = 0
+    private let startGates: [Int: Gate]
+    private let stopGate: Gate?
+    private let lookGate: Gate?
+    private let lateFails: Bool
+
+    init(
+        startGates: [Int: Gate] = [:], stopGate: Gate? = nil, lookGate: Gate? = nil,
+        lateFails: Bool = false
+    ) {
+        self.startGates = startGates
+        self.stopGate = stopGate
+        self.lookGate = lookGate
+        self.lateFails = lateFails
+    }
+
+    var isSounding: Bool { sounds }
+    var isPlaying: Bool {
+        get async {
+            log.append("look")
+            await lookGate?.pass()
+            return sounds
+        }
+    }
+    func start(signature: SignatureID, mode: ListeningMode) async throws {
+        starts += 1
+        let number = starts
+        log.append("start \(number)")
+        if let gate = startGates[number] {
+            await gate.pass()
+            if lateFails { throw Refused() }
+        }
+        sounds = true
+        log.append("plays \(number)")
+    }
+    func stop() async {
+        log.append("stop")
+        await stopGate?.pass()
+        sounds = false
+        log.append("silent")
+    }
+}
+
+/// Waits until it is so. The time limit of the suite fails a test in which it never is.
+private func until(_ isSo: () async throws -> Bool) async throws {
+    while try await !isSo() { try await Task.sleep(for: .milliseconds(1)) }
+}
+
+/// With the real limits, on a clock that the tests move.
+@Suite(.timeLimit(.minutes(1))) struct PatientPlayerTests {
+    private let time = ManualTime()
+
+    /// Starts a loop that doesn't come back in time.
+    private func startTooLate(_ patient: PatientPlayer, _ player: SlowPlayer) async throws {
+        let start = Task { await patient.start(signature: signature, mode: .alone) }
+        try await until { await player.log.contains("start 1") }
+        time.advance(by: .seconds(5))
+        #expect(await !start.value)
+    }
+
+    @Test func aStartThatTakesTooLongIsStoppedNowAndWhenItComes() async throws {
+        let gate = Gate()
+        let player = SlowPlayer(startGates: [1: gate])
+        try await startTooLate(PatientPlayer(player, clock: time.clock), player)
+        #expect(await player.log == ["start 1", "stop", "silent"])
+        await gate.open()
+        try await until { await player.log.count == 6 }
+        #expect(await player.log.suffix(3) == ["plays 1", "stop", "silent"])
+    }
+
+    /// The app was suspended, and the start comes back before the timer does.
+    @Test func aStartIsTooLateAlsoIfTheTimerIsLater() async throws {
+        let time = ManualTime(timersEnd: false)
+        let gate = Gate()
+        let player = SlowPlayer(startGates: [1: gate])
+        let patient = PatientPlayer(player, clock: time.clock)
+        let start = Task { await patient.start(signature: signature, mode: .alone) }
+        try await until { await player.log.contains("start 1") }
+        time.advance(by: .seconds(3600))
+        await gate.open()
+        #expect(await !start.value)
+        #expect(await !player.isSounding)
+    }
+
+    @Test func aLateStartThatFailsNeedsNoStop() async throws {
+        let gate = Gate()
+        let player = SlowPlayer(startGates: [1: gate], lateFails: true)
+        try await startTooLate(PatientPlayer(player, clock: time.clock), player)
+        await gate.open()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await player.log == ["start 1", "stop", "silent"])
+    }
+
+    @Test func aLateStartLeavesANewerLoopAlone() async throws {
+        let gate = Gate()
+        let player = SlowPlayer(startGates: [1: gate])
+        let patient = PatientPlayer(player, clock: time.clock)
+        try await startTooLate(patient, player)
+        #expect(await patient.start(signature: signature, mode: .alone))
+        await gate.open()
+        try await until { await player.log.last == "plays 1" }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await player.log.last == "plays 1")
+        #expect(await player.isSounding)
+    }
+
+    /// The newer loop is over, so there is none to spare.
+    @Test func aLateStartIsStoppedAfterANewerOneWasToo() async throws {
+        let gate = Gate()
+        let player = SlowPlayer(startGates: [1: gate])
+        let patient = PatientPlayer(player, clock: time.clock)
+        try await startTooLate(patient, player)
+        #expect(await patient.start(signature: signature, mode: .alone))
+        await patient.stop()
+        await gate.open()
+        try await until { await player.log.suffix(3) == ["plays 1", "stop", "silent"] }
+        #expect(await !player.isSounding)
+    }
+
+    /// The stop for the late start is on its way while the next session starts.
+    @Test func aNewStartWaitsForTheStopOfALateOne() async throws {
+        let (late, stop) = (Gate(), Gate())
+        let player = SlowPlayer(startGates: [1: late], stopGate: stop)
+        let patient = PatientPlayer(player, clock: time.clock)
+        let first = Task { await patient.start(signature: signature, mode: .alone) }
+        try await until { await player.log.contains("start 1") }
+        time.advance(by: .seconds(5))
+        // Its own stop is held too.
+        try await until { await player.log.contains("stop") }
+        time.advance(by: .seconds(2))
+        #expect(await !first.value)
+        await late.open()
+        try await until { await player.log.filter { $0 == "stop" }.count == 2 }
+        let next = Task { await patient.start(signature: signature, mode: .alone) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await !player.log.contains("start 2"))
+        await stop.open()
+        #expect(await next.value)
+        #expect(await player.log.last == "plays 2")
+        #expect(await player.isSounding)
+    }
+
+    /// The app is suspended while the next start waits for that stop.
+    @Test func aStartThatWaitedTooLongForAStopPlaysNothing() async throws {
+        let (late, stop) = (Gate(), Gate())
+        let player = SlowPlayer(startGates: [1: late], stopGate: stop)
+        let patient = PatientPlayer(player, clock: time.clock)
+        let first = Task { await patient.start(signature: signature, mode: .alone) }
+        try await until { await player.log.contains("start 1") }
+        time.advance(by: .seconds(5))
+        try await until { await player.log.contains("stop") }
+        time.advance(by: .seconds(2))
+        #expect(await !first.value)
+        await late.open()
+        try await until { await player.log.filter { $0 == "stop" }.count == 2 }
+        // The next look at the clock is the one that sets the limit of the new start.
+        time.advanceAfterNextLook(by: .seconds(3600))
+        let next = Task { await patient.start(signature: signature, mode: .alone) }
+        try await until { await player.log.filter { $0 == "stop" }.count == 3 }
+        await stop.open()
+        #expect(await !next.value)
+        #expect(await !player.log.contains("start 2"))
+        #expect(await !player.isSounding)
+    }
+
+    @Test func aPlayerThatDoesNotAnswerIsNotPlaying() async throws {
+        let player = SlowPlayer(lookGate: Gate())
+        let patient = PatientPlayer(player, clock: time.clock)
+        #expect(await patient.start(signature: signature, mode: .alone))
+        let look = Task { await patient.isPlaying }
+        try await until { await player.log.contains("look") }
+        time.advance(by: .seconds(1))
+        #expect(await !look.value)
+    }
+}
+
+/// With the real limit, on a clock that the tests move. The tracker itself keeps to the real time.
+@Suite(.timeLimit(.minutes(1))) struct TrackerAccessTests {
+    private static let limit: Duration = .seconds(30)
+    private let time = ManualTime()
+
+    /// The app, which opens its stores behind a gate. Only the runs hold the tracker.
+    private final class Host: Sendable {
+        let sessions: FakeStudySessionStore
+        let clock = FakeClock(now: nine)
+        let player: any StudySoundPlayer
+        private let gates: [Int: Gate]
+        private let state = Mutex((asked: 0, given: 0, last: Weak()))
+
+        private struct Weak { weak var tracker: SessionTracker? }
+
+        /// - Parameter gates: Which times of asking for the tracker wait, counted from 1.
+        init(
+            gates: [Int: Gate], open: [StudySession] = [],
+            player: any StudySoundPlayer = FakeStudySoundPlayer()
+        ) {
+            let past = StudyApp.allCases.map {
+                StudySession(
+                    id: UUID(), app: $0, subjectID: math.id, subjectConfirmed: true, mode: .alone,
+                    start: nine - 90_000, end: nine - 89_000, endConfirmed: true)
+            }
+            sessions = FakeStudySessionStore(sessions: past + open)
+            self.gates = gates
+            self.player = player
+        }
+
+        var asked: Int { state.withLock { $0.asked } }
+        var given: Int { state.withLock { $0.given } }
+        var isHeld: Bool { state.withLock { $0.last.tracker != nil } }
+
+        func makeTracker() -> SessionTracker {
+            let zero = ContinuousClock.now
+            return SessionTracker(
+                subjects: FakeSubjectStore(subjects: [math]), sessions: sessions, player: player,
+                clock: clock,
+                uptime: { [clock] in zero + .seconds(clock.now.timeIntervalSince(nine)) },
+                calendar: Calendar(identifier: .gregorian))
+        }
+        /// - Parameters:
+        ///   - tracker: The one that the app keeps, or nil for a new one each time.
+        ///   - whenGiven: Runs just before the tracker is given.
+        func access(
+            _ time: ManualTime, tracker: SessionTracker? = nil,
+            whenGiven: @escaping @Sendable () -> Void = {}
+        ) -> TrackerAccess {
+            TrackerAccess(limit: TrackerAccessTests.limit, clock: time.clock) {
+                let number = self.state.withLock {
+                    $0.asked += 1
+                    return $0.asked
+                }
+                await self.gates[number]?.pass()
+                let given = tracker ?? self.makeTracker()
+                self.state.withLock {
+                    $0.last.tracker = given
+                    $0.given += 1
+                }
+                whenGiven()
+                return given
+            }
+        }
+        /// The sessions of the last hour and later.
+        func recent() async throws -> [StudySession] {
+            try await sessions.sessions(from: nine - 3600, to: .distantFuture)
+        }
+    }
+
+    private static func open(_ app: StudyApp) -> StudySession {
+        StudySession(
+            id: UUID(), app: app, subjectID: math.id, subjectConfirmed: true, mode: .alone,
+            start: nine - 600, end: nil, endConfirmed: false)
+    }
+
+    /// Runs an action that asks for the tracker, and lets its time pass before it gets one.
+    private func runTooLate(
+        _ host: Host, failsWith error: StudyIntentError,
+        _ action: @escaping @Sendable () async throws -> Void
+    ) async throws {
+        let before = host.asked
+        let run = Task { try await action() }
+        try await until { host.asked > before }
+        time.advance(by: Self.limit)
+        await #expect(throws: error) { try await run.value }
+    }
+
+    @Test func anAccessThatNeverAnswersHoldsUpNobodyForLong() async throws {
+        let host = Host(gates: [1: Gate(), 2: Gate()])
+        let tracker = host.makeTracker()
+        let access = host.access(time, tracker: tracker)
+        try await runTooLate(host, failsWith: .notStarted) { try await access.start(.googleDocs) }
+        try await runTooLate(host, failsWith: .notStopped) { try await access.stop(.googleDocs) }
+        #expect(try await host.recent().isEmpty)
+        // The third time it answers.
+        try await access.start(.quizlet)
+        #expect(await tracker.player.isPlaying)
+        try await access.stop(.quizlet)
+        #expect(try await host.recent().map(\.app) == [.quizlet])
+        #expect(try await host.recent().first?.end != nil)
+    }
+
+    @Test func aStartWhoseTrackerComesLateDoesNothing() async throws {
+        let gate = Gate()
+        let player = FakeStudySoundPlayer()
+        let host = Host(gates: [1: gate], player: player)
+        let access = host.access(time)
+        try await runTooLate(host, failsWith: .notStarted) { try await access.start(.googleDocs) }
+        await gate.open()
+        try await until { host.given == 1 && !host.isHeld }
+        #expect(player.calls.isEmpty)
+        #expect(try await host.recent().isEmpty)
+    }
+
+    /// The app was suspended, and the tracker comes before the timer ends.
+    @Test func theClockDecidesWhetherAnActionIsInTime() async throws {
+        let time = ManualTime(timersEnd: false)
+        let (first, second) = (Gate(), Gate())
+        let player = FakeStudySoundPlayer()
+        let host = Host(gates: [1: first, 2: second], open: [Self.open(.paper)], player: player)
+        let access = host.access(time)
+        let start = Task { try await access.start(.googleDocs) }
+        try await until { host.asked == 1 }
+        time.advance(by: .seconds(3600))
+        await first.open()
+        await #expect(throws: StudyIntentError.notStarted) { try await start.value }
+        #expect(player.calls.isEmpty)
+        #expect(try await host.recent().map(\.app) == [.paper])
+
+        let stop = Task { try await access.stop(.paper) }
+        try await until { host.asked == 2 }
+        time.advance(by: .seconds(3600))
+        await second.open()
+        await #expect(throws: StudyIntentError.notStopped) { try await stop.value }
+        try await until { try await host.recent().first?.end != nil }
+        #expect(try await host.recent().first?.endConfirmed == false)
+    }
+
+    /// The same between the tracker's coming and its use.
+    @Test(arguments: [false, true]) func theClockIsReadAgainBeforeTheTrackerIsUsed(
+        isStop: Bool
+    ) async throws {
+        let time = ManualTime(timersEnd: false)
+        let player = FakeStudySoundPlayer()
+        let host = Host(gates: [:], open: [Self.open(.paper)], player: player)
+        let access = host.access(time) { time.advanceAfterNextLook(by: .seconds(3600)) }
+        if isStop {
+            // Whether iOS hears of it no longer matters: it is done.
+            try? await access.stop(.paper)
+            try await until { try await host.recent().first?.end != nil }
+            #expect(try await host.recent().first?.endConfirmed == false)
+        } else {
+            await #expect(throws: StudyIntentError.notStarted) {
+                try await access.start(.googleDocs)
+            }
+            #expect(player.calls.isEmpty)
+            #expect(try await host.recent().map(\.app) == [.paper])
+        }
+    }
+
+    /// Starts a session whose player hangs, and runs another action behind it until its time is over.
+    private func runBehindSlowStart(
+        _ access: TrackerAccess, _ player: SlowPlayer, failsWith error: StudyIntentError,
+        _ action: @escaping @Sendable () async throws -> Void
+    ) async throws -> Task<Void, any Error> {
+        let slow = Task { try await access.start(.googleDocs) }
+        // Only the timer of the action itself is left, as the tracker is there.
+        try await until { await player.log.contains("start 1") && time.sleeping == 1 }
+        let run = Task { try await action() }
+        try await until { time.sleeping == 2 }
+        time.advance(by: Self.limit)
+        await #expect(throws: error) { try await run.value }
+        return slow
+    }
+
+    /// Its turn comes when its time is over already.
+    @Test func aStartBehindASlowActionDoesNothing() async throws {
+        let player = SlowPlayer(startGates: [1: Gate()])
+        let host = Host(gates: [:], player: player)
+        let access = host.access(time, tracker: host.makeTracker())
+        let slow = try await runBehindSlowStart(access, player, failsWith: .notStarted) {
+            try await access.start(.quizlet)
+        }
+        // The first got the tracker in time, so it is no failure.
+        try await slow.value
+        try await access.stop(.googleDocs)
+        #expect(try await host.recent().map(\.app) == [.googleDocs])
+        #expect(await !player.log.contains("start 2"))
+    }
+
+    /// iOS hears that it failed, but the loop doesn't stay on.
+    @Test func aStopBehindASlowActionIsStillDone() async throws {
+        let player = SlowPlayer(startGates: [1: Gate()])
+        let host = Host(gates: [:], player: player)
+        let access = host.access(time, tracker: host.makeTracker())
+        let slow = try await runBehindSlowStart(access, player, failsWith: .notStopped) {
+            try await access.stop(.googleDocs)
+        }
+        try await slow.value
+        try await until { try await host.recent().first?.end != nil }
+        #expect(await !player.isSounding)
+    }
+
+    /// Paper's stop is the real end, but not when it comes late.
+    @Test func aStopWhoseTrackerComesLateIsStillDone() async throws {
+        let gate = Gate()
+        let host = Host(gates: [1: gate], open: [Self.open(.paper)])
+        let access = host.access(time)
+        try await runTooLate(host, failsWith: .notStopped) { try await access.stop(.paper) }
+        #expect(try await host.recent().first?.end == nil)
+        await gate.open()
+        try await until { try await host.recent().first?.end != nil }
+        #expect(try await host.recent().first?.endConfirmed == false)
+        try await until { !host.isHeld }
+    }
+
+    @Test func aLateStopNeverEndsANewerSession() async throws {
+        let gate = Gate()
+        let host = Host(gates: [1: gate])
+        let tracker = host.makeTracker()
+        let access = host.access(time, tracker: tracker)
+        try await runTooLate(host, failsWith: .notStopped) { try await access.stop(.googleDocs) }
+        try await access.start(.googleDocs)
+        await gate.open()
+        try await until { host.given == 2 }
+        // Room for a wrong stop. A machine too slow for it can only hide a fault.
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try await host.recent().map(\.end) == [nil])
+        #expect(await tracker.player.isPlaying)
+        try await access.stop(.googleDocs)
+        #expect(try await host.recent().first?.end != nil)
+    }
+
+    /// Both wait for the same opening, which takes too long.
+    @Test func afterAStartAndAStopThatCameTooLateNothingPlays() async throws {
+        let gate = Gate()
+        let player = FakeStudySoundPlayer()
+        let host = Host(gates: [1: gate, 2: gate], player: player)
+        let access = host.access(time)
+        let start = Task { try await access.start(.googleDocs) }
+        // One timer for the action and one for the tracker.
+        try await until { host.asked == 1 && time.sleeping == 2 }
+        let stop = Task { try await access.stop(.googleDocs) }
+        try await until { time.sleeping == 3 }
+        time.advance(by: Self.limit)
+        await #expect(throws: StudyIntentError.notStarted) { try await start.value }
+        await #expect(throws: StudyIntentError.notStopped) { try await stop.value }
+        // The stop asks too, after the start.
+        try await until { host.asked == 2 }
+        await gate.open()
+        try await until { !player.calls.isEmpty }
+        #expect(player.calls == [.stop])
+        #expect(try await host.recent().isEmpty)
+        try await until { !host.isHeld }
+    }
+}
+
+/// Subjects that take 60 seconds to be read, if the test says so.
+private struct SlowSubjects: SubjectStore {
+    let store: FakeSubjectStore
+    let clock: FakeClock
+    let isSlow = Switch()
+
+    final class Switch: Sendable {
+        private let state = Mutex(false)
+        var isOn: Bool {
+            get { state.withLock { $0 } }
+            set { state.withLock { $0 = newValue } }
+        }
+    }
+
+    func all() async throws -> [Subject] {
+        if isSlow.isOn { clock.advance(by: 60) }
+        return try await store.all()
+    }
+    func save(_ subject: Subject) async throws { try await store.save(subject) }
+    func delete(_ id: SubjectID) async throws { try await store.delete(id) }
+    func deleteAll() async throws { try await store.deleteAll() }
+}
+
+@Suite(.timeLimit(.minutes(1))) struct HeldUpAnswerTests {
+    private let player = FakeStudySoundPlayer()
+    private let biology = Subject(
+        id: UUID(), name: "Another", signatureID: SignatureID(rawValue: "sig-b"), studyApps: [],
+        schedule: [])
+    private let subjects: SlowSubjects
+    private let tracker: SessionTracker
+
+    init() {
+        let clock = FakeClock(now: nine)
+        subjects = SlowSubjects(
+            store: FakeSubjectStore(subjects: [math, biology]), clock: clock)
+        let zero = ContinuousClock.now
+        tracker = SessionTracker(
+            subjects: subjects, sessions: FakeStudySessionStore(), player: player, clock: clock,
+            uptime: { zero + .seconds(clock.now.timeIntervalSince(nine)) },
+            calendar: Calendar(identifier: .gregorian))
+    }
+
+    @Test func theAnswerIsSavedButStartsNoSound() async throws {
+        let session = try await tracker.start(app: .googleDocs, mode: .alone)
+        subjects.isSlow.isOn = true
+        try await tracker.confirm(subject: math.id, for: session.id)
+        #expect(player.playing == nil)
+        // Given again without a delay, it does.
+        subjects.isSlow.isOn = false
+        try await tracker.confirm(subject: math.id, for: session.id)
+        #expect(player.playing == math.signatureID)
+    }
+
+    /// The sound of the old subject is wrong in any case.
+    @Test func anotherSubjectStopsTheOldLoop() async throws {
+        let session = try await tracker.start(app: .googleDocs, mode: .alone)
+        try await tracker.confirm(subject: math.id, for: session.id)
+        #expect(player.playing == math.signatureID)
+        subjects.isSlow.isOn = true
+        try await tracker.confirm(subject: biology.id, for: session.id)
+        #expect(player.playing == nil)
+        #expect(player.calls.last == .stop)
+    }
+}
+
+/// A player during whose stop the app is suspended.
+private struct SuspendingPlayer: StudySoundPlayer {
+    let clock: FakeClock
+    let time: TimeInterval
+
+    var isPlaying: Bool { get async { false } }
+    func start(signature: SignatureID, mode: ListeningMode) async throws {}
+    func stop() async { clock.advance(by: time) }
+}
+
+@Suite(.timeLimit(.minutes(1))) struct HeldUpStopTests {
+    /// Paper's stop is the real end, also of a session from before this start of the app, but only if
+    /// it comes at once.
+    @Test(arguments: [(0.0, true), (60, false)]) func aLeftoverIsConfirmedOnlyInTime(
+        time: TimeInterval, isConfirmed: Bool
+    ) async throws {
+        let clock = FakeClock(now: nine)
+        let left = StudySession(
+            id: UUID(), app: .paper, subjectID: nil, subjectConfirmed: false, mode: .alone,
+            start: nine - 600, end: nil, endConfirmed: false)
+        let sessions = FakeStudySessionStore(sessions: [left])
+        let zero = ContinuousClock.now
+        let tracker = SessionTracker(
+            subjects: FakeSubjectStore(), sessions: sessions,
+            player: SuspendingPlayer(clock: clock, time: time), clock: clock,
+            uptime: { zero + .seconds(clock.now.timeIntervalSince(nine)) },
+            calendar: Calendar(identifier: .gregorian))
+        try await tracker.stop(app: .paper)
+        let after = try await sessions.sessions(from: .distantPast, to: .distantFuture)
+        #expect(after.map(\.endConfirmed) == [isConfirmed])
+        // Unconfirmed it ends at its start, as nobody saw it go on.
+        #expect(after.map(\.end) == [isConfirmed ? nine : left.start])
+    }
+}
