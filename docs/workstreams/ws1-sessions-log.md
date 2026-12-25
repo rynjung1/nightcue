@@ -26,7 +26,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 3d | Store: "Delete everything" works on a full phone too | accepted at db22dbb and audited |
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
 | 6c | A start that hangs or comes late never keeps the sound on or the limit off | accepted at 2bc1e52 and audited |
-| 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | handed out 2026-12-24; before ws0's task 14 |
+| 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | changes requested at 2ae6a31, round 2; before ws0's task 14 |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
@@ -2011,6 +2011,25 @@ Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests
 - The others of the first two reports stay, without the one about a stop inside the tracker, which is settled.
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
+
+### Task 6d: CHANGES REQUESTED at 2ae6a31, round 1 (2026-12-24)
+Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests of the limits, the tracker and the actions 20 times; lint, privacy and imports passed. Reviewer: PASS on all four criteria, 5 low. Audit: 0 critical, 0 high, 1 medium, 2 low; no privacy finding. Small points, the first from ws0's audit of pull request 34:
+1. **Low, but it can be heard.** iOS can suspend the app between the last look at the clock in `PatientPlayer.start` and the call of the player. Look at it once more as the first step inside the work closure: too late means no `player.start`. With a test.
+2. `HeldUpAnswerTests` lets the time pass inside the turn, so it wouldn't notice if `begun` moved back there. One case with the wait in the queue.
+3. A test for a session that was continued: start, stop, a second stop that comes late, and a start directly on the tracker within 2 minutes that continues the same session. The late stop leaves it alone, and a later one ends it.
+4. `PatienceTests.swift:44-46`: the comment about the timers belongs above `sleeping`.
+- **Done when:** `Features-Package` passes once, and the suites with limits 30 times.
+- The manager's `HangingPlayer` kept only the last of several held calls (ws0's review); it keeps all of them now.
+
+| # | Severity | Finding of the audit | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | A button that waits for the stores calls `start` late, and that moment counts as the tap. A stop that arrived meanwhile is dropped, and the loop plays on | No such button exists. **Condition, owner ws1: no button in the app starts a session before ws1 has given `TrackerAccess` a public start and stop for it.** Every start button uses those, never `SessionTracker.start`. Point 3 of the task alone doesn't settle it. Told ws0, for ws5's brief |
+| 2 | low | An older start that waited can give a button's newer session its older time, and a late stop then ends it | silence only; the same condition settles it |
+| 3 | low | A comment in a test is in the wrong place | point 4 |
+| review | low | A stop that got its tracker in time still ends a newer session of a button | the same condition settles it |
+
+- **The 10 s of ws0's task 12f** cover only the player's own answers. Start Night waits for them first and calls `settle()` only after that, with no limit around both (ws0, 2026-12-24). So 7 s are fine, and the 12 s of `settle()` can't come up while the player answers nothing.
+- Rejected: the time of the tap as a parameter of the public `start`, as each button would then have to get it right.
 
 ### Task 6c: ACCEPTED at 2bc1e52, round 3 (2026-12-24)
 - 2bc1e52 is 18afa96 with main (c28578c) merged in; ws1's files are the same in both. Verifier: Shared 470, Features-Package 282, Nightcue 32 (3 need an iPhone), 142 tests of the limits, the tracker and the actions 20 times: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on every criterion and both points, 4 low. Paths: only ws1's.

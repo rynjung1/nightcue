@@ -50,7 +50,7 @@ private actor HangingPlayer: StudySoundPlayer {
     private(set) var isPlaying = false
     private(set) var starts = 0
     private(set) var stops = 0
-    private var held: CheckedContinuation<Void, Never>?
+    private var held: [CheckedContinuation<Void, Never>] = []
     private var heldSecond: CheckedContinuation<Void, Never>?
     private let stopHangs: Bool
     private let secondFails: Bool
@@ -65,7 +65,7 @@ private actor HangingPlayer: StudySoundPlayer {
     func start(signature: SignatureID, mode: ListeningMode) async throws {
         starts += 1
         let mine = starts
-        if mine == 1, !stopHangs { await withCheckedContinuation { held = $0 } }
+        if mine == 1, !stopHangs { await withCheckedContinuation { held.append($0) } }
         if mine == 2, secondFails {
             await withCheckedContinuation { heldSecond = $0 }
             throw NoHeadphones()
@@ -75,7 +75,7 @@ private actor HangingPlayer: StudySoundPlayer {
     }
     func stop() async {
         stops += 1
-        if stopHangs { await withCheckedContinuation { held = $0 } }
+        if stopHangs { await withCheckedContinuation { held.append($0) } }
         isPlaying = false
     }
     func letSecondFail() {
@@ -83,8 +83,8 @@ private actor HangingPlayer: StudySoundPlayer {
         heldSecond = nil
     }
     func letGo() {
-        held?.resume()
-        held = nil
+        for one in held { one.resume() }
+        held = []
     }
 }
 
