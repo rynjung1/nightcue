@@ -23,10 +23,8 @@ import Testing
             let text = one.steps.joined(separator: "\n")
             let app = try #require(names[one.app])
             let trigger = one.trigger == .opened ? "Is Opened" : "Is Closed"
-            let action =
-                one.action == .start ? SetupGuide.startActionTitle : SetupGuide.stopActionTitle
             var rest = text[...]
-            for word in ["Automation", app, trigger, "Run Immediately", action] {
+            for word in ["Automation", app, trigger, "Run Immediately", one.actionTitle] {
                 let found = try #require(rest.range(of: word), "\(one.id): \(word)")
                 rest = rest[found.upperBound...]
             }
@@ -38,11 +36,26 @@ import Testing
         }
     }
 
-    @Test func aStartAutomationSaysWhichAppToChoose() throws {
-        for one in SetupGuide.automations where one.action == .start {
-            let app = try #require(names[one.app])
-            #expect(try #require(one.steps.last).contains(app), "\(one.id)")
+    /// Nothing is left to choose in the action, as iOS may ask for it again each time.
+    @Test func everyAutomationEndsWithTheActionAndTheCheckmark() throws {
+        for one in SetupGuide.automations {
+            let last = one.steps.suffix(2)
+            try #require(last.count == 2)
+            #expect(last.first?.contains(one.actionTitle) == true, "\(one.id)")
+            #expect(last.last?.contains("blue checkmark") == true, "\(one.id)")
         }
+    }
+
+    /// "Is Opened" has its checkmark from the start, so nobody should tap it away.
+    @Test func isOpenedIsOnlyLookedAt() {
+        for one in SetupGuide.automations where one.trigger == .opened {
+            #expect(one.steps.contains("Make sure Is Opened has a checkmark."), "\(one.id)")
+        }
+    }
+
+    @Test func whatGoesBesideTheStepsIsDataToo() {
+        #expect(SetupGuide.airPodsCondition.contains("AirPods"))
+        #expect(SetupGuide.unfinishedAutomation.contains("No actions"))
     }
 
     @Test func theAirPodsStepsAreForTheIPad() {

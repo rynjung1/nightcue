@@ -22,13 +22,16 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5b | Session tracker: it calls `check()` itself; small repairs; with the real store | accepted at 5a14051 and audited |
 | 5e | Session tracker: a damaged session blocks nothing but its own time | accepted at 17898f8 and audited |
 | 5d | Session tracker: the lock rule (takes in what was task 4) | proposed; waits for S1 trial 5 |
-| 6 | App Intents: start, stop, confirm subject | proposed |
+| 5f | Session tracker: small repairs | proposed; goes with 5d |
+| 3d | Store: "Delete everything" works on a full phone too | proposed; next after 6a |
+| 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
+| 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
-| 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6 |
+| 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24); 5e goes alone too; the last waits for 5d to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; the last waits for 5d to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -1152,6 +1155,103 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
 
 *Not verified:* anything on the iPhone, its timing included (9b); the real player.
 
+### Task 6a: the actions Start and Stop (handed out 2026-12-24)
+
+**Goal.** Opening or closing a study app can start or stop a session through Shortcuts, without opening Nightcue.
+**Acceptance criteria**
+1. `public struct TrackerAccess: Sendable`, made with `@Sendable () async throws -> SessionTracker`. It is the only way from an intent to the tracker. The app registers it in its `init` with `AppDependencyManager.shared.add(dependency:)`, synchronously (ws0's decision, 2026-12-24).
+   Each run asks for the tracker once and keeps it no longer than the run. No intent opens a store or makes a tracker.
+2. `StartStudySession` (`AudioPlaybackIntent`) and `StopStudySession` (`AppIntent`), public, each with `init()`, `init(app: StudyAppChoice)` and `run(with: TrackerAccess) async throws`. `perform()` only gets the dependency, calls `run` and returns `.result()`: no dialog, no value.
+3. Start calls `start(app:mode: .overMusic)`; Stop calls `stop(app:)` with its app. Both need the app: the parameter isn't optional and has no default, and it is in the parameter summary.
+4. `StudyAppChoice`, an `AppEnum` with `app: StudyApp`: GoodNotes, Google Docs, Quizlet, paper. Not the flashcards inside Nightcue.
+5. Titles are the two constants of `SetupGuide`. `supportedModes` is `.background`, `authenticationPolicy` is `.alwaysAllowed`, both written out. Both are discoverable.
+6. Any failure is thrown as `StudyIntentError`, whose text is general: no subject, no path, and nothing of the error beneath, also not in its description. A start without headphones or without a subject is no failure.
+7. No `AppIntentsPackage` (task 1b), no `AppShortcutsProvider`, no donation, no `IndexedEntity`, no print or log. No subject anywhere in this task.
+8. `SetupGuide`: in each automation the last but one step chooses the app in the action, also for Stop, and the last taps the blue checkmark. "Make sure Is Opened has a checkmark." `airPodsCondition: String` says who needs the AirPods steps; `unfinishedAutomation: String` says to delete one that shows "No actions".
+
+**Tests.** `StudyIntentsAcceptanceTests` (7), `SetupGuideAcceptanceTests` (2 new, 1 replaced), `aDamagedSessionOfTheLastHoursStopsOnlyABlindStop`. Type-checked against a stand-in of the new types, not run.
+**Yours to test.** `perform()` with a registered `TrackerAccess`, if `@Dependency` can be read in a test; if it can't, say so in the report. Not with a missing dependency: developers report that this ends the process.
+**To look at on NC-ws1,** as in task 8, with a throwaway app in the scratch folder: both actions are listed in Shortcuts, and the words for choosing the app. Correct the guide to what is on the screen.
+**Out of scope.** Confirming a subject (6b), widget and control (7), registering in the app (ws0), the iPhone.
+**Main risk.** The actions are complete in the built app but iOS doesn't list them, as in task 1b.
+**Audit:** yes, it starts sound and writes data.
+
+**Sources** (researcher and ws0, 2026-12-24; Apple's pages unless marked)
+- Register as early as possible, in the app's `init` (creating-your-first-app-intent). `supportedModes` replaces `openAppWhenRun` in iOS 26. The default policy is `.alwaysAllowed`. About 30 s in the background (longrunningintent).
+- `AudioPlaybackIntent` runs in the app's process from a widget button (adding-interactivity-to-widgets-and-live-activities). For a control nothing is said. Choosing the process needs iOS 27.
+- Shortcuts runs are donated by the system itself. So the app chosen may appear in suggestions; it names no subject.
+- Forum only, no Apple answer: a protocol type as dependency isn't found (762113); on the iOS 26.5 simulator an `AppEnum` from a package is lost in widget and control buttons (827414). Task 7 must test that.
+- **Only the iPhone can show it, before Ryan relies on the actions:** app force-quit and phone locked, Release build, several runs: does the app's `init` come before `perform()`, does the store open, does the sound start; which process a control uses; what an automation does when no app was chosen. Task 9b.
+
+**Plan (implementer, 2026-12-24)**
+- **Files:** new `TrackerAccess.swift`, `StudyAppChoice.swift`, `StudyIntents.swift`, `StudyIntentsTests.swift`; changed `SetupGuide.swift`, `SetupGuideTests.swift`. No contract change and no file outside my paths.
+- **The titles are written out in the actions,** not taken from the constants of `SetupGuide` (criterion 5). Tried on the Mac with Xcode's `appintentsmetadataprocessor`: with a constant it stops with "'LocalizedStringResource' must be initialized with a call to its initializer or a string literal" and writes nothing.
+  Your `bothAreWhatTheSetupGuideSays` compares both texts, so they can't drift apart.
+- **Errors:** `StudyIntentError` has two cases, not started and not stopped, and keeps nothing of the error beneath.
+- **The guide:** for "opened" there is no step about Is Closed, as it has no checkmark at first (seen in task 8). In the action it says "tap Study App and choose Google Docs": Study App is the title of the parameter. Seen on NC-ws1 since, see the report.
+- **The names of the choices** (`googleDocs` and so on) are kept in what Ryan sets up in Shortcuts, so a test holds them fixed.
+- **What could go wrong:** the main risk. `perform()` in a test may end the process if a dependency can't be read there; then all tests of that bundle stop, and I take the test out and say so.
+
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* new `TrackerAccess.swift`, `StudyAppChoice.swift`, `StudyIntents.swift`, `StudyIntentsTests.swift` (6 tests); changed `SetupGuide.swift`, `SetupGuideTests.swift` (4 tests); this log.
+
+*Commands* (80e0503, with the corrected acceptance test of 79d83a0, on NC-ws1, one at a time; lowest free space 18,346,224 KB)
+- Sessions tests only: at 93c9d89 exit 65. `stopEndsTheSessionOfItsApp` failed (test corrected by the manager), and my test that read a registered `@Dependency` ended the process. On the code of 80e0503, before a last change to one comment: exit 0, 124 unit and 106 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 236 tests: these 230 and 6 placeholders.
+- 15 suites (tracker, watch, day, actions, setup guide) with `-test-iterations 30`: exit 0, 1,650 unit and 1,920 acceptance tests passed. `RealSleepTests` not repeated.
+- `xcodebuild test -scheme Nightcue`: exit 0, 4 tests ran, 2 skipped (need an iPhone). The metadata in the built Nightcue app holds both actions and the enum.
+- `swift format lint`: clean. `check-privacy.sh`: 76 files, `check-imports.sh`: 54 files, no violations, `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- `swift test` for Packages/Shared and Tools/replay: not run, nothing there changed.
+
+*The look at Shortcuts* (NC-ws1, iOS 26.5; a throwaway app with the real module, the real store and a silent player, which registers a `TrackerAccess` in its `init`)
+
+| Question | Debug | Release |
+| --- | --- | --- |
+| Both actions are listed, without an `AppShortcutsProvider` | yes | yes |
+| `StartStudySession` with Google Docs chosen, run with the play button of the editor | asks "Which one?" | asks "Which one?" |
+| The same after answering Google Docs | not shown | the session is recorded |
+| Trial with an enum of its own, intent and enum in the app | asks | asks |
+| Trial with an entity | asks | not tried |
+| Trial with a text | runs with the text chosen | not tried |
+| **Trials without a parameter, one for start and one for stop** | not tried | **both run without a question, with the app not running before** |
+
+- **`perform()` gets the registered `TrackerAccess`** (Release): the two trials without a parameter read it with `@Dependency`, after iOS had started the app, and called `run(with:)` of the real actions.
+- **The fault isn't in our package:** the trial enum in the app asks too. So on this simulator the chosen value is lost for an enum and for an entity.
+- **Reports of others, none from Apple:** forum 827414, an enum lost in widget and control buttons since 26.5; one reply sees it on the simulator but not on an iPhone. GitHub memrynote/memry 4933, 26.5 simulator: the enum arrives as nil and `perform()` never runs, while numbers work; fine on 27.2. **Neither is about an automation, and whether Ryan's iPhone (26.5.2) has the fault is not known.**
+- **The words of the guide fit:** the field reads "Study App", and its menu has GoodNotes, Google Docs, Quizlet, Paper and "Ask Each Time". An automation can be saved without choosing an app; run like that, it asks (Debug).
+- **Not shown:** an automation that runs by itself. With both saved, opening and closing Maps started nothing (Debug, with the enum). The cause isn't known.
+
+*Night edge cases:* 6 (iOS ends the app): an action starts the app again and the tracker then works from the store; nothing starts without an action. 7 (locked): not verified. 10 (full disk): the action fails with a general text; the tracker keeps what it did before. 2, 3 (another app, earbuds): a start without headphones is recorded and silent. 1, 4, 5, 8, 9, 11, 12: nothing in the actions depends on them.
+
+*Known gaps*
+- **If the iPhone has the fault, the actions as specified are useless in an automation.** Then one action for each app, without a parameter, is the shape that ran here.
+- **Until ws0's task 14 registers the access, running an action in a build of Nightcue should end the app:** reading a dependency that isn't there did that in my test. No such build should go on the iPhone.
+- No unit test covers that iOS fills in the access; only the look above does.
+- "Ask Each Time" in the menu can't be removed as far as I know. Whoever chooses it gets a question every time.
+
+*Not verified:* everything on the iPhone (locked, force-quit, before the first unlock, the 30 s), real sound, controls and widgets.
+
+### Task 3d: "Delete everything" on a full phone (not handed out; next after 6a)
+Medium, from ws0's audit of its task 12b (2026-12-24). On a full phone `erase(folder:)` can't write its mark, so it deletes nothing, and after a restart of the app the old data opens again. ws0 tried it on a full 30 MB APFS image on a Mac: an empty file can't be written, removing files works, and after that it can.
+Until this is on main, no screen offers "Delete everything".
+Criteria, agreed with ws0 (2026-12-24):
+1. If the mark can't be written, `erase` removes the main file first, syncs the folder, then removes the rest, the `-wal` file last. If even the main file can't go, it throws and nothing has changed.
+2. Other files of the store without the main file mean a deletion that was cut short. An opening finishes it before it makes a new store.
+3. `erase` does the same if the main file is already gone: it doesn't return early. ws0's `AppData` calls it again before it opens anything.
+4. A first opening that was cut short leaves nothing that the next opening treats wrongly: that one opens normally.
+5. With space, the mark, the order after it and both syncs stay as they are.
+6. A test on a really full small volume; if CI can't run that, a test with the mark refused, and a measurement here. On the iPhone in 9b.
+
+- **Why the main file first** (researcher, 2026-12-24): nothing new has to be written, and the missing file is the mark itself. Rejected: ws0's first idea, making room by removing `-shm`. SQLite confirms that this loses nothing (sqlite.org/walformat.html), but not that the file is always there after a close, and no source
+  says that freed space can be used at once. An Apple engineer says only that APFS keeps space back so that deleting works (forum thread 807771). Rejected too: a rename or an extended attribute as the mark, as both may fail for lack of space (their man pages).
+
+### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
+0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
+1. An end that was noted, whose row is damaged before the save, no longer makes every start throw until the app is started again. The tracker has to tell a damaged row from full storage (ws0's review of pull request 25).
+2. The documentation of `overview` says that a session after the range, as when the date was set back, isn't shown (audit of 5e).
+- Decided, not done: comparing a stored start with the one in the content. It would show damaged start bytes that still give a date, but decodes every row at every read. The sentence that they "can't be told from good ones" holds only if the content is damaged too.
+
 ### Task 8: what to set up in Shortcuts, as data (handed out 2026-12-23)
 
 **Goal.** ws5 can show Ryan the exact steps, without inventing any wording.
@@ -1247,6 +1347,13 @@ subject now gets a guess too. If saving that guess fails, the session keeps the 
   written again when the setting is turned off, and goes with "delete everything" (task 7). If an intent has to write from the extension (tasks 6 and 7): ask ws0 first.
   Rejected: staying in the App Group with background tasks around each write, which only lowers the risk.
   The brief says so since 2026-12-23.
+
+- **D13. The actions always start in the mode `overMusic`** (2026-12-24). Ryan wants the study sound to be heard over music, and an action can't know whether music plays. Rejected: a choice in Shortcuts, which Ryan would have to set for each automation and which would often be wrong;
+  asking the audio session, which only ws2 may touch.
+- **D14. No `AppShortcutsProvider`** (2026-12-24). It would offer the actions in Siri and Spotlight without any setup, which nothing here needs. S1's build 3 had one, so 6a checks on the simulator, and 9b on the iPhone, that the actions are listed without it. If not, it comes back, without any subject.
+
+- **D15. One action for each app, without a parameter** (2026-12-24). An action with a parameter asked again on the simulator, an entity too; forum thread 827414 has much the same for buttons, by one reply on the simulator only. Without a parameter it works either way, the setup has a step less, and no automation can be saved
+  without an app or with "Ask Each Time". It costs eight entries in Shortcuts. Rejected: waiting for a test on Ryan's iPhone, as a working parameter would still be the weaker shape; a text parameter, which ran, but a typed name can be wrong.
 
 ## Reviews
 
@@ -1585,6 +1692,106 @@ Verifier: Shared 413, Features 215, Nightcue 2 (2 need an iPhone), 90 tests of t
 | --- | --- | --- | --- |
 | 1 | low | If the date is set back past the end of the study day while a session runs, today's `overview` doesn't show it, as it starts after the range | logged, owner ws1: a sentence in the documentation with the next change of the tracker. The sound still ends after 2 hours, and `settle()` still ends the session |
 
+### Task 6a, round 1 at d13e7b2: CHANGES REQUESTED, the shape of the actions changes (2026-12-24)
+Built as specified; the specification was wrong. On NC-ws1 (iOS 26.5), Debug and Release, an action with a chosen app still asks "Which one?" and starts nothing by itself. Actions without a parameter ran without a question, with the app not running before, and got the `TrackerAccess` registered in the app's `init`.
+Both are listed without an `AppShortcutsProvider`. Reviewer, verifier and auditor run on round 2. These replace criteria 2 to 5 and 8 of the task:
+1. Eight public actions, each with `init()` and `run(with: TrackerAccess) async throws` and no parameter: `StartGoogleDocsSession`, `StopGoogleDocsSession`, and the same for `Quizlet`, `GoodNotes` and `Paper`. Titles "Start Google Docs Session", "Stop GoodNotes Session" and so on. `StartStudySession`, `StopStudySession` and `StudyAppChoice` go.
+   What they do is written once; only what Xcode has to read from the source is written for each.
+2. The rest of criteria 2, 3 and 5 stays: start actions are `AudioPlaybackIntent`, mode `overMusic`, background, always allowed, discoverable, no dialog and no value.
+3. `SetupGuide.Automation` has `actionTitle: String`; `startActionTitle` and `stopActionTitle` go. The last but one step finds the action by its title, the last taps the blue checkmark. Nothing is chosen in the action.
+4. On NC-ws1, Release: all eight are listed; one start and one stop run with the app not running before, without a question.
+Tests: `StudyIntentsAcceptanceTests` and `SetupGuideAcceptanceTests`, changed; type-checked against a stand-in, not run.
+
+**Plan (implementer, 2026-12-24)**
+- **Files:** `StudyIntents.swift`, `SetupGuide.swift` and their unit tests; `StudyAppChoice.swift` goes. No contract change and no file outside my paths.
+- What the actions do is written once, as `start` and `stop` on `TrackerAccess`. Title, description, modes, policy and the dependency are written out for each, as Xcode reads them from the source.
+- A test holds the names of the eight types fixed: Shortcuts keeps them in what Ryan sets up.
+- **The look at Shortcuts,** Release: all eight listed; one start and one stop with the app not running before; and a start whose access throws an error with a made-up subject and path in it (added by the manager), to read the text iOS shows.
+- **What could go wrong:** a pair mixed up while copying. Your `eachActionIsForItsOwnApp` covers it.
+
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `StudyIntents.swift`, `SetupGuide.swift`, `StudyIntentsTests.swift` (6 tests), `SetupGuideTests.swift` (3 tests); `StudyAppChoice.swift` deleted; this log. `SessionWatchTests.swift` went in on its own before (1555e44).
+
+*Commands* (d78599c, on NC-ws1, one at a time; lowest free space 18,279,908 KB)
+- Sessions tests only: exit 0, 123 unit and 106 acceptance tests.
+- `xcodebuild test -scheme Features-Package`: exit 0, 235 tests: these 229 and 6 placeholders.
+- The suites of the actions, the setup guide and the watch with `-test-iterations 30`: exit 0, 420 unit and 420 acceptance tests passed. The tracker's other suites weren't repeated: the tracker didn't change.
+- `RealSleepTests` and `SessionWatchTests` under load, before part B: 22 and 100 times, all passed (load about 41 on 10 cores).
+- `xcodebuild test -scheme Nightcue`: exit 0, 4 tests ran, 2 skipped (need an iPhone). The metadata of the built app holds the eight actions, no parameter and no enum.
+- `swift format lint`: clean. `check-privacy.sh`: 75 files, `check-imports.sh`: 53 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- `swift test` for Packages/Shared and Tools/replay: not run, nothing there changed.
+
+*The look at Shortcuts* (NC-ws1, iOS 26.5, Release, the throwaway app with the real module and store and a silent player)
+- All eight actions are listed in the search of a new automation, without an `AppShortcutsProvider`.
+- Start Google Docs Session and Stop Google Docs Session, run with the play button of the editor: no question, with the app not running before. The first recorded a session, the second ended it. So both got the access registered in the app's `init`.
+- Start Quizlet Session with an access that throws an error with a made-up subject and path: iOS shows "The study session couldn't be started. Open Nightcue to check." in a dialog and above the action, and nothing of the error beneath. No session was recorded.
+
+*Night edge cases:* as in the first report. An error can now be seen on the screen, and its text names no subject.
+
+*Known gaps*
+- Until the app registers an access, running an action in a build of Nightcue should end the app. An access that throws, as ws0 plans, is enough.
+- An automation that runs by itself wasn't shown: only the play button was used. How iOS shows the error of an automation, and on a locked phone, was not seen.
+- If the name of one of the eight types is ever changed, what Ryan has set up should stop working. A test holds the names.
+
+*Not verified:* everything on the iPhone, real sound, controls and widgets. The text of a failed stop was not seen on the screen.
+
+### Task 6a, round 2 at 8ed99b5: CHANGES REQUESTED (2026-12-24)
+Verifier: Shared 432, Features 235, Nightcue 31 (3 need an iPhone), 105 tests 20 times, all passed; the built app holds the eight actions, none with a parameter; lint, privacy and imports exit 0. Reviewer: PASS on all criteria, 4 low. Auditor, 4a82706..8ed99b5: 0 critical, 0 high, 1 medium, 2 low; no privacy finding.
+1. **Actions run one after the other, in the order in which they came** (audit, low; also the open point 12 of the audit of 5a). While the store is opening, a stop can overtake the start before it, and the loop plays on without the app. `TrackerAccess` gives each run its turn, from asking for the tracker to the end of the call. Test: `aStopNeverOvertakesTheStartBeforeIt`.
+2. **A stop that has nothing to stop reports no old end that can't be saved** (audit, low). It stays noted, and the next call or the watch tries again. A stop that can't read the last hours still throws. Test: `aStopWithNothingToStopReportsNoOldEnd`.
+3. **A unit test calls `perform()` of all eight actions** (review, low). It is what iOS calls, and only the Google Docs pair was covered.
+
+| Other finding | What is done |
+| --- | --- |
+| **Medium: after iOS ends the app in a night, a start action can play the study loop beside a sleeping person,** as the refusal is only kept in memory | ws0, its task 12d: the sleep file says that a night is open. **A condition for ws0's task 14: before it, nothing registers an access that gives a real tracker** |
+| No access is registered yet, so an action in a Nightcue build should end the app (review, low) | ws0 registers one that only throws once 6a is on main; no Nightcue build on the iPhone before task 14 |
+| The descriptions promise a sound also without headphones (review, low) | accepted: the setup guide and ws5's screens are the place to say it |
+| Old action names in ARCHITECTURE.md and ws0's brief (review, low) | told ws0, which has noted it |
+
+**Plan (implementer, 2026-12-24)**
+- **Files:** `TrackerAccess.swift`, `StudyIntents.swift`, `SessionTracker.swift` (`stop`), `StudyIntentsTests.swift`. No contract change and no file outside my paths.
+- **1:** `TrackerAccess` has a `Turns`. Copies of one access share it, two accesses don't. `add(dependency:)` takes its argument as an autoclosure, so ws0 has to make the access once, in a constant, and register that. The documentation says so.
+- **2:** the two ways out of `stop` with nothing to end leave out an error of saving. If the last hours can't be read, that error is thrown, as before.
+- **What could go wrong:** an opening that never ends would hold up every later action. The tracker's own turns have the same risk (gap of 5a).
+
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `TrackerAccess.swift`, `StudyIntents.swift`, `SessionTracker.swift` (`stop` only), `StudyIntentsTests.swift` (7 tests, 1 new); this log.
+
+*Commands* (8c0cd29, on NC-ws1, one at a time; lowest free space 18,164,840 KB)
+- `xcodebuild test -scheme Features-Package`: exit 0, 238 tests: 124 unit and 108 acceptance tests of Sessions, and 6 placeholders.
+- 15 suites (tracker, watch, day, actions, setup guide) with `-test-iterations 30`: exit 0, 1,650 unit and 1,980 acceptance tests passed. `RealSleepTests` not repeated; the watch didn't change.
+- **The first repeats, at d584611: exit 65,** `performDoesTheRun` failed once in 30. See below. After the fix also the two suites of the actions 300 times with the Mac busy: exit 0, 2,100 unit and 2,400 acceptance tests.
+- `swift format lint`: clean. `check-privacy.sh`: 79 files, `check-imports.sh`: 53 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- Not run: the Nightcue scheme and the look at Shortcuts (not needed, says the manager), `swift test` for Packages/Shared and Tools/replay.
+
+*Why it failed once:* **an access that is set by hand on one action is set for every action in the process.** Shown on NC-ws1 with a test that I removed again: three actions, of two types, got one access each, and all three used the last one. My new test for all eight ran beside the old one and set another access in between.
+The suite now runs one test at a time, and no other suite sets an access. In the app nothing sets one by hand, so only the tests were wrong.
+
+*Night edge cases:* 6 (iOS ends the app): the actions wait for the opening of the store in the order in which they came. 10 (full disk): a stop with nothing to stop no longer reports an old end; it stays noted, and the watch and the next call try again. Nothing else changed.
+
+*Known gaps*
+- **For ws0:** make one `TrackerAccess`, keep it in a constant and register that. Two accesses don't wait for each other.
+- An opening or a call that never ends holds up every later action until the app is started again.
+- A stop that is tried again after its end couldn't be saved now succeeds in silence while that end still waits.
+- Those of round 1 stay.
+
+*Not verified:* everything on the iPhone; that iOS hands over two actions in the order in which the apps were opened and closed.
+
+### Task 6a: ACCEPTED at 978a7dc, round 3 (2026-12-24)
+- Verifier: Features 238, Nightcue 31 (3 need an iPhone), 109 tests of the actions and the tracker 20 times, all passed; Shared 432 at 8ed99b5, unchanged since; lint, privacy and imports exit 0; no compiler warnings. No second reviewer: the manager read the changed lines, and the auditor checked both fixes.
+  Paths: only the module, its tests and this log. Bringing in main (e29c5c5) changed no file.
+- Most likely way it is still wrong: an automation on Ryan's iPhone doesn't run the action by itself. No simulator showed one doing so. It needs a trial app on the iPhone, with Ryan's OK, before anyone relies on it.
+
+### Audit of task 6a, 8ed99b5..978a7dc (2026-12-24)
+0 critical, 0 high, 0 medium, 2 low. Privacy: no finding. The two low findings of round 2 are fixed.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | The tests that no action keeps the tracker make a new access for each run, so they wouldn't see the access itself keeping it. Today's code doesn't | with task 3d: one access for the whole test, also in the manager's |
+| 2 | low | A stop that worked can still report an unrelated older end that can't be saved | task 5f, point 0 |
+
 ## Needs Ryan
 
 - **Closed (2026-12-23):** `Config/Local.xcconfig` is in this worktree, and Ryan gave ws1 the iPhone for the daytime.
@@ -1653,6 +1860,7 @@ settling call ends it, and so does a silent one in an app. "Started" doesn't cou
 
 ## Open with ws0
 
+- **For task 14, from task 6a (2026-12-24):** make one `TrackerAccess`, keep it in a constant and register that; two of them don't wait for each other. Before ws0's 12d is on main, it may only throw. No Nightcue build on Ryan's iPhone before task 14.
 - **For the log, from ws0 (2026-12-24):** the 2-hour limit on a locked iPhone with the real player is ws0's task 14. Until it is shown, Ryan uses the study sound only for tests. ws0 keeps one tracker while the app runs.
 - **For ws0's composition root, from task 5a (2026-12-24):** only one `SessionTracker` in the app. Start Night calls `settle()`: if it throws, the sound is off all the same; it must not stop the night. It isn't called again (corrected 2026-12-24): the tracker saves the ends that are left with its next call. Between `settle()`
   and the hearing check only ws0's action refuses a new study sound. "Delete everything": refuse new starts, `settle()`, go on if it throws, let go of the tracker, then `erase(folder:)`.

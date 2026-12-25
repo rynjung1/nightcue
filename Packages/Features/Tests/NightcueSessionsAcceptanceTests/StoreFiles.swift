@@ -57,6 +57,28 @@ func database(under folder: URL) throws -> URL {
         }, "No SQLite file in the store's folder")
 }
 
+/// Waits until no connection has the file open. SQLite closes a moment after the last store is let go,
+/// and writes to the file as it does. So wait before a test damages, removes or compares it.
+func untilClosed(_ file: URL) async throws {
+    let deadline = ContinuousClock.now + .seconds(30)
+    while try isOpenSomewhere(file) {
+        try #require(ContinuousClock.now < deadline, "The store is still open")
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}
+
+private func isOpenSomewhere(_ file: URL) throws -> Bool {
+    var connection: OpaquePointer?
+    defer { sqlite3_close(connection) }
+    let opened = sqlite3_open_v2(file.path, &connection, SQLITE_OPEN_READWRITE, nil)
+    try #require(opened == SQLITE_OK)
+    // With this mode the first read needs the file for itself.
+    sqlite3_exec(connection, "PRAGMA locking_mode = EXCLUSIVE", nil, nil, nil)
+    let read = sqlite3_exec(connection, "SELECT 1 FROM sqlite_master", nil, nil, nil)
+    try #require(read == SQLITE_OK || read == SQLITE_BUSY)
+    return read == SQLITE_BUSY
+}
+
 /// Another connection in the middle of reading, which holds up the clean-up after a delete.
 final class OpenReader {
     private var connection: OpaquePointer?

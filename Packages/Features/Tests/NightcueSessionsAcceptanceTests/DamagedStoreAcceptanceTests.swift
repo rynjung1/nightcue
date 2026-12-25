@@ -18,6 +18,7 @@ private func makeDamagedStore(in folder: URL, holding name: String) async throws
     // Opened once more, so that the name is in the main file and not only in the side file.
     _ = try await NightcueStores(folder: folder).subjects.all()
     let file = try database(under: folder)
+    try await untilClosed(file)
     let handle = try FileHandle(forWritingTo: file)
     try handle.write(contentsOf: Data(repeating: 0x5A, count: 100))
     try handle.close()
