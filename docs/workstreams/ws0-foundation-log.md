@@ -2429,6 +2429,22 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - **"One session for each opening" needs a break of more than 2 minutes** after the session before, else ws1's rule continues it. And the other way round: without sound, the end is the last moment that Nightcue saw, so f continues the session for sure only if Docs was open for less than a minute.
 - **To try:** the commands without a build now; the signed build without the iPhone, and the reading with a store from the simulator, in a build turn.
 
+**Report (implementer, 2026-12-25).** File: `docs/DEVICE-RUNBOOK.md`. No code changed.
+
+| Part | Tried | Result |
+| --- | --- | --- |
+| A, D, F: prepare, print the steps, clean up on the Mac | on the Mac, main at 2b73f77 | work; afterwards no folder and no worktree are left |
+| B: the three tests | on NC-ws0 | the three names are right and nothing else runs; all three are skipped there, as they need an iPhone |
+| C: signed Release build | on the Mac, for `generic/platform=iOS` | succeeds with the local profile, valid signature, `get-task-allow` true, the build number is in the app and the widget |
+| C: install, and read the number back | no | needs the iPhone |
+| E: copy with `devicectl` | no | needs the iPhone; the options are from its help text |
+| E: read the copy | on a store that the Release build made on NC-ws0 | works; of the copy only `-shm` changes |
+
+*Two of the trials, on NC-ws0,* with shortcuts started by a link and not by automations: after a forced close and opening again the session is there once, and the next start gives it an end equal to its start. Start, stop, start, stop within 2 minutes gives one session.
+*Corrected by the runs:* Xcode puts invisible characters before some result lines, so the first version of the filter hid two of the three tests. A store copied without its `-wal` file couldn't be opened at all.
+*Different from the criteria, agreed with the manager:* the forced close comes first, b and c are one trial, and Docs is open only briefly.
+*Known gaps:* that `devicectl` needs `get-task-allow` to copy is our guess. Where iOS lists crash reports is from memory and marked as not tried. The backup mark of the store's real folder can't be shown without a build that reports it. The expected result has to be compared with ws1's 6f.
+
 ### Task 14a, round 1 at fd705a9: ACCEPTED (2026-12-25)
 `test_task6_project.py` 10/10 by the manager: only the app has the study actions, in Debug and Release. Review PASS, 1 medium on the tests, 3 low. Audit of 42899bc..fd705a9: 0 critical, 0 high, 0 medium, 2 low.
 | Source | Point | Where it goes |

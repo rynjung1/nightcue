@@ -9,7 +9,8 @@ Rules for every chapter
 - The Team ID, and the name and identifiers of the iPhone, stay out of the repo, the logs in `docs/` and every message.
 - What is read from the phone stays on this Mac, outside the repo, and is deleted the same day. Only conclusions go into
   a log: no clock times, no list of sessions.
-- **Not tried** marks what nobody has run yet. Remove the mark once it has worked.
+- **Not tried** marks what nobody has run yet. Remove the mark once it has worked. The rest was run on the Mac and on the
+  simulator (2026-12-25, Xcode 26.6, main at 2b73f77).
 
 ## 1. The actions from Shortcuts on the locked iPhone
 
@@ -55,7 +56,7 @@ xcodebuild test -scheme Nightcue -destination "platform=iOS,id=$PHONE" -derivedD
   "-only-testing:$T/SessionsStoreOnPhoneTests" "-only-testing:$T/SleepFileOnPhoneTests" \
   "-only-testing:$T/aSharedStoreHasTheDefaultFileProtection()" > "$W/test.log" 2>&1
 echo "exit $?"
-grep -E "^(✔|✘|➜) Test " "$W/test.log"
+grep -E "(✔|✘|➜) Test " "$W/test.log"
 ```
 
 If you typed the name, write `name=` instead of `id=`. It should say `exit 0` and three tests passed, **none skipped**.
@@ -145,8 +146,8 @@ STORE=$(find "$W/store" -name nightcue.store)
 ls "$(dirname "$STORE")"
 ```
 
-There must be `nightcue.store`, `nightcue.store-shm` and `nightcue.store-wal`. Without the last one the newest sessions are
-missing.
+There must be `nightcue.store`, `nightcue.store-shm` and `nightcue.store-wal`. The newest sessions may be only in the last
+one: without it they are missing, or nothing can be read at all.
 
 This reads only the study app, the start, the end, and whether the end is confirmed. It doesn't change the data; only the
 helper file `-shm` of the copy may change.
