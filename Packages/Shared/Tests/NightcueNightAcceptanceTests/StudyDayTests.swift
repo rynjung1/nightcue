@@ -62,7 +62,8 @@ final class DayBench: Sendable {
         planner real: (any NightPlanning)? = nil, holdPlay: Hold? = nil,
         holdAfterPlay: Hold? = nil, holdSave: Hold? = nil,
         holdMicrophone: Hold? = nil, wait: (@Sendable (Duration) async throws -> Void)? = nil,
-        extraTime: (@Sendable () -> @Sendable () -> Void)? = nil
+        extraTime: (@Sendable () -> @Sendable () -> Void)? = nil,
+        studySound: (any StudySoundPlayer)? = nil
     ) {
         clock = FakeClock(now: now)
         nights = FakeNightLogStore(nights: saved)
@@ -72,7 +73,7 @@ final class DayBench: Sendable {
         let begin = ContinuousClock.now
         coordinator = NightCoordinator(
             engine: SlowEngine(base: engine, hold: holdPlay, holdAfter: holdAfterPlay),
-            hearingCheck: check, studySound: player,
+            hearingCheck: check, studySound: studySound ?? player,
             microphoneIsAllowed: {
                 await holdMicrophone?.wait()
                 return true

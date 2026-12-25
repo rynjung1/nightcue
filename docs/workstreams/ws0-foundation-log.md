@@ -2328,6 +2328,23 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 **Rejected.** Relying on the player alone: `StudySoundPlayer` doesn't promise it, and the gate is the only way to the sound for the rest of the app.
 **Out of scope.** Start A coming back while B plays and is wanted: A's loop then takes B's place, and a stop can't repair that. The player has to refuse a start that was overtaken; ws2's player on its branch does, and its brief now requires it.
 
+**Plan (implementer).** 1 and 2: the gate counts the starts on their way that nobody stopped, and remembers whether the last answer left a loop that is still wanted. A refused start silences the player if there is neither. 3: a `Report` gets its limit when it is made, and the four store suites make theirs with 30 seconds. They also end at the
+first call that never answers: `suitesSurviveCodeThatBlocksItsThread` has 1 minute, and six groups that each wait 30 seconds would take three.
+
+**Report (implementer), code at 913edbd.** Done. Files: `StudySoundGate.swift`, `ConformanceReport.swift`, `StoreConformance.swift` (only which `Report` the four suites make), new `StoreSuiteTests.swift` (3 tests), one more test in `ClosedAppUnitTests.swift`, and the manager's two test files.
+- A loop counts as wanted until a stop or a later start that fails. If it ended by itself, for example because the earbuds came out, the gate doesn't know: an older start that comes back then isn't silenced. That is close to the case that is out of scope, and the player has to refuse such a start too.
+- **Not in the criteria:** a store suite ends at the first call that takes over 30 seconds, so a store that hangs gets one report and not one for each group. Without that, `suitesSurviveCodeThatBlocksItsThread` doesn't fit in its minute. The other suites go on as before.
+
+| Check | Result |
+| --- | --- |
+| `swift test`, `Packages/Shared`, warnings as errors | 470 of 470, two runs |
+| The same with the thread sanitizer | three runs, no data race. Two pass; in one `aHangingCallIsReportedAfterThreeSeconds` found its report later than 6 s, three times in a row. Its limit hasn't changed. The sanitizer makes the run slow, and the new tests run beside it; the cause isn't proven |
+| `swift test`, `Tools/replay` | 7 of 7 |
+| 16 planted faults, 8 in the gate and 8 in the suites | all caught, one as a run that hangs |
+| Strict lint, `check-imports.sh`, `check-privacy.sh` | pass |
+
+Two tests now take 30 seconds each, beside the others; the whole run takes about as long as before. Not run: `xcodebuild`, so not the Features tests, where ws1's real stores go through these suites; the app's tests; an iPhone.
+
 ### Task 12d, round 2 at a185822: ACCEPTED (2026-12-24)
 All four changes of round 1 are in. The one difference, that an end waits up to a second for a memory that hangs, is accepted: it holds no turn, and a night or `close()` ends it at once.
 Verified in a copy: 463 of 463; the night's tests 30 times without a failure; four full runs with the thread sanitizer without a data race. One of those four failed `aHangingCallIsReportedAfterThreeSeconds`, a measured time of 6.1 s instead of at most 6. Such limits are too tight for the sanitizer, which explains the
@@ -2337,6 +2354,17 @@ Review: 1 medium, 2 low. Audit of origin/main...a185822: 0 critical, 0 high, 0 m
 - The stop for an old start can hit a new one that begins in the same moment (review 3): accepted, it errs towards silence.
 - A memory that hangs inside `prepare()` or `startNight()` still holds up Start Night, every end and `close()` (review 2, audit): accepted, as before 12d. It is one small local file, and `prepare()` has ended a running night before it reads.
 - After a read that hangs, "Delete everything" can end in an error until the app is started again (audit 2): accepted, the deletion mark stays and the next start finishes it.
+
+### Pull request 31 (ws1, task 3d): review and audit at d68bc12 (2026-12-24)
+Review PASS, 3 low. Audit: 0 critical, 0 high, 0 medium, 4 low, all logged before.
+- No test opens a damaged main file beside a `-wal` file with content and checks that no file is removed (review 1): ws1, with 6c. The code is right by reading, and ws1 has measured it.
+- A folder sync that fails after the main file has gone has no test (review 2, audit 3): ws1, with 6c.
+- On a full phone the app's own mark can be tried again straight after `erase`, when there is room, before the sleep file goes (audit 1): ws0, with the three points below.
+- Before the first change of a stored model: if SwiftData swaps the main file while it moves the data, a kill in the middle could look like a deletion that was cut short, and the next opening would erase the rest. Whoever changes a model first checks this. Owner ws1.
+
+### Trial merge of pull request 31 with main 4a1766e: audit (2026-12-24)
+0 critical, 0 high, 0 medium, 1 low. On a full phone, a kill between the main file and the sleep file leaves the sleep file behind, now also with its open night: the study sound stays off for up to 12 hours, and a start that night can continue the deleted sleep. Fix with the points below, owner ws0, before any screen offers
+"Delete everything": without the app's mark, the sleep file goes before `erase`. Test: with the mark refused the sleep file goes first, and a kill after it leaves a whole store. This replaces the second attempt at the mark.
 
 ### From ws1's audit of 3d, for ws0 (2026-12-24)
 ws1 accepted 3d at db22dbb; its pull request comes after 29. All three are low, owner ws0, once 3d is on main and before any screen offers "Delete everything":

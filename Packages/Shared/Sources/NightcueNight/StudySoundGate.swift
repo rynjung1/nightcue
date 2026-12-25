@@ -10,8 +10,10 @@ actor StudySoundGate: StudySoundPlayer {
     private var isCareful = true
     /// How often the sound was stopped. A start that sees this change is refused.
     private var stops = 0
-    /// How many starts have reached the player.
-    private var starts = 0
+    /// Starts that the player has not answered yet, and that nobody has stopped.
+    private var wantedStarts = 0
+    /// Whether a start has succeeded, and neither a stop nor a start that failed came after it.
+    private var isLoopWanted = false
     /// Starts that wait until the memory has said whether a night is open.
     private var waitingForMemory: [CheckedContinuation<Bool, Never>] = []
     /// Starts that the player has not answered yet.
@@ -37,26 +39,31 @@ actor StudySoundGate: StudySoundPlayer {
             throw NightCoordinatorError.studySoundNotAllowed
         }
         pending += 1
-        starts += 1
-        let number = starts
+        wantedStarts += 1
         defer { startIsOver() }
         do {
             try await player.start(signature: signature, mode: mode)
         } catch {
+            if stops == stopsBefore {
+                wantedStarts -= 1
+                // The loop before it is gone too.
+                isLoopWanted = false
+            }
             throw isOpen ? error : NightCoordinatorError.studySoundNotAllowed
         }
         // The stop may have reached the player before this start did.
         guard isOpen, stops == stopsBefore else {
-            // The loop of a later start goes on.
-            if !isOpen || starts == number { await player.stop() }
+            // A later start that is still wanted goes on.
+            if wantedStarts == 0, !isLoopWanted { await player.stop() }
             throw NightCoordinatorError.studySoundNotAllowed
         }
+        wantedStarts -= 1
+        isLoopWanted = true
     }
 
     /// Stops the loop. A start that is still going is refused, or it could play after this.
     func stop() async {
-        stops += 1
-        answerThoseWaiting(false)
+        refuseStartsSoFar()
         await player.stop()
     }
 
@@ -64,8 +71,7 @@ actor StudySoundGate: StudySoundPlayer {
     /// is still on its way.
     func close() async {
         isOpen = false
-        stops += 1
-        answerThoseWaiting(false)
+        refuseStartsSoFar()
         // Always, not only if something plays: a loop that waits for other headphones looks silent.
         await player.stop()
         if pending > 0 {
@@ -82,6 +88,13 @@ actor StudySoundGate: StudySoundPlayer {
     func trust() {
         isCareful = false
         answerThoseWaiting(true)
+    }
+
+    private func refuseStartsSoFar() {
+        stops += 1
+        wantedStarts = 0
+        isLoopWanted = false
+        answerThoseWaiting(false)
     }
 
     private func isAllowedByMemory() async -> Bool {

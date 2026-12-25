@@ -57,14 +57,18 @@ private final class Memory: Sendable {
     }
 }
 
-/// A start holds before its loop plays, so that a stop can overtake it.
+/// A start holds before its loop plays, so that a stop can overtake it. `isFailing` lets every start fail.
 private final class SlowPlayer: StudySoundPlayer {
     let starting = Hold()
+    let isFailing = Mutex(false)
     private let isLooping = Mutex(false)
     var isPlaying: Bool { get async { isLooping.withLock { $0 } } }
     func start(signature: SignatureID, mode: ListeningMode) async throws {
         await starting.pass()
-        isLooping.withLock { $0 = true }
+        // The loop before it is gone too.
+        let isFailing = isFailing.withLock { $0 }
+        isLooping.withLock { $0 = !isFailing }
+        if isFailing { throw CocoaError(.featureUnsupported) }
     }
     func stop() async { isLooping.withLock { $0 = false } }
 }
@@ -235,6 +239,26 @@ private func waitUntil(_ isTrue: () async -> Bool) async throws {
         await #expect(throws: NightCoordinatorError.studySoundNotAllowed) { try await second.value }
         #expect(await player.isPlaying)
         await sound.stop()
+    }
+
+    /// The first start was stopped, a second one plays, and a third one fails and ends that loop: nothing is wanted.
+    @Test func aLateStartIsSilentAfterALoopThatAFailureEnded() async throws {
+        let player = SlowPlayer()
+        let sound = App(studySound: player).coordinator.studySound
+        await player.starting.arm()
+        let late = Task { try await sound.start(signature: sigA, mode: .alone) }
+        try await waitUntil { await player.starting.count == 1 }
+        await sound.stop()
+        await player.starting.holdOnlyThese()
+        try await sound.start(signature: sigA, mode: .alone)
+        player.isFailing.withLock { $0 = true }
+        await #expect(throws: CocoaError.self) {
+            try await sound.start(signature: sigA, mode: .alone)
+        }
+        player.isFailing.withLock { $0 = false }
+        await player.starting.open()
+        await #expect(throws: NightCoordinatorError.studySoundNotAllowed) { try await late.value }
+        #expect(await !player.isPlaying)
     }
 
     /// Everything is being deleted while a start waits: it isn't let through, not even for a moment.
