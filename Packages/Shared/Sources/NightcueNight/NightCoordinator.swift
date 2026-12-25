@@ -344,9 +344,12 @@ public actor NightCoordinator {
     /// The user has opened the app, so they are awake: allows the study sound if an earlier start of the app
     /// left a night open. Call it when the app comes to the screen, and never when iOS starts it for an action.
     /// Changes nothing while Start Night is open, while a night runs, or after ``close()``.
+    ///
+    /// Returns once it is remembered that no night is open, or couldn't be. The sound is allowed before that.
     public func appWasOpened() async {
         guard phase == .idle, !isClosed else { return }
-        await studyGate.trust()
+        await rememberTheEnd()
+        await sleepKeeper.finish(isolation: self)
     }
 
     /// Closes the coordinator for good, before everything is deleted. Ends the night without saving it, stops
@@ -409,8 +412,9 @@ public actor NightCoordinator {
     }
 
     /// No night is open any more: it was ended or left, or its 12 hours are over. Doesn't wait until that is
-    /// written.
+    /// written. After ``close()`` it does nothing, or a study sound that waits could still begin.
     private func rememberTheEnd() async {
+        guard !isClosed else { return }
         sleepKeeper.end(isolation: self)
         await studyGate.trust()
     }

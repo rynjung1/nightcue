@@ -8,6 +8,10 @@ actor StudySoundGate: StudySoundPlayer {
     private var isOpen = true
     /// Whether an earlier start of the app may have left a night open.
     private var isCareful = true
+    /// How often the sound was stopped. A start that sees this change is refused.
+    private var stops = 0
+    /// How many starts have reached the player.
+    private var starts = 0
     /// Starts that wait until the memory has said whether a night is open.
     private var waitingForMemory: [CheckedContinuation<Bool, Never>] = []
     /// Starts that the player has not answered yet.
@@ -23,29 +27,35 @@ actor StudySoundGate: StudySoundPlayer {
     var isPlaying: Bool { get async { await player.isPlaying } }
 
     /// Starts a loop. Throws ``NightCoordinatorError/studySoundNotAllowed``, with nothing playing, while
-    /// the gate is closed, if it closed before the loop had started, or if someone may be asleep since an
-    /// earlier start of the app.
+    /// the gate is closed, if it closed or was stopped before the loop had started, or if someone may be
+    /// asleep since an earlier start of the app.
     func start(signature: SignatureID, mode: ListeningMode) async throws {
         guard isOpen else { throw NightCoordinatorError.studySoundNotAllowed }
         // Not on its way yet: nothing may wait for a memory that hangs.
-        guard await isAllowedByMemory(), isOpen else {
+        let stopsBefore = stops
+        guard await isAllowedByMemory(), isOpen, stops == stopsBefore else {
             throw NightCoordinatorError.studySoundNotAllowed
         }
         pending += 1
+        starts += 1
+        let number = starts
         defer { startIsOver() }
         do {
             try await player.start(signature: signature, mode: mode)
         } catch {
             throw isOpen ? error : NightCoordinatorError.studySoundNotAllowed
         }
-        guard isOpen else {
-            await player.stop()
+        // The stop may have reached the player before this start did.
+        guard isOpen, stops == stopsBefore else {
+            // The loop of a later start goes on.
+            if !isOpen || starts == number { await player.stop() }
             throw NightCoordinatorError.studySoundNotAllowed
         }
     }
 
-    /// Stops the loop. A start that still waits for the memory is refused, or it would play after this.
+    /// Stops the loop. A start that is still going is refused, or it could play after this.
     func stop() async {
+        stops += 1
         answerThoseWaiting(false)
         await player.stop()
     }
@@ -54,6 +64,7 @@ actor StudySoundGate: StudySoundPlayer {
     /// is still on its way.
     func close() async {
         isOpen = false
+        stops += 1
         answerThoseWaiting(false)
         // Always, not only if something plays: a loop that waits for other headphones looks silent.
         await player.stop()

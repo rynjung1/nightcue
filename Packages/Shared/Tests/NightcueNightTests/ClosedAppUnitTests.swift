@@ -57,6 +57,18 @@ private final class Memory: Sendable {
     }
 }
 
+/// A start holds before its loop plays, so that a stop can overtake it.
+private final class SlowPlayer: StudySoundPlayer {
+    let starting = Hold()
+    private let isLooping = Mutex(false)
+    var isPlaying: Bool { get async { isLooping.withLock { $0 } } }
+    func start(signature: SignatureID, mode: ListeningMode) async throws {
+        await starting.pass()
+        isLooping.withLock { $0 = true }
+    }
+    func stop() async { isLooping.withLock { $0 = false } }
+}
+
 private final class App: Sendable {
     let clock: FakeClock
     let engine = FakeNightAudioEngine()
@@ -67,7 +79,10 @@ private final class App: Sendable {
     let lastEnd = Hold()
     let coordinator: NightCoordinator
 
-    init(_ sleep: SleepStart? = nil, at time: Date = ten) {
+    init(
+        _ sleep: SleepStart? = nil, at time: Date = ten,
+        studySound: (any StudySoundPlayer)? = nil
+    ) {
         let clock = FakeClock(now: time)
         let memory = Memory(sleep)
         self.clock = clock
@@ -76,7 +91,7 @@ private final class App: Sendable {
         let lastEnd = lastEnd
         coordinator = NightCoordinator(
             engine: engine, hearingCheck: FakeHearingCheck(levelWhenHeard: ceiling, engine: engine),
-            studySound: player,
+            studySound: studySound ?? player,
             microphoneIsAllowed: { box.app?.microphone.withLock { $0 } ?? false },
             studyData: StudyData(
                 settle: {}, usableSessions: { _, _ in [] }, subjects: FakeSubjectStore(),
@@ -175,6 +190,7 @@ private func waitUntil(_ isTrue: () async -> Bool) async throws {
         try await waitUntil { await app.memory.loading.count == 1 }
         await app.coordinator.close()
         #expect(await !studying.value)
+        #expect(app.player.calls.allSatisfy { if case .start = $0 { false } else { true } })
         await app.memory.loading.open()
     }
 
@@ -193,6 +209,99 @@ private func waitUntil(_ isTrue: () async -> Bool) async throws {
         await app.memory.loading.open()
         #expect(app.player.calls.allSatisfy { if case .start = $0 { false } else { true } })
         #expect(await app.study())
+    }
+
+    /// The start is on its way to the player, and the stop gets there first.
+    @Test func aStopThatOvertakesTheStartCounts() async throws {
+        let player = SlowPlayer()
+        let app = App(studySound: player)
+        let sound = app.coordinator.studySound
+        await player.starting.arm()
+        let first = Task { try await sound.start(signature: sigA, mode: .alone) }
+        try await waitUntil { await player.starting.count == 1 }
+        await sound.stop()
+        await player.starting.open()
+        await #expect(throws: NightCoordinatorError.studySoundNotAllowed) { try await first.value }
+        #expect(await !player.isPlaying)
+
+        // A later start isn't stopped by the one that was refused.
+        await player.starting.arm()
+        let second = Task { try await sound.start(signature: sigA, mode: .alone) }
+        try await waitUntil { await player.starting.count == 1 }
+        await sound.stop()
+        await player.starting.holdOnlyThese()
+        try await sound.start(signature: sigA, mode: .alone)
+        await player.starting.open()
+        await #expect(throws: NightCoordinatorError.studySoundNotAllowed) { try await second.value }
+        #expect(await player.isPlaying)
+        await sound.stop()
+    }
+
+    /// Everything is being deleted while a start waits: it isn't let through, not even for a moment.
+    @Test func closingLetsNoStartThrough() async throws {
+        for _ in 0..<300 {
+            let app = App(leftOpen, at: ten + 4 * hour)
+            await app.memory.loading.arm()
+            let studying = Task(priority: .high) { await app.study() }
+            try await waitUntil { await app.memory.loading.count == 1 }
+            await app.coordinator.close()
+            _ = await studying.value
+            #expect(app.player.calls.allSatisfy { if case .start = $0 { false } else { true } })
+            await app.memory.loading.open()
+        }
+    }
+
+    /// An end in a new app has to read which sleep it ends. That read never answers.
+    @Test(arguments: [0, 1, 2]) func anEndThatHangsHoldsUpNothing(_ way: Int) async throws {
+        let app = App(leftOpen, at: ten + 9 * hour)
+        await app.memory.loading.arm()
+        switch way {
+        case 0: await app.coordinator.endNight()
+        case 1: await app.coordinator.leave()
+        default: await app.coordinator.appWasOpened()
+        }
+        #expect(await app.memory.loading.count == 1)
+        #expect(await app.study())
+        // Only this one hangs.
+        await app.memory.loading.holdOnlyThese()
+
+        app.clock.set(ten + 24 * hour)
+        try await app.start()
+        #expect(app.memory.sleep.withLock { $0?.openNight } == ten + 24 * hour)
+        // An answer that comes now is of no use to anyone.
+        await app.memory.loading.open()
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(app.memory.sleep.withLock { $0?.openNight } == ten + 24 * hour)
+        await app.coordinator.endNight()
+        #expect(app.givenBack.withLock { $0 } == 1)
+        #expect(app.memory.sleep.withLock { $0 != nil && $0?.openNight == nil })
+    }
+
+    /// The night begins while the end is still being waited for.
+    @Test func aNightGivesUpAnEndThatHangs() async throws {
+        let app = App(leftOpen, at: ten + 9 * hour)
+        await app.memory.loading.arm()
+        let ending = Task { await app.coordinator.endNight() }
+        try await waitUntil { await app.memory.loading.count == 1 }
+        await app.memory.loading.holdOnlyThese()
+        try await app.start()
+        await ending.value
+        #expect(await app.coordinator.isNightRunning)
+        #expect(app.memory.sleep.withLock { $0?.openNight } == ten + 9 * hour)
+        await app.coordinator.endNight()
+        #expect(app.givenBack.withLock { $0 } == 1)
+        await app.memory.loading.open()
+    }
+
+    /// Slower than anyone waits, but it answers: then the end is still remembered.
+    @Test func aSlowEndIsStillRemembered() async throws {
+        let app = App(leftOpen, at: ten + 9 * hour)
+        await app.memory.loading.arm()
+        await app.coordinator.endNight()
+        #expect(app.memory.saves.withLock { $0.isEmpty })
+        await app.memory.loading.open()
+        try await waitUntil { app.memory.saves.withLock { !$0.isEmpty } }
+        #expect(app.memory.sleep.withLock { $0?.start == ten && $0?.openNight == nil })
     }
 
     @Test func openingTheAppAnswersAStartThatWaits() async throws {
@@ -312,11 +421,11 @@ private func waitUntil(_ isTrue: () async -> Bool) async throws {
         await app.memory.loading.arm()
         let ending = Task { await app.coordinator.endNight() }
         try await waitUntil { await app.memory.loading.count == 1 }
-        let closing = Task { await app.coordinator.close() }
-        try await Task.sleep(for: .milliseconds(20))
-        await app.memory.loading.open()
-        await closing.value
+        await app.coordinator.close()
         await ending.value
+        // Nobody waits for the answer. When it comes, nothing is written.
+        await app.memory.loading.open()
+        try await Task.sleep(for: .milliseconds(20))
         #expect(app.memory.saves.withLock { $0.isEmpty })
     }
 
