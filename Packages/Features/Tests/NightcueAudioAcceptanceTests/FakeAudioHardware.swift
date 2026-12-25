@@ -15,6 +15,11 @@ final class FakeAudioHardware: AudioHardware {
 
     enum Call: Equatable { case activate(AudioUse), play, halt, deactivate }
     struct Refused: Error {}
+    enum HangingCall { case activate, play, halt, deactivate, outputs }
+    private struct Hanging {
+        let call: HangingCall
+        let end: ContinuousClock.Instant
+    }
     typealias Render = @Sendable (UnsafeMutableBufferPointer<Float>) -> Void
 
     /// A sound that was started, and how many of its frames were rendered.
@@ -46,6 +51,7 @@ final class FakeAudioHardware: AudioHardware {
         var handler: (@Sendable (AudioNotice) -> Void)?
     }
     private let state = Mutex(State())
+    private let hanging = Mutex<Hanging?>(nil)
     /// One at a time, as on the audio thread.
     private let rendering = Mutex(())
 
@@ -67,7 +73,10 @@ final class FakeAudioHardware: AudioHardware {
         state.withLock { $0.handler = handler }
     }
 
-    func outputs() -> Set<AudioOutput> { state.withLock { $0.outputs } }
+    func outputs() -> Set<AudioOutput> {
+        waitIfHanging(.outputs)
+        return state.withLock { $0.outputs }
+    }
 
     func activate(_ use: AudioUse) throws -> Double {
         note(.activate(use))
@@ -76,6 +85,7 @@ final class FakeAudioHardware: AudioHardware {
             return state.duringActivation
         }
         during?()
+        waitIfHanging(.activate)
         try state.withLock {
             if $0.refusesActivation { throw Refused() }
             $0.isActive = true
@@ -92,6 +102,7 @@ final class FakeAudioHardware: AudioHardware {
             return state.duringPlay
         }
         during?()
+        waitIfHanging(.play)
     }
 
     func halt() {
@@ -101,6 +112,7 @@ final class FakeAudioHardware: AudioHardware {
             return state.duringHalt
         }
         during?()
+        waitIfHanging(.halt)
         // Like a real one, it waits for the audio thread.
         rendering.withLock { _ in
             state.withLock {
@@ -112,7 +124,15 @@ final class FakeAudioHardware: AudioHardware {
 
     func deactivate() {
         note(.deactivate)
+        waitIfHanging(.deactivate)
         state.withLock { $0.isActive = false }
+    }
+
+    /// `play` hangs after its engine has begun to ask for sound, the others before they do anything.
+    private func waitIfHanging(_ call: HangingCall) {
+        while let hanging = hanging.withLock({ $0 }), hanging.call == call, .now < hanging.end {
+            Thread.sleep(forTimeInterval: 0.005)
+        }
     }
 
     private func note(_ call: Call) {
@@ -164,6 +184,13 @@ final class FakeAudioHardware: AudioHardware {
     func onceDuringHalt(_ body: @escaping @Sendable () -> Void) {
         state.withLock { $0.duringHalt = body }
     }
+
+    /// From now on this call to iOS doesn't come back, until `goOn`. After 8 s it does, so that no test hangs.
+    func hang(in call: HangingCall) {
+        hanging.withLock { $0 = Hanging(call: call, end: .now + .seconds(8)) }
+    }
+
+    func goOn() { hanging.withLock { $0 = nil } }
 
     /// Reports it at once, on this thread, as iOS does.
     func send(_ notice: AudioNotice) {

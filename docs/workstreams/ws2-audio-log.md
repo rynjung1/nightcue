@@ -24,6 +24,7 @@ iPhone is used only overnight (D1).
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
+| 7f | The study player never waits without a limit; then its pull request to main | handed out 2026-12-25 |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1254,6 +1255,37 @@ Reviewer: all six points met; its changes are only for the session sheet, and ar
 | reviewer 5, audit 2, low | The 10-minute stop needs `isPlaying` to be true | Logged. Only a backstop: Ryan presses Stop after each step, and S4 is deleted the same evening |
 
 **Next:** the check on the iPhone, at a time that Ryan chooses. Until then nothing connects the study sound to the app shell or to Shortcuts.
+
+### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
+On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
+because the app waits for it (ws0). Task 8a stays on `worktree-ws2-audio` and goes on afterwards, on top of this.
+
+**Goal.** Whatever iOS does, a start or a stop of the study sound comes back soon, and nothing that was given up is heard later.
+
+**Acceptance criteria** (from the brief on main, 2026-12-24, and ws0's rule of 2026-12-25)
+1. *`start`* returns or throws within 5 s of its call, on `ContinuousClock`. Everything counts together: the wait for its turn, for headphones, and for any call to iOS that
+   hangs, `outputs()` included. If it throws, nothing plays, also no older loop.
+2. *Right before any sound* it looks at that clock again: at the opening of the gate, and in the renderer at the first frame that isn't silent. If iOS froze the app in
+   between and the 5 s are over, no frame is heard. The same for a loop on its way to other headphones, with its own 2 s.
+3. *`stop`* returns within 1 s with the sound off, also while a start or a clean-up hangs in iOS. The clean-up of engine and session follows when iOS answers.
+4. *A start that is given up, stopped or overtaken* never plays, also when iOS answers later, and it cleans up only after itself: the loop of a later start stays.
+5. *A stop that a new start has overtaken* leaves the new loop alone.
+6. *A stop without a loop* calls neither engine nor session, also in a process that never started one. Holds already.
+7. *After a hang* the next start works. While iOS still hangs, a start throws within its 5 s.
+8. Calls to the hardware stay one after another and off the main thread. All earlier tests pass.
+
+**Acceptance tests.** `StudyLimitTests` (manager), with `hang(in:)` on the pretend iPhone. Run on the Mac against the player of task 7e: those for criteria 1 and 3 fail, as they
+should (a start took 8 s and then played), those for 4 (overtaken), 5 and 6 pass.
+**Your own tests:** the renderer's look at the clock (criterion 2), directly on the gate; a claim while a start hangs still ends with the claim or an error; a move during a hang.
+**Out of scope.** Limits for `claim` and for the night (tasks 8 to 10), `isPlaying`, connecting the player to the app (after the check on the iPhone).
+**Main risk.** The clean-up of a call that was given up comes late and hits the next loop: it halts its engine or ends its session.
+
+**Decided**
+
+| Question | Decision | Rejected |
+| --- | --- | --- |
+| Where the limit sits | At `start` and `stop`: they stop waiting, silence the sound at once and leave the clean-up in the queue | A second queue or a new engine beside the one that hangs: two owners of the session at the same time |
+| The order of tasks | 7f before 8a, on its own branch | 8a first: the app would wait longer for the player. 7f on top of the unfinished 8a: the pull request would contain half a hearing check |
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 

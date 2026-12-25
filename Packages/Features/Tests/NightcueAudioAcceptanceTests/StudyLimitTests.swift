@@ -1,0 +1,156 @@
+import Foundation
+import NightcueCore
+import Testing
+
+@testable import NightcueAudio
+
+/// Task 7f: the study player never waits without a limit, whatever iOS does. ws1's tracker does one thing at a
+/// time, so one start that hangs would hold up every later stop and the 2-hour limit.
+@Suite(.serialized) struct StudyLimitTests {
+    private let hardware = FakeAudioHardware()
+    private let player: StudyLoop
+    private let first = SignatureID(rawValue: "sig-01")
+    private let second = SignatureID(rawValue: "sig-02")
+
+    init() { player = StudyLoop(owner: AudioOwner(hardware: hardware)) }
+
+    private var isSilent: Bool { hardware.render(seconds: 0.5).allSatisfy { $0 == 0 } }
+
+    /// On its way at once, on a thread of its own.
+    private func starting(_ signature: SignatureID) -> Task<Bool, Never> {
+        OwnThread.call { [player] in
+            (try? await player.start(signature: signature, mode: .overMusic)) != nil
+        }
+    }
+
+    private func wait(for condition: () -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(2)
+        while !condition(), .now < end { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(condition())
+    }
+
+    /// iOS answers again. Nothing is left of what was given up, and the next start works.
+    private func expectNothingLeftOnceItGoesOn() async throws {
+        hardware.goOn()
+        try await wait { hardware.soundCount == 0 && !hardware.isActive }
+        // Longer than a clean-up or a start that comes late.
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(hardware.soundCount == 0 && !hardware.isActive)
+        #expect(!hardware.hasSounded)
+        try await player.start(signature: second, mode: .overMusic)
+        #expect(hardware.heard().map(\.signature) == [second])
+    }
+
+    @Test(arguments: [FakeAudioHardware.HangingCall.activate, .play, .outputs])
+    func aStartEndsInTime(hangingIn call: FakeAudioHardware.HangingCall) async throws {
+        hardware.hang(in: call)
+        let start = ContinuousClock.now
+        await #expect(throws: (any Error).self) {
+            try await player.start(signature: first, mode: .overMusic)
+        }
+        #expect(ContinuousClock.now - start < .seconds(5))
+        #expect(!hardware.hasSounded)
+        try await expectNothingLeftOnceItGoesOn()
+    }
+
+    /// The old loop is silent too: a start that throws leaves nothing playing.
+    @Test func aStartInPlaceOfAnotherLoopEndsInTime() async throws {
+        try await player.start(signature: first, mode: .overMusic)
+        hardware.hang(in: .halt)
+        let start = ContinuousClock.now
+        await #expect(throws: (any Error).self) {
+            try await player.start(signature: second, mode: .overMusic)
+        }
+        #expect(ContinuousClock.now - start < .seconds(5))
+        hardware.forgetSounds()
+        #expect(isSilent)
+        try await expectNothingLeftOnceItGoesOn()
+    }
+
+    /// The wait for headphones and a slow iOS count together.
+    @Test func aStartThatWaitsForHeadphonesEndsInTime() async throws {
+        hardware.change(to: FakeAudioHardware.speaker)
+        hardware.onceDuringActivation { Thread.sleep(forTimeInterval: 2.5) }
+        let start = ContinuousClock.now
+        await #expect(throws: (any Error).self) {
+            try await player.start(signature: first, mode: .overMusic)
+        }
+        #expect(ContinuousClock.now - start < .seconds(5))
+        hardware.change(to: FakeAudioHardware.earbuds)
+        try await expectNothingLeftOnceItGoesOn()
+    }
+
+    @Test(arguments: [FakeAudioHardware.HangingCall.halt, .deactivate])
+    func aStopEndsInTime(hangingIn call: FakeAudioHardware.HangingCall) async throws {
+        try await player.start(signature: first, mode: .overMusic)
+        hardware.hang(in: call)
+        let start = ContinuousClock.now
+        await player.stop()
+        #expect(ContinuousClock.now - start < .seconds(1))
+        hardware.forgetSounds()
+        #expect(isSilent)
+        #expect(await !player.isPlaying)
+        try await expectNothingLeftOnceItGoesOn()
+    }
+
+    /// Neither waits for the other, and nothing plays afterwards.
+    @Test(arguments: [FakeAudioHardware.HangingCall.activate, .play])
+    func aStopDuringAStartThatHangs(in call: FakeAudioHardware.HangingCall) async throws {
+        hardware.hang(in: call)
+        let begun = starting(first)
+        try await wait { hardware.calls.contains(call == .play ? .play : .activate(.study)) }
+        let start = ContinuousClock.now
+        await player.stop()
+        #expect(ContinuousClock.now - start < .seconds(1))
+        #expect(await !begun.value)
+        #expect(!hardware.hasSounded)
+        try await expectNothingLeftOnceItGoesOn()
+    }
+
+    /// The stop has given up waiting, and its clean-up comes only when the next loop is called for.
+    @Test(arguments: [FakeAudioHardware.HangingCall.halt, .deactivate])
+    func aStopLeavesTheNextLoopAlone(hangingIn call: FakeAudioHardware.HangingCall) async throws {
+        try await player.start(signature: first, mode: .overMusic)
+        hardware.hang(in: call)
+        await player.stop()
+        let next = starting(second)
+        try await Task.sleep(for: .milliseconds(200))
+        hardware.goOn()
+        #expect(await next.value)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(hardware.heard().map(\.signature) == [second])
+        #expect(await player.isPlaying)
+    }
+
+    @Test(arguments: [FakeAudioHardware.HangingCall.activate, .play])
+    func anOvertakenStartNeverPlays(hangingIn call: FakeAudioHardware.HangingCall) async throws {
+        hardware.hang(in: call)
+        let old = starting(first)
+        try await wait { hardware.calls.contains(call == .play ? .play : .activate(.study)) }
+        let new = starting(second)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!hardware.hasSounded)
+        hardware.goOn()
+        #expect(await new.value)
+        _ = await old.value
+        for _ in 0..<4 {
+            #expect(hardware.heard().map(\.signature) == [second])
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    /// Docs can close while music plays in another app. iOS then starts Nightcue only for this stop.
+    @Test func aStopWithoutALoopTouchesNothing() async throws {
+        await player.stop()
+        await player.stop()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(hardware.calls.isEmpty)
+        #expect(!hardware.isActive)
+        try await player.start(signature: first, mode: .overMusic)
+        await player.stop()
+        let calls = hardware.calls
+        await player.stop()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(hardware.calls == calls)
+    }
+}
