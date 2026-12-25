@@ -2420,6 +2420,15 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 **Not in this task:** the installation itself, and anything on the iPhone.
 **Rejected.** A list of sessions on the placeholder screen: ws5 builds the screens, and a list for tests could stay in by mistake.
 
+**Plan (implementer, 2026-12-25)**
+- One new file, `docs/DEVICE-RUNBOOK.md`. Everything lies in one new folder from `mktemp -d`: the sources of the commit, the build, the logs, the copy of the store. It is deleted as a whole.
+- The name or identifier of the iPhone is typed in without showing it, and the output of Apple's tools goes to files there. Only chosen lines are shown.
+- Each build gets the number of commits as its build number, given on the command line, and that is read back from the iPhone. The placeholder screen looks the same in every version.
+- The steps for Ryan are printed from `SetupGuide.swift` of the same commit by a command, not written down.
+- **Order of the trials:** the forced close comes first, while only the "opened" automation exists. To close Nightcue, Ryan has to leave Docs, and the "closed" automation would end the session before.
+- **"One session for each opening" needs a break of more than 2 minutes** after the session before, else ws1's rule continues it. And the other way round: without sound, the end is the last moment that Nightcue saw, so f continues the session for sure only if Docs was open for less than a minute.
+- **To try:** the commands without a build now; the signed build without the iPhone, and the reading with a store from the simulator, in a build turn.
+
 ### Task 14a, round 1 at fd705a9: ACCEPTED (2026-12-25)
 `test_task6_project.py` 10/10 by the manager: only the app has the study actions, in Debug and Release. Review PASS, 1 medium on the tests, 3 low. Audit of 42899bc..fd705a9: 0 critical, 0 high, 0 medium, 2 low.
 | Source | Point | Where it goes |
