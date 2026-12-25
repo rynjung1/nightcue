@@ -162,7 +162,7 @@ func waitUntilClosed(_ folder: URL) async throws {
         }
     }
 
-    @Test func nothingIsRemovedIfTheMarkCannotBeWritten() async throws {
+    @Test func nothingIsRemovedIfTheFolderCannotBeChanged() async throws {
         try await withFolder { folder in
             let mark = Mark("name")
             try await save(mark, in: folder)
@@ -248,6 +248,26 @@ func waitUntilClosed(_ folder: URL) async throws {
             #expect(try files.contentsOfDirectory(atPath: folder.path).sorted() == before)
             #expect(
                 try await NightcueStores(folder: folder).subjects.all().map(\.name) == [mark.long])
+        }
+    }
+
+    /// The main file may come back when the power goes, so nothing else may be gone by then.
+    @Test func aSyncThatFailsAfterTheMainFileKeepsTheRest() async throws {
+        try await withFolder { folder in
+            let mark = Mark("name")
+            try await saveWithAllFiles(mark, in: folder)
+            var broken = Disk().folder(folder)
+            broken.steps.sync = { _ in throw Refused() }
+            let refusing = broken
+            let error = await #expect(throws: NightcueStoresError.self) {
+                try await StoreFile.erase(refusing)
+            }
+            #expect(error?.step == .erase)
+            #expect(!files.fileExists(atPath: StoreFolder(url: folder).database.path))
+            #expect(files.fileExists(atPath: sideFile(folder).path))
+            #expect(try StoreFolder(url: folder).isEraseDue())
+            try Data(mark.long.utf8).write(to: sideFile(folder))
+            try await expectFreshStore(in: folder, without: mark)
         }
     }
 
