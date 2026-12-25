@@ -58,6 +58,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
 | 16a | Device runbook: the actions from Shortcuts on the locked iPhone | accepted at 40022b5 (round 2); the sitting waits for ws1's 6f and Ryan's yes |
+| 16b | Last corrections of 16a's runbook, and the comparison with ws1's changed stops | accepted at ac6d069 (round 1); the sitting waits for 7a's and Ryan's yes |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2401,6 +2402,35 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - `swift test`: Packages/Shared 489 of 489 with warnings as errors, Tools/replay 7 of 7. Strict lint, `check-imports.sh`, `check-privacy.sh` pass, and so does the source check in `test_task6_project.py`, run alone.
 - **App tests on the Mac: two of the manager's hang with 6e,** `aStartThatHangsOutlivesNoDeletionUnseen` and `aLoopThatComesAfterItsSessionIsSilenced`, also past their time limit. ws1's limits count on `uptime` now, and that of `Bench` stands still, so a player that never answers is waited for without end. On the phone the clock goes on. With `uptime: { .now + .seconds(clock.now.timeIntervalSince(begin.0)) }` in a scratch copy, 38 of 39 pass, three runs; the last one needs the real UIKit.
 - Not run: `xcodebuild`.
+
+### Task 16b, round 1 at ac6d069: ACCEPTED (2026-12-25)
+Read by the manager: the three points are done, the expected results fit 6f, and Apple's real tools ran the blocks that need no iPhone. `test_task6_project.py` 11 of 11 on f05e978.
+
+### Pull request 40 (ws1, tasks 6f and 7a): review and audit at 41567e5 (2026-12-25)
+Merged as f05e978. Main is 41567e5 with the documents of pull request 39 (bd0fc2c), which shares no file with it; both were audited, so that covers the merge.
+Review PASS, 3 low; audit of 2b73f77..41567e5: 0 critical, 0 high, 0 medium, 1 low. Pull request 39 changes only documents and shares no file.
+| Source | Point | Owner |
+|---|---|---|
+| audit | Not known: what a stop of the audio kind does to other apps' music if nothing of ours plays | ws1, in 7a's sitting: music on first, in two steps. If it pauses, the stops need another way, and Nightcue isn't installed before |
+| audit | The real player's `stop()` always runs in an app that iOS started only for a stop | ws2's brief has the rule now: it never activates the audio session |
+| review 1 | A start asked for 1 to 30 s before a stop, but placed behind it, leaves its loop on | ws1, before ws2's player is connected (task 14) |
+| review 2, 3 | A stop in time can confirm the end of a newer session; the 1-second rule knows only the last start | ws1, logged; silence only |
+
+### Task 16b: last corrections of the runbook, before the sitting (written 2026-12-25)
+Waits for ws1's 6f on main. **Nothing of Nightcue is installed before ws1's sitting with 7a's trial app:** if a stop of the audio kind doesn't run there, the stops change again, and Ryan would have to set up the automations twice. The expected results are compared with it, and with these three (audit of 3bacbab..7f8bad8: the seven old points are settled, 0 critical, 0 high, 0 medium, 3 low). Owner: the implementer.
+1. The break since the last session in whole seconds, not cut to a tenth of a minute, and 120 in the tables: 122 seconds would look like a broken rule.
+2. The clean-up removes only its own worktree (`git worktree remove --force "$W/src"`), not `prune`, which also touches the records of others.
+3. The first block of part C is marked as not tried in this form, then tried once with Apple's tools, without installing. And "close the window" at the end of part F.
+
+**Plan (implementer, 2026-12-25):** only `docs/DEVICE-RUNBOOK.md`. The condition at its start names ws1's sitting instead of 6f. The query gives whole seconds, and the tables say 120. The clean-up uses `git worktree remove` for its own folder. Then parts A, C (first block) and F run from the file with Apple's tools, on main, and `test_task6_project.py` in the same copy.
+
+**Report (implementer, 2026-12-25).** Only `docs/DEVICE-RUNBOOK.md`.
+- *Compared with 6f:* the expected results stay. Its new rule concerns a start and a stop within 1 second, and the trials keep at least 20 seconds between them. The start of the chapter now waits for ws1's sitting with 7a's trial app.
+- *1:* seconds since the last session, rounded up: 120.4 shows as 121 and exactly 120 as 120, so the table's "more than 120" agrees with ws1's rule. Tried on a made-up store.
+- *2:* the clean-up removes only `$W/src`. Tried beside another worktree whose folder was away: git still knew it afterwards.
+- *3:* parts A, C (first block) and F ran from the file, in `zsh -f -i`, with Apple's tools on f05e978: READY, and the signature, `get-task-allow` and the build number agree, without `-allowProvisioningUpdates`. So that block needs no mark. "Close the window" stands after the clean-up.
+- `test_task6_project.py` on f05e978: 11 of 11, no study action in the widget extension.
+- *Not tried:* the blocks for the iPhone (B, C second block, the copy in E). They keep their marks.
 
 ### Task 16a, round 2 at 40022b5: ACCEPTED (2026-12-25)
 Read by the manager against the six points; the implementer ran all blocks in `zsh -f -i` with stand-ins for Apple's tools, in order and with faults. Ryan runs every block, not only those that read. Open as before: Apple's real tools with the changed blocks, and everything on the iPhone; the blocks say STOP if they don't fit.

@@ -24,8 +24,9 @@ Rules for every chapter
 What we want to know: does opening Google Docs start a session by itself, also after a restart and when Nightcue isn't
 running? There is no sound yet, so nothing is heard. The app shows only its name.
 
-Do this only once ws1's changed stops (its task 6f) are on main. Look then whether "What should be there" below still
-fits its rules.
+Do this only after ws1's sitting with its trial app (its task 7a) has shown that a stop of the audio kind runs on the
+iPhone. If it doesn't, the stops change again, and Ryan would have to set up the automations twice. "What should be there"
+below fits the rules of ws1's task 6f. Look again if they have changed since.
 
 You need: the iPhone with its cable, unlocked for parts B, C and E; Google Docs on it, signed in; 25 GB free on the Mac, or
 the build turn (`CLAUDE.md`).
@@ -192,7 +193,7 @@ change.
                     json_extract(j, '\$.end') as b, json_extract(j, '\$.endConfirmed') as c from s)
   select row_number() over (order by a) as session, app,
          ifnull(cast(round(b - a) as integer), 'no end') as seconds,
-         ifnull(round((a - lag(b) over (order by a)) / 60, 1), '-') as minutes_since_last,
+         ifnull(cast(ceil(a - lag(b) over (order by a)) as integer), '-') as seconds_since_last,
          iif(c, 'yes', 'no') as confirmed
   from t order by a" && echo "READY: that is all" || echo "STOP: can't be read"
 ```
@@ -201,12 +202,12 @@ If it says that the file is malformed, copy again: a copy made while Nightcue wr
 
 **What should be there:** five sessions, all `googleDocs`, one for each trial, and none confirmed.
 
-| Session | Seconds | Minutes since the last |
+| Session | Seconds | Seconds since the last |
 | --- | --- | --- |
 | 1 | 0: Nightcue was closed before any stop | - |
-| 2 | up to about 50, or a little more. About 10 would mean that it began only after the lock | more than 2 |
-| 3 | up to about 60: one session for both times | more than 2 |
-| 4 and 5 | up to about 20 | more than 2 |
+| 2 | up to about 50, or a little more. About 10 would mean that it began only after the lock | more than 120 |
+| 3 | up to about 60: one session for both times | more than 120 |
+| 4 and 5 | up to about 20 | more than 120 |
 
 No end is confirmed: without a sound, Nightcue can't know that somebody studied until then. So none of this counts as
 minutes yet. That is right.
@@ -215,8 +216,8 @@ minutes yet. That is right.
 | --- | --- |
 | Fewer than five | The automation didn't run, or its action failed: did a message appear? Look in Shortcuts for "No actions", Run Immediately and the right app. Or a wait was too short, and one session holds two trials: then it is much too long |
 | One too many after trial 1 | A forced close or the opening of Nightcue makes a second session: a fault for ws1 |
-| One too many in trial 2 or 3, more than 2 minutes after the last | The end that Nightcue saw was long before the second opening. That fits the rules, tell ws1 |
-| One too many, 2 minutes or less after the last | A rule is broken: a fault for ws1 |
+| One too many in trial 2 or 3, more than 120 seconds after the last | The end that Nightcue saw was long before the second opening. That fits the rules, tell ws1 |
+| One too many, 120 seconds or less after the last | A rule is broken: a fault for ws1 |
 | 0 seconds, or far too few, in trials 2 to 5 | iOS ended Nightcue between the opening and the closing of Docs, or paused it for more than a minute. That fits the rules, but note it: with sound it must not happen |
 | Far too many seconds | iOS never said that Docs was closed |
 | "no end" | The last stop didn't arrive. For trial 5 only; an earlier session gets its end from the next start |
@@ -239,14 +240,16 @@ On the Mac, always, also if something failed. If the window was closed, set `W` 
 if [[ $W == /*/tmp.* && -d $W ]]; then
   GIT=$(git -C "$W/src" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
   cd ~
+  [[ -n $GIT ]] && git --git-dir="$GIT" worktree remove --force "$W/src"
   rm -rf "$W"
-  [[ -n $GIT ]] && git --git-dir="$GIT" worktree prune
   unset PHONE BUILT
   [[ -e $W ]] && echo "STOP: the folder is still there" || echo "GONE: the folder is deleted"
 else
   echo "STOP: nothing deleted. Set W to the folder that you wrote down"
 fi
 ```
+
+After "GONE" close the window: it still shows what was read.
 
 On the iPhone, if Ryan doesn't want to keep it: in Shortcuts under Automation, delete the two for Google Docs. Do that
 first: otherwise they stay and fail at each opening of Docs. Then delete Nightcue with Delete App, not Offload App: only
