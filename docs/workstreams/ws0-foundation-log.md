@@ -58,7 +58,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
 | 16a | Device runbook: the actions from Shortcuts on the locked iPhone | accepted at 40022b5 (round 2); the sitting waits for ws1's 6f and Ryan's yes |
-| 16b | Last corrections of 16a's runbook, and the comparison with ws1's changed stops | waits for ws1's 6f |
+| 16b | Last corrections of 16a's runbook, and the comparison with ws1's changed stops | handed out |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2404,6 +2404,7 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - Not run: `xcodebuild`.
 
 ### Pull request 40 (ws1, tasks 6f and 7a): review and audit at 41567e5 (2026-12-25)
+Merged as f05e978. Main is 41567e5 with the documents of pull request 39 (bd0fc2c), which shares no file with it; both were audited, so that covers the merge.
 Review PASS, 3 low; audit of 2b73f77..41567e5: 0 critical, 0 high, 0 medium, 1 low. Pull request 39 changes only documents and shares no file.
 | Source | Point | Owner |
 |---|---|---|
