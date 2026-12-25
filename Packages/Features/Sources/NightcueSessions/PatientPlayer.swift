@@ -1,25 +1,42 @@
 import NightcueCore
 import Synchronization
 
-/// Waits for `work`, but not longer than `limit`, on the clock that goes on while the phone sleeps.
+/// The clock for limits, which goes on while the phone sleeps. A test can pass its own.
+struct LimitClock: Sendable {
+    var now: @Sendable () -> ContinuousClock.Instant = { .now }
+    var sleep: @Sendable (_ until: ContinuousClock.Instant) async throws -> Void = {
+        try await Task.sleep(until: $0, clock: .continuous)
+    }
+}
+
+/// Waits for `work`, but not longer than until `deadline`.
 ///
 /// Nothing is cancelled: work that takes longer goes on alone. What it gives then goes to `late`, and
 /// nobody else gets it. Cancelling the caller changes nothing either.
 ///
+/// After iOS suspended the app, the work and the timer may end together. So the clock decides whether
+/// the work was in time, not which of them is first.
+///
 /// - Returns: Nil if the work wasn't done in time.
 func within<Value: Sendable>(
-    _ limit: Duration, _ work: @escaping @Sendable () async -> Value,
+    until deadline: ContinuousClock.Instant, on clock: LimitClock,
+    _ work: @escaping @Sendable () async -> Value,
     late: @escaping @Sendable (Value) async -> Void = { _ in }
 ) async -> Value? {
     await withCheckedContinuation { continuation in
         let answer = FirstAnswer(continuation)
         let timer = Task {
-            try? await Task.sleep(for: limit, clock: .continuous)
+            try? await clock.sleep(deadline)
             _ = answer.give(nil)
         }
         Task {
             let value = await work()
-            if answer.give(value) { timer.cancel() } else { await late(value) }
+            let isInTime = clock.now() < deadline && answer.give(value)
+            timer.cancel()
+            if !isInTime {
+                _ = answer.give(nil)
+                await late(value)
+            }
         }
     }
 }
@@ -50,6 +67,7 @@ actor PatientPlayer {
     private let startLimit: Duration
     private let stopLimit: Duration
     private let lookLimit: Duration
+    private let clock: LimitClock
 
     /// Whether a loop should be playing, or is just being started.
     private var isWanted = false
@@ -58,18 +76,22 @@ actor PatientPlayer {
 
     init(
         _ player: any StudySoundPlayer, startLimit: Duration = .seconds(5),
-        stopLimit: Duration = .seconds(2), lookLimit: Duration = .seconds(1)
+        stopLimit: Duration = .seconds(2), lookLimit: Duration = .seconds(1),
+        clock: LimitClock = LimitClock()
     ) {
         self.player = player
         self.startLimit = startLimit
         self.stopLimit = stopLimit
         self.lookLimit = lookLimit
+        self.clock = clock
     }
 
     /// False also if the player doesn't answer.
     var isPlaying: Bool {
         get async {
-            await within(lookLimit) { [player] in await player.isPlaying } ?? false
+            await within(until: clock.now() + lookLimit, on: clock) { [player] in
+                await player.isPlaying
+            } ?? false
         }
     }
 
@@ -78,30 +100,31 @@ actor PatientPlayer {
         // First, so that no late start is silenced from here on: that stop could hit this loop.
         isWanted = true
         await silencing?.value
-        let isPlaying = await within(startLimit) { [player] in
+        let isPlaying = await within(until: clock.now() + startLimit, on: clock) { [player] in
             (try? await player.start(signature: signature, mode: mode)) != nil
         } late: { isPlaying in
             if isPlaying { await self.silenceIfUnwanted() }
         }
-        if let isPlaying {
-            isWanted = isPlaying
-            return isPlaying
-        }
-        // It may play without ever coming back.
+        if isPlaying == true { return true }
+        // It may play without ever coming back. And if it failed, a late one may have begun meanwhile.
         await stop()
         return false
     }
 
     func stop() async {
         isWanted = false
-        await within(stopLimit) { [player] in await player.stop() }
+        await stopPlayer()
     }
 
     private func silenceIfUnwanted() {
         guard !isWanted else { return }
         silencing = Task { [silencing] in
             await silencing?.value
-            await within(stopLimit) { [player] in await player.stop() }
+            await stopPlayer()
         }
+    }
+
+    private func stopPlayer() async {
+        await within(until: clock.now() + stopLimit, on: clock) { [player] in await player.stop() }
     }
 }

@@ -1942,6 +1942,14 @@ Verifier: not green. Features-Package 266 of 270; four of `TrackerAccessTests` f
 | review | low | A start right behind an action that hangs has hardly any of its 30 s left | accepted: it fails with a message, and plays nothing |
 | review | low | The longest start is about 12 s, not 10: it may wait 2 s for the stop of a late one | noted here |
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `PatientPlayer.swift`, `TrackerAccess.swift`, `SessionTracker.swift`, `PatienceTests.swift`.
+- **1:** the race sits in `within`, which every limit uses, so also the 5 s of the player: a start that comes back after hours could count as in time. There the clock decides now. `TrackerAccess` reads it once more just before it uses the tracker.
+- **2:** `start` and `confirm(subject:for:)` note when their work begins, and start no sound more than 30 s later. For `confirm` it is the same line; a loop of the old subject is stopped then.
+- **3:** every start that doesn't end with a loop stops the player.
+- **4:** the clock and the sleep of the limits can be passed in. In the tests time passes only when they say so, with the real limits. A timer can also be told not to end, which gives point 1 its tests.
+- **What could go wrong:** the tracker's own player keeps to real time in the tests of the actions, so two of them take 5 s.
+
 ### Task 3d: ACCEPTED at db22dbb, round 1 (2026-12-24)
 - Verifier: Features 249, Nightcue 31 (3 need an iPhone), 87 tests with the real store 30 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all six criteria, 4 low. Paths: only the module, its tests and this log.
 - The manager's four tests also pass on the old code; the implementer's unit tests show the change. Two more tests by the manager since then, `theNextOpeningRemovesEveryFileOfTheRest` and `aFolderThatCannotBeReadLosesNothing`: run on the Mac 10 times, and each failed when its fault was put in. They run on the simulator with 6c.

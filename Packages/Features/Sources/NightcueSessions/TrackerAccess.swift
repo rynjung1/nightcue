@@ -27,8 +27,11 @@ public struct TrackerAccess: Sendable {
         self.init(limit: .seconds(30), tracker)
     }
 
-    init(limit: Duration, _ tracker: @escaping @Sendable () async throws -> SessionTracker) {
-        line = ActionLine(limit: limit, tracker)
+    init(
+        limit: Duration, clock: LimitClock = LimitClock(),
+        _ tracker: @escaping @Sendable () async throws -> SessionTracker
+    ) {
+        line = ActionLine(limit: limit, clock: clock, tracker)
     }
 
     /// One run, in its turn. It goes on if iOS gives up on the action, and nothing keeps the tracker
@@ -48,6 +51,7 @@ private actor ActionLine {
     private struct TooLate: Error {}
 
     private let limit: Duration
+    private let clock: LimitClock
     private let tracker: @Sendable () async throws -> SessionTracker
 
     private var last: Task<Void, Never>?
@@ -55,22 +59,28 @@ private actor ActionLine {
     /// The number of the newest start that got the tracker.
     private var newestStart = 0
 
-    init(limit: Duration, _ tracker: @escaping @Sendable () async throws -> SessionTracker) {
+    init(
+        limit: Duration, clock: LimitClock,
+        _ tracker: @escaping @Sendable () async throws -> SessionTracker
+    ) {
         self.limit = limit
+        self.clock = clock
         self.tracker = tracker
     }
 
     func run(_ action: StudyAction) async throws {
         arrived += 1
         let number = arrived
-        let deadline = ContinuousClock.now + limit
+        let deadline = clock.now() + limit
         let ticket = Ticket()
         let turn = Task { [last] in
             await last?.value
             try await serve(action, number, ticket, until: deadline)
         }
         last = Task { _ = await turn.result }
-        if let result = await within(limit, { await turn.result }) { return try result.get() }
+        if let result = await within(until: deadline, on: clock, { await turn.result }) {
+            return try result.get()
+        }
         if ticket.expire() { throw TooLate() }
         // It has the tracker, and what that does has limits of its own.
         try await turn.value
@@ -80,20 +90,21 @@ private actor ActionLine {
         _ action: StudyAction, _ number: Int, _ ticket: Ticket,
         until deadline: ContinuousClock.Instant
     ) async throws {
-        var left = deadline - .now
+        var end = deadline
         switch action {
-        case .start: guard left > .zero else { throw TooLate() }
+        case .start: guard clock.now() < deadline else { throw TooLate() }
         // It waited for the others, not for the tracker, which may be there at once.
-        case .stop: left = max(left, min(limit, .seconds(1)))
+        case .stop: end = max(end, clock.now() + .seconds(1))
         }
-        let answer = await within(left) { [tracker] in
+        let answer = await within(until: end, on: clock) { [tracker] in
             await Self.result { try await tracker() }
         } late: { answer in
             guard case .stop(let app) = action, let tracker = try? answer.get() else { return }
             await self.stopLate(app, number, tracker)
         }
         guard let tracker = try answer?.get() else { throw TooLate() }
-        let isInTime = ticket.begin()
+        // Both: the timer that ends the ticket may be late, if the app was suspended.
+        let isInTime = clock.now() < deadline && ticket.begin()
         switch action {
         case .start(let app):
             guard isInTime else { throw TooLate() }

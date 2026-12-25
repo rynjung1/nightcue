@@ -35,6 +35,9 @@ public actor SessionTracker {
     /// A session that began in silence gets no sound from this long after its start. Its end may have
     /// been missed, and a question answered in bed must not start a sound.
     private static let latestFirstSound: Duration = .seconds(10 * 60)
+    /// A call that takes longer starts no sound any more: iOS may have suspended the app in the middle
+    /// of it, for hours.
+    private static let longestWayToSound: Duration = .seconds(30)
 
     /// What decides about continuing and stopping is younger than this, so there every session has to
     /// be readable.
@@ -226,6 +229,7 @@ public actor SessionTracker {
     // MARK: Each call, in its turn
 
     private func startNow(app: StudyApp, mode: ListeningMode) async throws -> StudySession {
+        let begun = uptime()
         let look = await lookNow()
         await endRunning(look, isStop: false)
         try await saveEnds()
@@ -277,7 +281,9 @@ public actor SessionTracker {
         var new = Running(
             session: session, mode: mode, started: look.uptime, wasWatched: wasWatched,
             seen: look.time, checked: look.uptime)
-        if let subject = subjects.first(where: { $0.id == session.subjectID }) {
+        if let subject = subjects.first(where: { $0.id == session.subjectID }),
+            uptime() - begun <= Self.longestWayToSound
+        {
             // Without headphones nothing is playing.
             new.hasLoop =
                 await player.start(signature: subject.signatureID, mode: mode)
@@ -380,6 +386,7 @@ public actor SessionTracker {
     }
 
     private func confirmNow(subject id: SubjectID, for session: UUID) async throws {
+        let begun = uptime()
         guard let subject = try await subjects.all().first(where: { $0.id == id }) else {
             throw StoreError.notFound
         }
@@ -401,7 +408,8 @@ public actor SessionTracker {
         now.session.subjectConfirmed = true
         let isFirstInTime =
             !now.hasLoop && look.uptime - now.started < Self.latestFirstSound
-        if isFirstInTime || (isOther && look.isPlaying) {
+        let isSoon = uptime() - begun <= Self.longestWayToSound
+        if isSoon && (isFirstInTime || (isOther && look.isPlaying)) {
             let isPlaying =
                 await player.start(signature: subject.signatureID, mode: now.mode)
             now.hasLoop = now.hasLoop || isPlaying
