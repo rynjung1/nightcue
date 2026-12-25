@@ -27,7 +27,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
 | 6c | A start that hangs or comes late never keeps the sound on or the limit off | accepted at 2bc1e52 and audited |
 | 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | accepted at 71533ef and audited |
-| 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | handed out 2026-12-24; before a build of ws0's task 14 goes on the iPhone |
+| 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | sources accepted at 4824bbd and audited; repair of tests open |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | put off to task 7 (D17) |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
@@ -2101,6 +2101,21 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 *Known gap:* between that look and the first line of the player there is still a moment, only much shorter. The others of the first report stay.
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
+
+### Task 6e: sources ACCEPTED at 4824bbd, one repair of the tests open (2026-12-25)
+- 4824bbd is fdb2861 with main (38c7dc4) merged in. Verifier: Shared 481, Features-Package 303, Nightcue 35 (3 need an iPhone), 163 tests of the limits, the tracker, the watch, the actions and the buttons 20 times with the Mac busy: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on all nine points and the main risk, 6 low. Paths: only ws1's.
+- **Why the tests need a repair:** in CI of pull request 36 a quick test took up to 41 s. All that failed there came from three real limits, and 6e takes all three off real time. The next would be the tracker's own check every 15 real seconds, in the middle of a test that doesn't expect it. So trackers in tests that aren't about the watch get a sleep that never ends by itself: the acceptance tests by the manager (`untilCancelled`), the unit tests by the implementer.
+- The implementer also adds: a stop that is in time at the access but passes its 30 s in the tracker's queue, with an older and with a newer running session.
+- `aLookThatIsHeldUpDoesNotCountAsSilence` passed without the change in one of its two cases (reviewer). It has two held up checks there now, and both cases fail with one look only.
+- Most likely way it is still wrong: ws0 gives the tracker and `TrackerAccess` two different clocks. Told ws0: `parts.uptime` for both.
+
+### Audit of task 6e, 4824bbd (2026-12-25)
+0 critical, 0 high, 0 medium, 2 low. Privacy: no finding.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low, suspected | The arrival is read on the actor, not where the call is made. If iOS suspends the app on that one step, a start gets fresh 30 s. The same for the direct calls of `SessionTracker` | **owner ws1, with the next task that changes the module.** The time and the place in the line must still agree then. Doesn't hold up a build on the iPhone: one step, headphones only, and ws0's gate holds at night |
+| 2 | low | The documentation says 1 s for whether the player plays; it is 2, as it is asked twice. `settle()` behind a player that answers nothing takes about 13 s | with the same task; ws0 has the number |
 
 ### Task 6d: ACCEPTED at 71533ef, round 2 (2026-12-24)
 - Verifier: Shared 480, Features-Package 290, Nightcue 32 (3 need an iPhone), 137 tests of the limits, the tracker and the actions 20 times: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on all four points, 3 low, all in tests. Paths: only ws1's.

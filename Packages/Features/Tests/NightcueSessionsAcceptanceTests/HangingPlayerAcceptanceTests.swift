@@ -150,7 +150,7 @@ private actor SuspendedPlayer: StudySoundPlayer {
                 looks.add()
                 return zero.advanced(by: .seconds(now.timeIntervalSince(nine)))
             },
-            calendar: Calendar(identifier: .gregorian))
+            calendar: Calendar(identifier: .gregorian), sleep: untilCancelled)
     }
 
     /// A start whose player hangs until its limit has passed. The session goes on in silence.
@@ -214,8 +214,11 @@ private actor SuspendedPlayer: StudySoundPlayer {
         try await tracker.start(app: .googleDocs, mode: .overMusic)
         await player.suspendAtTheNextLook()
         if !isStop {
+            // One silent check could be a change of headphones, two can't.
             try await tracker.check()
-            #expect(await player.isPlaying)
+            clock.advance(by: 15)
+            await player.suspendAtTheNextLook()
+            try await tracker.check()
         }
         try await tracker.stop(app: .googleDocs)
         let today = try await sessions.sessions(from: nine, to: .distantFuture)

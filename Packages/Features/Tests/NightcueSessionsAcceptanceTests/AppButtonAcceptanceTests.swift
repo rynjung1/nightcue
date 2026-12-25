@@ -53,7 +53,7 @@ private actor Door {
         tracker = SessionTracker(
             subjects: FakeSubjectStore(subjects: [subject]), sessions: sessions, player: player,
             clock: FakeClock(now: nine), uptime: uptime,
-            calendar: Calendar(identifier: .gregorian))
+            calendar: Calendar(identifier: .gregorian), sleep: untilCancelled)
     }
 
     private func today() async throws -> [StudySession] {
@@ -121,7 +121,7 @@ private actor Door {
 
     /// The app's own screen may say more than an action on a locked phone.
     @Test func aButtonGetsTheErrorAsItIs() async throws {
-        let access = TrackerAccess { throw StoreIsShut() }
+        let access = TrackerAccess(uptime: uptime) { throw StoreIsShut() }
         await #expect(throws: StoreIsShut.self) {
             try await access.start(app: .googleDocs, mode: .alone)
         }

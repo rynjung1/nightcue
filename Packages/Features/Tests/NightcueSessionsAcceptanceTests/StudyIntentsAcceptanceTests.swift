@@ -38,7 +38,7 @@ private final class Host: Sendable {
             subjects: FakeSubjectStore(subjects: [subject]), sessions: sessions, player: player,
             clock: clock,
             uptime: uptime,
-            calendar: Calendar(identifier: .gregorian))
+            calendar: Calendar(identifier: .gregorian), sleep: untilCancelled)
     }
 
     var timesAsked: Int { asked.withLock { $0 } }
