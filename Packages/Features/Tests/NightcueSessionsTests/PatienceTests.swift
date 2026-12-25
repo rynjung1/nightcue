@@ -242,6 +242,31 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         #expect(await !player.isSounding)
     }
 
+    /// The caller's own limit passes while the start waits for the stop of a late one.
+    @Test func theLimitOfTheCallerIsAskedAfterTheWait() async throws {
+        let (late, stop) = (Gate(), Gate())
+        let player = SlowPlayer(startGates: [1: late], stopGate: stop)
+        let patient = PatientPlayer(player, clock: time.clock)
+        let first = Task { await patient.start(signature: signature, mode: .alone) }
+        try await until { await player.log.contains("start 1") }
+        time.advance(by: .seconds(7))
+        try await until { await player.log.contains("stop") }
+        time.advance(by: .seconds(2))
+        #expect(await !first.value)
+        await late.open()
+        try await until { await player.log.filter { $0 == "stop" }.count == 2 }
+        let isTooLate = Box(false)
+        let next = Task {
+            await patient.start(signature: signature, mode: .alone, unless: { isTooLate.value })
+        }
+        // Room for a look that comes too early. A machine too slow for it can only hide that.
+        try await Task.sleep(for: .milliseconds(100))
+        isTooLate.value = true
+        await stop.open()
+        #expect(await !next.value)
+        #expect(await !player.log.contains("start 2"))
+    }
+
     /// The app is suspended before the player is called, and nothing may be heard when it wakes.
     @Test func aStartThatIsSuspendedOnTheWayToThePlayerNeverGetsThere() async throws {
         // So the start only comes back once its own work is done.
