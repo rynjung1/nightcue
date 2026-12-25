@@ -36,13 +36,28 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 9a | NightCoordinator: start and end a night, with a new hearing check every time, and no study sound around it | accepted at 21ce849 (round 2) |
 | 9c | A hearing check's level grows old, and no noise starts after someone went back | accepted at 5c0f8ea (round 1) |
 | 9b | NightCoordinator: which sessions count, and the plan of one night | accepted at fd90090 (round 1) |
-| 9d | NightCoordinator: several starts in a day | sent 2026-12-24 |
+| 9d | NightCoordinator: several starts in a day | accepted at 151d15f (round 2) |
+| 9e | A nap and the evening, and a restart after a flight | accepted at cbc0756 (round 1) |
+| 9f | A nap and a flight on the same day | accepted at ba95161 (round 1) |
+| 10a | The running night | accepted at 1d6cb28 (round 1) |
+| 10b | The record is saved, and small points of 10a | accepted at 5b2158e (round 1) |
+| 10c | The end after 12 hours, and closing the coordinator | accepted at 8d22e89 (round 1), merged with 10d |
+| 10d | The built-in timer must not be a function value | accepted at b819efb (round 1) |
+| 11 | A night that can't be saved | accepted at 24491e6 (round 1) |
 | 10 | NightCoordinator: the running night, end to end on fakes in under a second, and the saved summary | proposed |
-| 11 | NightCoordinator: failures during a night | proposed |
-| 12 | Composition root: real modules as they land, fakes only in Debug | proposed |
+| 12a | Extra time at a night's end, and the file that remembers the last sleep | accepted at 180c1b0 (round 2) |
+| 12b | Composition root: the real store and tracker with the coordinator, and "Delete everything" | accepted at 80e4981 (round 2) |
+| 12c | The app shell's extra time from iOS, and the sleep file on a real iPhone | accepted at 316122e (round 1); the iPhone part is open |
+| 12d | After iOS ended the app during a night, the study sound stays off | accepted at a185822 (round 2) |
+| 12e | A study start that comes back late leaves nothing playing after a later stop | accepted at 9846196 (round 1) |
+| 12f | A study player that never answers holds up neither Start Night nor "Delete everything" | accepted at dc906f2 (round 1) |
+| 12g | "Delete everything" in the app on a full phone, and tests that are too slow | accepted at 9176f8a (round 1) |
+| 12h | A study start that hangs is still known after "Delete everything", and one that iOS froze stays silent | accepted at 42899bc (round 1) |
+| 14a | The actions from Shortcuts reach the app's real store; there is no sound yet | accepted at fd705a9 (round 1), the shared `uptime` at 48981aa |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
-| 14 | App Intents reach the real StudySoundPlayer; the extension hosts ws1's widget and control | waits for ws1 |
+| 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
+| 16a | Device runbook: the actions from Shortcuts on the locked iPhone | accepted at 40022b5 (round 2); the sitting waits for ws1's 6f and Ryan's yes |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2281,6 +2296,1121 @@ On the simulator a really full disk never ended the app or lost saved data, but 
 - **Decided:** at Start Night a failed read refuses the night, before the hearing check, while Ryan is awake and can make room. Rejected: starting with empty lists, which the planner takes for the
   first night ever and which loses the cue time already used; and a night with only noise, which would look like a normal one. During the night, nothing waits for the store.
 - In the briefs of ws0 (item 6; tasks 9b, 10 and 11) and ws5 (item 7). Nothing for ws4: its code never touches a store.
+
+### Pull request 25 (ws1, task 5e: an old damaged session blocks nothing), checked at 4a82706 (2026-12-24)
+Merged as e29c5c5 from 3d3bad1, which only adds waits to four tests. A trial merge with main was audited first (0 new findings), and main is identical to it. CI passed.
+Review PASS, 3 low; audit 0 critical, 0 high, 0 medium, 1 low. No contract change. CI: still to pass before the merge.
+CI failed on one test of ws1, `aSleepThatFailsEndsNoWatch`: it looks at the player before the check has run. The code is right. Sent back to ws1 for a change of the test only; the difference to 4a82706 is checked before the merge.
+- A damaged start field that still gives a valid date drops a session without an error (review 1): ws1, with its next change; the reviewer calls it unlikely, as the damage must leave a valid date.
+- An end whose row was damaged after it was noted blocks every start until a restart of the app (review 2): ws1 names a task for it.
+- No test of `stop` with a damaged session in the last 3 hours (review 3): ws1, with its next change. The code is right.
+- An open session from more than 12 weeks ago isn't asked about (audit 1): intended; the sentence in ws1's brief now names the limit.
+- Missing test across both modules: a damaged session earlier in the study day, then `prepare()` with the real tracker must throw `studyDataUnreadable`. Owner ws0: I add it to the app's tests after 12b's first round, so that the tests don't change under the implementer.
+
+**Decision: how an App Intent gets the tracker.** `AppDependencyManager`, registered in the app's `init`, with a concrete struct of ws1's module that holds a closure to `AppData.tracker()`. Apple registers there "as soon as possible" (Creating your first app intent). Rejected: a protocol type, as a developer
+reports that it wasn't found (forum thread 762113); a global variable, as an intent in the extension could then open the store. Not sourced, for ws1's device trials: that `App.init` comes before `perform()` without a scene, and in which process a control's `AudioPlaybackIntent` runs.
+
+### Pull request 29 (ws1, task 6a: the actions for Shortcuts), checked at f6dcea2 (2026-12-24)
+Review PASS, 1 medium that breaks no criterion, 4 low; audit 0 critical, 0 high, 0 medium, 2 low. No contract change. CI: still to pass before the merge.
+CI failed once on an old test, `aDamagedStoreThrowsAndIsNotReplaced`: the damaged file had changed. Probably the store that was let go still wrote to it, as SQLite closes a little later; not proven. ws1 finds out whether it is the test or the opening. No merge before that.
+It was the test: ws1 measured that opening a damaged file never changes it (0 of 90), and corrected two tests in 6e15f8c. Audit of that commit: 0 findings.
+The next CI run failed on a time limit of ws0's store suite, see task 12e, criterion 3. The job was run again without a change, as the cause is known and only the test's.
+- A run that never returns blocks every later start and stop (review 1, medium), and a start that is held up can begin hours later (audit 2): ws1, one task, **before ws0 registers a real access in task 14**. Nothing registers one now, so it can't happen.
+- The study player's `start` and `stop()` get time limits: added to ws2's brief.
+- A plain `AppIntent` may run in the widget extension (review 2, audit 1): ws1's task 7, before any Stop button. The extension never registers a real access.
+- A stop that worked can report an older end (review 3): ws1's 5f. A second stop is silent about an unsaved end (review 4): accepted, the watch keeps trying.
+- Old action names (review 5): corrected on our branch.
+- Task 15: the app's own start and stop buttons go through the same one `TrackerAccess` as the Shortcuts, as a late stop from Shortcuts only knows of starts that came through it (ws1, audit of 6c). ws1's 6d doesn't change that: a button that waits for the stores and then calls the tracker itself could miss a stop that came meanwhile. ws1 gives `TrackerAccess` a public start and stop for buttons; no start button is wired before that is on main.
+- `TrackerAccess` for task 14: one, in a constant, as two don't wait for each other; the tracker is fetched inside the closure each time.
+
+### Task 14a: the actions from Shortcuts reach the real store (written 2026-12-25)
+**Goal.** Ryan can set up the automations for Google Docs and Quizlet, and the app records that he studied there. There is no sound yet, so every session is a silent one, and its end isn't confirmed: ws1's rule (task 5a, criterion 3) needs a loop that was watched, as nothing else keeps the app awake. So the minutes of Google Docs and Quizlet count only once the player is there; paper and GoodNotes count already. This lets us see early how iOS runs the actions on a locked iPhone, before the sound comes.
+**Criteria**
+1. The app makes one `AppData` for as long as it runs, in a folder of its own in Application Support (D54), and one `TrackerAccess`, both kept in constants. The access asks `AppData.tracker()` anew for each action and never keeps what it gets.
+   Once ws1's 6e is on main, the access gets the same `uptime` as `NightParts`, as it compares its times with the tracker's.
+2. The access is registered with `AppDependencyManager` in the app's `init`, before iOS can run an action, also when iOS starts the app in the background without a screen.
+3. The real parts that exist are used: `NightPlanner` and `CueController` from NightcuePolicy, the clock, `ExtraTime(UIApplication.shared).ask` without a default and without a closure around the expiration handler. For the parts that don't exist yet (engine, hearing check, study player, sleep signal) there is one honest stand-in in `App/`, not a fake from the test support:
+   its engine, check and player throw an error of their own in `App/`, as the frozen contracts have none for this, they never say that something plays, and `microphoneIsAllowed` is false. So no night can start.
+4. `appWasOpened()` is called each time a scene becomes active, and never when iOS starts the app for an action. If the store can't be opened then, nothing happens and nothing is shown.
+5. Launching the app without an action opens or writes nothing before a scene is active.
+6. Nothing names a subject, and nothing is logged. The screen stays the placeholder.
+7. First, in a commit of its own, what the review and audit of 12h left (see its round 1):
+   a. `StudySoundLedger.waitForAnswers`: the limit can't run out before the waiter is noted, or `close()` could wait without a limit.
+   b. An old gate's `stop()` that drops its loop while a later gate's start is still wanted notes that the old loop may be on, so that it is silenced if that start fails. Unit test: old loop plays, new start pending, old gate stops, new start fails, nothing plays.
+   c. The documentation of `studySoundNotAllowed`, `studySound` and `now` in `NightCoordinator` names the refusal after 5 seconds.
+8. The widget extension doesn't contain NightcueSessions (2026-12-25). It was linked since task 6 and used by nothing. ws1 found that Apple's texts contradict each other on where a plain action runs that app and extension both contain; a stop in the extension would leave the loop on. Settled by ws1's trial 7a on the iPhone, before 14b hosts the widget.
+**Tests, written 2026-12-25:** `test_only_the_app_has_the_study_actions`, `AppRootTests` (the app's own store, so only on the simulator: on the iPhone they would delete Ryan's data; the implementer's tests that use `AppRoot.data` follow the same rule) and `onlyAnActiveSceneSaysThatTheAppWasOpened`.
+**Tests by the manager,** hosted in the app: the app's own access starts and stops a Google Docs session, and it is in the app's store, with an end that isn't confirmed (the manager first expected the minutes; the implementer found the conflict with ws1's rule. Rejected: letting a silent stop count, or a stand-in that says it plays); a night is refused; a scene that becomes active calls `appWasOpened()`. Written with the implementer's names, after the plan.
+**To find out first, by a run on the simulator and not from memory (rule 9):** whether an action that iOS starts, for example from the Shortcuts app, finds the registered access when the app wasn't running, in Debug and in Release. ws1's log, tasks 1b and 6a, says how the actions were run there. No `AppIntentsPackage` without that check.
+**Not on Ryan's iPhone** before ws1's 6e is on main and Ryan has said yes to the installation. Then: a Release build, the setup from ws1's guide, a start and a stop with the phone locked, after a restart, and with the app swiped away.
+**Out of scope.** Sound (ws2), the widget and Control Center (14b, after ws1's 7), the 2-hour limit on a locked phone (14c, with the real player), screens (ws5).
+**Rejected.** Registering an access that only throws until the sound exists: it is safe, but Ryan would see an error at every opening of Google Docs, and we would learn nothing about iOS.
+
+**Criterion 7 (implementer): done at 912d9a0,** in a commit of its own. `swift test` Packages/Shared, warnings as errors: 489 of 489, two runs, and once with the thread sanitizer. The new test for 7b fails on the old code. The one for 7a (5,000 waits with a limit of zero) passes on the old code too: the gap is too short to hit, so 7a rests on reading the code.
+
+**Plan (implementer, 2026-12-25)**
+- **`App/AppRoot.swift`,** new: `@MainActor enum AppRoot`, what the app has once.
+  - `static let data: AppData`, in `Application Support/Nightcue` (`static let folder: URL`), with `NightParts.real`. Swift makes it at its first use, once.
+  - `nonisolated static let access: TrackerAccess`, which asks `data.tracker()` each time.
+  - `static func register()` gives `access` to `AppDependencyManager.shared`. `NightcueApp.init` calls it, and nothing else.
+  - `static func sceneChanged(to phase: ScenePhase, in data: AppData) async`: only for `.active` it calls `appWasOpened()` of the coordinator, and an error is dropped. `NightcueApp` calls it with `AppRoot.data` for the first phase and for each change.
+- **Why `data` waits for its first use:** `UIApplication.shared` may not exist yet in the `init` of a SwiftUI app. I don't know that, and this way it doesn't matter: the first use is on the main actor, after `init` has returned. The run on the simulator has to show it.
+- **`App/NotBuiltYet.swift`,** new: `struct NotBuiltYet` is the engine, the check, the study player and the sleep signal, and `NotBuiltYet.Failure` is what they throw. Their streams end at once, `isPlaying` is false, stops do nothing.
+- **`App/NightParts.swift`:** `static func real(_ application: UIApplication) -> NightParts` in an extension, in its own file `App/RealParts.swift` so that the Mac can still build the rest; `microphoneIsAllowed` false, `NightPlanner`, `CueController`, a `PhoneClock`, 1,800 s of cue time as in the contract until there are settings.
+- **Project:** NightcuePolicy is linked to the app. No `AppIntentsPackage`.
+- **For the manager's tests:** `AppRoot.access` with `StartGoogleDocsSession().run(with:)`, then `AppRoot.data.tracker()`. The app that hosts the tests has an active scene, so it opens its store in the simulator by itself, beside the tests.
+- **Open:** the id of the control signature. Nothing in the docs names one, and ws2 makes the sounds. I put in `"control"`, which nothing plays or saves, as no night can start. It must be replaced with the engine.
+- **What could go wrong:** iOS makes a scene in the background for an action, and it counts as active: then an action would allow the study sound beside a sleeping person. The run on the simulator looks at that too.
+- **My tests:** in `Tests/AppTests`: the stand-ins throw and end, a night is refused, a scene that isn't active opens nothing, an unreadable folder shows nothing. Those without UIKit run on the Mac first.
+
+**Finding before the run on the simulator (implementer, 2026-12-25): without sound, no minutes of Google Docs and Quizlet count.** By ws1's rule for a confirmed end (its log, "A confirmed end"), a stop in an app on this phone confirms the end only if the loop plays at that moment and was watched the whole time. Without a player it never does. So a session there ends unconfirmed, at the last moment it was seen, and Nightcue has no screen yet to ask Ryan. The start is right. GoodNotes and paper need no loop.
+`theActionsReachTheAppsOwnStore` expects `needsEnd` to be empty and fails for this reason, three runs of three on the Mac. The goal "records subject and minutes" isn't met as written either. The manager decides.
+**So far, on the Mac** (scratch package, UIKit replaced by a stub, the app's folder by one in scratch): the other tests of the app pass, three runs, except `iOSGrantsExtraTimeAndGetsItBack`, which needs the real UIKit. Seven planted faults are all caught. Not run yet: anything on the simulator.
+
+**Report (implementer, 2026-12-25), code at b9a5116.** Files: new `App/AppRoot.swift`, `NotBuiltYet.swift`, `RealParts.swift`, `AppRootUnitTests.swift`; `NightcueApp.swift`; the project (NightcuePolicy in the app, NightcueSessions out of the widget extension).
+
+*Actions that iOS starts* (NC-ws0, iOS Simulator). A UI test in scratch made a shortcut with the action and tapped its play button. Before each run the app wasn't running, and a planted sleep file said that a night is open.
+
+| Step | Debug | Release |
+| --- | --- | --- |
+| Start Google Docs Session, app closed | the session is in the app's store, no error shown | the same |
+| Is the night still open after it | yes, so no scene counted as active | the same |
+| Stop, after the app was ended | the session has an end, not confirmed, at its start; night still open; no error shown | the same |
+| The app opened by hand | the night is no longer open: `appWasOpened()` ran | the same |
+
+- One round each with the final project. One more Debug start ran before that with NightcueSessions still in the extension, with the same result; the first run of the app's tests was made with it too.
+- **The extension did contain the actions:** its metadata listed all eight. Now it has no action metadata, in Debug and Release, and the app's lists all eight.
+- `UIApplication.shared` works when `data` is made at its first use. Whether it would in `init` wasn't tried.
+
+*Commands,* on the final project
+- `xcodebuild test -scheme Nightcue`, NC-ws0: exit 0. 30 acceptance tests, 3 of them skipped (need an iPhone), and 20 of mine.
+- `swift test`: Packages/Shared 489 of 489 with warnings as errors, Tools/replay 7 of 7. Strict lint, `check-imports.sh`, `check-privacy.sh` pass.
+- Builds in Debug and Release: no warnings except "Metadata extraction skipped".
+- Not run: `test_task6_project.py` (the manager is changing it), the Features tests (nothing there changed).
+
+*Night edge cases:* iOS ends the app in a night and starts it for an action: shown above. Store that can't be opened: nothing happens, by a unit test. No sound exists, so the others don't apply.
+
+*Known gaps*
+- After the app was ended, a stop gives a Google Docs session no length at all: its end is its start. That is ws1's rule, and without a sound it will be common.
+- Criterion 5 rests on reading the code and on a unit test: I had no way to let iOS start the app in the background without an action.
+- The access and `NightParts` don't share an `uptime` yet; that follows after pull request 37.
+
+*Not verified:* an iPhone, a locked phone, and an automation that runs by itself: only the play button was used.
+
+**The shared clock (implementer), code at 48981aa, with main ee68434.** `AppRoot.uptime` is the one clock, and both `NightParts.real` and `TrackerAccess` get it. `NightParts.uptime` has no default any more, so leaving it out doesn't compile. `TrackerAccess` still has one, in ws1's code: leaving it out there does compile.
+- `swift test`: Packages/Shared 489 of 489 with warnings as errors, Tools/replay 7 of 7. Strict lint, `check-imports.sh`, `check-privacy.sh` pass, and so does the source check in `test_task6_project.py`, run alone.
+- **App tests on the Mac: two of the manager's hang with 6e,** `aStartThatHangsOutlivesNoDeletionUnseen` and `aLoopThatComesAfterItsSessionIsSilenced`, also past their time limit. ws1's limits count on `uptime` now, and that of `Bench` stands still, so a player that never answers is waited for without end. On the phone the clock goes on. With `uptime: { .now + .seconds(clock.now.timeIntervalSince(begin.0)) }` in a scratch copy, 38 of 39 pass, three runs; the last one needs the real UIKit.
+- Not run: `xcodebuild`.
+
+### Task 16a, round 2 at 40022b5: ACCEPTED (2026-12-25)
+Read by the manager against the six points; the implementer ran all blocks in `zsh -f -i` with stand-ins for Apple's tools, in order and with faults. Ryan runs every block, not only those that read. Open as before: Apple's real tools with the changed blocks, and everything on the iPhone; the blocks say STOP if they don't fit.
+
+### Task 16a, round 2: what the audit of 3bacbab found (2026-12-25)
+0 critical, 0 high, 3 medium, 4 low. All in `docs/DEVICE-RUNBOOK.md` except 7. The implementer repairs 1 to 6:
+1. (medium) **Ryan runs parts D and E alone, in their own Terminal window.** What an agent reads leaves the Mac, and rule 10 covers the sessions' times. The agent gets only what Ryan tells: how many sessions, and which row of the tables fits. The runbook's first lines name all that Ryan agrees to: installing, the three tests, copying the store.
+   Better than printing times: the query says for each session only what is needed (app, length in seconds, minutes since the session before, confirmed), so that a pasted result holds no clock times either.
+2. (medium) If the source copy fails, the steps after it build the repo's own files, and the number still agrees. Nothing may go on after a failed step, and a check shows that the folder and the commit are the right ones.
+3. (medium) Comments behind a command don't work in a Terminal window with zsh's defaults. Out of the blocks, then tried once with `zsh -f -i`.
+4. (low) After a closed window the clean-up says nothing and leaves everything behind. Ryan notes the folder; the clean-up stops without it and shows that it is gone.
+5. (low) "End equals start" in trials 2 to 5 is missing from the table: iOS ended Nightcue in between.
+6. (low) "Damaged means that Nightcue was writing" and "deleting the app deletes its data" need a source or the mark.
+7. (low) ws5's brief promised too much about a late stop. Corrected by the manager.
+**Manager's own mistake:** round 1 was accepted without asking who runs part E.
+
+**Report on round 2 (implementer, 2026-12-25).** Only `docs/DEVICE-RUNBOOK.md`.
+1. Ryan runs **all** blocks in a window of their own, not only D and E: the UDID is typed there, and the window of A is needed later. Not in Claude's window, also not with `!`. The first lines name the three things to agree to. The query shows app, seconds, minutes since the end of the session before, and confirmed.
+2. Each block is one chain that ends with READY or STOP. `here` checks folder, commit and that nothing was changed, before the tests, the build, the installation and the printed steps. The installation also needs a build that succeeded in the same window.
+3. No comments in the blocks. The commit, the folder and the UDID are typed in blocks of their own.
+4. The clean-up says GONE, or STOP if the folder isn't set or still there. Part E can go on in a new window with the folder written down.
+5. The row for 0 or too few seconds is there: iOS ended Nightcue in between, or paused it for more than a minute.
+6. Both have a source now: sqlite.org (a copy made during a write can be damaged) and Apple's iPhone guide (deleting an app deletes its data). Offload App is named as the wrong choice. The place of the crash reports keeps its mark.
+
+*Tried:* all eleven blocks, taken from the file by a script, in `zsh -f -i` on a terminal, with stand-ins for `xcodebuild`, `codesign` and `xcrun` and a made-up store. Everything in order: each block READY, the folder gone, neither the UDID nor the subject id shown. With a fault, the block and those that need it say STOP: no commit put in, no `Local.xcconfig`, the build or the installation or the copy fails, a test skipped, the window back in the repo, a new window without the folder. After a failed preparation `xcodebuild` was never called.
+*Not tried:* the changed blocks with the real tools, as there was no build turn, and anything on the iPhone.
+
+### Task 16a, round 1 at 6bda2c7: accepted, reopened by the audit (2026-12-25)
+Read by the manager against the criteria; the commands that need no iPhone were tried by the implementer. Agreed changes: the forced close is the first trial, b and c are one, and more than 2 minutes lie between the trials.
+Open, owner ws0, before the sitting: compare the expected result with ws1's 6f; Ryan's yes to installing, to the three tests and to copying the session store to the Mac (asked 2026-12-25). Where iOS lists crash reports is from memory and marked so: looked up only if a session is missing.
+
+### Task 16a: runbook for the actions on the locked iPhone (2026-12-25)
+**Goal.** `docs/DEVICE-RUNBOOK.md`, first chapter: anyone can install the app on Ryan's iPhone and find out with Ryan whether the automations work there. No simulator has shown an automation that runs by itself.
+**Criteria**
+1. **Install:** the exact commands for a signed Release build and its installation over cable, from a commit on main that was audited. No Team ID and no device name or identifier in the file or in a saved output. It says that a build log holds the Team ID and is deleted. How to tell on the phone that it is the right build.
+2. **For Ryan:** two automations, Google Docs opened and closed, with the steps of ws1's `SetupGuide`, not copied but named, so that they can't differ. Then the trials, each with what to do and what should happen, in plain words, no more than 15 minutes in all:
+   a. the first use with the app closed; b. a second one; c. locking the phone while Docs is open, and opening it again; d. after a restart, once the phone was unlocked; e. with Nightcue swiped away in the app switcher; f. Docs, then another app, then Docs within 2 minutes.
+   Ryan notes only whether a message appeared, and roughly how long Docs was open.
+3. **Reading the result:** the app shows nothing yet. So how the session store is copied from the iPhone to a new folder outside the repo, with the three SQLite files together, is read there without changing it, and is deleted afterwards. Only the study app, start, end and whether it is confirmed are read. Nothing of it goes into the log except conclusions (rule 8).
+4. **Expected:** one session for each opening, the continued one in f, starts that fit; the ends of Docs unconfirmed. What to do if an action ends the app or a message appears.
+5. **Taking it back:** which automations to delete, and that deleting the app deletes its data.
+6. The commands of 1 and 3 are tried on the simulator as far as they exist there; what couldn't be tried is marked as such. Apple's tools: from their own help texts or a source, not from memory.
+7. **Order (agreed with ws1, 2026-12-25):** ws1's own sitting with S1's lock test and 7a's trial app, then ws1's changed stops (6f) on main, then this one, so that Ryan sets up the automations once.
+   Before Ryan uses the app, the three tests that need an iPhone run there with the phone unlocked: `SessionsStoreOnPhoneTests`, `SleepFileOnPhoneTests`, `aSharedStoreHasTheDefaultFileProtection`, named one by one, as they install the same app and use folders of their own.
+   One more trial, from ws1's 9b: with a session running, close Nightcue by force and open it again; the session is there once. And, if a build can show it, the backup mark on the store's real folder.
+   Locking the phone doesn't tell iOS that Docs was closed (ws1), so c expects no stop. Not in this sitting: a full phone, the time before the first unlock, "Delete everything".
+**Not in this task:** the installation itself, and anything on the iPhone.
+**Rejected.** A list of sessions on the placeholder screen: ws5 builds the screens, and a list for tests could stay in by mistake.
+
+**Plan (implementer, 2026-12-25)**
+- One new file, `docs/DEVICE-RUNBOOK.md`. Everything lies in one new folder from `mktemp -d`: the sources of the commit, the build, the logs, the copy of the store. It is deleted as a whole.
+- The name or identifier of the iPhone is typed in without showing it, and the output of Apple's tools goes to files there. Only chosen lines are shown.
+- Each build gets the number of commits as its build number, given on the command line, and that is read back from the iPhone. The placeholder screen looks the same in every version.
+- The steps for Ryan are printed from `SetupGuide.swift` of the same commit by a command, not written down.
+- **Order of the trials:** the forced close comes first, while only the "opened" automation exists. To close Nightcue, Ryan has to leave Docs, and the "closed" automation would end the session before.
+- **"One session for each opening" needs a break of more than 2 minutes** after the session before, else ws1's rule continues it. And the other way round: without sound, the end is the last moment that Nightcue saw, so f continues the session for sure only if Docs was open for less than a minute.
+- **To try:** the commands without a build now; the signed build without the iPhone, and the reading with a store from the simulator, in a build turn.
+
+**Report (implementer, 2026-12-25).** File: `docs/DEVICE-RUNBOOK.md`. No code changed.
+
+| Part | Tried | Result |
+| --- | --- | --- |
+| A, D, F: prepare, print the steps, clean up on the Mac | on the Mac, main at 2b73f77 | work; afterwards no folder and no worktree are left |
+| B: the three tests | on NC-ws0 | the three names are right and nothing else runs; all three are skipped there, as they need an iPhone |
+| C: signed Release build | on the Mac, for `generic/platform=iOS` | succeeds with the local profile, valid signature, `get-task-allow` true, the build number is in the app and the widget |
+| C: install, and read the number back | no | needs the iPhone |
+| E: copy with `devicectl` | no | needs the iPhone; the options are from its help text |
+| E: read the copy | on a store that the Release build made on NC-ws0 | works; of the copy only `-shm` changes |
+
+*Two of the trials, on NC-ws0,* with shortcuts started by a link and not by automations: after a forced close and opening again the session is there once, and the next start gives it an end equal to its start. Start, stop, start, stop within 2 minutes gives one session.
+*Corrected by the runs:* Xcode puts invisible characters before some result lines, so the first version of the filter hid two of the three tests. A store copied without its `-wal` file couldn't be opened at all.
+*Different from the criteria, agreed with the manager:* the forced close comes first, b and c are one trial, and Docs is open only briefly.
+*Known gaps:* that `devicectl` needs `get-task-allow` to copy is our guess. Where iOS lists crash reports is from memory and marked as not tried. The backup mark of the store's real folder can't be shown without a build that reports it. The expected result has to be compared with ws1's 6f.
+
+### Task 14a, round 1 at fd705a9: ACCEPTED (2026-12-25)
+`test_task6_project.py` 10/10 by the manager: only the app has the study actions, in Debug and Release. Review PASS, 1 medium on the tests, 3 low. Audit of 42899bc..fd705a9: 0 critical, 0 high, 0 medium, 2 low.
+| Source | Point | Where it goes |
+|---|---|---|
+| review 1 and 3, audit 1 | No test notices if the app loses the registration or `appWasOpened()`, uses another folder, or makes a second `AppData` | manager: `test_the_app_registers_its_actions_and_notes_that_it_was_opened`, catches three planted faults |
+| review 2 | A launch that opens the store by itself would go unnoticed | stays: the rule is in the code's comment, and `AppRoot` has one user |
+| review 4 | What `URL.applicationSupportDirectory` returns if there is no such folder isn't known | stays: opening then fails, and nothing is deleted |
+| audit 2 | "Open Nightcue to check" leads to an empty screen, and "Delete everything" has no button yet | told to Ryan with the question about the installation; the screen is ws5's, the button task 15 |
+
+**The shared `uptime`** (48981aa, after pull request 37, main ee68434): read by the manager, accepted. `AppRoot.uptime` is the one clock for the data and the access; the source check wants it there. Two of the manager's app tests hung with ws1's 6e, as the clock of their bench stood still and the tracker's limits count on it now; it goes on by itself too. 28/28 on the Mac, three runs.
+
+**Pull request 38** (12h and 14a, head d68b6d6), main 2b73f77, identical to the head: audit of ee68434..d68b6d6 with 0 critical, 0 high, 0 medium, 1 low: ws5's brief still said that the public start and stop of `TrackerAccess` don't exist. Corrected.
+
+**Before Nightcue goes on Ryan's iPhone:** 37 and 14a on main, audited as merged; Ryan's yes, knowing that Docs and Quizlet record no minutes that count, that the app shows nothing yet, and that only deleting the app deletes its data. From then on there is real data: before any change of a stored model, ws1 checks the migration (its D16). Tests hosted in the app don't run on that iPhone without a reason, as the app beside them opens the real store.
+
+### Task 12h, round 1 at 42899bc: ACCEPTED (2026-12-25)
+`AppDataTests` and `AppDataUnitTests` 28/28 on the Mac, three runs. Review PASS, 4 low. Audit of 38c7dc4..42899bc: 0 critical, 0 high, 0 medium, 2 low. Its pull request comes together with 14a.
+| Source | Point | Where it goes |
+|---|---|---|
+| review 2, audit 1 | The 10 seconds could run out before the waiter is noted | 14a, 7a |
+| review 1 | An old gate's stop can leave its loop on if the new start fails. The app always closes the old gate first | 14a, 7b |
+| audit 2 | The documentation doesn't name the refusal after 5 seconds | 14a, 7c |
+| review 3 | A stop on its way can still end a loop that starts at that moment | stays: silence only, and the same within one gate before |
+| review 4, report | `FailingBench` used the real clock | manager: its clock stands still now |
+| report | `aPhoneThatIsFullAllNight` failed once | manager: likely because two tries to save can become one on a slow machine, which is right; not proven. The test allows fewer tries now, never more, and its message gives the number |
+
+**Pull request 35** is main 38c7dc4, identical to the audited trial merge 650f2f0 (no findings). **Pull request 36** (ws1, 6d, head 09596b9): review PASS, 3 low; audit together with 35 (46378a9) without findings. Its three points are ws1's, in 6e. CI failed twice on a very slow machine (run 51725374973, the last time in attempt 3), as ws1's tests count real seconds. So it isn't merged: 6e makes the tests independent of speed, and one pull request brings both. Rejected: repeating it until a fast machine comes.
+ws1 found through my question that an app that iOS suspends for a moment could cost a session its confirmed end; repaired in 6e.
+
+**Pull request 37** (ws1, 6d and 6e, head dbc1aaf, replaces 36): review PASS, 3 low; audit of 38c7dc4..dbc1aaf without new findings. The review's two test gaps (the real 30 s of `TrackerAccess`; the lower side of the 2 s and 1 s) are ws1's, with its next task on the module. For 14a: `parts.uptime` goes to the tracker and to `TrackerAccess`.
+
+### Task 12h: a study start that hangs over a deletion, or that iOS froze (2026-12-24)
+**Why.** Audit of pull requests 33 and 34 together (3ceb84d; 0 critical, 0 high, 0 medium, 2 low), and what is left of 12g's review. Pull request 34 is main 7666e19.
+**Criteria**
+1. The app has one real study player for as long as it runs, so what that player hasn't answered yet is known there and not only in one gate. After "Delete everything" the new coordinator's `prepare()` and `startNight` still throw `studySoundNotStopped` while an old start is unanswered, and work again once it is answered. No loop of the old coordinator plays then, and
+   its late stop doesn't end a loop that was started since.
+2. A start that waited more than 5 seconds for the memory is refused before the player is called, counted on a clock that goes on while the phone sleeps: iOS may have suspended the app, and it is hours later.
+3. The implementer's points from 12g: `closingAgainStillWaitsForAnOldStart` fails if the second `close()` returns too early; the documentation of `deleteEverything` names a kill before the store was touched; the comment of `removeSleepForGood` says that it throws if the folder stays.
+**Tests.** In `AppDataTests`: `aStartThatHangsOutlivesNoDeletionUnseen` fails today, `aLoopThatComesAfterItsSessionIsSilenced` passes already and connects ws1's tracker with the gate. Both need ws1's 6c, so main 7666e19 is brought in first. Criterion 2: unit tests.
+**Rejected.** Leaving it to ws2's rule that a stopped start plays nothing: 12f wanted two guards before a night.
+**How** is the implementer's choice; no public type outside NightcueNight and the app changes, and NightcueCore stays as it is.
+
+**Plan (implementer).** What the player was asked for moves out of the gate into a new `StudySoundLedger` in NightcueNight: a small class with a lock, so that a gate checks and notes a start without an `await` between. `NightCoordinator` gets one as a last, optional parameter, and `AppData` gives the same one to every coordinator. Each start belongs to
+a gate: closing a gate stops everything, a plain `stop()` of an old gate only its own. 2: the gate looks at the coordinator's `now` before and after the memory. 3: as named.
+
+**Report (implementer), code at 45731d3, with main 34 and 35 merged in.** Done. Files: new `StudySoundLedger.swift`; `StudySoundGate.swift`, `NightCoordinator.swift`, `App/AppData.swift`, `App/AppFiles.swift` (a comment); `StudyGateUnitTests.swift` (6 new tests), `ClosedAppUnitTests.swift` (only its clock).
+- `StudySoundLedger` is public in NightcueNight, as `AppData` makes the one for the app's player. Nothing in it can be called from outside but its `init`. A coordinator without one makes its own, as before.
+- Gates are numbered in the order they were made. `stop()` ends what its own gate and earlier ones started, and leaves the loop of a later gate alone. `close()` ends everything.
+- Not repaired, as in 12e: an old start that comes back while a new loop plays takes its place in a player that allows that. The player has to refuse it.
+- The 5 seconds also count if the user opens the app meanwhile: that start is refused, and the next one plays.
+
+| Check | Result |
+| --- | --- |
+| `AppDataTests` with both new tests, and `AppDataUnitTests`, in a scratch package on the Mac with the merged sources | 28 of 28, three runs, the last with the final lock |
+| `swift test`, `Packages/Shared`, warnings as errors | 487 of 487, two runs of the final code |
+| 15 planted faults | all caught, two of them as a run that hangs, and two only after I had added tests |
+| The same with the thread sanitizer | no data race. Of ten runs of the final code, six of them with a line that prints the time, eight pass. Two fail in `withoutReadableDataThereIsNoNight` with `studySoundNotAllowed`: its `FailingBench` uses the real clock, and on the busy machine the memory's answer took 5.27 s in the run I measured, over the new limit |
+| `swift test`, `Tools/replay` | 7 of 7 |
+| Strict lint, `check-imports.sh`, `check-privacy.sh` | pass |
+
+**Open, older than this task:** `aPhoneThatIsFullAllNight` failed once in six normal runs of `NightcueNight`, and I didn't keep its message. It failed once under the sanitizer in 12d too, where I called it slowness. In 48 more runs, 22 of them beside 24 busy processes, it didn't fail. So the cause is unknown.
+**Proposal for the manager's file:** `FailingBench` gets a fixed `now`, like `DayBench`. Not run: `xcodebuild`, so nothing in the simulator and no Features tests; an iPhone.
+
+### Task 12g, round 1 at 9176f8a: ACCEPTED (2026-12-24)
+Review PASS, 1 medium on a test, 3 low. Audit of origin/main..9176f8a: 0 critical, 0 high, 0 medium, 2 low. App tests in a Mac package: 26 of 26.
+**On a disk image of 30 MB, filled until not even an empty file could be made:** 10 runs in all. Eight deletions, half of them during a night, left nothing but the empty store folder. Two with a store that was still held: an error, no mark, the sleep gone, the store whole. A new start couldn't open the store while the disk was full, deleted nothing, and
+asking again deleted everything. So the condition of ws1's audit of 3d is met on the Mac; on an iPhone it is part of task 16.
+**With the implementer's next task**
+- `closingAgainStillWaitsForAnOldStart` has to fail if the second `close()` returns too early (review 1).
+- The documentation of `deleteEverything` also names a kill before the store was touched, with nobody holding it (audit 1), and the comment of `removeSleepForGood` says that it throws if the folder stays (review 2).
+**Logged**
+- After a kill during a deletion on a full phone the user has seen no error, and the data may still be there (audit 1): the screen that deletes says "Deleted" only when it is done, and says before that not to close the app. Task 15 and ws5.
+- A failed deletion without a mark takes the sleep, so a start in the same night counts as a new study day with its own cue time (audit 2): accepted, four rare things at once, and a new hearing check sets the level.
+- A mark that was written but not synced, and a power cut (review 3): accepted.
+
+### Task 12g: "Delete everything" in the app on a full phone (2026-12-24)
+**Why.** The three points of ws1's audit of 3d and the low one of the trial merge of pull request 31, see below. 3d is on main now.
+**Criteria**
+1. If the app's own mark can't be written, the folder of the sleep file goes before the store is erased. A kill after the store's main file has gone then leaves no sleep behind. With the mark the order stays as it is.
+2. If that early removal fails, the deletion goes on, and the sleep file is tried again at the end as today.
+3. The documentation of `deleteEverything` says what is true: a deletion that failed is remembered after a new start of the app only if the mark could be written. On a full phone, with someone still holding the store, a new start forgets it: the store is whole and the user has to ask again.
+4. The comment on `withoutItsMarkTheDeletionGoesOn` no longer says that nothing is deleted on a full phone.
+5. Tests only: `aStudySoundOnItsWayEndsInSilence` and `prepareWaitsForEveryStartOnItsWay` hold the player for up to 9 s on a busy machine, close to the limit of 10 s, because `settle()` yields 50 times. `settle()` in `StartAndEndTests`, `NightCoordinatorTests` and `RunningNightUnitTests` only sleeps for its 20 ms; the implementer may change that in my file.
+   And the three test points of 12f's review, listed below.
+**Tests.** `withoutAMarkTheSleepGoesFirst` in `AppDataTests`; it fails today. The implementer's own for criterion 2.
+**Text for the user** (task 15, ws5): after any error, "Not everything could be deleted. Please try again.", which is true in every case. **Rejected:** a second kind of error for "nothing was deleted yet", as the user does the same in both cases.
+**Verified by the manager after it:** on a full 30 MB disk image on the Mac, also with a store that is still held, followed by a new start. On an iPhone: task 16.
+
+**Plan (implementer).** `finishDeletion` starts with the sleep folder if there is no mark, ignores an error there, and waits until that is on the disk. So a later try in the same app, from `open()`, does it too. My test for criterion 2 takes away the rights to the app's folder and to the sleep folder: the store goes all the same, and the sleep with the next
+try. The rest are comments and tests.
+
+**Report (implementer), code at ffc8d14.** Done. Files: `App/AppData.swift`, `App/AppFiles.swift`; `AppDataUnitTests.swift` (2 new tests, one comment); `StudyGateUnitTests.swift` and `ClosedAppUnitTests.swift` (the three test points; 1 new test); `settle()` in the three files the task names, the manager's `StartAndEndTests.swift` among them.
+- The early removal is also done when an unfinished deletion goes on at the next opening in the same app, if there is still no mark.
+- If something else lies in the mark's place, that counts as the mark, as before: a new start then goes on with the deletion.
+- `closingAgainStillWaitsForAnOldStart` now closes twice.
+
+| Check | Result |
+| --- | --- |
+| `AppDataTests` with `withoutAMarkTheSleepGoesFirst`, and `AppDataUnitTests`, in a scratch package on the Mac | 26 of 26, three runs, and once with the thread sanitizer. Before the last test was added 25 of 25, five runs |
+| `swift test`, `Packages/Shared`, warnings as errors | 481 of 481, two runs; `NightcueNight` alone twelve more times |
+| 4 planted faults in the deletion | all caught, one of them only after I had added `withItsMarkTheSleepGoesLast` |
+| Strict lint (also `Tests/AppTests`), `check-imports.sh`, `check-privacy.sh` | pass |
+
+Not run: `xcodebuild`, so nothing in the simulator; a disk that is really full; an iPhone; `Packages/Shared` with the thread sanitizer.
+
+### Task 12f, round 1 at dc906f2: ACCEPTED (2026-12-24)
+Verified in a copy: 480 of 480, and four more full runs with 24 busy processes beside them; the night's tests 30 times without a failure, and once with the thread sanitizer without a data race.
+Review PASS, 1 medium, 4 low. Audit of origin/main..dc906f2: 0 critical, 0 high, 0 medium, 3 low.
+- Medium: after "Delete everything" a new coordinator doesn't know of a start that the old one's player never answered, so a night could begin while that loop may still come. The new gate sends its own stop first, and ws2's brief requires that a start plays nothing after a stop. So only a player that breaks this rule gets there. Owner ws2, with the test its
+  brief asks for; ws0 checks it before the real player is connected (task 14).
+- "Delete everything" also needs ws1's 6c, as the tracker waits for the same player (audit 1): once 6c is on main, ws0 writes an app test of `deleteEverything()` with a player that never answers, before task 14.
+- `studySoundNotStopped` is now in ws5's brief (audit 2).
+- With task 12g: `aStartNightThatGivesUpIsClosed` waits until the held stop has finished (review 4, audit 3); `closingAgainStillWaitsForAnOldStart` closes twice, or is renamed; and a new test: a second try while the start is still unanswered gives up too, and a third works after the answer.
+- A late stop can end a loop that was started after Start Night gave up (review 2): accepted, it errs towards silence.
+- A hearing check can be disturbed for a moment by a late loop after `startNight` gave up (review 3): accepted, as the next start still refuses the night.
+- The 10 seconds run on while iOS has the app paused (report): accepted, a second try works.
+
+### Task 12f: a study player that never answers (2026-12-24)
+**Why.** ws1's audit of 6c: the tracker gives up on a hanging start after 5 s, but `StudySoundGate.close()` waits for it without a limit, so Start Night and "Delete everything" hang until the app is started again. The rest are points of 12e's review and audit.
+**Criteria**
+1. If the player hasn't answered every start and the stop within 10 seconds after the gate was closed, `prepare()` throws the new `NightCoordinatorError.studySoundNotStopped`. A night that ran has ended, Start Night is closed, and the engine isn't started. `startNight` throws the same if it closes the gate itself.
+   Once the player has answered, everything works again.
+2. `close()` goes on after those 10 seconds. A loop that begins later is silenced, as today.
+3. A refused start whose loop was left on because a later start was on its way is silenced if that later start fails.
+4. A start that fails after a later one has succeeded doesn't make that later loop unwanted.
+5. Tests only: `aSlowEndIsStillRemembered` waits for the value and not for the list of saves (it failed once in 40 runs, as `Memory.save` fills the list first). Tests that wait out the 30 s limit get 3 minutes, and the 55 s check in `aCallThatNeverReturnsIsReportedAndLeftBehind` grows with them. In my
+   `suitesSurviveCodeThatBlocksItsThread` enough suites run at once to block more threads than the machine has cores; the implementer may change that test for this.
+**Tests.** `HangingPlayerTests`, 3 tests; criterion 4 and the stop that hangs: the implementer's unit tests.
+**Rejected.** Letting the night begin after the limit, with the late loop silenced when it comes: it could be heard for a moment beside someone who falls asleep, and take the audio session from the engine. An error at bedtime is better.
+
+**Plan (implementer).** 1 and 2: the gate's `close()` stops the player in a task of its own, counts that stop like a start that hasn't been answered, and waits for all of them for 10 seconds of real time. It returns whether all came. `prepare()` then closes Start Night and throws; `startNight` leaves it open, as after its other errors, so
+that the check can be repeated; `close()` ignores the answer. 3: the gate remembers that it left a refused loop on. 4: starts are numbered, and a failure ends only a loop that began before it.
+
+**Report (implementer), code at 99a2863.** Done. Files: `StudySoundGate.swift`, `NightCoordinator.swift`; new `StudyGateUnitTests.swift` (5 tests), two more in `ClosedAppUnitTests.swift`, the manager's `HangingPlayerTests.swift`; for criterion 5 also `ConformanceSuiteTests.swift`, `StoreSuiteTests.swift` and `StoreConformanceTests.swift`.
+- After `prepare()` has thrown the new error, Start Night is closed. After `startNight` has thrown it, Start Night stays open, as after its other errors, and the check has to be repeated.
+- When `prepare()` gives up, it doesn't finish a study session that runs: that comes after the gate. The session stays the tracker's.
+- `close()` waits 10 seconds from when it is its turn. During a `prepare()` that waits for the same player that is up to 20 seconds in all.
+- The 10 seconds run on while iOS has the app paused. Then `prepare()` can fail although the player had less time; a second try works.
+- `suitesSurviveCodeThatBlocksItsThread` runs four suites more than the machine has cores. The 55 seconds became 170.
+
+| Check | Result |
+| --- | --- |
+| `swift test`, `Packages/Shared`, warnings as errors | 480 of 480, two runs; `NightcueNight` alone nine more times |
+| 14 planted faults | all caught, one of them only after I had added `aStartNightThatGivesUpIsClosed` |
+| `Packages/Shared` with the thread sanitizer, before that test was added | four runs, no data race. Two pass, two fail in `aStudySoundOnItsWayEndsInSilence` and `prepareWaitsForEveryStartOnItsWay` with the new error: they hold the player on purpose, and take 16 s there, over the new limit. Without the sanitizer they take 0.1 s. CI doesn't use it |
+| `swift test`, `Tools/replay` | 7 of 7 |
+| Strict lint, `check-imports.sh`, `check-privacy.sh` | pass |
+
+For ws5's brief: Start Night has to show the new error. Not run: `xcodebuild`, so neither the Features tests nor the app's; an iPhone.
+
+### Task 12e, round 1 at 9846196: ACCEPTED (2026-12-24)
+Verified in a copy: 470 of 470, three times; the night's tests with the thread sanitizer without a data race, and 40 times without it, of which one failed in `aSlowEndIsStillRemembered`: the test's own fault, see 12f. Review PASS, 4 low. Audit: 0 critical, 0 high, 0 medium, 2 low.
+- Two rare orders of overlapping starts, tight limits in three tests, and a test that lost its force: task 12f.
+- `StudySoundPlayer` says that nothing plays after a `start` that throws. A start that was overtaken throws while the later loop plays on, as ws2's brief wants. For the next batch of contract changes, as wording only; owner ws0.
+- The end of a store suite at its first call that takes too long wasn't in the criteria: accepted, the hang is always reported.
+- `aHangingCallIsReportedAfterThreeSeconds` is too tight for the thread sanitizer: accepted, as CI doesn't use it.
+
+### Task 12e: no loop from a study start that comes back late (2026-12-24)
+**Why.** Review and audit of 12d found the same gap. Start A hangs in the player, stop, start B, stop; then A's loop begins, and the gate refuses A without silencing it, because a later start had reached the player. The same if B fails. It can't happen today, as the tracker makes one call at a time; ws1's 6c changes that.
+**Criteria**
+1. A refused start that comes back silences the player, unless a later start is still wanted: one that was neither stopped nor failed, with the gate open.
+2. What holds today still holds: a later start that is wanted isn't stopped, `close()` waits for starts on their way, a closed gate always silences.
+3. The four store suites allow each call 30 seconds instead of 3, also for calls that must be refused. The limit is only there to end a hang. In CI on 6e15f8c `sessionsFollowTheContract` failed because `deleteAll` took over 3 s: ws1's store may itself keep trying for 3 s, and clean-ups run one at a time in the whole
+   process, so other tests hold it up. A `deleteAll` that takes 4 s passes, and one that never answers is still reported. The limits of the other suites stay.
+**Tests.** `LateStudyStartTests`, 3 tests; two of them fail before the change. Criterion 3: the implementer's unit tests. Files: `StudySoundGate.swift`, the store suites and `ConformanceReport.swift` in NightcueTestSupport, unit tests.
+**Rejected.** Relying on the player alone: `StudySoundPlayer` doesn't promise it, and the gate is the only way to the sound for the rest of the app.
+**Out of scope.** Start A coming back while B plays and is wanted: A's loop then takes B's place, and a stop can't repair that. The player has to refuse a start that was overtaken; ws2's player on its branch does, and its brief now requires it.
+
+**Plan (implementer).** 1 and 2: the gate counts the starts on their way that nobody stopped, and remembers whether the last answer left a loop that is still wanted. A refused start silences the player if there is neither. 3: a `Report` gets its limit when it is made, and the four store suites make theirs with 30 seconds. They also end at the
+first call that never answers: `suitesSurviveCodeThatBlocksItsThread` has 1 minute, and six groups that each wait 30 seconds would take three.
+
+**Report (implementer), code at 913edbd.** Done. Files: `StudySoundGate.swift`, `ConformanceReport.swift`, `StoreConformance.swift` (only which `Report` the four suites make), new `StoreSuiteTests.swift` (3 tests), one more test in `ClosedAppUnitTests.swift`, and the manager's two test files.
+- A loop counts as wanted until a stop or a later start that fails. If it ended by itself, for example because the earbuds came out, the gate doesn't know: an older start that comes back then isn't silenced. That is close to the case that is out of scope, and the player has to refuse such a start too.
+- **Not in the criteria:** a store suite ends at the first call that takes over 30 seconds, so a store that hangs gets one report and not one for each group. Without that, `suitesSurviveCodeThatBlocksItsThread` doesn't fit in its minute. The other suites go on as before.
+
+| Check | Result |
+| --- | --- |
+| `swift test`, `Packages/Shared`, warnings as errors | 470 of 470, two runs |
+| The same with the thread sanitizer | three runs, no data race. Two pass; in one `aHangingCallIsReportedAfterThreeSeconds` found its report later than 6 s, three times in a row. Its limit hasn't changed. The sanitizer makes the run slow, and the new tests run beside it; the cause isn't proven |
+| `swift test`, `Tools/replay` | 7 of 7 |
+| 16 planted faults, 8 in the gate and 8 in the suites | all caught, one as a run that hangs |
+| Strict lint, `check-imports.sh`, `check-privacy.sh` | pass |
+
+Two tests now take 30 seconds each, beside the others; the whole run takes about as long as before. Not run: `xcodebuild`, so not the Features tests, where ws1's real stores go through these suites; the app's tests; an iPhone.
+
+### Task 12d, round 2 at a185822: ACCEPTED (2026-12-24)
+All four changes of round 1 are in. The one difference, that an end waits up to a second for a memory that hangs, is accepted: it holds no turn, and a night or `close()` ends it at once.
+Verified in a copy: 463 of 463; the night's tests 30 times without a failure; four full runs with the thread sanitizer without a data race. One of those four failed `aHangingCallIsReportedAfterThreeSeconds`, a measured time of 6.1 s instead of at most 6. Such limits are too tight for the sanitizer, which explains the
+implementer's lost failure best; it didn't come back in four runs. Not proven, owner ws0: if `aPhoneThatIsFullAllNight` fails again anywhere, its message is kept and looked into.
+Review: 1 medium, 2 low. Audit of origin/main...a185822: 0 critical, 0 high, 0 medium, 2 low.
+- Medium of the review, low 1 of the audit: task 12e. It breaks no criterion of 12d, and no night, as a closed gate always silences.
+- The stop for an old start can hit a new one that begins in the same moment (review 3): accepted, it errs towards silence.
+- A memory that hangs inside `prepare()` or `startNight()` still holds up Start Night, every end and `close()` (review 2, audit): accepted, as before 12d. It is one small local file, and `prepare()` has ended a running night before it reads.
+- After a read that hangs, "Delete everything" can end in an error until the app is started again (audit 2): accepted, the deletion mark stays and the next start finishes it.
+
+### Pull request 31 (ws1, task 3d): review and audit at d68bc12 (2026-12-24)
+Review PASS, 3 low. Audit: 0 critical, 0 high, 0 medium, 4 low, all logged before.
+- No test opens a damaged main file beside a `-wal` file with content and checks that no file is removed (review 1): ws1, with 6c. The code is right by reading, and ws1 has measured it.
+- A folder sync that fails after the main file has gone has no test (review 2, audit 3): ws1, with 6c.
+- On a full phone the app's own mark can be tried again straight after `erase`, when there is room, before the sleep file goes (audit 1): ws0, with the three points below.
+- Before the first change of a stored model: if SwiftData swaps the main file while it moves the data, a kill in the middle could look like a deletion that was cut short, and the next opening would erase the rest. Whoever changes a model first checks this. Owner ws1.
+
+### Trial merge of pull request 31 with main 4a1766e: audit (2026-12-24)
+0 critical, 0 high, 0 medium, 1 low. On a full phone, a kill between the main file and the sleep file leaves the sleep file behind, now also with its open night: the study sound stays off for up to 12 hours, and a start that night can continue the deleted sleep. Fix with the points below, owner ws0, before any screen offers
+"Delete everything": without the app's mark, the sleep file goes before `erase`. Test: with the mark refused the sleep file goes first, and a kill after it leaves a whole store. This replaces the second attempt at the mark.
+
+### From ws1's audit of 3d, for ws0 (2026-12-24)
+ws1 accepted 3d at db22dbb; its pull request comes after 29. All three are low, owner ws0, once 3d is on main and before any screen offers "Delete everything":
+1. On a full phone ws0's mark can't be written. If someone still holds the store too, `erase` ends in `stillOpen` before anything is removed, and after a restart nobody knows of the deletion. The documentation of `deleteEverything` promises more. The error's text has to say that nothing was deleted yet and that
+   it must be done again (task 15, with ws5's screen).
+2. Two sentences still say that nothing is deleted on a full phone: the comment on `withoutItsMarkTheDeletionGoesOn` and `ws5-ui.md`.
+3. The test on a full phone also covers a store that is still held, followed by a restart.
+
+### Task 12d, round 1 at 27d4ffe: CHANGES REQUESTED, 4 items (2026-12-24)
+Review: 1 medium, 2 low. Audit: 0 critical, 0 high, 0 medium, 3 low.
+**The changes**
+1. A read of the memory that hangs, asked for by an end, holds up `endNight()`, `leave()`, `close()` and the next night (review 1, medium; criterion 5). Only a write that is on its way may be waited for. A start and `close()` give up a read for an end, and the new night's mark is written. Test it with a load that is
+   never released: `endNight()`, `leave()` and `close()` return; a night that starts after it is marked, ends, and gives its time back. `closingStopsAnEndThatStillReads` releases the load too early to show it.
+2. `close()` never allows the study sound, also not for a moment: today a start that waits for the memory is let through just before the gate closes (audit 1; criterion 4). `aMemoryThatHangsHoldsUpNoClosing` also checks that the player was never asked.
+3. A start whose memory has just answered doesn't play after a `stop()` that came meanwhile (review 2). It completes your own addition.
+4. `appWasOpened()` also clears the mark, if no night runs and Start Night isn't open. My criterion 3 was unclear: opening the app once in the morning has to be enough, also if iOS closes the app again. If it can't be written, this app allows the sound all the same.
+   `openingTheAppAllowsItUnlessANightRuns` checks it.
+
+**Logged**
+- A study start that waits for a memory that hangs holds up the tracker's later calls (review 3, audit 2): covered by ws1's task 6c, in which the tracker waits at most 5 seconds for its player, and the gate is that player.
+- After `prepare()` has ended a night and Start Night then doesn't open, the mark stays, and a new app is careful for up to 12 hours (report): accepted, and opening the app now clears it.
+- A clock set forward by hand allows the sound too early (report): accepted, as the time that passed while the app was closed can only be told by that clock.
+- `docs/ARCHITECTURE.md` now names the new time in the sleep file (audit 3).
+
+**Plan (implementer).** 1: reading for an end leaves the queue of writes and gets a task of its own, which a start and `close()` give up. 2: `close()` skips `rememberTheEnd()`. 3: the gate counts its stops, and a start that has waited looks at the count. 4: `appWasOpened()` remembers the end like `leave()`.
+
+**Report (implementer), code at 363ff52.** All four done, in `SleepKeeper.swift`, `StudySoundGate.swift`, `NightCoordinator.swift` and `ClosedAppUnitTests.swift` (now 20 tests).
+1. Reading for an end holds up no write, no start and no closing. **Not to the letter:** `endNight()`, `leave()` and `appWasOpened()` wait for it a second at most, without the turn, and a start or `close()` ends that wait at once. Without that second, `endingOrLeavingInTheNewAppAllowsIt` and `openingTheAppAllowsItUnlessANightRuns`
+   failed in 14 of 14 runs, as they look at the memory right after the call. An answer that comes later still clears the mark, if no night has begun. The end of a night that this app started never reads. Still as before 12d: `prepare()` and the start read the memory themselves, so if that read hangs too, Start Night hangs.
+2. `close()` no longer allows the sound: `aMemoryThatHangsHoldsUpNoClosing` checks the player too, and `closingLetsNoStartThrough` repeats it 300 times.
+3. A stop counts at any time during a start, not only while it waits for the memory. My first test for this showed that a stop can also reach the player before a start that is on its way: the gate now looks again once the player has started, and stops it. That gap was older than 12d.
+4. `appWasOpened()` clears the mark, and returns once that is written.
+
+| Check | Result |
+| --- | --- |
+| `swift test`, `Packages/Shared`, warnings as errors | 463 of 463, three runs |
+| The same with the thread sanitizer | five runs of the final sources pass, no data race. A run before the last changes had one failure, `aPhoneThatIsFullAllNight`; its message is lost. That test takes about 30 s there and has a limit of 1 minute, and 27d4ffe also failed once there, at the time limit of another test. So probably slowness, not proven |
+| `AppDataTests` and `AppDataUnitTests`, in a scratch package on the Mac | 23 of 23, twice |
+| 7 planted faults, against the final sources | all caught; one shows as a run that hangs |
+| Strict lint, `check-imports.sh`, `check-privacy.sh` | pass |
+
+No test shows two details: that a stop refuses a start before it reaches the player (without it, the second look still stops the loop), and that `close()` doesn't wait out the second.
+Not run: `xcodebuild`, so nothing in the simulator, and no Features tests; `Tools/replay` in this round; an iPhone.
+
+### Task 12d: no study sound at night in an app that was started again (2026-12-24)
+**Goal.** iOS can end the app during a night, and an automation can start it again at 03:00. The study loop must not play beside someone who sleeps. Found by ws1's audit of 6a, medium. Confirmed with the real store and tracker: today the loop plays. Nothing gives an action a real tracker yet, so it can't
+happen before task 14, which waits for this.
+
+**Interface** (NightcueNight, public)
+- `SleepStart` gets `openNight: Date?`: the start of a night that nobody has ended. It comes last in the initializer, nil by default. A file without it still loads.
+- `NightCoordinator.appWasOpened() async`: Ryan has opened the app, so he is awake.
+
+**Criteria**
+1. A started night is remembered as open with its own start, not with the first start of its sleep. Its end, by `endNight()` or after 12 hours, and `leave()` clear it; the sleep itself stays remembered.
+2. In a new coordinator the study sound throws `studySoundNotAllowed`, and the player isn't asked to start, while the memory says that a night is open and less than 12 hours have passed since its start, also if that start lies in the future; and while the memory can't be read.
+3. It is allowed again 12 hours after that start, after `endNight()` or `leave()` in the new app, or after `appWasOpened()`. Without an open night nothing changes.
+4. `appWasOpened()` changes nothing while Start Night is open, a night runs, or after `close()`.
+5. The memory is read when a study sound is first asked for, not when the coordinator is made. A read that hangs holds up only that start: never a night, an end or `close()`.
+6. The end is written after the sound is off and before the extra time is given back. An end that is written late never clears the mark of a newer night. If it can't be written, a new app stays careful.
+7. After `close()` has returned, nothing is written to the memory.
+8. The night still starts if the memory can't be written, as before.
+
+**Tests.** `ClosedAppAtNightTests.swift`, 11 tests, and `anAutomationAtNightRecordsInSilence` in the app's `AppDataTests.swift`. With a throwaway solution all pass, and 7 planted faults are caught. Your unit tests add criterion 5 with a memory that hangs, the late end of criterion 6, and the end after 12 hours. Two of your unit
+tests count the memory's saves (`aFailedStartLeavesTheMemoryAlone`, `aMemoryWithoutItsDayUsesTheNight`): change them as this task needs.
+
+**Rejected.** Taking the open night from the saved record: it can be missing on a full phone, and an end that couldn't be saved looks the same. Keeping the sound off until the app is opened, without the 12 hours: after a night that was never ended, the sound would be missing for days. Allowing it by the time of day: someone may sleep at any time.
+
+**Known gap, accepted.** If the memory can't be written at the start, because the phone is full, a new app doesn't know of the night. Both have to happen in the same night: a full phone and an app that iOS ended, and an automation has to fire.
+
+**For task 14:** the app calls `appWasOpened()` when a scene becomes active, never when iOS starts it for an action.
+
+**Plan (implementer).** The study sound's gate starts out careful: before the first loop it asks the memory, in a task of its own. A start that waits for the answer doesn't count as on its way, and closing the gate refuses it at once: otherwise it would keep the
+tracker's turn, `settle()` would wait for it, and so would Start Night. An answer without an open night, an end, leaving, `appWasOpened()` and an own night make the gate trust for good. The last sleep and all its writes move into a new `SleepKeeper`, one write
+at a time and only the latest, so a late end can't come after a newer start, and a slow write of an end holds no turn. An end only clears a mark that is there; a new app reads the memory for that first. `leave()` now returns once that is written.
+
+**Report (implementer), code at 9517bdc.** Done. Files in `Packages/Shared`: new `SleepKeeper.swift`; `NightCoordinator.swift`, `SleepMemory.swift`, `StudySoundGate.swift`; new `ClosedAppUnitTests.swift` (15 tests); the two tests in `SeveralStartsUnitTests.swift` that the
+task names. No file in `App/` changed.
+- Not in the plan: `stop()` refuses a start that still waits for the memory, or the loop would begin after the session's end.
+- `appWasOpened()` allows the sound but leaves the mark in the memory, as the task lists only an end and leaving. If iOS closes the app again within the 12 hours, the sound is off until the app is opened again.
+- `prepare()` ends a night that runs, but the mark stays until Start Night is left or ended, or the next night starts. If Start Night can't open then, without the microphone for example, this app allows the sound, but a new one stays careful for up to 12 hours.
+
+| Check | Result |
+| --- | --- |
+| `swift test`, `Packages/Shared`, warnings as errors | 458 of 458; five more full runs of the same sources, and two with the thread sanitizer, no data race |
+| `AppDataTests` with `anAutomationAtNightRecordsInSilence`, and `AppDataUnitTests`, in a scratch package on the Mac | 23 of 23, twice |
+| `swift test`, `Tools/replay` | 7 of 7 |
+| 22 planted faults | 21 caught, two of them only after I made `aLateEndLeavesTheNewNightOpen` stricter. Three of the 21 show as a run that hangs, not as a failed test. The one left changes nothing: a waiting start that counts as on its way, as closing the gate refuses it first |
+| Strict lint, `check-imports.sh`, `check-privacy.sh` | pass |
+
+Edge cases of the auditor's list: 6 (iOS ends the app, or the phone restarts) and 10 (full phone) are what this task is about; the accepted gap for 10 stays. 9: the 12 hours are counted between two dates, so a new time zone changes nothing; a clock that is set
+back keeps the sound off, one that is set forward by hand can allow it too early.
+
+Not run: `xcodebuild`, so nothing in the simulator, and no Features tests; an iPhone.
+
+### Pull request 28 (task 12c): merged as e78fc8f (2026-12-24)
+CI passed, with the app's tests. Main is identical to 316122e, which was audited, so that audit covers it.
+
+### Task 12c, round 1: ACCEPTED at 316122e (2026-12-24)
+I read the diff. Review PASS, 2 low; audit 0 critical, 0 high, 0 medium, 1 low. The implementer ran the app's tests on NC-ws0 three times; CI repeats them on pull request 28 before the merge.
+**For task 14, which makes the app's real `AppData`:**
+- `NightParts.extraTime` is `ExtraTime(UIApplication.shared).ask`, and gets no default, so that leaving it out doesn't compile (audit 1).
+- The expiration handler is passed on as it is, without a closure around it: that closure checks for the main thread and would crash the app if iOS ever called it elsewhere (review 1). iOS promises the main thread, so there is no fault today.
+- ws1's actions take no parameter: one start and one stop action for each study app, as on the simulator one with a chosen app still asked "Which one?", in Debug and Release (ws1, 6a). `TrackerAccess` is registered in the app's `init`.
+- Reading a missing dependency ends the process (ws1's tests). So from 6a on main until task 14, no Nightcue build goes on Ryan's iPhone. The spike apps may.
+**For task 16, on the iPhone:** let a request run out in the background without giving it back, and see that the app isn't ended; measure how long `ask()` takes there, as the sound is on meanwhile (review 2, audit). `SleepFileOnPhoneTests` with ws1's 9b, if that comes first.
+
+### Task 12c: extra time from iOS (2026-12-24)
+**Goal.** When a night ends, the app asks iOS for time to save it, and gives that time back in every case. iOS ends an app that doesn't.
+
+**Interface** (in `App/`, internal)
+- `struct ExtraTime: Sendable` with `init(begin: @escaping @Sendable (_ expired: @escaping @Sendable () -> Void) -> Int?, end: @escaping @Sendable (Int) -> Void)`. `begin` asks and returns the number of the request, or nil if iOS refuses; `expired` is what iOS calls when the time runs out.
+- `func ask() -> @Sendable () -> Void`, which fits `NightParts.extraTime`.
+- A way to make the real one from `UIApplication`, made once on the main actor and usable from any thread afterwards.
+
+**Criteria**
+1. Every request that iOS granted is ended exactly once: by the first of "given back" and "time runs out". Also if it runs out before `begin` has returned, and if both happen at the same moment.
+2. A refused request (`UIBackgroundTaskIdentifier.invalid`) is never ended.
+3. `ask()` returns at once: no `await`, no hop to the main actor. The sound is still on while it runs. The SDK marks `beginBackgroundTask(withName:expirationHandler:)` and `endBackgroundTask` as callable from any thread (`NS_SWIFT_NONISOLATED` in UIApplication.h, SDK of Xcode 26.6).
+4. When the time runs out, the request is ended inside the handler that iOS calls, not in a task started by it.
+5. The request's name names no subject and no night. Nothing is logged.
+6. A unit test in the simulator asks the real one and gives it back, off the main thread.
+
+**Tests.** `Tests/AppAcceptanceTests/ExtraTimeInTheAppTests.swift`, 6 tests, and `SleepFileOnPhoneTests.swift`, which runs only on an iPhone: it has to compile, and is run with task 16's part on Ryan's iPhone, or earlier with ws1's 9b. I ran the 6 on the Mac with a throwaway solution; not ending a request that
+ran out during `begin`, and ending one twice, are caught.
+
+**Rejected.** `ProcessInfo.performExpiringActivity`: its block has to stay in a call until the work is done, so it would hold a thread for the save. Asking on the main actor: a busy main thread would hold up the end of the night.
+
+No fakes in the Release app: already shown by `test_task6_project.py`, which CI runs.
+
+**Plan (implementer).** One file, `App/ExtraTime.swift`. Each request has a small state behind a lock: its number once it is known, and whether it is over. Whoever comes first, the end of the save or iOS, takes the number and ends it, outside the lock. If the
+time runs out before the number is known, `ask()` ends the request as soon as `begin` has returned. The real one is an initializer on the main actor that takes the `UIApplication`. My test goes through the real calls and notes what they were given. As the
+log of 12b gives it to this task, `NightParts.maxCueTime` gets a comment that it must not ask `AppData`.
+
+**Report (implementer), code at fd8106d.** Done. Files: `App/ExtraTime.swift`, one comment in `App/NightParts.swift`, `Tests/AppTests/ExtraTimeUnitTests.swift`, this log.
+- The real one is `ExtraTime(UIApplication.shared)`, made once on the main actor; its `ask` goes into `NightParts.extraTime`. Nothing makes it yet, as the app makes no `AppData` yet.
+- The request is called "Save".
+- If the time runs out before iOS has given the number, the request can't be ended inside the handler. It is ended as soon as the number is there, in the same call of `ask()`.
+
+| Check | Result |
+| --- | --- |
+| The 6 acceptance tests on the Mac, without the UIKit part, warnings as errors | pass, ten runs; two more with the thread sanitizer, no data race |
+| 6 faults planted there | all caught |
+| `xcodebuild test`, scheme Nightcue, on NC-ws0 | succeeded; 21 acceptance tests, 3 of them skipped as they need an iPhone, and my 13. Twice more without building: the same |
+| `test_task6_project.py` | 9 of 9 |
+| Strict lint (also `Tests/AppTests`), `check-imports.sh`, `check-privacy.sh` | pass |
+
+My test asks the real `UIApplication` off the main thread: iOS grants the request, and it is given back once. Not run: the real time running out, in the simulator or on an iPhone; an iPhone at all, so `SleepFileOnPhoneTests` only compiled; the
+Shared, replay, Features and other script tests, as nothing there changed. How long iOS gives on a locked iPhone is for task 16.
+
+### Pull request 26 (tasks 12a and 12b): merged as 9656cae (2026-12-24)
+Audit of the final commit 5906f69: nothing new; the open points are the ones logged below. CI passed, with the app's tests. Main is identical to the audited commit, so that audit covers it.
+
+### Task 12b, round 2: ACCEPTED at 80e4981 (2026-12-24)
+I read the diff: the three changes and nothing else. My own run on the Mac: 22/22 five times, warnings as errors; lint and imports pass. The app's tests at this commit run in CI, on pull request 26, which also has the audit on its final commit; it isn't merged without both.
+**On a full phone:** ws1's task 3d. If the mark can't be written, `erase` removes the main file first, syncs, then the rest; an opening that finds other store files without the main file finishes the deletion. This replaces the `-shm` file of round 1, as nothing new has to be written then. If the app's own mark
+can't be written either and the app is ended before the sleep file is removed, that file stays, with times of the last sleep and no subject. Low; ws0 looks at it with the test after 3d.
+
+### Task 12b, round 1 at 129ecd4: CHANGES REQUESTED, 3 items (2026-12-24)
+Verifier: 21/21 ten times on the Mac with the real store, twice with the thread sanitizer, each test alone; scripts and lint pass; no folder stays behind. In the app on NC-ws0: the implementer's run, 25 tests, 2 skipped; CI repeats it. Review: 1 medium, 3 low. Audit: 0 critical, 0 high, 1 medium, 2 low.
+**The changes**
+1. `removeMark()` syncs the folder again after the mark is removed (review 1, medium; audit 2). Else the mark can come back when the power goes, and the next opening erases data saved since. ws1 had the same gap and fixed it the same way.
+2. `AppData.parts` becomes private (review 2, audit 3): through it, a screen could reach the raw player and hearing check, past the coordinator's gates. The test makes its own `NightParts`.
+3. The comment of `withoutItsMarkTheDeletionGoesOn` says that it stands for a full phone. It doesn't: ws1's `erase` writes a mark too, and on a full phone fails as well.
+
+**On a full phone nothing is deleted (audit 1, medium, confirmed).** `erase` writes its own mark first, that fails, and after a new start of the app the old data opens again. Tried on a full 30 MB APFS image on the Mac: even an empty file can't be written, removing files works, and after that an
+empty file can be written. Owner: ws1, in `eraseStore()`: if its mark can't be written, first remove what the store doesn't need, such as the `-shm` file, and try again. Until that is on main, no screen offers "Delete everything". Test in the app: ws0, after it. Rejected: a spare file in our folder that
+is removed to make room, as another app could take the room at once, and it would have to be made while there is still room.
+
+**Findings with an owner**
+- Extra time that the app gives back itself, and the iPhone tests of the sleep file's folder (review 3): 12c, as the task list says.
+- Deleting everything also reloads widgets and controls, removes delivered notifications, and clears the App Group's settings (review 3, report): task 14 for the first two, 15 for the settings. None of them holds anything yet.
+- `Tests/AppTests/` belongs to ws0's implementer (review 4): added to the brief.
+- `NightParts.maxCueTime` must not ask `AppData` for anything, or a deletion could wait for itself (audit, note): 12c and 15.
+- What `AppData` returns holds the store, so a screen must not keep it, else the deletion fails (report): added to ws5's brief.
+- If the engine, the store or the player never answers, every call to `AppData` waits (report, review): accepted, as the mark is written before that and the next start finishes the deletion. ws2 has to show that its calls return within a second before it is connected.
+- Two copies of a module in the app's tests (review): settled, as the app's tests recognise the store's error types, which two copies would not.
+
+**New acceptance tests**, for round 2: `aDamagedSessionOfTodayRefusesTheNight` (from the review of pull request 25), and `aDeletionThatFailsIsFinishedAtTheNextStart` now also starts the app anew while the store is still held. Both pass with the code of 129ecd4, and each catches a planted fault.
+
+**Report (implementer), round 1, code at 3cdbf92.** All three are done, and nothing else changed. Files: `AppFiles.swift`, `AppData.swift`, `AppDataUnitTests.swift`, this log. If the new sync fails, the deletion throws, the mark is written
+again and the next opening goes through the deletion once more, before anything new is saved.
+
+| Check | Result |
+| --- | --- |
+| The 10 acceptance tests and my 12, on the Mac with the real store, warnings as errors | 22 of 22, ten runs in a row |
+| Strict lint, `check-imports.sh`, `check-privacy.sh` | pass |
+
+After the ten runs I only broke two long comment lines, and ran lint again. No test shows the new sync, as that takes a power loss. Not run: the app's tests and `test_task6_project.py`, which GitHub's CI runs after the push, and planted faults.
+
+### Task 12b: the app's data, and "Delete everything" (2026-12-24)
+**Goal.** One place in the app opens the real store and joins it to ws1's `SessionTracker` and our `NightCoordinator`, and can delete everything. Sound and sensing are passed in, so tests give fakes, and nothing of ws2 or ws3 is needed yet.
+
+**Interface** (in `App/`, internal; the tests use it through `@testable import Nightcue`)
+- `struct NightParts: Sendable`, with a memberwise initializer in this order: `engine`, `hearingCheck`, `studySound`, `microphoneIsAllowed: @Sendable () -> Bool`, `planner`, `maxCueTime: @Sendable () async -> TimeInterval`, `sleepSignal`,
+  `makeController: @Sendable (NightPlan) -> any CueControlling`, `clock`, `uptime: @Sendable () -> ContinuousClock.Instant` (default `{ .now }`), `extraTime: (@Sendable () -> @Sendable () -> Void)?`.
+- `actor AppData`: `init(folder: URL, parts: NightParts)`, which opens nothing; `tracker()`, `coordinator()`, `subjects()`, `selfChecks()`, all `async throws`, which open the store if it isn't open; `deleteEverything() async throws`.
+
+**Criteria**
+1. `folder` holds the store in a folder of its own, the sleep file in another folder of its own, and the mark of a deletion.
+2. There is one store, one tracker and one coordinator at a time, also when several callers ask at once. The tracker's player is `coordinator.studySound`; the tracker gets `uptime`, and so does the coordinator as `now`.
+3. The coordinator's `settle` and `usableSessions` go to the tracker. If there is no tracker, both throw; never an empty list. No cycle keeps the store open after the app has let go of it.
+4. An opening that fails throws, deletes nothing, and the next call tries again. No fallback to another store.
+5. `deleteEverything()` follows the brief's order in point 6: write the mark; `close()`; `settle()`, and go on if it throws; let go of the store, tracker and coordinator; `erase(folder:)`, tried again for a few seconds while it says `stillOpen`; delete the
+   sleep file's whole folder; remove the mark. If the mark can't be written because the phone is full, it goes on all the same. Calls that come meanwhile wait, and then get new objects.
+6. If the deletion fails, it throws and the mark stays. From then on, also after a new start of the app, nothing opens before the deletion is finished.
+7. No subject's name, file content or error value in a log, `print` or crash text. No force unwrap, no `try!`.
+8. The app doesn't make an `AppData` yet, as there is no real engine. No fakes and no `NightcueTestSupport` in the app target; the app's test targets may link it. Privacy manifest: say in the report whether these files need an entry for a "required reason" API, with Apple's page as the source.
+
+**Tests.** `Tests/AppAcceptanceTests/AppDataTests.swift`, 9 tests. Your unit tests add: a deletion while a start of the study sound is held by the player; one while `endNight()` waits for a save that is held (the wait ends, and nothing is saved afterwards); the tracker let go after at least one of its own
+watch checks, then `erase` works; every save fails, then everything is deleted, saving works again, and the store stays empty. For the last two, what can't be reached through the app's interface may be tested on the store's own types.
+
+**Checked before handing out.** I ran the 9 tests on the Mac with the real store and a throwaway solution: six runs in a row pass, in 13 seconds each, and no folder stays behind. Planted faults that are caught: no `close()`, no mark, only the sleep file deleted, no second try, erasing when an opening
+fails, no turns, the store kept after a failed deletion, the player past the coordinator. Not caught: `settle()` left out, as `close()` already stops the sound. The reviewer checks that by reading.
+
+**Rejected.** An actor that opens everything when the app starts: before the first unlock the store can't open, and the app would have to be restarted. Deleting through the stores' `deleteAll()`: it needs a store that opens, and four calls can be cut short between two of them.
+
+**Build turn.** ws1 has it now, for task 5e; ws0 is next. Write the code and check it on the Mac until then: the app's files can be built in a scratch package with `NightcueSessions`, as plain `swift build`. No `xcodebuild` before I give the turn.
+
+**Plan (implementer; written down only after the code, which was my mistake).** Three files in `App/`: `NightParts`, `AppFiles` (the folders and the mark) and `AppData`. One opening or deletion at a time, in the order they came. The deletion runs in a task of its
+own, so that a screen that closes doesn't cut it short. The coordinator knows the tracker only through a weak link, set after both are made. A deletion that failed is also remembered in memory, for a phone too full for the mark. My tests go into a new
+target, `AppTests` in `Tests/AppTests`, in the project and the scheme; both test targets link the fakes.
+
+**Report (implementer), code at acff560.** Files: `App/AppData.swift`, `App/AppFiles.swift`, `App/NightParts.swift`; `Tests/AppTests/AppDataUnitTests.swift` (12 tests); the project and its scheme; this log.
+- A deletion waits 5 seconds for whoever still holds the store. An opening that has to finish one waits only for `erase`'s own half second, and then throws.
+- What `tracker()`, `coordinator()`, `subjects()` and `selfChecks()` return holds the store. A screen that keeps one makes the deletion fail, so ws5 has to be told.
+- **Privacy manifest: no entry needed for these files.** They look whether a file exists, make and remove files and folders, call `open`, `fcntl` with `F_FULLFSYNC` and `fsync`, and read `ContinuousClock`. None of these is on Apple's list
+  (page "NSPrivacyAccessedAPIType" in Apple's documentation, read 2026-12-24). ws1's files and the libraries below ours weren't checked for this.
+- **The flag in memory (`isDeletionDue`) is needed:** if the mark can't be written and the deletion then fails, only the flag keeps the store closed while the app runs. `aFailedDeletionWithoutAMarkIsRemembered` fails without it. What no test
+  catches is only that it is set back after a deletion that worked. Left set, it would run one more deletion before the next opening, and there is nothing to delete then; after that the store stays open until the next deletion. I keep the
+  line: if the app ever closes and reopens its store, a flag still set would delete new data. Setting it in `open()` when the mark is there does nothing that the mark doesn't, and could go.
+
+| Check, on the Mac in a scratch package with the real store | Result |
+| --- | --- |
+| The 9 acceptance tests and my 12, with warnings as errors | 21 of 21, thirteen runs in all, about 8 seconds each; three more with the thread sanitizer, no data race |
+| 22 faults planted, one at a time, with a limit from outside | 15 caught at first, 20 after more tests. Not caught: `settle()` left out of the deletion, and the flag above |
+| Strict lint (also `Tests/AppTests`), `check-imports.sh`, `check-privacy.sh` | pass |
+
+| Check, in the app | Result |
+| --- | --- |
+| `xcodebuild test`, scheme Nightcue, on NC-ws0 | succeeded; 13 acceptance tests, 2 of them skipped as they need an iPhone, and my 12. Twice more without building: the same |
+| `test_task6_project.py`, with a Release build without fakes and no warnings | 9 of 9 |
+| `test_task7_ci.py` | 11 of 11 |
+
+The first `xcodebuild` was stopped before it was done, as free space fell to 15,438,716 KB, below the limit. In the later runs the lowest was 22,220,652 KB.
+
+Not run by me: an iPhone, a phone that is really full, a phone that is really locked, the thread sanitizer in the simulator. The Shared, replay, Features and other script tests didn't run again, as nothing there
+changed.
+
+Known gaps
+- If the engine, the store or the player never answers, `close()` doesn't return, and every call to `AppData` waits with it. The mark is written before that, so the next start of the app finishes the deletion.
+- If the mark can't be written, the deletion fails and the app is then closed, nobody knows of it any more, unless `erase` had left its own mark.
+- "Delete everything" doesn't reach the App Group, widgets, notifications or settings yet. None of them holds anything so far.
+
+### Task 12a, round 2: ACCEPTED at 180c1b0 (2026-12-24)
+Verifier: 432/432, the night's 204 tests twenty times and each on its own three times, 7/7, scripts and lint pass; the tests leave no folder behind. Audit of e88a393..180c1b0: 0 critical, 0 high, 0 medium, 2 low, both in documents and
+corrected: the brief's "Delete everything" now names the sleep file's whole folder, and the list below names every finding's number. The medium finding is settled in the code. That iOS leaves a marked folder out of a backup is checked in 12b.
+It goes to main with 12b, as no other workstream needs it before.
+
+### Task 12a, round 1 at e88a393: one change, from the audit (2026-12-24)
+Verifier: 430/430, the night's 202 tests forty times, ten times on a full processor and each on its own three times, no data race, 7/7, scripts and lint pass.
+Reviewer PASS on both items, 4 low. Audit of 3757a37..e88a393: 0 critical, 0 high, 1 medium, 2 low.
+**To change: the sleep file's folder is marked as left out of backups before anything is written** (audit 1, medium, privacy). My criterion said "after each save", and the code does that: but a mark that fails leaves the time of a sleep to the next
+iCloud backup. Now `save` makes the folder, marks it, and only then writes; if the mark fails it throws and writes nothing. The folder is the file's own, and the comment says so. The file itself needs no mark. Tests: `theFolderIsLeftOutOfBackups` and
+`theMarkComesBeforeTheFile` in place of `theFileIsLeftOutOfBackups`. Both fail at e88a393.
+Rejected: marking the folder once in the app shell, as whoever makes the memory could forget it.
+Not to change, logged with owners:
+- Extra time isn't given back if the engine, the store or the turn hangs (review 1): in 12b the app shell gives it back itself when iOS says that it runs out, and a later call then does nothing.
+- "Delete everything" deletes the whole folder, so a file left by a write that was cut short goes too (review 2 and 3, audit 1): 12b, with a test.
+- The save after a call or an alarm gets no extra time, though the sound is off then as well (audit 2, low, not shown): task 16 checks it on a locked iPhone. If that save is lost, the coordinator asks there too.
+- A cue that comes back after the end is saved without extra time (review 4, low): left as it is, as ws2's `play` has to return within a second and do nothing after `endNight`.
+- The folder's mark and the file's protection on a real iPhone (audit 3, low, with the known gaps that had no owner): 12b adds them to the tests that run there.
+- Missing test (review): `close()` while an end waits for its save: 12b, with "Delete everything".
+
+**Report (implementer), round 1, code at 914b27a.** Done, and nothing else changed. Files: `SleepMemory.swift`, `RunningNightUnitTests.swift`, this log. A new test of mine, on macOS only, takes away the right to mark the folder but not
+to write in it: `save` throws and no file appears.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 432 of 432 |
+| The 204 tests of `NightcueNight` together, twenty times more | all pass |
+| Replay tests | 7 of 7 |
+| 9 faults planted in `SleepMemory.swift`, in a scratch copy | all caught |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+After the twenty runs, the replay tests, the faults and the scripts I only moved a `var` into the part for Apple's systems, as Linux would warn about it. The Shared tests, lint, imports and privacy, and the three tests of the mark, each alone, ran
+again. Not run: Linux, the thread sanitizer, `test_task1_packages.py`, the app build, `test_task6_project.py`, Features, an iPhone.
+
+### Task 12a: extra time at a night's end, and the last sleep's file
+Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
+1. **`NightCoordinator.init` gets a last parameter `extraTime: (@Sendable () -> @Sendable () -> Void)? = nil`.** The coordinator calls it when a night ends, through `endNight()` or by itself after 12 hours, before the engine is told, so while
+   the sound is still on. It calls what it got back exactly once, as soon as the store has answered the last save, saved or not. The retry a minute later asks for nothing. Without a night `endNight()` doesn't ask, and neither do `prepare`, `leave`
+   and `close()`. The cues and the sound don't wait for it: it is synchronous on purpose, as an `await` that hangs would leave the sound on.
+2. **`SleepMemory(file: URL)`** keeps the last `SleepStart` in that file, and `load` and `save` become public. No file means nil; a file that can't be read throws, and can be replaced. `save` makes the folder if it is missing, replaces the
+   file in one step and leaves nothing beside it, throws what fails, and isn't stopped by cancellation. After each save the file is marked as left out of backups (only Apple's Foundation has that mark; the package also builds on Linux). It sets no
+   file protection of its own, so the default stays and it can be written on a locked phone.
+Acceptance tests: `ExtraTimeTests` (5) and `SleepFileTests` (6). Eleven faults planted in a throwaway solution: all caught. It passes 424/424 and each night test alone.
+Why extra time (researcher, 2026-12-24): Apple documents no time that an app keeps after its background audio ends. `beginBackgroundTask` is meant for saves like this one. It should be asked for before the work, as it is granted asynchronously, and
+gives about 30 seconds, not guaranteed (an Apple engineer's figure). So it doesn't cover the retry after 60 seconds: that one runs when the app runs again, as the wait's clock goes on meanwhile. The app shell passes the call in, in 12b.
+Rejected: saving before the sound is off, as a slow store would keep the noise on; keeping the audio session active for the save, which Apple's archived audio guide advises against; and a scheduled background task (BGProcessingTask), which promises no
+time, needs another background mode, and is lost when the app is closed by hand.
+For task 16, on a locked iPhone: how long the app lives after the sound ends, with and without the extra time, and whether the end is saved.
+
+**Plan (implementer).** Both ends ask right before they stop the night, if it isn't over already, so two ends at once ask only once. They give the time back after the engine's end and the store's answer, with the turn passed on already, as
+nobody else may wait for the store. The last end gives it back also if someone else ended its night meanwhile. The file is JSON, written with Foundation's atomic write. Only the error for a missing file counts as "nothing saved".
+
+**Report (implementer), code at f99d801.** Both items are done. Files: `NightCoordinator.swift`, `SleepMemory.swift`; `RunningNightUnitTests.swift`; this log.
+- The time is given back once the engine has answered the end and the store the save. Two ends at once ask only once.
+- The end after 12 hours gives its time back also if a `prepare` ended the night first.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 430 of 430 |
+| The 202 tests of `NightcueNight` together, twenty times more, and each once on its own with a limit of 60 seconds | all pass, no hang |
+| Replay tests | 7 of 7 |
+| 17 faults planted in a scratch copy, one at a time, with a limit from outside | one missed at first (a write that fails without a word); with a longer test all 17 are caught |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+After the repeated runs, the runs alone, the replay tests and the scripts, only one test was made longer; the Shared tests and that test alone ran again. No test helper was left running. Not run: the thread sanitizer, `test_task1_packages.py`, the
+app build, `test_task6_project.py` and Features (left to CI), Linux, `beginBackgroundTask`, the file on an iPhone or a locked one, real audio.
+
+Known gaps
+- If the engine or the store never answers, the time isn't given back. In 12b the app has to end it itself when iOS says that it runs out.
+- A cue that comes back from the engine after the end was saved is saved without extra time.
+- If the app is killed between writing the sleep file and marking it, the file can go into a backup until the next save.
+- `close()` doesn't remove the sleep file. "Delete everything" has to, after `close()` has returned.
+
+### Pull request 24 (ws1, task 5b: the tracker checks by itself), checked at 8f7d747 (2026-12-24)
+Merged as 693381e. Main is identical to the audited commit, so that audit covers it. CI passed.
+Reviewer PASS on all 8 criteria, 4 low. Audit of 30b61ba..8f7d747: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. The merge with main adds nothing.
+- **Nobody has seen the 2-hour limit work on a locked iPhone (audit, low):** ws0, task 14, with ws1's test build. Real player, phone locked: the loop ends at 2 hours, and the check comes at once after a suspension. **Until it is shown, Ryan doesn't use
+  the study sound in daily use**, only in tests.
+- **A tracker that is let go while its loop plays leaves the loop without a limit (review 1, low):** task 12b keeps one tracker for as long as the app runs, and calls `settle()` before letting go of it. A test for both.
+- The missing test (review): a tracker let go after the watch has checked at least once, also after a save that failed, and then `erase` on the real store: task 12b.
+- A sleep that fails at once each time would make the watch spin (review 2), an end that can never be saved is tried every 15 seconds (review 3), and a comment that can mislead (review 4), all low: ws1, with its next change of the tracker. The first
+  can't happen with the built-in sleep, and the second is harmless for sound.
+- The damaged old session is ws1's task 5e, in the pull request after this one.
+
+### Pull request 23 merged as 30b61ba (2026-12-24)
+Task 11. Main is identical to the audited commit aa262b2 (0 critical, 0 high, 0 medium, 1 low), so that audit covers it. CI passed. Main's CI on 16186ce had failed on the three store suites' limit of 10 seconds, which this pull request raises.
+
+### Task 11, round 1: ACCEPTED at 24491e6 (2026-12-24)
+Verifier: 413/413, the night's 185 tests forty times, ten times on a full processor and each on its own three times, no data race, 7/7, scripts and lint pass. Reviewer PASS on all items, 4 low.
+Audit of df830ef..24491e6: 0 critical, 0 high, 0 medium, 2 low, no privacy finding.
+- Agreed during the task: `nightTimeLimit = 10` for a whole made-up night in CueConformance.swift, or a hang would show only after a minute.
+- **Once the sound is off, iOS may stop the app before the last save or a retry (audit 2, low, not shown):** task 12 asks iOS for background time around the end of a night and the first retry, after the researcher has checked how; task 16 shows
+  on a locked iPhone that the end is saved.
+- **The noise can go on after 12 hours if `prepare` hangs in the microphone check (review 2, audit 1, low):** the cues stop, and the user's own end still reaches the engine at once. Task 12: that closure only reads the permission and never asks or waits.
+  Rejected: a second flag and an end outside the turn, for a call that can't hang.
+- A cancelled retry can hold the stores for a moment after `close()` (review 1, low): the delete action's retries in task 12 cover it, and its test includes a save on its way.
+- `nights(last:)` can miss one cue if a save asked for later ends before the reading does (review 4, low). No screen reads during that moment, and the next reading is right: left as it is.
+- A `wait` that throws by itself ends the retries (review 3, low). Only a test's can: left as it is.
+- After `close()`, `nights(last:)` still reads the store: the delete action in task 12 lets go of the screens first.
+
+### Pull request 22 merged as 16186ce (2026-12-24)
+CI passed on the rerun; the first run failed on time limits. Audit of main as merged: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. The merge adds nothing to the two audited sides.
+- **One study session or subject that can't be decoded, however old, refuses every Start Night and every study start** (audit 1, low), as the tracker reads all sessions: ws1, task 5b or later, reads no further back than it needs. What the
+  screen offers for damaged data that is needed waits for Ryan, together with the night record. Until then new stored fields stay optional, for sessions and subjects too.
+- (Audit of pull request 23, 0 critical, 0 high, 0 medium, 1 low: this point wasn't in ws1's log yet. ws1's manager has it by message; look for it at their next pull request.)
+- The player's `stop()` during a night must touch nothing of the night: now a rule in ws2's brief. The real player isn't connected before ws2 has shown it on main.
+- Task 12: as long as the tracker isn't there yet, `usableSessions` throws. An empty list would look like a day without study.
+- Main's own CI runs for 2ad985c and 2446119 show as failed: one job got no machine each time. The same commits passed in their pull requests.
+
+### Task 11: a night that can't be saved
+Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, for item 5 `ConformanceReport.swift`, your part of this log.
+1. **After a night, a record that couldn't be saved is tried again by itself**, a minute after each try, through `wait` (without one, the continuous clock). It ends once everything is saved, when the next night begins, and with `close()`. The wait
+   is cancelled then: one that goes on would keep the stores open, and everything couldn't be deleted. Leaving Start Night with something unsaved counts as "after a night" too. During a night nothing changes.
+2. **`nights(last:)` on the coordinator:** the latest nights, oldest first, at most that many, with an unsaved record in place of the store's. It throws what the store throws, and never returns an empty list instead.
+   **`unsavedNights: Set<Date>`:** the `plan.night` of each record that isn't saved yet, so that the report can say so.
+3. **The end after 12 hours touches only its own night.** If Start Night was opened in that moment, it stays open: no `endNight()` on the engine, no closed check, no study sound allowed.
+4. **Comments only:** `endNight`, `leave` and `startNight` say what `close()` changes about them, and `prepare` and `startNight` that `.closed` comes if `close()` was early enough. `close()` says that work the engine still holds
+   can keep the stores open for a moment after it returns.
+5. **`Report.makeTimeLimit` in NightcueTestSupport goes from 10 to 60 seconds.** On GitHub's machine three of ws1's store suites failed with "making the implementation to test: it took over 10.0 s". Tests on fakes took over a minute in
+   the same run, so the machine stood still. The limit is only there to end a hang. The limit of 3 seconds for a single call stays.
+Acceptance tests: `FullPhoneTests` (6), `theLastEndLeavesANewStartNightOpen`, and stronger checks in `closingSilencesEverything` and `whyAnEventStoppedTheCuesIsSavedAtOnce`. The second also hung now and then when it ran alone (3 of 200): the
+call began while the cue was still on its way. Repaired, 600 of 600.
+Nine faults planted in a throwaway solution: all caught. It passes 404/404, each night test alone, and the thread sanitizer.
+Rejected: trying again only at the next start, as the app may be closed before that and the night would be lost; and more checks for `.closed`, as they cover only instants in which nothing goes wrong.
+Not in this task: a saved night that can't be decoded. Ryan decides what Start Night offers then.
+
+**Plan (implementer).** The saver tries again itself: its `endNight()`, called when a night stops, begins that; `beginNight()`, `close()` and the last record saved, by whichever try, cancel the wait. So it also covers a cue that
+comes back from the engine after the end, and a night that was ended by opening Start Night. Leaving needs nothing of its own, as the tries go on while Start Night is open. The waiting moves into a small `NightTimer`, which the night's
+end and the saver share. The end after 12 hours stops its night at once, then queues, and goes on only if that night is still the one here. Because it no longer tells the engine before its turn, a start that hangs while it saves the sleep
+memory would keep the noise on: only then it still tells the engine at once.
+
+**Report (implementer), code at ace57ca.** All five items are done. Files: `NightCoordinator.swift`, `RecordSaver.swift`, `RunningNight.swift`, new `NightTimer.swift`; `ConformanceReport.swift` and, as agreed with the
+manager, one line of `CueConformance.swift`; `RunningNightUnitTests.swift`; this log.
+- The tries begin when a night stops, so also if opening Start Night ended it, and go on while Start Night is open. A cue that comes back from the engine after the end and can't be saved begins them again.
+- The minute counts from the store's answer. If the wait itself fails without being cancelled, the tries end, or there would be one after the other.
+- `unsavedNights` also names a record while it is being saved, so for a moment after each end.
+- The end after 12 hours stops the cues at once, and the noise in its turn. Only if a start hangs while it saves the sleep memory is the engine told before that.
+- With 60 seconds for a whole cue night, my `cueSuiteJudges(.blocks)` ran into its own limit of a minute. So a cue night keeps 10 seconds, as `nightTimeLimit`, and making something gets 60.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 413 of 413 |
+| The 185 tests of `NightcueNight` together, twenty times more | all pass, no hang |
+| Each night test once on its own, with a limit of 60 seconds | 184 pass, before the last test was added; that one passes alone too |
+| Replay tests | 7 of 7 |
+| 22 faults planted in a scratch copy, one at a time, with a limit from outside | 5 missed at first; with three new tests and a longer one all 22 are caught |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass, before the last test and a changed comment |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+No test helper was left running. Not run: the thread sanitizer, `test_task1_packages.py`, the app build, `test_task6_project.py` and Features (left to CI), Linux, a store that is really full, ws1's real store, real audio.
+
+Known gaps
+- iOS may stop the app soon after the sound is off. Then nothing is tried again in the background, and if iOS closes the app, the unsaved part of the night is lost. The coordinator can't prevent that; the report can show `unsavedNights`.
+- If `prepare` hangs before it has ended the night, the end after 12 hours stops the cues, but the noise goes on until `prepare` answers. Until now the engine was told at once.
+- After `close()`, `nights(last:)` still reads the store. Whoever deletes everything must not ask meanwhile.
+
+### Pull request 22 (ws1: store, session rules, tracker), checked at 65ac873 (2026-12-24)
+Reviewer PASS, 4 low. Audit of 2ad985c..65ac873: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. None blocks the merge, as nothing in the app uses the module yet.
+- A GoodNotes session whose loop was lost is shown as needing an end while Ryan still studies (audit, low): ws1, task 5b.
+- Minutes can count twice when an end is put after the next session's start (review 1, low): the rule is now in ws5's brief. ws1 may also refuse it in `confirmEnd`.
+  An unknown subject id, and a session still running at Start Night, are in ws5's brief too.
+- An answered end can become unconfirmed after a relaunch: the comment should say so. Two leftovers in ws1's log, one of them on `settle()` after the night (review 2 to 4, low): ws1, task 5b.
+- Missing test (review): the real tracker on the real store with the coordinator's `studySound`, start, stop, `prepare()`, plan, also with a store that refuses to save: ws0, task 12.
+- Still to hold: no study loop in the app before ws1's 5b, and the real player isn't connected before ws2 shows on main that its `stop()` changes nothing during a night.
+
+### Pull request 21 merged as 2446119 (2026-12-24)
+Tasks 9e to 10d. Main is identical to the audited commit b819efb, so the audit covers it. CI passed.
+
+### Task 10d, round 1: ACCEPTED at b819efb (2026-12-24)
+Verifier: 397/397, the night's 169 tests thirty times and each on its own three times, 7/7, scripts and lint pass. Audit of 8d22e89..b819efb: no findings, all items PASS.
+With the added lines that crash the old timer (8d22e89: 5 of 5 runs, 52 tests on their own), the new form passes ten runs, each test on its own, and the thread sanitizer.
+- The compiler's exact fault stays unknown, and tests run only in Debug. **Before the first real night, a Release build on the iPhone must show that the wait lasts and ends the night:** task 16.
+- `SuiteTime.real` in the audio suites holds an async closure and is the default of a parameter. Test support only, and it has not crashed: left as it is. Look there first if a suite crashes at a wrong address.
+
+### Task 10d: the built-in timer must not be a function value
+Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log. **Pull request 21 isn't merged without it.**
+1. **`wait` becomes optional, `(@Sendable (Duration) async throws -> Void)? = nil`.** Without one, the coordinator calls `Task.sleep(for:clock: .continuous)` itself, in its own code. No async function or closure is the default value of a
+   parameter, and `NightCoordinator.sleep` goes. A comment says why.
+   Why: with Swift 6.3.3 a call of `wait` with its default value, closure or function, can jump to a wrong address. In the debugger the callee got a context that was an instruction and a duration of 0; the tests ended with "freed pointer was
+   not the last allocation" or a bus error. Whether it crashes depends on unrelated code: 8d22e89 works (its timer gets 43,200 seconds), and four more lines after the wait made 49 tests crash every time. How we sleep makes no difference.
+   A tiny package doesn't show it, so the compiler's exact fault isn't known. With this form, 175 tests pass on the version that crashed, also with the thread sanitizer. My rule in 10c, "a function, not a closure", was wrong.
+2. **A race in the tests' helpers:** a test that moves the clock after the controller was asked, but before the coordinator has looked at it, loses the cue. `levelsAreWrittenAsTheEngineCountsThem` hangs for that reason each time it runs
+   alone. After waiting for the controller, `Running.sleep` and its like also wait for one answer of the coordinator, such as `_ = await coordinator.plan`. Mine is repaired in `aLateCueIsDropped`.
+3. Run each night test once on its own, with an outside limit: all pass.
+Acceptance tests: all of the night's; `DayBench` now passes `wait` on as it is, so they compile only with item 1.
+Rejected: merging 8d22e89 because its tests pass, as the next change could make the app crash in the night; and no way to pass a timer, as the 12 hours couldn't be tested then.
+
+**Plan (implementer).** Only `wait` in `NightCoordinator.swift`: optional, and without one `Task.sleep` stands in the code that waits. My bench `Running` has two async default values of the same kind, `save` and `wait`:
+both become optional too. Its `sleep` waits for an answer of the coordinator.
+
+**Report (implementer), code at 68036e5.** All three items are done. Files: `NightCoordinator.swift` (only `wait`), `RunningNightUnitTests.swift` (only the bench), this log. A search found no other async closure or
+function as the default value of a parameter in the Swift files.
+
+| Check | Result |
+| --- | --- |
+| Each of the 169 night tests once on its own, with a limit of 60 seconds | all pass, `levelsAreWrittenAsTheEngineCountsThem` too; each run had exactly one test |
+| Shared tests with warnings as errors | 397 of 397; the night's 169 together twenty times more |
+| Replay tests | 7 of 7 |
+| 4 faults planted around the wait, in a scratch copy, with a limit from outside | all caught |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+No test helper was left running. Not run: the version that crashed, as I don't have those four lines, so that this form repairs it is the manager's finding; the thread sanitizer; `test_task1_packages.py`, the app build,
+`test_task6_project.py` and Features (left to CI); Linux. No test sees that the built-in wait lasts 12 hours, only that it doesn't end at once and ends with the night.
+
+### Task 10c, round 1: ACCEPTED at 8d22e89 (2026-12-24)
+Verifier: 397/397, the night's 169 tests a hundred times, twenty times on a full processor and in another time zone, no hang, no data race, 7/7, scripts and lint pass. Reviewer PASS on all items, 5 low.
+Audit of the whole pull request, 2ad985c..8d22e89: 0 critical, 0 high, 0 medium, 2 low, no privacy finding.
+- Start Night opened in the moment the 12 hours end is closed again (both, low): task 11.
+- `erase` can fail while a late engine answer still holds the stores (both, low): task 12 tries again for a few seconds, tested with a held `play`.
+- `.closed` isn't thrown in two narrow cases, comments that don't mention `close()`, two weak assertions (review 2, 3, 5, low): task 11.
+- From ws1: one night record that can't be decoded makes every read throw, so Start Night would be refused every evening, for good. What the screen then offers is Ryan's to decide; the coordinator's part goes into task 11 after that.
+
+### Task 10c: the end after 12 hours, and closing for good
+Brief: ws0-foundation.md, Phase B, items 6 and "Delete everything". Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
+1. **A night ends by itself** 12 hours after its start, like `endNight`: sound, record with the same rule for `.userEnded`, study sound allowed. Each start has its own 12 hours; those of an earlier night never end a later one,
+   and End cancels them. The initializer gets `wait: @Sendable (Duration) async throws -> Void` after `now`; its default waits by the continuous clock.
+   **The default must be a function, not a closure.** With Swift 6.3.3 an async closure as the default value of this parameter crashed the tests that used it ("freed pointer was not the last allocation"), however it slept. Say so in a comment.
+2. **A stop that an event brings is saved at once**, without the minute's wait, as iOS may stop the app during a call. An event that changes nothing in the record saves nothing.
+3. **`close()`**, for "Delete everything", ends a night without saving it, and for good: `prepare` and `startNight` throw the new `NightCoordinatorError.closed`, a check and the study sound that play stop, and both stay refused, also after a
+   `leave` or `endNight`. Whatever isn't saved is dropped, and nothing is saved later, not even for a cue that comes late. It returns once a save on its way is over: that one would land after the deletion.
+   Closing twice is fine. `close()` isn't undone; the app makes a new coordinator.
+4. Comments (review of 10b): `RecordSaver`, "waits for a save"; `mayPlay`, a cue that sounds is stopped if the ceiling can't be lowered; `endNight`, no cue is asked for, and what the engine already has is its own part.
+Acceptance tests: `LastEndTests.swift` (new) and `whyAnEventStoppedTheCuesIsSavedAtOnce` in `SavingTests.swift`; `DayBench` passes `wait`. All pass on a throwaway version, since deleted. One of its first runs was cut off after
+40 seconds; over 110 more, 50 of them on a full processor, had no hang. The verifier repeats them 100 times. If you see one, name the test that is stuck.
+Rejected: ending the night at the next estimate after 12 hours, as a night without a microphone gives none; and a coordinator that opens again after the deletion, as it remembers the last sleep.
+
+**Plan (implementer).**
+- **12 hours:** each night has its own task that waits, and then calls `endNight` if that night isn't over. Between that look and the end there is no `await`, so it can't hit a later night. The task lets go of itself
+  first: it would otherwise cancel itself, and the engine would be told to end by a cancelled task.
+- **Event:** the worker compares the record before and after, and saves before the engine is told to stop.
+- **`close()`:** closes the saver and gives up a start first, both without an `await`, then goes the way of `endNight`. Everything that opens a gate again asks first whether the coordinator is closed. A `prepare` or
+  start that was on its way throws `.closed` too.
+What could go wrong: a `prepare` that has opened a gate just before `close()`, a save that lands after it, and the memory of the last sleep, which is saved within a start's turn: `close()` waits for that turn.
+
+**Report (implementer), code at 459551d.** All four items are done. Files: `NightCoordinator.swift`, `RunningNight.swift`, `RecordSaver.swift`; `RunningNightUnitTests.swift`, `NightCoordinatorTests.swift`; this log.
+- The default of `wait` is the function `NightCoordinator.sleep`, with the reason in a comment. I didn't try a closure, so I haven't seen that crash myself.
+- A wait that fails by itself, without being cancelled, doesn't end the night: it says nothing about the time. The default fails only when cancelled.
+- A `prepare` or a start that is on its way when the coordinator is closed throws `.closed`, not `CancellationError`.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 397 of 397 |
+| The 169 tests of `NightcueNight`, a hundred times more, each run with a limit of 60 seconds | all pass, no hang |
+| Replay tests | 7 of 7 |
+| 25 faults planted in a scratch copy, one at a time, with a limit from outside | 22 caught at first. One of the 3 missed was a needless precaution of mine, now gone. After a new test and a longer one, all 24 that are left |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+No test helper was left running. The faults of 10a and 10b weren't planted again. Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real store, and
+a real wait of 12 hours: that the continuous clock goes on in a locked phone all night is for the device runbook.
+
+Known gaps
+- If Start Night is opened at the very moment the 12 hours are over, the end can come after it and close Start Night again. The user opens it once more.
+- If the store or the memory of the last sleep hangs for good, `close()` never returns. "Delete everything" then has to say that it isn't done.
+- Of 10b: a killed app loses up to about a minute, but no longer why an event stopped the cues.
+
+### Task 10b, round 1: ACCEPTED at 5b2158e (2026-12-24)
+Verifier: 382/382, the night's 154 tests thirty times, ten times on a full processor and in another time zone, no data race, 7/7, scripts and lint pass. Audit of 1d6cb28..5b2158e: 0 critical, 0 high, 2 medium, 3 low.
+Reviewer: all items pass but one narrow case of item 9.
+- **Accepted (review 1, medium-low), owner ws0:** a cue that the engine answers for while the next start is under way can be missing from the record; 10 seconds of cue time, never a louder cue. `play` would have to hang through End, a new check
+  and the start, and ws2's rule of one second excludes that. My item 9 is to be read as "until the next start has read the record". Rejected: reading the record again before the night begins, for a case that can't come up with a conforming engine.
+- **Retries before the way to drop unsaved nights** (audit 1, medium): 10c, item 3. **No delete action is connected before that.** This replaces "No retry is built before that" from the earlier audit.
+- **The reason a call stopped the cues wasn't saved at once** (audit 2, medium): 10c, item 2.
+- A later save could replace sleep stages written straight to the store (audit 3, review 3, low): now a rule in ws0's brief.
+- Nobody outside can tell that a finished night is still unsaved (audit 4, low), and a store whose reads hang holds up Start Night without an error (audit 5, low; my claim in 10b was too broad): task 11.
+- Comments (review 2, low): 10c, item 4.
+
+### Task 10b: the record is saved
+Brief: ws0-foundation.md, Phase B, items 6 and "When the store fails". Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
+**First, on its own commit, from the audit and review of 10a:**
+1. A `.play` is also dropped if an estimate that waits has `stirring`, or not `signalOK`.
+2. A `.play` is dropped if the last cue that played began less than `cueInterval` minus 1 second ago by the clock. A clock that was set back doesn't count.
+3. `.capReached` from the controller stops the cues as before, but is written only if this night's cues that played reach its cap: one more would go over the plan's `maxCueTime`. Never after a ceiling that couldn't be lowered.
+4. The comments on `mayPlay` and `RunningNight` are true: `stop()` can't take back a call that the engine already has (ws2's brief now says what the engine does then).
+
+**Then saving, through the `NightLogStore` that `StudyData` has:**
+5. The record is saved once the night runs. After a change (a cue, a stop, an onset) it is saved again, at most once a minute by `now`, together with an estimate or event that comes then. No change, no save.
+6. The end is saved: by `endNight`, and by `prepare` during a night. `.userEnded` is added first if the last estimate is at most 60 seconds old and had `signalOK`; otherwise not.
+7. Nothing waits for the store: not the night, not the study sound, not the next start. Only `endNight` returns after its save was tried, as iOS may stop the app after it. Saves run one at a time, so an older record
+   never replaces a newer one, and cancelling a caller doesn't cancel a save.
+8. A record that couldn't be saved is kept in memory, and every start reads it in place of the stored one of the same `night`. It is tried again with the next save, a minute later during a night, and at `prepare`.
+   Trying again after the night without a new start is task 11.
+9. If `play` returns only after the end, that cue still goes into its record, which is saved again; but not once the next night has begun.
+Acceptance tests: `SavingTests.swift` (new), five new ones under "Before a cue" in `RunningNightTests.swift`, and `aWholeNight` now expects exactly 180 cues and a saved record. `DayBench` has a slow store and gives `now` from
+its clock. All pass on a throwaway version, since deleted; 18 faults planted in that were all caught. Your benches may use the shared helpers.
+Rejected: a timer for the saves, as nothing changes without an estimate or event; and End without waiting for the save, as iOS may suspend the app as soon as the sound is off.
+
+**Plan (implementer).** Items 1 to 4 in `RunningNight.swift`, first. Then one new file, `RecordSaver.swift`, a class that only the coordinator's actor touches, like `Turns`:
+- It keeps the latest unsaved version of each night's record, and one task that saves them, round after round while someone asked again meanwhile. So saves are in order, one that hangs never piles up more, and
+  no caller can cancel it. Only `endNight` waits for that task, after it has passed its turn on.
+- It also reads the earlier nights, with what isn't saved in place of the stored ones. It looks at that before and after reading, as a save can finish in between.
+- Each night gets a number from it. A save for any but the latest number is ignored, which is item 9's limit.
+- A minute after the last try, the arrival of an estimate or event saves what has changed. The arrival and not the end of its actions, so that an engine that hangs doesn't hold up the saves.
+- `stop()` writes `.userEnded` and hands the record over at once, before `endNight` waits for its turn.
+What could go wrong: a late cue that comes back while the next start is already reading is lost from the record, which costs one cue of cue time.
+
+**Report (implementer), items 1 to 4 at 68e7457, items 5 to 9 at 4906821.** All nine items are done. Files: new `RecordSaver.swift`; `RunningNight.swift`, `NightRecord.swift`, `NightCoordinator.swift`, `StudyData.swift`;
+`RunningNightUnitTests.swift`; this log. Where the criteria leave it open:
+- What is due is saved when an estimate or event arrives, before it is dealt with. So the change that it brings itself waits for the next one after another minute.
+- The last estimate is the last that arrived, also if it still waits for the controller. One from the future, after the clock was set back, isn't old.
+- The start always saves at once, also less than a minute after the end before it.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 382 of 382; the 154 of `NightcueNight` twenty times more |
+| Items 1 to 4 alone | the night's tests without `SavingTests.swift`: all but `aWholeNight`, which already expects a saved record |
+| Replay tests | 7 of 7 |
+| 55 faults planted in a scratch copy, one at a time, with a limit from outside | 50 caught at first, 3 of them by the limit. One of the 5 missed changes nothing. The other 4 after 2 new tests of mine |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+No test helper was left running. The faults of 10a weren't planted again. Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real store.
+
+Known gaps
+- A cue that the engine answers for while the next start is under way can be missing from the record: that start has read by then, and its record replaces the one with the cue. It costs one cue of cue time.
+- If iOS stops the app during the night, up to a minute and the time to the next estimate is lost. What was unsaved because the phone was full is lost with it.
+- If the store hangs for good, `endNight` never returns, though the night, the sound and the next start go on. Whoever calls it must not wait for it before showing that the night has ended (tasks 11 to 13).
+- For "Delete everything" (task 12): the saver can't yet be told to drop what is unsaved.
+- A night still doesn't end by itself after 12 hours.
+
+The auditor's edge case 10, full storage: a save that fails at the start, during or at the end of the night is kept and tried again, with tests for each. Case 6, a killed app: what was saved until then is there, without `.userEnded`.
+
+### Task 10a, round 1: ACCEPTED at 1d6cb28 (2026-12-24)
+Verifier: 357/357, the night's 129 tests thirty times, ten times on a full processor and in another time zone, no data race, 7/7, scripts and lint pass. Reviewer PASS on all items. Audit of ba95161..1d6cb28: 0 critical, 0 high,
+1 medium, 5 low, no privacy finding.
+- **An engine call that hangs holds up a stop for stirring** (audit 1, medium; review 2): owner ws2, in its brief. **The real engine isn't connected before that is tested.** Rejected: a time limit in the coordinator, as it would go on
+  without knowing whether the cue sounds.
+- **An old `play` or `lowerCeiling` can reach the next night** (review 1, medium): owner ws2, in its brief, with the same condition. The coordinator can't take a call back.
+- Audit 2 to 5, review 3 to 5 (all low): task 10b. A clock that runs away from the levels' times (audit 4): also ws2's brief.
+- A race in my test helper (audit 6, low): repaired with 10b's tests.
+- The implementer's choices are fine: a `.play` that answers an event is dropped; a restarted evening without cues loses its first onset (accepted, it only shows in the report).
+
+### Task 10a: the running night
+Brief: ws0-foundation.md, Phase B. Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log. Saving the record during the night and the end after 12 hours are the next tasks.
+**No real engine is connected before task 10 is complete.**
+1. `NightCoordinator.init` also takes `sleepSignal: any SleepSignalSource` and `makeController: @Sendable (NightPlan) -> any CueControlling`, after `sleepMemory`. Each night has its own controller, made from the plan with
+   the cue time that is left. `sleepSignal` gets the night's microphone levels and the start as lights-out. The event and level streams are read as soon as the night runs, not after `sleepMemory.save`.
+2. Estimates and events go to the controller one at a time, and its actions are done in order before the next is asked. Waiting events go before waiting estimates, each kind in its own order.
+3. A `.play` is dropped if its estimate is more than 5 seconds away from now, either way. Stops and lower ceilings are never dropped for that.
+4. A cue is recorded only once `play` has returned, with the estimate's time and `pDeep`, at the level it can have had: the lower of the asked level and the current ceiling. A refused cue doesn't end the night.
+5. If `lowerCeiling` fails, the cues are stopped and no more are played that night.
+6. After `endNight`, nothing more is asked or played, and `endNight` doesn't wait for an action that hangs. The next night starts clean.
+7. Every stop is done on the engine. In the record, a reason from an estimate is written only if the estimate before it didn't give it too; one from an event always.
+8. The record of a study day that already has one keeps its plan and times until this night's first cue. Then the new plan goes in, with the whole cue time and not what was left. For another sleep, lights-out and onset
+   are replaced as well; the same sleep keeps its first ones. The onset is the first one that Sensing gives.
+9. If the new plan's `uncuedControl` was already cued in this record, the record gets nil there.
+10. **First, on its own commit:** a nap is over at today's 18:00 also if it began after its own `night`: drop that condition from 9f's rule. A night on a plane that flies west otherwise swallows bedtime there.
+    Your row for Vancouver in `aRecordKeepsItsDayAfterAFlight` may need another time. The comment at StudyData.swift:56 gets "if that is remembered".
+Acceptance tests: `aFlightWestDoesNotSplitTheNight` (new) and `aFlightDoesNotChangeTheSessions` (Tokyo restarts earlier) for item 10; `RunningNightTests.swift` (new, one with the real planner and controller over 8 hours). `DayBench` and the engine in `StudyDayTests.swift` changed for it. All pass on a throwaway version, since deleted;
+without item 3, or with estimates first in item 2, they fail.
+Rejected: one queue in order of arrival, as a call would wait behind old estimates; and recording a cue before `play`, as a refused cue would then use up cue time.
+
+**Plan (implementer).** Item 10 first. Then two new files, and the coordinator only starts and stops a night:
+- `NightRecord.swift`, a value without any waiting: what goes into the record and when (items 7 to 9, and the cue of 4). A record is of this sleep if its lights-out isn't before the sleep's first start. At the first cue
+  lights-out becomes the sleep's first start, which for the same sleep it already is. So an evening without cues, after a nap with some, and then a restart, still gets the evening's time.
+- `RunningNight.swift`, a class that only the coordinator's actor touches, like `Turns`: two queues, events before estimates, and one worker that asks the controller and does its actions. `stop()` is called without
+  any `await` at the start of `endNight`, so nothing is asked or played after it. Each night has its own, so what a hanging action does later can't reach the next night's record.
+- Three tasks for each night: one reads the events, one the estimates, one works. They begin before the memory is saved.
+
+What could go wrong: an action that hangs in the engine holds up every stop behind it, and the coordinator can't help that, only End does; a `play` that hangs until the next night runs would sound in that one, under its
+ceiling; a value that is no number, as it can't be saved later.
+
+**Report (implementer), item 10 at bd5425f, items 1 to 9 at 9518f7f.** All ten items are done. Files: new `RunningNight.swift` and `NightRecord.swift`; `NightCoordinator.swift`, `Tonight.swift`, `StudyData.swift`;
+my tests, with the new `RunningNightUnitTests.swift`; this log. Where the criteria leave it open:
+- A `.play` that answers an event is dropped: without an estimate nothing says that the user is in deep sleep.
+- The reasons to stop are written down before the engine is told, so that they are there if it hangs.
+- A record of the same sleep without an onset gets tonight's first one, with the first cue. An onset that is no number is left out, as it could not be saved.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 357 of 357; the 129 of `NightcueNight` twenty times more |
+| Item 10 alone, in a scratch copy with the older benches | the night's 100 pass; with the old rule `aFlightWestDoesNotSplitTheNight` fails |
+| Replay tests | 7 of 7 |
+| 50 faults planted in a scratch copy, one at a time, with a limit from outside | 44 caught at first, and 2 didn't compile. One of the 4 missed was a needless line of mine, now gone. After 3 new tests and those 2 planted differently, all 49 that are left |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+No test helper was left running. Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, the real engine, Sensing and stores.
+
+Known gaps
+- An action that hangs in the engine holds up every action behind it, a stop too. The engine stops cues itself at a call or a new output, but not for stirring. Only End gets past it.
+- A `play` that hangs in the engine beyond End and into the next night would sound in that night, under its ceiling, and isn't in its record. The coordinator can't call it back.
+- After a ceiling that couldn't be lowered there are no cues, and the record doesn't say why: no `StopReason` fits.
+- If an evening without cues is started again, its first onset is lost, and the record gets the one after the restart.
+- For the next tasks of 10: nothing is saved yet, `.userEnded` isn't written, and a night doesn't end by itself.
+
+The auditor's edge cases: a call, an alarm or another app (1, 2) and a new output (3) stop the cues through the events, and a refused cue isn't recorded. No study or several subjects (11, 12) are the planner's. Time zone and
+clock (9): a cue is dropped if the clock was set by more than 5 seconds between its estimate and now. Not handled here: Low Power Mode and battery (4, 5), a killed app and full storage (6, 10: saving comes next), the locked phone (7), and a
+microphone that is refused during the night (8), which has to show as `signalOK` false from Sensing.
+
+### Task 9f, round 1: ACCEPTED at ba95161 (2026-12-24)
+Verifier: 327/327, the night's 99 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer PASS on all items. Audit of cbc0756..ba95161: 0 critical, 0 high, 1 medium, 1 low, no privacy finding.
+- A night on a plane that flies west still swallowed bedtime (audit, medium; my rule): task 10a, item 10. This rule is the simplest one yet, and needs no case of its own for a flight.
+- README and ARCHITECTURE didn't say that the study day is remembered too (audit, low): fixed with this commit.
+- A comment that isn't always true (review 2, low): 10a, item 10.
+- **Accepted, owner ws0:** cues in a nap before 08:00, then the same day a start in a zone 10 or more hours further east (review 1, medium). The night gets its whole cue time again, never a louder cue, and the next
+  evening shares the nap's record. Rejected: repairing it, as it needs the phone on that zone within hours of the nap, and the repair needs a second rule about dates for the evening after.
+
+### Task 9f: a nap and a flight on the same day
+From the audit and the review of 9e. Brief: ws0-foundation.md, Phase B item 7. Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log. **No real night before this is accepted.**
+1. **When a nap is over.** The last sleep is over, also within its 12 hours, only if all of this is true: it began in the study day that this start lies in, in the calendar of this moment; it began before that day's
+   18:00 and before its own `night`; and this start is at or after that day's 18:00. So a restart after 04:00 never ends the sleep of the evening before.
+2. **`SleepStart` also remembers the start and end of the study day** that the sleep's first start was planned from, as optional dates. A sleep that goes on reads the sessions of that day. The rule with 14 and 10 hours
+   stays for a sleep known only from its record, and for remembered dates that are missing or not in order.
+3. The comments in `StudyDay.swift` and `StudyData.swift` say which day a sleep gets, also when its date comes from an earlier nap.
+Acceptance tests, all in `SeveralStartsTests.swift`: `aRestartAfterANapAndAFlight`, `aFlightEastDoesNotMakeBedtimeANap`, `aBedtimeBeforeSixIsNotSplit`. Each fails at cbc0756 and passes on a throwaway fix, since deleted.
+Rejected: accepting it as a rare case, as a restart could cue the subject that was tonight's control. The memory's file doesn't exist yet, so its format is still free.
+
+**Plan (implementer).** `SleepStart` gets `dayStart` and `dayEnd`, both nil if not given. `StudyDay` is made from a whole `SleepStart`: its own day, or else the rule by `night`. `goesOn` compares with the study
+day of this moment. A sleep known only from its record gets its day remembered at the first restart, so that later restarts read the same one, also after a flight.
+
+**Report (implementer), code at dcb7ee5.** All three items are done. Files: `SleepMemory.swift`, `StudyDay.swift`, `StudyData.swift`, `SeveralStartsUnitTests.swift`, this log.
+One part of item 1 isn't in the code as a check of its own: that the nap began in the study day of this start. It always did: a sleep of the day before began before 04:00, and today's 18:00 is more than 12 hours
+later. I had the check at first, and no test could tell whether it was there. A comment says why.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 327 of 327; the 99 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 44 faults planted in a scratch copy, one at a time, with a limit from outside | 35 caught at first. One of the other 9 was that needless check. After 2 new tests and a changed one, all 43 that are left |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+No test helper was left running. Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real stores.
+
+Known gaps: the one of 9e is repaired, those of 9d stay. A sleep known only from its record, after a nap and a flight, still gets the day of the nap's zone. A remembered day is only checked for its order, not for its
+length.
+
+### Task 9e, round 1: ACCEPTED at cbc0756 (2026-12-24)
+Verifier: 320/320, the night's 92 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer PASS on all items. Audit of 2ad985c..cbc0756: 0 critical, 0 high, 2 medium, 1 low, no privacy finding.
+All findings come from my criteria, not from the code, and none makes a cue louder.
+- After a nap and a flight, a restart could read other sessions, and even cue the control (both, medium): 9f, item 2. This is the gap the implementer reported.
+- After a flight east, bedtime could count as a nap and the night was split (both, medium), and so was a bedtime at 17:30 (both, low): 9f, item 1.
+- No test for the end of the day after a flight (review 3): in 9f's first test.
+- Accepted: a nap from 18:00 on starts the 12 hours of the night, so a restart more than 12 hours after it is a new night. It would come after 06:00, and usually has no sessions to play.
+
+### Task 9e: a nap and the evening, and a restart after a flight
+From round 2's review and the audit of pull request 20. Brief: ws0-foundation.md, Phase B item 7. Owned: `Packages/Shared/Sources/NightcueNight`, `Tests/NightcueNightTests`, your part of this log.
+**No real night before this is accepted.**
+1. **The evening replaces the 8 hours.** A start less than 12 hours after the sleep's first start continues it, unless the sleep began before its `night` (18:00) and this start is at or after `night`. Then another
+   sleep begins, with its own first start. This also holds for a sleep that is only known from its record.
+2. **The sessions of a sleep that goes on** are those of the study day in which it began, also after a flight. If `night` isn't 18:00 in the calendar of this moment, the day runs from 14 hours before `night` to 10
+   hours after it. An hour's error on a night when the clocks change, and only after a flight, is accepted.
+3. The doc of `startNight` says it as it is: a sleep belongs to the study day it began in, and all sleeps of a study day share one record and one cue time.
+Acceptance tests: `SeveralStartsTests.swift` (`aNapDoesNotSplitTheNight` changed; `anEarlyBedtimeIsOneSleep` and `aFlightDoesNotChangeTheSessions` new) and a stronger `SamePlanTests.swift`. All pass on a throwaway fix,
+since deleted. Of yours, one row of `aSleepKnownOnlyFromItsRecordEndsTheSameWay` still expects the 8 hours.
+Rejected: more hours, or counting from the last end, as every number of hours splits some nap or some early bedtime.
+
+**Plan (implementer).** `StudyDay` gets a second initializer, from a sleep's `night`: the calendar's day if `night` is 18:00 in it, otherwise 14 hours before to 10 hours after. `goesOn` compares with `night` and
+no longer needs the calendar. To check: a sleep that began after a flight, in a day whose record has another zone's date.
+
+**Report (implementer), code at 82b40eb, not pushed.** All three items are done. Files: `StudyDay.swift`, `StudyData.swift`, `NightCoordinator.swift` (only the doc), `SeveralStartsUnitTests.swift`, this log.
+The row with the 8 hours now has the nap's end at 18:00. New: `aSleepOnAShortDayReadsOnlyThatDay`, as at home the calendar still decides when the clocks change.
+
+| Check | Result |
+| --- | --- |
+| Shared tests with warnings as errors | 320 of 320; the 92 of `NightcueNight` ten times more |
+| Replay tests | 7 of 7 |
+| 37 faults planted in a scratch copy, one at a time, with a limit from outside | all caught. No test helper was left running |
+| `test_task2`, `test_task7`, `test_task17` | 4, 11 and 43 pass |
+| `check-imports.sh`, `check-privacy.sh`, strict lint | pass |
+
+Not run: `test_task1_packages.py`, the app build, `test_task6_project.py`, Features (left to CI), thread sanitizer, Linux, real audio, ws1's real stores.
+
+Known gaps: those of 9d stay. One is new, and comes from item 2's rule, seen in a throwaway test: a nap in Toronto, a flight to Vancouver, studying at 01:15 there, and a first start at 02:00. That start reads
+Vancouver's day, with the session. But the sleep has the nap's `night`, so a restart at 02:30 reads Toronto's day, which ended at 01:00 in Vancouver, and the session is left out. The cue time stays right. It needs
+a flight between the nap and the night, and studying after the old zone's 04:00. A repair would be to remember the day's start in `SleepStart` as well.
+
+### Task 9d, round 2: ACCEPTED at 151d15f (2026-12-24)
+Verifier: 317/317, the night's 89 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer PASS on all items, 2 medium, 5 low. Audit of c8cd594..151d15f: 0 critical, 0 high, 1 medium,
+1 low, no privacy finding. The errors are on the safe side: fewer cues, never louder. The app can't run a night yet.
+- **A nap less than 8 hours before the evening still split the night** (both, medium), and an early bedtime counted as a nap (both, low): task 9e, item 1. The 8 hours were my rule.
+- **A restart after a flight read other sessions** (review 2, medium): 9e, item 2. The doc sentence (review 5) and the weak test (review 6): 9e.
+- A studied subject can become the control after it was cued, if another was studied in the night (review 3): task 10, which clears the control in the record; test it.
+- An evening without cues whose memory is lost (review 7), and cues recorded under a wrong clock: accepted. The first needs three failures at once, the second a clock changed by hand.
 
 ### Task 9d, round 1 at 36fd8e5: CHANGES REQUESTED (2026-12-24)
 Verifier: 313/313, the night's 85 tests twenty times and in two other time zones, 7/7, scripts and lint pass. Reviewer: item 4 fails after travel (medium), the rest passes; 4 low. Audit of c8cd594..36fd8e5:

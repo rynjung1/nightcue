@@ -56,6 +56,11 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
   On 2026-12-23 this Mac's Desktop was not synced to iCloud. Check again before the first recorded night: iCloud ignores .gitignore.
 - **No call hangs:** after `cancel()`, a `begin` or `heard()` still on its way returns soon; `beginNight` returns or throws within a fixed time, and ends without a
   night if `endNight` comes while it is going. Test each. If one never returned, End Night and the study sound would wait for it.
+  `play`, `lowerCeiling` and `stopCues` return or throw within a second, and `play` returns when the cue starts, not when it ends: the coordinator does one thing at a
+  time, so a stop for stirring waits behind them. Test each before the real engine is connected.
+- **A night's calls end with it:** a `play`, `lowerCeiling` or `stopCues` that is still on its way at `endNight` does nothing afterwards, also when the next night has begun
+  by then: `play` and `lowerCeiling` throw. Otherwise a cue nobody asked for would sound in that night. Test it with a new night before the old call goes on.
+- **Time of a level:** `MicLevelSample.time` follows the phone's clock, also after that was set or moved. The coordinator drops a cue whose estimate is more than 5 seconds off.
 - **Microphone:** `beginNight` throws, and starts nothing, unless `recordPermission` is granted. Without permission iOS delivers
   silence, not an error.
 - **Unplugged while studying:** when earbuds are unplugged or drop, the study loop stops. It never goes on from the phone's speaker.
@@ -64,6 +69,11 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
   night, other sound never raises ours; what else to do follows from the short device test.
 - **Study sound:** `StudySoundPlayer.start` throws and plays nothing while a hearing check or a night is running, and starting a check
   or a night stops the study loop.
+- **The study player never waits without a limit:** `start` returns or throws within 5 seconds, also while it waits for headphones or the system hangs, and `stop()` returns within 1 second with the sound off. A `start` that is still going when `stop()` comes plays nothing afterwards. A `start` that a later one has overtaken never plays either, and never takes the later one's place. Test all three. Otherwise one hanging start would hold up every later stop and the 2-hour limit.
+  Count the 5 seconds on a clock that goes on while the phone sleeps (`ContinuousClock`), and look at it once more right before any sound: a start that iOS froze must not be heard for a moment on waking.
+  A `stop()` that a new `start` has overtaken leaves the new loop alone.
+- **`StudySoundPlayer.stop()` during a night or a hearing check** changes neither the engine nor the audio session: ws1's tracker can call it then, for example when an app automation fires at night.
+  Test it: noise, cues and microphone go on.
 - **One cue ends by itself:** each `play` sounds the signature once, for at most 5 s. It never loops; only the study sound does.
 - **What the engine suite can't see,** so it needs your own test or the device test: a longer sound is cut at 5 s; a short one plays only once; the
   permission is withdrawn during a night; an interruption whose end is never reported; `micLevels()` streams stay open after a start without

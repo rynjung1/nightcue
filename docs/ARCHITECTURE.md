@@ -48,11 +48,11 @@ so it is tested on the simulator.
 
 ## Day flow
 1. A Shortcuts automation "When GoodNotes / Google Docs / Quizlet is opened" runs the
-   `StartStudySession` App Intent (an `AudioPlaybackIntent`), which runs without opening Nightcue.
+   start action of that app, such as `StartGoogleDocsSession` (an App Intent, `AudioPlaybackIntent`), which runs without opening Nightcue.
 2. Sessions records the session, guesses the subject (class schedule, else last subject for that
    app), and asks Audio to start the subject's signature loop (`.playback` + `.mixWithOthers`, so
    Spotify or Apple Music keeps playing).
-3. "When ... is closed" runs `StopStudySession`. Because that trigger is unreliable on recent iOS,
+3. "When ... is closed" runs the app's stop action, such as `StopGoogleDocsSession`. Because that trigger is unreliable on recent iOS,
    Sessions also ends a session on device lock (after a 2-minute grace), merges a reopen within
    2 minutes, drops sessions under 5 minutes, and asks to confirm sessions over 2 hours.
    A widget and a Control Center control give manual Start and Stop.
@@ -65,7 +65,8 @@ so it is tested on the simulator.
    Sensing's `SleepSignalSource`, feeds each `SleepEstimate` and every `AudioEvent` into
    CueController, and executes its `CueAction`s on the audio engine.
    The NightSummary is saved at the start and again as the night goes on, so a night that iOS kills is not lost.
-   A small file outside the store keeps when the last sleep was first started (`SleepStart`), so that a later start can continue it.
+   A small file outside the store keeps when the last sleep was first started and which study day it belongs to (`SleepStart`), so that a later start can continue it.
+   It also keeps when a night started that nobody has ended yet. If iOS closed the app during that night, an automation can't start the study sound beside someone who sleeps.
    It is left out of backups, has the default file protection, and goes with "Delete everything".
 5. Morning: Sensing reads Health sleep stages (if a tracker such as Apple Watch wrote them);
    the final NightSummary is saved; NightTuner adjusts tomorrow's window; UI shows the report.

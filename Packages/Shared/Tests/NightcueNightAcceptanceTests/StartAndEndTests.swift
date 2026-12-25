@@ -46,6 +46,8 @@ private final class Bench: Sendable {
             planner: FakeNightPlanner(plan: silentPlan), maxCueTime: { 1_800 },
             clock: FakeClock(now: Date(timeIntervalSince1970: 1_750_000_000)),
             sleepMemory: SleepMemory(load: { nil }, save: { _ in }),
+            sleepSignal: FakeSleepSignalSource(script: []),
+            makeController: { FakeCueController(plan: $0) },
             now: { time.now })
     }
 
@@ -94,7 +96,6 @@ private final class TestTime: Sendable {
 
 /// Lets other tasks reach the point where they wait, where no step shows it.
 private func settle() async {
-    for _ in 0..<50 { await Task.yield() }
     try? await Task.sleep(for: .milliseconds(20))
 }
 
@@ -111,7 +112,7 @@ private actor Steps {
 }
 
 /// Stops a call halfway until the test lets it go on.
-private actor Hold {
+actor Hold {
     private var arrived = false
     private var isOpen: Bool
     private var waiting: [CheckedContinuation<Void, Never>] = []

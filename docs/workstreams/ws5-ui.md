@@ -59,7 +59,9 @@ script enforces it.
   runs: show the lights-out screen, and never open Start Night again, as that would end the night. `.studyDataUnreadable` means that the data can't be read: the level still counts, so offer
   Start again. Name a changed sound output only as one possible reason.
 - The usable sessions of a range, those whose end needs confirming, the running one, and actions to confirm an end and a subject. Use only these actions, never the store: ws1's
-  tracker could overwrite an answer saved past it. The screen for an end offers no time in the future.
+  tracker could overwrite an answer saved past it. The screen for an end offers no time in the future, and none later than the start of the next session: the minutes would count for both.
+- A session whose subject isn't in the subject store counts as one without a subject: ask for the subject. The contract can't clear the id.
+- A session that begins while Start Night is open, and is continued within 2 minutes, counts as running when the night starts, so its minutes miss that plan. If a session runs, Start Night says so.
 - Whether the phone was seen to lock during the last night: yes, no or unknown.
 - The list of signature IDs, and ws1's Shortcuts setup content.
 - The pink noise level is chosen here. No contract can play a preview yet, so ws0 brings that to Ryan. The level starts at -50 dBFS and goes up to -30 at most. Ryan can change both.
@@ -80,6 +82,12 @@ protection: it would also change files that the extension makes (Apple's text on
 - Previews for every screen in light and dark mode with fake data.
 - UI test: complete the Start Night flow with fakes; the start-night action is called once,
   after `heard()` returned a level, and never without one. The UI never calls `beginNight` itself: ws0's coordinator does.
+- **Don't keep what the app's data gives you.** The coordinator, the tracker and the stores all hold the open store, and while a screen keeps one, "Delete everything" fails. Ask for them anew each time, and let go of them when the screen closes.
+  "Delete everything" comes with ws0's task 15: say while it works that the app should stay open, say "Deleted" only once it is done, and after any error "Not everything could be deleted. Please try again."
+- **Start Night shows `studySoundNotStopped`** (`prepare()` and `startNight` can throw it after up to 10 seconds, so show that something is going on): the study sound couldn't be stopped, so no night was started. Offer to try again, and if that fails too, say to close Nightcue and open it again.
+- **Starting and stopping a session goes through the action that the app shell hands you,** never straight to `SessionTracker.start`. Otherwise a late stop from Shortcuts could end the session that was just started here, or be dropped while the loop plays on.
+  The app shell uses `AppRoot.access` for it, with `TrackerAccess.start(app:mode:)` and `stop(app:)`, and hands your screens an action. The start gives back the session.
+  Its errors may name a file, so show words of your own. `TrackerAccessError.tooLate` needs its own: after a start, no session began; a stop is done once the store opens, so don't say that the session is stopped.
 - Dynamic Type up to the largest accessibility size without clipping on the night screens;
   VoiceOver labels on every control.
 - The report never claims a cue was in deep sleep without Health stages.

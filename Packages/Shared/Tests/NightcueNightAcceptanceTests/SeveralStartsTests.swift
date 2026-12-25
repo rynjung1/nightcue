@@ -32,7 +32,7 @@ extension DayBench {
         try await nights.save(record)
     }
 
-    fileprivate var cueTime: TimeInterval? { get async { await coordinator.plan?.maxCueTime } }
+    var cueTime: TimeInterval? { get async { await coordinator.plan?.maxCueTime } }
     fileprivate var day: Date? { get async { await coordinator.plan?.night } }
 }
 
@@ -193,22 +193,158 @@ func theEveningAfterAFlightIsANewNight(_ zone: String) async throws {
     #expect(try await bench.day == at("2025-06-11T18:00", zone))
 }
 
-/// 8 hours after a nap, still before 04:00, another sleep begins: its 12 hours count from there.
+/// At 18:00 the evening begins: a sleep from then on isn't the nap's, and its 12 hours are its own.
 @Test(
-    .timeLimit(.minutes(1)), arguments: [("2025-06-10T20:29", false), ("2025-06-10T20:30", true)])
-func aNapDoesNotSplitTheNight(_ evening: String, _ goesOn: Bool) async throws {
-    let bench = DayBench(try at("2025-06-10T12:30"))
-    try await bench.start(at: "2025-06-10T12:30")
+    .timeLimit(.minutes(1)),
+    arguments: [
+        ("2025-06-10T12:30", "2025-06-10T23:00"), ("2025-06-10T16:00", "2025-06-10T23:00"),
+        ("2025-06-10T17:59", "2025-06-10T18:00"), ("2025-06-10T09:00", "2025-06-11T01:00"),
+    ])
+func aNapDoesNotSplitTheNight(_ nap: String, _ evening: String) async throws {
+    let bench = DayBench(try at(nap))
+    try await bench.start(at: nap)
     try await bench.end(cues: 6)
     try await bench.start(at: evening)
     #expect(await bench.cueTime == 1_740)
     try await bench.end(cues: 6)
+    #expect(bench.setting.withLock { $0.sleep?.start } == (try at(evening)))
     try await bench.start(at: "2025-06-11T04:30")
-    #expect(try await bench.day == at(goesOn ? "2025-06-10T18:00" : "2025-06-11T18:00"))
-    #expect(await bench.cueTime == (goesOn ? 1_680 : 1_800))
+    #expect(try await bench.day == at("2025-06-10T18:00"))
+    #expect(await bench.cueTime == 1_680)
 }
 
-/// After 04:00 the 8 hours don't count: a long night stays one night.
+/// Someone who goes to bed early still has one sleep.
+@Test(.timeLimit(.minutes(1))) func anEarlyBedtimeIsOneSleep() async throws {
+    let bench = DayBench(try at("2025-06-10T19:00"))
+    try await bench.start(at: "2025-06-10T19:00")
+    try await bench.end(cues: 6)
+    try await bench.start(at: "2025-06-11T03:10")
+    try await bench.end(cues: 6)
+    #expect(bench.setting.withLock { $0.sleep?.start } == (try at("2025-06-10T19:00")))
+    // An afternoon nap belongs to the new day.
+    try await bench.start(at: "2025-06-11T14:00")
+    #expect(try await bench.day == at("2025-06-11T18:00"))
+}
+
+/// A restart after a flight plans from the sessions of the day in which the sleep began.
+@Test(
+    .timeLimit(.minutes(1)),
+    arguments: [
+        ("Europe/Berlin", "2025-06-11T07:00"), ("America/Vancouver", "2025-06-11T07:00"),
+        ("Asia/Tokyo", "2025-06-11T04:30"),
+    ])
+func aFlightDoesNotChangeTheSessions(_ zone: String, _ restart: String) async throws {
+    let bench = DayBench(try at("2025-06-10T23:45"))
+    let today = try [
+        session("2025-06-10T04:00"), session("2025-06-10T09:00"),
+        session("2025-06-10T22:30", minutes: 30),
+    ]
+    let others = try [session("2025-06-10T03:30", minutes: 20), session("2025-06-09T22:30")]
+    bench.setting.withLock { $0.sessions = today + others }
+    try await bench.start(at: "2025-06-10T23:45")
+    #expect(try bench.planned().sessions == today)
+    try await bench.end(cues: 6)
+    bench.setting.withLock { $0.zone = zone }
+    try await bench.start(at: restart)
+    #expect(try bench.planned().sessions == today)
+    #expect(try await bench.day == at("2025-06-10T18:00"))
+}
+
+/// A nap, a flight, study late in the evening: a restart of that night plans from the same sessions.
+@Test(
+    .timeLimit(.minutes(1)),
+    arguments: [
+        ("Europe/Berlin", "2025-06-10T18:00", "America/Toronto"),
+        ("America/Toronto", "2025-06-10T18:00", "America/Vancouver"),
+        ("America/Toronto", "2025-06-10T18:00", "Europe/London"),
+    ])
+func aRestartAfterANapAndAFlight(_ from: String, _ night: String, _ to: String) async throws {
+    let bench = DayBench(try at("2025-06-10T09:00", from))
+    bench.setting.withLock { $0.zone = from }
+    bench.clock.set(try at("2025-06-10T09:00", from))
+    try await bench.startAfterACheck()
+    try await bench.end(cues: 6)
+    func local(_ time: String) throws -> StudySession {
+        var session = try session(time)
+        let start = try at(time, to)
+        session.start = start
+        session.end = start + 1_200
+        return session
+    }
+    let today = try [local("2025-06-10T19:00"), local("2025-06-10T22:15")]
+    // In the hours of the other zone, this one could count. It is studied before the restart.
+    let tomorrow = try local("2025-06-11T04:00")
+    bench.setting.withLock {
+        $0.zone = to
+        $0.sessions = today + [tomorrow]
+    }
+    bench.clock.set(try at("2025-06-10T23:00", to))
+    try await bench.startAfterACheck()
+    #expect(try bench.planned().sessions == today)
+    #expect(await bench.cueTime == 1_740)
+    try await bench.end(cues: 6)
+    for time in ["2025-06-11T02:00", "2025-06-11T04:30"] {
+        bench.clock.set(try at(time, to))
+        try await bench.startAfterACheck()
+        #expect(try bench.planned().sessions == today, "\(time)")
+        #expect(try await bench.day == at(night, from), "\(time)")
+        try await bench.end(cues: 6)
+    }
+    #expect(try await bench.nights.nights(last: 9).count == 1)
+}
+
+/// After a flight east, 18:00 of the nap's zone comes after bedtime. The evening begins at 18:00 here.
+@Test(
+    .timeLimit(.minutes(1)),
+    arguments: ["2025-06-10T06:00", "2025-06-10T11:00"], ["2025-06-10T22:00", "2025-06-10T22:30"])
+func aFlightEastDoesNotMakeBedtimeANap(_ nap: String, _ bedtime: String) async throws {
+    let bench = DayBench(try at(nap))
+    try await bench.start(at: nap)
+    try await bench.end(cues: 6)
+    bench.setting.withLock { $0.zone = "Europe/London" }
+    for (time, left) in [
+        (bedtime, 1_740.0), ("2025-06-11T04:30", 1_680), ("2025-06-11T05:30", 1_620),
+    ] {
+        bench.clock.set(try at(time, "Europe/London"))
+        try await bench.startAfterACheck()
+        #expect(await bench.cueTime == left, "\(time)")
+        #expect(try await bench.day == at("2025-06-10T18:00"), "\(time)")
+        try await bench.end(cues: 6)
+    }
+}
+
+/// A night on a plane that flies west, then the evening again: bedtime there is a sleep of its own.
+@Test(.timeLimit(.minutes(1))) func aFlightWestDoesNotSplitTheNight() async throws {
+    let london = "Europe/London"
+    let bench = DayBench(try at("2025-06-10T19:00", london))
+    bench.setting.withLock { $0.zone = london }
+    try await bench.startAfterACheck()
+    try await bench.end(cues: 6)
+    let evening = try session("2025-06-10T23:05")
+    bench.setting.withLock {
+        $0.zone = "America/Toronto"
+        $0.sessions = [evening]
+    }
+    for (time, left) in [("2025-06-10T23:30", 1_740.0), ("2025-06-11T04:30", 1_680)] {
+        try await bench.start(at: time)
+        #expect(try bench.planned().sessions == [evening], "\(time)")
+        #expect(await bench.cueTime == left, "\(time)")
+        #expect(try await bench.day == at("2025-06-10T18:00", london), "\(time)")
+        try await bench.end(cues: 6)
+    }
+}
+
+/// In bed at 17:30: a first restart after 04:00 is still that sleep.
+@Test(.timeLimit(.minutes(1))) func aBedtimeBeforeSixIsNotSplit() async throws {
+    let bench = DayBench(try at("2025-06-10T17:30"))
+    try await bench.start(at: "2025-06-10T17:30")
+    try await bench.end(cues: 6)
+    try await bench.start(at: "2025-06-11T04:30")
+    #expect(try await bench.day == at("2025-06-10T18:00"))
+    #expect(await bench.cueTime == 1_740)
+}
+
+/// A long night stays one night.
 @Test(.timeLimit(.minutes(1))) func anEveningSleepLastsItsTwelveHours() async throws {
     let bench = DayBench(try at("2025-06-10T20:00"))
     try await bench.start(at: "2025-06-10T20:00")

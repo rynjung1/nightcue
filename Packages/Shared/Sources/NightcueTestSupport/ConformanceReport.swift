@@ -41,8 +41,14 @@ final class Report: Sendable {
     /// How long one call, or one wait for a stream, may take. If the whole process stands still, that
     /// counts as one ``tick`` at most.
     static let timeLimit: TimeInterval = 3
-    /// How long making a new subject may take. The first audio session or database is slow.
-    static let makeTimeLimit: TimeInterval = 10
+    /// How long one call to a store may take. A store may itself keep trying for some seconds, and other tests in the
+    /// process can hold it up. The limit is only there to end a hang.
+    static let storeTimeLimit: TimeInterval = 30
+    /// How long making a new subject may take. The first audio session or database is slow, and a busy test
+    /// machine can stand still for a while. The limit is only there to end a hang.
+    static let makeTimeLimit: TimeInterval = 60
+    /// How long a cue controller may take for one made-up night, which is thousands of calls.
+    static let nightTimeLimit: TimeInterval = 10
     /// The step in which time limits are counted.
     static let tick: TimeInterval = 0.1
     /// How far apart two levels may be and still count as equal, in decibels. Real engines convert
@@ -50,6 +56,21 @@ final class Report: Sendable {
     static let tolerance = 0.01
 
     private let found = Locked<[Violation]>([])
+    private let callLimit: TimeInterval
+    private let endsAtTimeout: Bool
+    private let hasTimedOut = Locked(false)
+
+    /// - Parameters:
+    ///   - callLimit: How long one call may take, unless it gets a limit of its own.
+    ///   - endsAtTimeout: Whether the groups after a call that took too long are left out. With a long limit, code that
+    ///     never answers would otherwise take minutes.
+    init(callLimit: TimeInterval = timeLimit, endsAtTimeout: Bool = false) {
+        self.callLimit = callLimit
+        self.endsAtTimeout = endsAtTimeout
+    }
+
+    /// For a suite that checks a store.
+    static func forStore() -> Report { Report(callLimit: storeTimeLimit, endsAtTimeout: true) }
 
     var violations: [Violation] { found.withLock { $0 } }
 
@@ -62,6 +83,7 @@ final class Report: Sendable {
         _ rule: String, _ make: @escaping @Sendable () async throws -> Subject,
         _ body: (Subject) async throws -> Void
     ) async {
+        if endsAtTimeout, hasTimedOut.withLock({ $0 }) { return }
         do {
             try await body(
                 try await run(
@@ -76,12 +98,14 @@ final class Report: Sendable {
     /// group, because later checks would build on it.
     @discardableResult
     func run<Value: Sendable>(
-        _ rule: String, _ what: String, limit: TimeInterval = timeLimit,
+        _ rule: String, _ what: String, limit: TimeInterval? = nil,
         _ call: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
+        let limit = limit ?? callLimit
         do {
             return try await limited(limit, call)
         } catch is TimedOut {
+            hasTimedOut.withLock { $0 = true }
             fail(rule, "\(what): expected it to finish, but it took over \(limit) s")
         } catch {
             fail(rule, "\(what): expected success, but it threw \(error)")
@@ -95,10 +119,11 @@ final class Report: Sendable {
         _ call: @escaping @Sendable () async throws -> Value
     ) async throws {
         do {
-            let value = try await limited(Self.timeLimit, call)
+            let value = try await limited(callLimit, call)
             fail(rule, "\(what): expected it to throw \(expected), but it returned \(value)")
         } catch is TimedOut {
-            fail(rule, "\(what): expected \(expected), but it took over \(Self.timeLimit) s")
+            hasTimedOut.withLock { $0 = true }
+            fail(rule, "\(what): expected \(expected), but it took over \(callLimit) s")
             throw GroupStopped()
         } catch {
             if error as? Failure != expected {

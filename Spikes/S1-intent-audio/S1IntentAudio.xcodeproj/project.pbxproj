@@ -1,0 +1,183 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		510000000000000000000021 = { isa = PBXBuildFile; productRef = 510000000000000000000020 /* S1Kit */; };
+		510000000000000000000042 = { isa = PBXBuildFile; productRef = 510000000000000000000041 /* S1PackageIntent */; };
+		510000000000000000000040 = { isa = PBXBuildFile; productRef = 510000000000000000000039 /* S1Kit */; };
+		510000000000000000000001 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = S1IntentAudio.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		510000000000000000000030 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = S1IntentAudio.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		510000000000000000000002 = { isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Base.xcconfig; path = ../../Config/Base.xcconfig; sourceTree = SOURCE_ROOT; };
+		510000000000000000000003 = { isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist); target = 510000000000000000000009; };
+		510000000000000000000031 = { isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist); target = 510000000000000000000033; };
+		510000000000000000000004 = { isa = PBXFileSystemSynchronizedRootGroup; exceptions = (510000000000000000000003, 510000000000000000000031); path = App; sourceTree = "<group>"; };
+		510000000000000000000007 = { isa = PBXGroup; children = (510000000000000000000001, 510000000000000000000030); name = Products; sourceTree = "<group>"; };
+		510000000000000000000008 = { isa = PBXGroup; children = (510000000000000000000004, 510000000000000000000002, 510000000000000000000007); sourceTree = "<group>"; };
+		510000000000000000000009 /* S1IntentAudio */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 510000000000000000000017;
+			buildPhases = (510000000000000000000012, 510000000000000000000005, 510000000000000000000011);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (510000000000000000000004);
+			name = S1IntentAudio;
+			packageProductDependencies = (510000000000000000000020, 510000000000000000000041);
+			productName = S1IntentAudio;
+			productReference = 510000000000000000000001;
+			productType = "com.apple.product-type.application";
+		};
+		510000000000000000000033 /* S1IntentAudioNoPackage */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 510000000000000000000038;
+			buildPhases = (510000000000000000000035, 510000000000000000000032, 510000000000000000000034);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (510000000000000000000004);
+			name = S1IntentAudioNoPackage;
+			packageProductDependencies = (510000000000000000000039);
+			productName = S1IntentAudio;
+			productReference = 510000000000000000000030;
+			productType = "com.apple.product-type.application";
+		};
+		510000000000000000000010 /* Project object */ = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2660; };
+			buildConfigurationList = 510000000000000000000018;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = 510000000000000000000008;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (510000000000000000000019);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 510000000000000000000007;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (510000000000000000000009, 510000000000000000000033);
+		};
+		510000000000000000000012 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		510000000000000000000035 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		510000000000000000000005 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (510000000000000000000021, 510000000000000000000042); runOnlyForDeploymentPostprocessing = 0; };
+		510000000000000000000032 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (510000000000000000000040); runOnlyForDeploymentPostprocessing = 0; };
+		510000000000000000000011 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		510000000000000000000034 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		510000000000000000000013 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = App/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "S1 Spike";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) PACKAGE_INTENT";
+				PRODUCT_BUNDLE_IDENTIFIER = com.rynjung.nightcue.s1;
+			};
+			name = Debug;
+		};
+		510000000000000000000036 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = App/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "S1 Spike";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rynjung.nightcue.s1;
+			};
+			name = Debug;
+		};
+		510000000000000000000014 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = App/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "S1 Spike";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) PACKAGE_INTENT";
+				PRODUCT_BUNDLE_IDENTIFIER = com.rynjung.nightcue.s1;
+			};
+			name = Release;
+		};
+		510000000000000000000037 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = App/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "S1 Spike";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				PRODUCT_BUNDLE_IDENTIFIER = com.rynjung.nightcue.s1;
+			};
+			name = Release;
+		};
+		510000000000000000000015 = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 510000000000000000000002;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_NAME = S1IntentAudio;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				ENABLE_TESTABILITY = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		510000000000000000000016 = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 510000000000000000000002;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				MARKETING_VERSION = 0.1;
+				PRODUCT_NAME = S1IntentAudio;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		510000000000000000000017 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (510000000000000000000013, 510000000000000000000014);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		510000000000000000000038 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (510000000000000000000036, 510000000000000000000037);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		510000000000000000000018 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (510000000000000000000015, 510000000000000000000016);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		510000000000000000000019 /* S1Kit */ = { isa = XCLocalSwiftPackageReference; relativePath = S1Kit; };
+		510000000000000000000020 /* S1Kit */ = { isa = XCSwiftPackageProductDependency; package = 510000000000000000000019; productName = S1Kit; };
+		510000000000000000000041 /* S1PackageIntent */ = { isa = XCSwiftPackageProductDependency; package = 510000000000000000000019; productName = S1PackageIntent; };
+		510000000000000000000039 /* S1Kit */ = { isa = XCSwiftPackageProductDependency; package = 510000000000000000000019; productName = S1Kit; };
+	};
+	rootObject = 510000000000000000000010;
+}

@@ -10,6 +10,7 @@ After that tag, ws0 becomes the integrator.
 - `Packages/Shared/Tests/NightcueCoreTests/`, `.github/`, `scripts/`
 - `Packages/Shared/Sources/NightcueNight/`, `Packages/Shared/Tests/NightcueNightTests/`
 - `CLAUDE.md`, `docs/ARCHITECTURE.md`, `docs/CONTRACTS.md`
+- The implementer's tests of the app: `Tests/AppTests/`
 - Manager also owns: `Tests/AppAcceptanceTests/`, `docs/workstreams/ws0-foundation-log.md`
 
 Simulator: `NC-ws0`
@@ -54,8 +55,8 @@ Simulator: `NC-ws0`
    `NightSummary.stops` only if the estimate before didn't give the same reason. Test an estimate that gives two reasons each time.
    Give `NightPlanner` at least `nights(last: 365)`: it works out from them whose turn it is to stay uncued. Use ws4's modules only once
    they are in main.
-3. Wire App Intents dependencies so `StartStudySession` can reach the real `StudySoundPlayer`
-   (researcher: confirm the current App Intents dependency-injection API).
+3. Wire App Intents dependencies so ws1's start and stop actions, two for each study app, can reach the real `StudySoundPlayer`: register ws1's `TrackerAccess`
+   in the app's `init` with `AppDependencyManager`. Without it, an action ends the app, so no build with the actions goes on Ryan's iPhone before that.
    Add no `AppIntentsPackage` declaration for NightcueSessions without checking what the system really lists: in S1 it made iOS on the
    simulator refuse the intents of the whole app, while the built metadata looked complete (ws1-sessions-log.md, task 1b).
 4. Host ws1's widget and Control Center control in the extension.
@@ -69,12 +70,13 @@ Simulator: `NC-ws0`
    a night unsafe; one action deletes all data (D55), and nothing offers or starts erasing because opening the store failed, since a healthy store can fail before the first unlock; the setting that shows subject names has one place in the App Group, and is off if missing.
    Changing that setting, or deleting everything, reloads widgets and controls and removes delivered notifications. A night ends by itself
    12 hours (elapsed time) after its latest start, and Start Night first ends a night that is still running;
-   both are saved as `.userEnded` if the last estimate was recent and had `signalOK`; otherwise the last real stop stays, so that the report can say so. After a restart the app never starts sound by itself. ws5 can
+   both are saved as `.userEnded` if the last estimate was recent and had `signalOK`; otherwise the last real stop stays, so that the report can say so. After a restart the app never starts sound by itself, and an automation can't start the study sound while a night that nobody ended is less than 12 hours old, until Ryan opens the app. ws5 can
    ask whether a night is running.
    Each night edge case in `.claude/agents/auditor.md` has a test in the coordinator, or a line in the log saying who handles it.
    **When the store fails** (with full storage every call can throw, reading too, and an existing store may not open; it all works again once there is room):
    - At Start Night, if the subjects, the sessions or the earlier nights can't be read, `prepare` throws its own error before the hearing check, and no night starts. A failed read is
      never passed on as an empty list: `NightPlanner` would take it for the first night ever, and the cue time already used today would be lost.
+   - Sleep stages from Health, and anything else that changes a night's record later, go through the coordinator, never straight to the store: it could still hold an unsaved version and save that over them.
    - During the night nothing waits for the store. A summary that can't be saved is kept in memory, and saved again at the next save, at the end, and after the night until it works.
    - If settling the study sessions throws, the sound is off all the same: the night goes on. Don't settle again after the night: ws1's tracker saves a kept end by itself, and a second `settle()`
      could end a session that began meanwhile. Only a failed read refuses the start.
@@ -82,14 +84,13 @@ Simulator: `NC-ws0`
    **ws1's `SessionTracker`:**
    - There is one in the app, made in the composition root with `coordinator.studySound` as its player. Everything that starts, ends or answers for a session goes through it, never straight to the store.
    - At Start Night, refuse new study sounds first, then call `settle()`: it doesn't refuse any itself.
-   - "Delete everything", in this order (D55): write the app shell's own mark; end a night that runs; refuse new starts; `settle()`, and go on if it throws; drop every summary that isn't saved yet and
-     stop all retries; let go of the coordinator, which remembers the last sleep, of the tracker and of every other holder of the stores; `erase(folder:)`; delete the files outside the store, with the one for `SleepStart`; remove the mark; make a new coordinator.
+   - "Delete everything", in this order (D55): write the app shell's own mark; `close()` the coordinator, which ends a night that runs, refuses new starts
+     and sounds, drops every summary that isn't saved yet and stops all retries; `settle()`, and go on if it throws; let go of the coordinator, which remembers the last sleep, of the tracker and of every other holder of the stores; `erase(folder:)`; delete the files outside the store, with the whole folder of the `SleepStart` file: that folder is its own, holds nothing else, and may hold a copy from a write that was cut short; remove the mark; make a new coordinator. If the mark couldn't be written, the folder of the `SleepStart` file goes before `erase`.
      `erase` fails while something still holds them. Test it with the real tracker. Test also: every save fails, everything is deleted, saving works again, and the store stays empty.
    - Nothing in the app may start a study loop before ws1's task 5b is in main: only then does something call `check()`, which ends a session after 2 hours.
 7. More than one start:
    - Every start is planned again from the data as it is now: the same data gives the same plan, and a corrected subject counts at once.
-   - **The same sleep:** a start less than 12 hours after that sleep's first start, however it ended, also after 04:00. But still before that 04:00, 8 hours or more after the first start, another
-     sleep begins: otherwise a nap at 12:30 would split the night at 04:30. It uses the sessions of the
+   - **The same sleep:** a start less than 12 hours after that sleep's first start, however it ended, also after 04:00. But if the sleep began today before 18:00, in the time zone of now, a start from 18:00 on begins another sleep: otherwise a nap would split the night at 04:30. It uses the sessions of the
      study day in which the sleep began, and continues its record, with its first lights-out time and onset; Sensing and CueController get the
      new start.
    - **Another sleep in the same study day:** a start later than that. As the store keeps one record for each `night`, the record

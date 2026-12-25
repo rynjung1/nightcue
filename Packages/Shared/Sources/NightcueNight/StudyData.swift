@@ -1,12 +1,12 @@
 import Foundation
 import NightcueCore
 
-/// What the ``NightCoordinator`` reads before a night.
+/// What the ``NightCoordinator`` reads before a night, and where it saves the night's record.
 public struct StudyData: Sendable {
     let settle: @Sendable () async throws -> Void
     private let usableSessions: @Sendable (Date, Date) async throws -> [StudySession]
     private let subjects: any SubjectStore
-    private let nights: any NightLogStore
+    let nights: any NightLogStore
 
     /// Creates the way to the data. Reads nothing.
     ///
@@ -14,7 +14,7 @@ public struct StudyData: Sendable {
     ///   - settle: Finishes a study session that still runs. Called with the study sound refused.
     ///   - usableSessions: Returns the sessions that start from the first date on and before the second one.
     ///   - subjects: Every subject.
-    ///   - nights: The nights before.
+    ///   - nights: The records of the nights. The coordinator reads the earlier ones and saves tonight's.
     public init(
         settle: @escaping @Sendable () async throws -> Void,
         usableSessions:
@@ -42,23 +42,29 @@ public struct StudyData: Sendable {
     }
 
     /// Reads all of it, or throws: a part that can't be read is never taken for an empty one.
-    func read(at time: Date, calendar: Calendar, remembered: SleepStart?) async throws -> Reading {
-        // First, as they can tell which sleep this is. The planner also works out from a year of nights whose
-        // turn it is to stay uncued.
-        let history = try await nights.nights(last: 365)
+    ///
+    /// - Parameter history: The earlier nights, oldest first. They can tell which sleep this is.
+    func read(
+        at time: Date, calendar: Calendar, remembered: SleepStart?, history: [NightSummary]
+    ) async throws -> Reading {
+        let today = StudyDay(containing: time, calendar: calendar)
         let day: StudyDay
-        let sleep: SleepStart
+        var sleep: SleepStart
         if let last = Self.sleepThatGoesOn(
-            at: time, calendar: calendar, remembered: remembered, history: history)
+            at: time, today: today, remembered: remembered, history: history)
         {
             sleep = last
-            day = Self.day(of: last, calendar: calendar)
+            // The day it began in, if that is remembered, also after 04:00 or a flight.
+            day = StudyDay(of: last, calendar: calendar)
         } else {
-            day = StudyDay(containing: time, calendar: calendar)
-            // After travel, an earlier night of this day can have another date than 18:00 here.
-            let earlier = history.last { [day] in day.contains($0.plan.night) }
-            sleep = SleepStart(night: earlier?.plan.night ?? day.night, start: time)
+            // The day of this moment. Only the date can come from an earlier sleep of the day, such as a nap,
+            // so that both share a record. After travel, that date isn't 18:00 here.
+            day = today
+            let earlier = history.last { today.contains($0.plan.night) }
+            sleep = SleepStart(night: earlier?.plan.night ?? today.night, start: time)
         }
+        sleep.dayStart = day.start
+        sleep.dayEnd = day.end
         let sessions = try await usableSessions(day.start, day.end)
         return Reading(
             time: time, sleep: sleep,
@@ -69,21 +75,18 @@ public struct StudyData: Sendable {
             record: history.last { $0.plan.night == sleep.night })
     }
 
-    /// The study day that a sleep belongs to. From the night's date and not from the first start: after a
-    /// flight, that can be past 04:00.
-    private static func day(of sleep: SleepStart, calendar: Calendar) -> StudyDay {
-        StudyDay(containing: sleep.night, calendar: calendar)
-    }
-
     /// The last sleep, if a start at `time` continues it.
     private static func sleepThatGoesOn(
-        at time: Date, calendar: Calendar, remembered: SleepStart?, history: [NightSummary]
+        at time: Date, today: StudyDay, remembered: SleepStart?, history: [NightSummary]
     ) -> SleepStart? {
         func goesOn(_ sleep: SleepStart) -> Bool {
             let age = time.timeIntervalSince(sleep.start)
             guard age >= 0, age < 12 * 3_600 else { return false }
-            // Later on the same day another sleep begins. Otherwise a nap at noon would end the night at 00:00.
-            return age < 8 * 3_600 || !day(of: sleep, calendar: calendar).contains(time)
+            // From 18:00 on, a nap of today is over. Otherwise its 12 hours would end in the middle of the
+            // night. It is 18:00 here that counts, as after a flight its own `night` can lie before or after
+            // bedtime. A sleep of the day before never gets this far: from its last moment, 04:00, to 18:00 is
+            // more than 12 hours.
+            return !(sleep.start < today.night && time >= today.night)
         }
         // One in the future comes from a clock that was wrong. `<=` on dates would let in one that is no number.
         let remembered = remembered.flatMap {
