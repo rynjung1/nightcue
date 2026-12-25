@@ -27,7 +27,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
 | 6c | A start that hangs or comes late never keeps the sound on or the limit off | accepted at 2bc1e52 and audited |
 | 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | accepted at 71533ef and audited |
-| 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | sources accepted at 4824bbd and audited; repair of tests open |
+| 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | accepted at 9601440; sources audited at 4824bbd |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | put off to task 7 (D17) |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
@@ -2108,11 +2108,12 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
 
-### Task 6e: sources ACCEPTED at 4824bbd, one repair of the tests open (2026-12-25)
+### Task 6e: ACCEPTED at 9601440, sources at 4824bbd (2026-12-25)
 - 4824bbd is fdb2861 with main (38c7dc4) merged in. Verifier: Shared 481, Features-Package 303, Nightcue 35 (3 need an iPhone), 163 tests of the limits, the tracker, the watch, the actions and the buttons 20 times with the Mac busy: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on all nine points and the main risk, 6 low. Paths: only ws1's.
 - **Why the tests need a repair:** in CI of pull request 36 a quick test took up to 41 s. All that failed there came from three real limits, and 6e takes all three off real time. The next would be the tracker's own check every 15 real seconds, in the middle of a test that doesn't expect it. So trackers in tests that aren't about the watch get a sleep that never ends by itself: the acceptance tests by the manager (`untilCancelled`), the unit tests by the implementer.
 - The implementer also adds: a stop that is in time at the access but passes its 30 s in the tracker's queue, with an older and with a newer running session.
 - `aLookThatIsHeldUpDoesNotCountAsSilence` passed without the change in one of its two cases (reviewer). It has two held up checks there now, and both cases fail with one look only.
+- The repair is done at 9601440, tests only. Run by the implementer, not again by the verifier: Features-Package 304 tests with the Mac under heavy load, all passed. CI of the pull request is the second run.
 - Most likely way it is still wrong: ws0 gives the tracker and `TrackerAccess` two different clocks. Told ws0: `parts.uptime` for both.
 
 ### Audit of task 6e, 4824bbd (2026-12-25)
