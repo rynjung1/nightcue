@@ -1412,6 +1412,13 @@ the iPhone. The extension never registers an access that gives a tracker.
 
 **Main risk:** the trial app differs from Nightcue in how the types are linked, and the answer doesn't carry over. Criterion 1 is there for that.
 
+**Plan (implementer, 2026-12-25)**
+- **Files,** all in `Spikes/S1-intent-audio/Buttons/`: a project with an app and a widget extension, and the local package `ButtonsKit` with the three actions, the notes and the player. Both targets link the package statically, as Nightcue's do with NightcueSessions. No new kind of file, no entitlement, no App Group.
+- **Criterion 1, no `AppIntentsPackage`:** in task 1b iOS on the simulator refused all actions of the app with it, rule 7 of task 6a excludes it, and `ws1-sessions-s1-check.py` refuses it in this folder. Nightcue has none, so without it the shape is Nightcue's. On the simulator I look at what the system lists.
+- **Notes:** two lines for each action, the first before the sound is touched, so an action that is ended halfway still leaves one. "Locked" comes from the app's protected files; just after locking and without a passcode they are still open, and the note says so. An extension can't ask that, so it notes "can't tell".
+- **`App.init`:** its last line sets a mark, which each action reads.
+- **What could go wrong:** the simulator has no headphones, so there the check for them is off. In a Debug build Shortcuts on the iPhone listed nothing in S1; the trials should use a Release build.
+
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
 1. An end that was noted, whose row is damaged before the save, no longer makes every start throw until the app is started again. The tracker has to tell a damaged row from full storage (ws0's review of pull request 25).
