@@ -18,6 +18,7 @@ import Synchronization
 /// isn't: it is still done when the tracker comes, but never ends a session that was started after it.
 public struct TrackerAccess: Sendable {
     private let line: ActionLine
+    private let clock: LimitClock
 
     /// Creates an access.
     ///
@@ -40,6 +41,7 @@ public struct TrackerAccess: Sendable {
         _ tracker: @escaping @Sendable () async throws -> SessionTracker
     ) {
         line = ActionLine(limit: limit, clock: clock, tracker)
+        self.clock = clock
     }
 
     /// Starts a session for a button in the app, see ``SessionTracker/start(app:mode:)``.
@@ -50,7 +52,9 @@ public struct TrackerAccess: Sendable {
     /// - Returns: The session as it is running, so without an end.
     @discardableResult
     public func start(app: StudyApp, mode: ListeningMode) async throws -> StudySession {
-        try await line.start(app, mode)
+        // Before the step to the line, on which iOS may suspend the app.
+        let time = clock.now()
+        return try await line.start(app, mode, at: time)
     }
 
     /// Ends a session for a button in the app, see ``SessionTracker/stop(app:)``. Throws like
@@ -58,7 +62,10 @@ public struct TrackerAccess: Sendable {
     ///
     /// - Parameter app: The app whose session it is. If another one is running, nothing changes. Nil
     ///   ends any.
-    public func stop(app: StudyApp?) async throws { try await line.stop(app) }
+    public func stop(app: StudyApp?) async throws {
+        let time = clock.now()
+        try await line.stop(app, at: time)
+    }
 }
 
 /// Why a button in the app failed before it reached the tracker.
@@ -70,9 +77,14 @@ public enum TrackerAccessError: Error, Equatable, Sendable {
 
 /// The actions and the buttons, one after the other.
 private actor ActionLine {
+    /// Times this close don't tell which of two actions came first. Each is read before the step to
+    /// the line, so they may disagree with the places in it.
+    private static let sameMoment: Duration = .seconds(1)
+
     /// When an action came, and what became of it.
     private struct Arrival: Sendable {
         let number: Int
+        /// When it was asked for, for the tracker.
         let time: ContinuousClock.Instant
         let deadline: ContinuousClock.Instant
         let ticket = Ticket()
@@ -84,6 +96,8 @@ private actor ActionLine {
 
     private var last: Task<Void, Never>?
     private var arrived = 0
+    /// When the last start in the line was asked for.
+    private var lastStart: ContinuousClock.Instant?
     /// The number of the newest start that got the tracker.
     private var newestStart = 0
 
@@ -96,8 +110,11 @@ private actor ActionLine {
         self.tracker = tracker
     }
 
-    func start(_ app: StudyApp, _ mode: ListeningMode) async throws -> StudySession {
-        try await inTurn { arrival in
+    func start(
+        _ app: StudyApp, _ mode: ListeningMode, at time: ContinuousClock.Instant
+    ) async throws -> StudySession {
+        lastStart = time
+        return try await inTurn(deadline: time + limit, asked: time) { arrival in
             guard self.clock.now() < arrival.deadline else { throw TrackerAccessError.tooLate }
             let tracker = try await self.askForTracker(until: arrival.deadline)
             guard self.isInTime(arrival) else { throw TrackerAccessError.tooLate }
@@ -106,8 +123,12 @@ private actor ActionLine {
         }
     }
 
-    func stop(_ app: StudyApp?) async throws {
-        try await inTurn { arrival in
+    func stop(_ app: StudyApp?, at time: ContinuousClock.Instant) async throws {
+        var asked = time
+        // Behind a start of the same moment the place decides. Else this stop would spare its session
+        // if it gets late, and the loop would play on.
+        if let lastStart, lastStart > time, lastStart - time < Self.sameMoment { asked = lastStart }
+        try await inTurn(deadline: time + limit, asked: asked) { arrival in
             // It waited for the others, not for the tracker, which may be there at once.
             let end = max(arrival.deadline, self.clock.now() + .seconds(1))
             let tracker = try await self.askForTracker(until: end) { tracker in
@@ -120,11 +141,11 @@ private actor ActionLine {
 
     /// Does the work after all that came before, and waits for it as long as the tracker may take.
     private func inTurn<Value: Sendable>(
+        deadline: ContinuousClock.Instant, asked: ContinuousClock.Instant,
         _ work: @escaping @Sendable (Arrival) async throws -> Value
     ) async throws -> Value {
         arrived += 1
-        let now = clock.now()
-        let arrival = Arrival(number: arrived, time: now, deadline: now + limit)
+        let arrival = Arrival(number: arrived, time: asked, deadline: deadline)
         let turn = Task { [last] in
             await last?.value
             return try await work(arrival)

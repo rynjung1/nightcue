@@ -1466,6 +1466,13 @@ the iPhone. The extension never registers an access that gives a tracker.
 
 **Main risk:** the time is now read outside the line, so a start could carry a later time than a stop that is behind it, and the late stop would spare it.
 
+**Plan (implementer, 2026-12-25)**
+- **Kind:** the four stops become `AudioPlaybackIntent` in `StudyIntents.swift`, nothing else in them.
+- **Time:** `TrackerAccess.start` and `stop` read the clock first and hand the time to the line. The place still comes from the actor, and the 30 s count from the time.
+- **Main risk:** a stop behind a start whose time is later by less than 1 s passes for one of the same moment. It takes the time of the start for the comparison only, so it ends that session also when it is late. With a longer distance the start really is newer (iOS suspended the app between time and place), and a late stop spares it as before. A stop in time ends whatever is before it in the line anyway.
+- **Tests:** both orders of a start and a stop whose times and places disagree, in time and late; an hour between them; the time is read outside the line; 2 s for a stop and 1 s for a look, not less.
+- **What could go wrong:** the added 1 s is a guess at "the same moment". A start tapped less than 1 s after the study app closed, that also gets its place before the stop, is ended if the stop is late. When in doubt, stop.
+
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
 1. An end that was noted, whose row is damaged before the save, no longer makes every start throw until the app is started again. The tracker has to tell a damaged row from full storage (ws0's review of pull request 25).

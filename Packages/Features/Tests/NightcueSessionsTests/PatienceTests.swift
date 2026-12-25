@@ -34,6 +34,7 @@ private final class ManualTime: Sendable {
         var now = ContinuousClock.now
         var sleeping = 0
         var jump: (looks: Int, time: Duration)?
+        var onNextLook: Duration?
     }
     private let state = Mutex(State())
     /// Whether a timer ends when its time has come. If not, it is as after iOS suspended the app:
@@ -46,6 +47,9 @@ private final class ManualTime: Sendable {
     /// How many timers run now.
     var sleeping: Int { state.withLock { $0.sleeping } }
     func advance(by time: Duration) { state.withLock { $0.now += time } }
+    /// Makes only the next look at the clock see another time, that much later or earlier.
+    func shiftNextLook(by time: Duration) { state.withLock { $0.onNextLook = time } }
+    var isShiftUsed: Bool { state.withLock { $0.onNextLook == nil } }
     /// Lets time pass right after the clock was read so many times more.
     func advance(afterLooks looks: Int, by time: Duration) {
         state.withLock { $0.jump = (looks, time) }
@@ -55,7 +59,8 @@ private final class ManualTime: Sendable {
         LimitClock(
             now: {
                 self.state.withLock {
-                    let now = $0.now
+                    let now = $0.now + ($0.onNextLook ?? .zero)
+                    $0.onNextLook = nil
                     if let jump = $0.jump {
                         if jump.looks == 1 { $0.now += jump.time }
                         $0.jump = jump.looks == 1 ? nil : (jump.looks - 1, jump.time)
@@ -297,6 +302,39 @@ private func until(_ isSo: () async throws -> Bool) async throws {
             time.advance(by: .seconds(1))
         }
         #expect(await !look.value)
+    }
+
+    /// The tracker's limits must not get shorter either.
+    @Test func anAnswerJustInTimeIsNotAskedForAgain() async throws {
+        let gate = Gate()
+        let player = SlowPlayer(lookGate: gate)
+        let patient = PatientPlayer(player, clock: time.clock)
+        #expect(await patient.start(signature: signature, mode: .alone))
+        let look = Task { await patient.isPlaying }
+        try await until { await gate.hasSomeone }
+        time.advance(by: .milliseconds(999))
+        // Room for a timer that ends too early. A machine too slow for it can only hide a fault.
+        try await Task.sleep(for: .milliseconds(100))
+        await gate.open()
+        #expect(await look.value)
+        #expect(await player.log.filter { $0 == "look" }.count == 1)
+    }
+
+    @Test func aStopGets2Seconds() async throws {
+        let player = SlowPlayer(stopGate: Gate())
+        let patient = PatientPlayer(player, clock: time.clock)
+        let isOver = Box(false)
+        let stop = Task {
+            await patient.stop()
+            isOver.value = true
+        }
+        try await until { await player.log.contains("stop") && time.sleeping == 1 }
+        time.advance(by: .milliseconds(1999))
+        // Room for a wrong end, as above.
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!isOver.value)
+        time.advance(by: .milliseconds(1))
+        await stop.value
     }
 
     @Test func oneAnswerThatComesTooLateIsAskedForAgain() async throws {
@@ -731,6 +769,94 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         await second.open()
         try await until { try await host.recent().first?.end != nil }
         #expect(await !tracker.player.isPlaying)
+    }
+
+    /// A start and a stop of the same moment. The start has the first place in the line, but the later
+    /// time, by so many milliseconds.
+    @Test(arguments: [1, 999], [false, true]) func atTheSameMomentThePlaceDecides(
+        milliseconds: Int, isLate: Bool
+    ) async throws {
+        let (first, second) = (Gate(), Gate())
+        let host = Host(gates: [1: first, 2: second])
+        let tracker = host.makeTracker(time)
+        let access = host.access(time, tracker: tracker)
+        time.shiftNextLook(by: .milliseconds(milliseconds))
+        let start = Task { try await access.start(.googleDocs) }
+        try await until { host.asked == 1 && time.sleeping == 2 }
+        #expect(time.isShiftUsed)
+        let stop = Task { try await access.stop(.googleDocs) }
+        try await until { time.sleeping == 3 }
+        await first.open()
+        try await start.value
+        #expect(await tracker.player.isPlaying)
+        try await until { host.asked == 2 }
+        if isLate {
+            time.advance(by: Self.limit)
+            await #expect(throws: StudyIntentError.notStopped) { try await stop.value }
+        }
+        await second.open()
+        if !isLate { try await stop.value }
+        try await until { try await host.recent().first?.end != nil }
+        #expect(try await host.recent().count == 1)
+        #expect(await !tracker.player.isPlaying)
+    }
+
+    /// The other way round: the stop has the first place and the later time.
+    @Test func aStartBehindAStopOfTheSameMomentGoesOn() async throws {
+        let gate = Gate()
+        let host = Host(gates: [1: gate])
+        let tracker = host.makeTracker(time)
+        let access = host.access(time, tracker: tracker)
+        time.shiftNextLook(by: .milliseconds(500))
+        let stop = Task { try await access.stop(.googleDocs) }
+        try await until { host.asked == 1 && time.sleeping == 2 }
+        #expect(time.isShiftUsed)
+        let start = Task { try await access.start(.googleDocs) }
+        try await until { time.sleeping == 3 }
+        await gate.open()
+        try await stop.value
+        try await start.value
+        #expect(try await host.recent().map(\.end) == [nil])
+        #expect(await tracker.player.isPlaying)
+    }
+
+    /// iOS suspended the app between the time of the stop and its place, and a start came first. That
+    /// is a newer session, so the late stop leaves it alone.
+    @Test func aLateStopSparesAStartThatIsReallyNewer() async throws {
+        let time = ManualTime(timersEnd: false)
+        let host = Host(gates: [:])
+        let tracker = host.makeTracker(time)
+        let access = host.access(time, tracker: tracker)
+        try await access.start(.googleDocs)
+        time.shiftNextLook(by: .seconds(-3600))
+        // Whether iOS hears that it failed doesn't matter here.
+        try? await access.stop(.googleDocs)
+        try await until { host.given == 2 }
+        // Room for a wrong stop, as above.
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try await host.recent().map(\.end) == [nil])
+        #expect(await tracker.player.isPlaying)
+    }
+
+    /// The line runs one step at a time, so there the second look would wait for the first.
+    @Test func theTimeIsReadBeforeTheLine() async throws {
+        let looks = Box(0)
+        let access = TrackerAccess(
+            limit: Self.limit,
+            clock: LimitClock(
+                now: {
+                    // Holds its thread, but not for ever.
+                    looks.value += 1
+                    let end = ContinuousClock.now + .seconds(5)
+                    while looks.value < 2, ContinuousClock.now < end { usleep(1000) }
+                    if looks.value < 2 { Issue.record("Only one look at a time") }
+                    return .now
+                }, sleep: { _ in try await untilCancelled(.zero) })
+        ) { throw Refused() }
+        let start = Task { try await access.start(app: .googleDocs, mode: .alone) }
+        let stop = Task { try await access.stop(app: nil) }
+        await #expect(throws: Refused.self) { try await start.value }
+        await #expect(throws: Refused.self) { try await stop.value }
     }
 
     @Test func aLateStopNeverEndsANewerSession() async throws {
