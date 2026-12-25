@@ -2058,6 +2058,12 @@ Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests
   - A player that hangs costs 2 s for each look.
 - **For ws0 and ws5:** the access and the tracker need the same `uptime`; with the defaults they have it. An error of a button is passed on as it is and may name a file, so the screen shows words of its own.
 
+**Report of the repair (implementer, 2026-12-25)**, tests at 83e1150, no sources changed
+- Every tracker in the unit tests has a `sleep` that never ends by itself (`untilCancelled`, in a `NoWatch.swift` of their own), except in `SessionWatchTests.swift`, which is about the watch. The access in `StudyIntentsTests` that had no `uptime` now has the clock of its rig.
+- New: `aStopThatGetsLateInTheTrackerSparesOnlyANewerSession`, for an older and a newer session. Without the new half of the condition in `stopNow` it fails (planted on the Mac).
+- Features-Package once on NC-ws1 (iOS 26.5) with 24 `yes` running, load average 140.21 right after: passed, 167 unit and 131 acceptance tests, and 6 placeholders. No repeats, as asked.
+- `swift format lint` 0, `check-imports` and `check-privacy` no violations, `test_task17_privacy.py` OK. Not run: Shared, replay, the Nightcue scheme, CI, an iPhone.
+
 ### Task 6d: CHANGES REQUESTED at 2ae6a31, round 1 (2026-12-24)
 Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests of the limits, the tracker and the actions 20 times; lint, privacy and imports passed. Reviewer: PASS on all four criteria, 5 low. Audit: 0 critical, 0 high, 1 medium, 2 low; no privacy finding. Small points, the first from ws0's audit of pull request 34:
 1. **Low, but it can be heard.** iOS can suspend the app between the last look at the clock in `PatientPlayer.start` and the call of the player. Look at it once more as the first step inside the work closure: too late means no `player.start`. With a test.
