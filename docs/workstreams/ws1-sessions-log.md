@@ -2123,6 +2123,8 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 | --- | --- | --- | --- |
 | 1 | low, suspected | The arrival is read on the actor, not where the call is made. If iOS suspends the app on that one step, a start gets fresh 30 s. The same for the direct calls of `SessionTracker` | **owner ws1, with the next task that changes the module.** The time and the place in the line must still agree then. Doesn't hold up a build on the iPhone: one step, headphones only, and ws0's gate holds at night |
 | 2 | low | The documentation says 1 s for whether the player plays; it is 2, as it is asked twice. `settle()` behind a player that answers nothing takes about 13 s | with the same task; ws0 has the number |
+| ws0's review of pull request 37 | low | No test fails if the real 30 s of `TrackerAccess` change: they stand only in the public init | with the same task, by the manager: the public init, a tracker that never comes, still waiting at 29 s, `tooLate` at 30 |
+| ws0's review of pull request 37 | low | The 2 s for a stop of the player and the 1 s for a look are guarded against being longer, not shorter | with the same task, by the implementer |
 
 ### Task 6d: ACCEPTED at 71533ef, round 2 (2026-12-24)
 - Verifier: Shared 480, Features-Package 290, Nightcue 32 (3 need an iPhone), 137 tests of the limits, the tracker and the actions 20 times: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on all four points, 3 low, all in tests. Paths: only ws1's.
