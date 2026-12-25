@@ -2207,6 +2207,19 @@ Reviewer: all of round 1 and the criteria pass, except that an old line of the w
 
 Logged, not changed: "Clear notes" doesn't ask again (the last step should name the button to leave alone); one question about unlocking for two taps in the locked stop; the 5 s after `App.init`.
 
+**Report (implementer, 2026-12-25): ready for review, round 2**, code at d576069
+- **Changed:** only `Spikes/S1-intent-audio/Buttons/` and this log. Points 1 to 5 are done as asked.
+- **How it decides:** for a stop that the app noted, its own outcome counts: "no sound was on" gives the warning. For one that the app didn't note, a beat must have been started in the step and not have ended by itself before the answer.
+- **More than asked:** a warning stands above the question about the widget. A step done again begins at its top. The last step says not to tap Clear notes.
+- **Builds:** Debug and Release for NC-ws1 (iOS 26.5) and Release for iOS without signing succeeded, no warning from our sources; Xcode's own "not stripping binary because it is signed" as before.
+- **Tests:** `ButtonsKitTests` 15 of 15, new ones for an older line of the widget, a stop without a beat, an app that was closed in a background step, and the line of the button. Lint 0, `check-imports` and `check-privacy` no violations, `ws1-sessions-s1-check.py Source` 6 of 6, `test_task17_privacy.py` OK.
+- **Seen on NC-ws1,** Release build, by UI tests in the scratch folder:
+  - On d576069, steps 1 to 8: a closed app in a background step, a stop without a beat, and Stop B tapped in place of Stop A each got the right words, the last one with the time of the second try.
+  - On the version before, steps 1 to 12 with their taps and 12 to 17 only answered. "It didn't" for Stop B in the control: the beat still played, and the newer of two lines in the widget was the one that counted.
+  - "Clear notes" left the notes in one run of that version, where the test tapped right after scrolling. On d576069 it cleared them, also after a restart. I take the first for a missed tap, but didn't prove it.
+- **Not verified:** as in round 1: an iPhone, real headphones, a locked phone, an automation that runs by itself. The warnings for a locked phone and for a beat that ended by itself only in unit tests.
+- **Known gap:** if Ryan answers "It didn't" more than 60 s after the start, the beat has ended by then and the step is offered again, although the answer was right.
+
 ### Task 7a: CHANGES REQUESTED at f498de6, round 1 (2026-12-25)
 Verifier: builds for the simulator and the unsigned Release for iOS succeed without warnings from our sources, 5 package tests pass, app and extension each list the three actions, lint and checks pass. Reviewer: the actions, the player and the process detection are sound; criteria 4 and 7 fail in practice, as the notes can't be matched to the trials and some steps can't be followed. Audit: 0 critical, 0 high, 1 medium, 3 low, no privacy finding. Paths: only ws1's.
 
