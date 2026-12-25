@@ -1482,6 +1482,7 @@ the iPhone. The extension never registers an access that gives a tracker.
 - **Night edge cases:** the night isn't touched. Suspended app, late tracker and the two orders of a start and a stop are covered above.
 - **Not verified:** an iPhone, so also a stop from a real automation or on a locked phone. `swift test` of `Packages/Shared` and `Tools/replay` not run, as nothing there changed in this task.
 - **Known gap:** the 1 s for "the same moment", as in the plan.
+- **Repair of `theTimeIsReadBeforeTheLine`, 2026-12-25:** it waits up to 2 minutes, counts in one step, runs its cases one after the other, and blocks only threads of its own. Both planted faults are still found. `TrackerAccessTests` 50 times with 24 `yes`: 1050 of 1050. `Features-Package`: 173, 132 and 1 passed.
 
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
