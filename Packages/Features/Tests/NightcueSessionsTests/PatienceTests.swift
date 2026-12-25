@@ -839,22 +839,30 @@ private func until(_ isSo: () async throws -> Bool) async throws {
     }
 
     /// The line runs one step at a time, so there the second look would wait for the first.
-    @Test(arguments: [false, true]) func theTimeIsReadBeforeTheLine(isStop: Bool) async throws {
-        let looks = Box(0)
+    @Test(.serialized, arguments: [false, true]) func theTimeIsReadBeforeTheLine(
+        isStop: Bool
+    ) async throws {
+        let looks = Mutex(0)
+        let second = DispatchSemaphore(value: 0)
         let access = TrackerAccess(
             limit: Self.limit,
             clock: LimitClock(
                 now: {
-                    // Holds its thread, but not for ever.
-                    looks.value += 1
-                    let end = ContinuousClock.now + .seconds(5)
-                    while looks.value < 2, ContinuousClock.now < end { usleep(1000) }
-                    if looks.value < 2 { Issue.record("Only one look at a time") }
+                    let number = looks.withLock {
+                        $0 += 1
+                        return $0
+                    }
+                    if number == 2 { second.signal() }
+                    // Only a look on the line waits that long.
+                    if number == 1, second.wait(timeout: .now() + 120) == .timedOut {
+                        Issue.record("The second look waited for the first")
+                    }
                     return .now
                 }, sleep: { _ in try await untilCancelled(.zero) })
         ) { throw Refused() }
+        let threads = OwnThreads()
         let calls = (1...2).map { _ in
-            Task {
+            Task(executorPreference: threads) {
                 if isStop {
                     try await access.stop(app: nil)
                 } else {
@@ -903,6 +911,16 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         #expect(player.calls == [.stop])
         #expect(try await host.recent().isEmpty)
         try await until { !host.isHeld }
+    }
+}
+
+/// Runs tasks that block, so that they take no thread from those of the other tests.
+private final class OwnThreads: TaskExecutor {
+    private let queue = DispatchQueue(label: "OwnThreads", attributes: .concurrent)
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
     }
 }
 

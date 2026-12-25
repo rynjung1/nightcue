@@ -16,6 +16,8 @@ import Synchronization
 ///
 /// Each waits at most 30 seconds for the tracker, and then fails. A start is over with that. A stop
 /// isn't: it is still done when the tracker comes, but never ends a session that was started after it.
+/// Only if both came within 1 second may it end that session: then the order in which they got here
+/// decides, not their times.
 public struct TrackerAccess: Sendable {
     private let line: ActionLine
     private let clock: LimitClock
