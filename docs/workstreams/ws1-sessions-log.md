@@ -35,7 +35,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; the last waits for 5d to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; 6d and 6e together are merged (37, as ee68434, identical to the audited commit); the last waits for 5d to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -1385,6 +1385,8 @@ the iPhone. The extension never registers an access that gives a tracker.
 - Whether `App.init` is finished before `perform()` isn't documented. A missing `@Dependency` is reported as an error or a crash.
 - Locked phone: the default policy allows it, but the widget article says buttons are inactive until the phone is unlocked. Reports of controls that ask for Face ID are weak.
 - Choosing the process (`allowedExecutionTargets`) is documented for iOS 27 only.
+
+**Until 7a has settled it (ws0, 2026-12-25):** the widget extension linked NightcueSessions since the project was made, unused. ws0's 14a takes it out, and a test keeps it out.
 
 ### Task 7a: a trial app for the buttons (handed out 2026-12-25)
 **Goal.** Know, before the widget is built, in which process a start and a stop run from each place, and whether an automation runs an action of the new shape by itself. The code is thrown away.
