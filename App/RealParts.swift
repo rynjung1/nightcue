@@ -6,7 +6,9 @@ import UIKit
 extension NightParts {
     /// The parts of the real app. The sound and the sensing don't exist yet, so no night can start: the microphone
     /// counts as not allowed.
-    @MainActor static func real(_ application: UIApplication) -> NightParts {
+    @MainActor static func real(
+        _ application: UIApplication, uptime: @escaping @Sendable () -> ContinuousClock.Instant
+    ) -> NightParts {
         let missing = NotBuiltYet()
         return NightParts(
             engine: missing, hearingCheck: missing, studySound: missing,
@@ -16,7 +18,7 @@ extension NightParts {
             // Half an hour, the default of the contract, until there is a setting for it.
             maxCueTime: { 1_800 }, sleepSignal: missing,
             makeController: { CueController(plan: $0) }, clock: WallClock(),
-            extraTime: ExtraTime(application).ask)
+            uptime: uptime, extraTime: ExtraTime(application).ask)
     }
 }
 

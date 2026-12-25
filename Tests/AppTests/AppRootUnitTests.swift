@@ -18,7 +18,7 @@ private let sig = SignatureID(rawValue: "a")
 
     private func withData(_ body: (AppData) async throws -> Void) async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
-        try await body(AppData(folder: folder, parts: .real(.shared)))
+        try await body(AppData(folder: folder, parts: .real(.shared, uptime: AppRoot.uptime)))
     }
 
     private var exists: Bool { FileManager.default.fileExists(atPath: folder.path) }
@@ -74,7 +74,7 @@ private let sig = SignatureID(rawValue: "a")
     /// The silent session that an action makes: the sound fails, and the action doesn't.
     @Test func anActionRecordsASessionWithoutSound() async throws {
         try await withData { data in
-            let access = TrackerAccess { try await data.tracker() }
+            let access = TrackerAccess(uptime: AppRoot.uptime) { try await data.tracker() }
             try await StartGoogleDocsSession().run(with: access)
             #expect(try await running(in: data)?.app == .googleDocs)
             #expect(try await !data.coordinator().studySound.isPlaying)
