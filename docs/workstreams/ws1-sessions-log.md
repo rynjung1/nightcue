@@ -2035,6 +2035,7 @@ Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests
 - **Files:** `TrackerAccess.swift`, `StudyIntents.swift`, `SessionTracker.swift`, `PatientPlayer.swift`, `PatienceTests.swift`. No contract change and no file outside my paths.
 - **1 to 3, one line for all:** the actions call the two new public calls themselves and only replace the error, so there is no second way. The new error is `TrackerAccessError.tooLate`.
 - **4:** the look at the 30 s moves into the player's closure, beside the one at the 7 s, and replaces the earlier one, as in 6d. A start that is too late then costs one more `stop()` of the player. The test suspends the app after each look in turn, not only after one.
+- **6:** the arrival of a call is the only beginning of its 30 s. A direct call to the tracker arrives when it is made. So one moment decides about the sound, the confirmed end and which stop is older. **7:** a case of the test for an older session.
 - **What could go wrong:** the error of a button is passed on as it is, so it may name a file. The documentation says to show words of one's own; ws5 has to know it.
 
 ### Task 6d: CHANGES REQUESTED at 2ae6a31, round 1 (2026-12-24)

@@ -167,16 +167,13 @@ public actor SessionTracker {
         try await start(app: app, mode: mode, asked: uptime())
     }
 
-    /// - Parameter asked: When Ryan asked for it, on the clock of `uptime`, if that was before the call.
-    ///   It decides which stops are older. The 30 seconds count from the call.
+    /// - Parameter asked: When Ryan asked for it, on the clock of `uptime`. The 30 seconds count from
+    ///   then, and it decides which stops are older.
     @discardableResult
     func start(
         app: StudyApp, mode: ListeningMode, asked: ContinuousClock.Instant
     ) async throws -> StudySession {
-        let begun = uptime()
-        return try await turns.run {
-            try await self.startNow(app: app, mode: mode, asked: asked, begun: begun)
-        }
+        try await turns.run { try await self.startNow(app: app, mode: mode, asked: asked) }
     }
 
     /// Ends the session that is running, or else the last one that is open in the store.
@@ -190,15 +187,15 @@ public actor SessionTracker {
     /// - Parameter app: The app that was closed. If the session belongs to another app, nothing
     ///   changes: iOS may tell that one app closed only after the next has opened. Nil ends any.
     public func stop(app: StudyApp?) async throws {
-        try await stop(app: app, lateSince: nil)
+        try await stop(app: app, asked: uptime(), isLate: false)
     }
 
-    /// - Parameter lateSince: When the app was closed, at the latest, on the clock of `uptime`, if that
-    ///   was too long ago to confirm the end. A session that was asked for after it goes on. Nil for a
-    ///   stop that comes at once.
-    func stop(app: StudyApp?, lateSince: ContinuousClock.Instant?) async throws {
-        let begun = uptime()
-        try await turns.run { try await self.stopNow(app: app, lateSince: lateSince, begun: begun) }
+    /// - Parameters:
+    ///   - asked: When the app was closed, at the latest, on the clock of `uptime`. The 30 seconds count
+    ///     from then. If the stop is late, a session that was asked for after it goes on.
+    ///   - isLate: Whether the stop is known to be late already.
+    func stop(app: StudyApp?, asked: ContinuousClock.Instant, isLate: Bool) async throws {
+        try await turns.run { try await self.stopNow(app: app, asked: asked, isLate: isLate) }
     }
 
     /// Looks whether the session still goes on, and ends it after 2 hours. The tracker calls it by
@@ -235,9 +232,9 @@ public actor SessionTracker {
     /// of another subject is stopped even then. Throws `StoreError.notFound` for a subject or session that doesn't exist. If it
     /// throws, nothing has changed.
     public func confirm(subject: SubjectID, for session: UUID) async throws {
-        let begun = uptime()
+        let asked = uptime()
         try await turns.run {
-            try await self.confirmNow(subject: subject, for: session, begun: begun)
+            try await self.confirmNow(subject: subject, for: session, asked: asked)
         }
     }
 
@@ -258,16 +255,15 @@ public actor SessionTracker {
     // MARK: Each call, in its turn
 
     /// Whether a call has been on its way for too long.
-    private func isLate(_ begun: ContinuousClock.Instant) -> Bool { lateness(begun)() }
+    private func isLate(_ asked: ContinuousClock.Instant) -> Bool { lateness(asked)() }
 
     /// The same question for later, to be asked right before the player is called.
-    private func lateness(_ begun: ContinuousClock.Instant) -> @Sendable () -> Bool {
-        { [uptime] in uptime() - begun > Self.longestWay }
+    private func lateness(_ asked: ContinuousClock.Instant) -> @Sendable () -> Bool {
+        { [uptime] in uptime() - asked > Self.longestWay }
     }
 
     private func startNow(
-        app: StudyApp, mode: ListeningMode, asked: ContinuousClock.Instant,
-        begun: ContinuousClock.Instant
+        app: StudyApp, mode: ListeningMode, asked: ContinuousClock.Instant
     ) async throws -> StudySession {
         let look = await lookNow()
         await endRunning(look, isStop: false)
@@ -323,7 +319,7 @@ public actor SessionTracker {
         if let subject = subjects.first(where: { $0.id == session.subjectID }) {
             // Without headphones, or too late, nothing is playing.
             new.hasLoop = await player.start(
-                signature: subject.signatureID, mode: mode, unless: lateness(begun))
+                signature: subject.signatureID, mode: mode, unless: lateness(asked))
         }
         running = new
         watch()
@@ -331,7 +327,7 @@ public actor SessionTracker {
     }
 
     private func stopNow(
-        app: StudyApp?, lateSince: ContinuousClock.Instant?, begun: ContinuousClock.Instant
+        app: StudyApp?, asked: ContinuousClock.Instant, isLate: Bool
     ) async throws {
         if let running {
             if let app, app != running.session.app {
@@ -339,19 +335,19 @@ public actor SessionTracker {
                 try? await saveEnds()
                 return
             }
-            if let lateSince, running.asked > lateSince {
+            if isLate || self.isLate(asked), running.asked > asked {
                 // Begun after the app was closed. At the same moment it isn't sure, so it stops.
                 try? await saveEnds()
                 return
             }
             let look = await lookNow()
-            await endRunning(look, isStop: lateSince == nil && !self.isLate(begun))
+            await endRunning(look, isStop: !isLate && !self.isLate(asked))
             return try await saveEnds()
         }
         // No session of this start of the app is running, so no loop belongs to one.
         await player.stop()
         let now = clock.now
-        let isLate = lateSince != nil || self.isLate(begun)
+        let isLate = isLate || self.isLate(asked)
         var all: [StudySession]
         do {
             all = try await latestSessions(at: now)
@@ -432,7 +428,7 @@ public actor SessionTracker {
     }
 
     private func confirmNow(
-        subject id: SubjectID, for session: UUID, begun: ContinuousClock.Instant
+        subject id: SubjectID, for session: UUID, asked: ContinuousClock.Instant
     ) async throws {
         guard let subject = try await subjects.all().first(where: { $0.id == id }) else {
             throw StoreError.notFound
@@ -458,7 +454,7 @@ public actor SessionTracker {
         if (isFirstInTime || (isOther && look.isPlaying)) {
             let isPlaying =
                 await player.start(
-                    signature: subject.signatureID, mode: now.mode, unless: lateness(begun))
+                    signature: subject.signatureID, mode: now.mode, unless: lateness(asked))
             now.hasLoop = now.hasLoop || isPlaying
         } else if isOther {
             // The old loop may only be changing headphones, and would come back.

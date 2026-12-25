@@ -107,8 +107,8 @@ private actor ActionLine {
             let tracker = try await self.askForTracker(until: end) { tracker in
                 await self.stopLate(app, arrival, tracker)
             }
-            let lateSince = self.isInTime(arrival) ? nil : arrival.time
-            try await tracker.stop(app: app, lateSince: lateSince)
+            let isLate = !self.isInTime(arrival)
+            try await tracker.stop(app: app, asked: arrival.time, isLate: isLate)
         }
     }
 
@@ -161,7 +161,7 @@ private actor ActionLine {
             // A newer start has ended everything already, and its own session must go on.
             guard newestStart < arrival.number else { return }
             // Its error was reported already. An end that isn't saved stays noted.
-            try? await tracker?.stop(app: app, lateSince: arrival.time)
+            try? await tracker?.stop(app: app, asked: arrival.time, isLate: true)
         }
     }
 

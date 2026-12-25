@@ -33,7 +33,7 @@ private final class ManualTime: Sendable {
     private struct State {
         var now = ContinuousClock.now
         var sleeping = 0
-        var jump: Duration?
+        var jump: (looks: Int, time: Duration)?
     }
     private let state = Mutex(State())
     /// Whether a timer ends when its time has come. If not, it is as after iOS suspended the app:
@@ -46,16 +46,20 @@ private final class ManualTime: Sendable {
     /// How many timers run now.
     var sleeping: Int { state.withLock { $0.sleeping } }
     func advance(by time: Duration) { state.withLock { $0.now += time } }
-    /// Lets time pass right after the clock was read once more.
-    func advanceAfterNextLook(by time: Duration) { state.withLock { $0.jump = time } }
+    /// Lets time pass right after the clock was read so many times more.
+    func advance(afterLooks looks: Int, by time: Duration) {
+        state.withLock { $0.jump = (looks, time) }
+    }
 
     var clock: LimitClock {
         LimitClock(
             now: {
                 self.state.withLock {
                     let now = $0.now
-                    if let jump = $0.jump { $0.now += jump }
-                    $0.jump = nil
+                    if let jump = $0.jump {
+                        if jump.looks == 1 { $0.now += jump.time }
+                        $0.jump = jump.looks == 1 ? nil : (jump.looks - 1, jump.time)
+                    }
                     return now
                 }
             },
@@ -229,7 +233,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         await late.open()
         try await until { await player.log.filter { $0 == "stop" }.count == 2 }
         // The next look at the clock is the one that sets the limit of the new start.
-        time.advanceAfterNextLook(by: .seconds(3600))
+        time.advance(afterLooks: 1, by: .seconds(3600))
         let next = Task { await patient.start(signature: signature, mode: .alone) }
         try await until { await player.log.filter { $0 == "stop" }.count == 3 }
         await stop.open()
@@ -245,7 +249,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         let player = SlowPlayer()
         let patient = PatientPlayer(player, clock: time.clock)
         // The first look at the clock sets the limit.
-        time.advanceAfterNextLook(by: .seconds(3600))
+        time.advance(afterLooks: 1, by: .seconds(3600))
         #expect(await !patient.start(signature: signature, mode: .alone))
         #expect(await player.log == ["stop", "silent"])
         // Without a delay it plays.
@@ -435,7 +439,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         let time = ManualTime(timersEnd: false)
         let player = FakeStudySoundPlayer()
         let host = Host(gates: [:], open: [Self.open(.paper)], player: player)
-        let access = host.access(time) { time.advanceAfterNextLook(by: .seconds(3600)) }
+        let access = host.access(time) { time.advance(afterLooks: 1, by: .seconds(3600)) }
         if isStop {
             // Whether iOS hears of it no longer matters: it is done.
             try? await access.stop(.paper)
@@ -447,6 +451,30 @@ private func until(_ isSo: () async throws -> Bool) async throws {
             }
             #expect(player.calls.isEmpty)
             #expect(try await host.recent().map(\.app) == [.paper])
+        }
+    }
+
+    /// The app is suspended on the way from the access to the tracker, after the access has found all in
+    /// time. The tracker counts from the arrival.
+    @Test(arguments: [false, true]) func theTimeOnTheWayToTheTrackerCounts(isStop: Bool)
+        async throws
+    {
+        let time = ManualTime(timersEnd: false)
+        let player = FakeStudySoundPlayer()
+        let host = Host(gates: [:], open: [Self.open(.paper)], player: player)
+        // One look when the tracker comes, and one before it is used.
+        let access = host.access(time, tracker: host.makeTracker(time)) {
+            time.advance(afterLooks: 2, by: .seconds(60))
+        }
+        if isStop {
+            try await access.stop(.paper)
+            let paper = try await host.recent().first
+            #expect(paper?.end != nil && paper?.endConfirmed == false)
+        } else {
+            // A session it is all the same, but a silent one.
+            try await access.start(.googleDocs)
+            #expect(try await host.recent().contains { $0.app == .googleDocs })
+            #expect(!player.calls.contains { if case .start = $0 { true } else { false } })
         }
     }
 
@@ -567,13 +595,14 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         try await until { try await host.recent().map { $0.end != nil } == [true] }
     }
 
-    @Test func aLateStopEndsAnOlderSessionOfAButton() async throws {
+    /// Also one that was asked for at the same instant: when in doubt, stop.
+    @Test(arguments: [0, 1]) func aLateStopEndsAnOlderSessionOfAButton(seconds: Int) async throws {
         let gate = Gate()
         let host = Host(gates: [1: gate])
         let tracker = host.makeTracker(time)
         let access = host.access(time, tracker: tracker)
         try await tracker.start(app: .googleDocs, mode: .overMusic)
-        time.advance(by: .seconds(1))
+        time.advance(by: .seconds(seconds))
         try await runTooLate(host, failsWith: .notStopped) { try await access.stop(.googleDocs) }
         #expect(await tracker.player.isPlaying)
         await gate.open()
