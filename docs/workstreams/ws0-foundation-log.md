@@ -2330,6 +2330,26 @@ Review: 1 medium, 2 low. Audit: 0 critical, 0 high, 0 medium, 3 low.
 - A clock set forward by hand allows the sound too early (report): accepted, as the time that passed while the app was closed can only be told by that clock.
 - `docs/ARCHITECTURE.md` now names the new time in the sleep file (audit 3).
 
+**Plan (implementer).** 1: reading for an end leaves the queue of writes and gets a task of its own, which a start and `close()` give up. 2: `close()` skips `rememberTheEnd()`. 3: the gate counts its stops, and a start that has waited looks at the count. 4: `appWasOpened()` remembers the end like `leave()`.
+
+**Report (implementer), code at 363ff52.** All four done, in `SleepKeeper.swift`, `StudySoundGate.swift`, `NightCoordinator.swift` and `ClosedAppUnitTests.swift` (now 20 tests).
+1. Reading for an end holds up no write, no start and no closing. **Not to the letter:** `endNight()`, `leave()` and `appWasOpened()` wait for it a second at most, without the turn, and a start or `close()` ends that wait at once. Without that second, `endingOrLeavingInTheNewAppAllowsIt` and `openingTheAppAllowsItUnlessANightRuns`
+   failed in 14 of 14 runs, as they look at the memory right after the call. An answer that comes later still clears the mark, if no night has begun. The end of a night that this app started never reads. Still as before 12d: `prepare()` and the start read the memory themselves, so if that read hangs too, Start Night hangs.
+2. `close()` no longer allows the sound: `aMemoryThatHangsHoldsUpNoClosing` checks the player too, and `closingLetsNoStartThrough` repeats it 300 times.
+3. A stop counts at any time during a start, not only while it waits for the memory. My first test for this showed that a stop can also reach the player before a start that is on its way: the gate now looks again once the player has started, and stops it. That gap was older than 12d.
+4. `appWasOpened()` clears the mark, and returns once that is written.
+
+| Check | Result |
+| --- | --- |
+| `swift test`, `Packages/Shared`, warnings as errors | 463 of 463, three runs |
+| The same with the thread sanitizer | five runs of the final sources pass, no data race. A run before the last changes had one failure, `aPhoneThatIsFullAllNight`; its message is lost. That test takes about 30 s there and has a limit of 1 minute, and 27d4ffe also failed once there, at the time limit of another test. So probably slowness, not proven |
+| `AppDataTests` and `AppDataUnitTests`, in a scratch package on the Mac | 23 of 23, twice |
+| 7 planted faults, against the final sources | all caught; one shows as a run that hangs |
+| Strict lint, `check-imports.sh`, `check-privacy.sh` | pass |
+
+No test shows two details: that a stop refuses a start before it reaches the player (without it, the second look still stops the loop), and that `close()` doesn't wait out the second.
+Not run: `xcodebuild`, so nothing in the simulator, and no Features tests; `Tools/replay` in this round; an iPhone.
+
 ### Task 12d: no study sound at night in an app that was started again (2026-12-24)
 **Goal.** iOS can end the app during a night, and an automation can start it again at 03:00. The study loop must not play beside someone who sleeps. Found by ws1's audit of 6a, medium. Confirmed with the real store and tracker: today the loop plays. Nothing gives an action a real tracker yet, so it can't
 happen before task 14, which waits for this.
