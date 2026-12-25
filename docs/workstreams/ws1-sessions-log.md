@@ -1993,6 +1993,24 @@ Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests
 - **1:** `start`, `confirm(subject:for:)` and `stop` read `uptime()` before `turns.run`. A stop looks at it together with the time that it takes as the end, so a suspension while the player is asked counts too, not only one in the queue.
 - **2:** the 5 s begin before the wait, with one look after it. It stays that small.
 
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `SessionTracker.swift`, `PatientPlayer.swift`, `PatienceTests.swift` (2 new tests); this log. Both points are done as in the plan.
+
+*Commands* (on NC-ws1, one at a time; lowest free space 18,203,852 KB)
+- `xcodebuild test -scheme Features-Package`, at d284486: exit 0, 282 tests: 152 unit and 124 acceptance tests of Sessions, and 6 placeholders.
+- 17 suites (limits, tracker, watch, day, actions) with `-test-iterations 30`, at 8ec2bee: exit 0, 2,130 unit and 2,040 acceptance tests. After it only `HeldUpStopTests` was added; that and `PatientPlayerTests` 30 times at d284486: exit 0, 270 tests.
+- `swift format lint`: clean. `check-privacy.sh`: 80 files, `check-imports.sh`: 54 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- Four faults put in one by one, on the Mac: no look after the wait for a stop; a stop never late, for a running session and for a leftover one; no call ever late. All four were found, the third only after I had added `HeldUpStopTests`.
+- Not run: the Nightcue scheme, `swift test` for Packages/Shared and Tools/replay, a run with the Mac busy.
+
+*Known gaps*
+- A stop that waits over 30 s behind other calls without any suspension also ends unconfirmed, and Ryan is asked.
+- A suspension just before the call reaches the tracker, or between its last look at the clock and the store, isn't seen.
+- The others of the first two reports stay, without the one about a stop inside the tracker, which is settled.
+
+*Not verified:* everything on the iPhone, and a real suspension by iOS.
+
 ### Task 3d: ACCEPTED at db22dbb, round 1 (2026-12-24)
 - Verifier: Features 249, Nightcue 31 (3 need an iPhone), 87 tests with the real store 30 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all six criteria, 4 low. Paths: only the module, its tests and this log.
 - The manager's four tests also pass on the old code; the implementer's unit tests show the change. Two more tests by the manager since then, `theNextOpeningRemovesEveryFileOfTheRest` and `aFolderThatCannotBeReadLosesNothing`: run on the Mac 10 times, and each failed when its fault was put in. They run on the simulator with 6c.
