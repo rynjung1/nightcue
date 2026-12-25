@@ -57,6 +57,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
+| 16a | Device runbook: the actions from Shortcuts on the locked iPhone | accepted at 40022b5 (round 2); the sitting waits for ws1's 6f and Ryan's yes |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2401,6 +2402,79 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - **App tests on the Mac: two of the manager's hang with 6e,** `aStartThatHangsOutlivesNoDeletionUnseen` and `aLoopThatComesAfterItsSessionIsSilenced`, also past their time limit. ws1's limits count on `uptime` now, and that of `Bench` stands still, so a player that never answers is waited for without end. On the phone the clock goes on. With `uptime: { .now + .seconds(clock.now.timeIntervalSince(begin.0)) }` in a scratch copy, 38 of 39 pass, three runs; the last one needs the real UIKit.
 - Not run: `xcodebuild`.
 
+### Task 16a, round 2 at 40022b5: ACCEPTED (2026-12-25)
+Read by the manager against the six points; the implementer ran all blocks in `zsh -f -i` with stand-ins for Apple's tools, in order and with faults. Ryan runs every block, not only those that read. Open as before: Apple's real tools with the changed blocks, and everything on the iPhone; the blocks say STOP if they don't fit.
+
+### Task 16a, round 2: what the audit of 3bacbab found (2026-12-25)
+0 critical, 0 high, 3 medium, 4 low. All in `docs/DEVICE-RUNBOOK.md` except 7. The implementer repairs 1 to 6:
+1. (medium) **Ryan runs parts D and E alone, in their own Terminal window.** What an agent reads leaves the Mac, and rule 10 covers the sessions' times. The agent gets only what Ryan tells: how many sessions, and which row of the tables fits. The runbook's first lines name all that Ryan agrees to: installing, the three tests, copying the store.
+   Better than printing times: the query says for each session only what is needed (app, length in seconds, minutes since the session before, confirmed), so that a pasted result holds no clock times either.
+2. (medium) If the source copy fails, the steps after it build the repo's own files, and the number still agrees. Nothing may go on after a failed step, and a check shows that the folder and the commit are the right ones.
+3. (medium) Comments behind a command don't work in a Terminal window with zsh's defaults. Out of the blocks, then tried once with `zsh -f -i`.
+4. (low) After a closed window the clean-up says nothing and leaves everything behind. Ryan notes the folder; the clean-up stops without it and shows that it is gone.
+5. (low) "End equals start" in trials 2 to 5 is missing from the table: iOS ended Nightcue in between.
+6. (low) "Damaged means that Nightcue was writing" and "deleting the app deletes its data" need a source or the mark.
+7. (low) ws5's brief promised too much about a late stop. Corrected by the manager.
+**Manager's own mistake:** round 1 was accepted without asking who runs part E.
+
+**Report on round 2 (implementer, 2026-12-25).** Only `docs/DEVICE-RUNBOOK.md`.
+1. Ryan runs **all** blocks in a window of their own, not only D and E: the UDID is typed there, and the window of A is needed later. Not in Claude's window, also not with `!`. The first lines name the three things to agree to. The query shows app, seconds, minutes since the end of the session before, and confirmed.
+2. Each block is one chain that ends with READY or STOP. `here` checks folder, commit and that nothing was changed, before the tests, the build, the installation and the printed steps. The installation also needs a build that succeeded in the same window.
+3. No comments in the blocks. The commit, the folder and the UDID are typed in blocks of their own.
+4. The clean-up says GONE, or STOP if the folder isn't set or still there. Part E can go on in a new window with the folder written down.
+5. The row for 0 or too few seconds is there: iOS ended Nightcue in between, or paused it for more than a minute.
+6. Both have a source now: sqlite.org (a copy made during a write can be damaged) and Apple's iPhone guide (deleting an app deletes its data). Offload App is named as the wrong choice. The place of the crash reports keeps its mark.
+
+*Tried:* all eleven blocks, taken from the file by a script, in `zsh -f -i` on a terminal, with stand-ins for `xcodebuild`, `codesign` and `xcrun` and a made-up store. Everything in order: each block READY, the folder gone, neither the UDID nor the subject id shown. With a fault, the block and those that need it say STOP: no commit put in, no `Local.xcconfig`, the build or the installation or the copy fails, a test skipped, the window back in the repo, a new window without the folder. After a failed preparation `xcodebuild` was never called.
+*Not tried:* the changed blocks with the real tools, as there was no build turn, and anything on the iPhone.
+
+### Task 16a, round 1 at 6bda2c7: accepted, reopened by the audit (2026-12-25)
+Read by the manager against the criteria; the commands that need no iPhone were tried by the implementer. Agreed changes: the forced close is the first trial, b and c are one, and more than 2 minutes lie between the trials.
+Open, owner ws0, before the sitting: compare the expected result with ws1's 6f; Ryan's yes to installing, to the three tests and to copying the session store to the Mac (asked 2026-12-25). Where iOS lists crash reports is from memory and marked so: looked up only if a session is missing.
+
+### Task 16a: runbook for the actions on the locked iPhone (2026-12-25)
+**Goal.** `docs/DEVICE-RUNBOOK.md`, first chapter: anyone can install the app on Ryan's iPhone and find out with Ryan whether the automations work there. No simulator has shown an automation that runs by itself.
+**Criteria**
+1. **Install:** the exact commands for a signed Release build and its installation over cable, from a commit on main that was audited. No Team ID and no device name or identifier in the file or in a saved output. It says that a build log holds the Team ID and is deleted. How to tell on the phone that it is the right build.
+2. **For Ryan:** two automations, Google Docs opened and closed, with the steps of ws1's `SetupGuide`, not copied but named, so that they can't differ. Then the trials, each with what to do and what should happen, in plain words, no more than 15 minutes in all:
+   a. the first use with the app closed; b. a second one; c. locking the phone while Docs is open, and opening it again; d. after a restart, once the phone was unlocked; e. with Nightcue swiped away in the app switcher; f. Docs, then another app, then Docs within 2 minutes.
+   Ryan notes only whether a message appeared, and roughly how long Docs was open.
+3. **Reading the result:** the app shows nothing yet. So how the session store is copied from the iPhone to a new folder outside the repo, with the three SQLite files together, is read there without changing it, and is deleted afterwards. Only the study app, start, end and whether it is confirmed are read. Nothing of it goes into the log except conclusions (rule 8).
+4. **Expected:** one session for each opening, the continued one in f, starts that fit; the ends of Docs unconfirmed. What to do if an action ends the app or a message appears.
+5. **Taking it back:** which automations to delete, and that deleting the app deletes its data.
+6. The commands of 1 and 3 are tried on the simulator as far as they exist there; what couldn't be tried is marked as such. Apple's tools: from their own help texts or a source, not from memory.
+7. **Order (agreed with ws1, 2026-12-25):** ws1's own sitting with S1's lock test and 7a's trial app, then ws1's changed stops (6f) on main, then this one, so that Ryan sets up the automations once.
+   Before Ryan uses the app, the three tests that need an iPhone run there with the phone unlocked: `SessionsStoreOnPhoneTests`, `SleepFileOnPhoneTests`, `aSharedStoreHasTheDefaultFileProtection`, named one by one, as they install the same app and use folders of their own.
+   One more trial, from ws1's 9b: with a session running, close Nightcue by force and open it again; the session is there once. And, if a build can show it, the backup mark on the store's real folder.
+   Locking the phone doesn't tell iOS that Docs was closed (ws1), so c expects no stop. Not in this sitting: a full phone, the time before the first unlock, "Delete everything".
+**Not in this task:** the installation itself, and anything on the iPhone.
+**Rejected.** A list of sessions on the placeholder screen: ws5 builds the screens, and a list for tests could stay in by mistake.
+
+**Plan (implementer, 2026-12-25)**
+- One new file, `docs/DEVICE-RUNBOOK.md`. Everything lies in one new folder from `mktemp -d`: the sources of the commit, the build, the logs, the copy of the store. It is deleted as a whole.
+- The name or identifier of the iPhone is typed in without showing it, and the output of Apple's tools goes to files there. Only chosen lines are shown.
+- Each build gets the number of commits as its build number, given on the command line, and that is read back from the iPhone. The placeholder screen looks the same in every version.
+- The steps for Ryan are printed from `SetupGuide.swift` of the same commit by a command, not written down.
+- **Order of the trials:** the forced close comes first, while only the "opened" automation exists. To close Nightcue, Ryan has to leave Docs, and the "closed" automation would end the session before.
+- **"One session for each opening" needs a break of more than 2 minutes** after the session before, else ws1's rule continues it. And the other way round: without sound, the end is the last moment that Nightcue saw, so f continues the session for sure only if Docs was open for less than a minute.
+- **To try:** the commands without a build now; the signed build without the iPhone, and the reading with a store from the simulator, in a build turn.
+
+**Report (implementer, 2026-12-25).** File: `docs/DEVICE-RUNBOOK.md`. No code changed.
+
+| Part | Tried | Result |
+| --- | --- | --- |
+| A, D, F: prepare, print the steps, clean up on the Mac | on the Mac, main at 2b73f77 | work; afterwards no folder and no worktree are left |
+| B: the three tests | on NC-ws0 | the three names are right and nothing else runs; all three are skipped there, as they need an iPhone |
+| C: signed Release build | on the Mac, for `generic/platform=iOS` | succeeds with the local profile, valid signature, `get-task-allow` true, the build number is in the app and the widget |
+| C: install, and read the number back | no | needs the iPhone |
+| E: copy with `devicectl` | no | needs the iPhone; the options are from its help text |
+| E: read the copy | on a store that the Release build made on NC-ws0 | works; of the copy only `-shm` changes |
+
+*Two of the trials, on NC-ws0,* with shortcuts started by a link and not by automations: after a forced close and opening again the session is there once, and the next start gives it an end equal to its start. Start, stop, start, stop within 2 minutes gives one session.
+*Corrected by the runs:* Xcode puts invisible characters before some result lines, so the first version of the filter hid two of the three tests. A store copied without its `-wal` file couldn't be opened at all.
+*Different from the criteria, agreed with the manager:* the forced close comes first, b and c are one trial, and Docs is open only briefly.
+*Known gaps:* that `devicectl` needs `get-task-allow` to copy is our guess. Where iOS lists crash reports is from memory and marked as not tried. The backup mark of the store's real folder can't be shown without a build that reports it. The expected result has to be compared with ws1's 6f.
+
 ### Task 14a, round 1 at fd705a9: ACCEPTED (2026-12-25)
 `test_task6_project.py` 10/10 by the manager: only the app has the study actions, in Debug and Release. Review PASS, 1 medium on the tests, 3 low. Audit of 42899bc..fd705a9: 0 critical, 0 high, 0 medium, 2 low.
 | Source | Point | Where it goes |
@@ -2411,6 +2485,8 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 | audit 2 | "Open Nightcue to check" leads to an empty screen, and "Delete everything" has no button yet | told to Ryan with the question about the installation; the screen is ws5's, the button task 15 |
 
 **The shared `uptime`** (48981aa, after pull request 37, main ee68434): read by the manager, accepted. `AppRoot.uptime` is the one clock for the data and the access; the source check wants it there. Two of the manager's app tests hung with ws1's 6e, as the clock of their bench stood still and the tracker's limits count on it now; it goes on by itself too. 28/28 on the Mac, three runs.
+
+**Pull request 38** (12h and 14a, head d68b6d6), main 2b73f77, identical to the head: audit of ee68434..d68b6d6 with 0 critical, 0 high, 0 medium, 1 low: ws5's brief still said that the public start and stop of `TrackerAccess` don't exist. Corrected.
 
 **Before Nightcue goes on Ryan's iPhone:** 37 and 14a on main, audited as merged; Ryan's yes, knowing that Docs and Quizlet record no minutes that count, that the app shows nothing yet, and that only deleting the app deletes its data. From then on there is real data: before any change of a stored model, ws1 checks the migration (its D16). Tests hosted in the app don't run on that iPhone without a reason, as the app beside them opens the real store.
 

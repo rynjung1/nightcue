@@ -86,7 +86,8 @@ protection: it would also change files that the extension makes (Apple's text on
   "Delete everything" comes with ws0's task 15: say while it works that the app should stay open, say "Deleted" only once it is done, and after any error "Not everything could be deleted. Please try again."
 - **Start Night shows `studySoundNotStopped`** (`prepare()` and `startNight` can throw it after up to 10 seconds, so show that something is going on): the study sound couldn't be stopped, so no night was started. Offer to try again, and if that fails too, say to close Nightcue and open it again.
 - **Starting and stopping a session goes through the action that the app shell hands you,** never straight to `SessionTracker.start`. Otherwise a late stop from Shortcuts could end the session that was just started here, or be dropped while the loop plays on.
-  The app shell uses a public start and stop of `TrackerAccess` for it, which ws1 still has to make. Tell ws1 before the first start button is built what it needs: the mode, the session as a result, the errors. No start button before that is on main.
+  The app shell uses `AppRoot.access` for it, with `TrackerAccess.start(app:mode:)` and `stop(app:)`, and hands your screens an action. The start gives back the session.
+  Its errors may name a file, so show words of your own. `TrackerAccessError.tooLate` needs its own: after a start, no session began; a stop is done once the store opens, so don't say that the session is stopped.
 - Dynamic Type up to the largest accessibility size without clipping on the night screens;
   VoiceOver labels on every control.
 - The report never claims a cue was in deep sleep without Health stages.
