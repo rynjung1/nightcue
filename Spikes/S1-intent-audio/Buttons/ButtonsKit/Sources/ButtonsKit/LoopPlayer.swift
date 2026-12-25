@@ -43,15 +43,23 @@ final class LoopPlayer {
                 try? await Task.sleep(for: .seconds(Self.limit), clock: .continuous)
                 if !Task.isCancelled { end(.limit) }
             }
-            // `play()` alone doesn't show that anything sounds.
-            for _ in 0..<100 where player === new {
-                if new.currentTime > 0 { return .started }
-                try? await Task.sleep(for: .milliseconds(20))
-            }
-            if player === new { silence() }
+            // A task of its own, so that a cancelled action doesn't cut the wait short.
+            return await Task { await confirm(new) }.value
         } catch {
             silence()
         }
+        return .failed
+    }
+
+    /// `play()` alone doesn't show that anything sounds, so this waits for the position to move.
+    private func confirm(_ new: AVAudioPlayer) async -> Outcome {
+        for _ in 0..<100 {
+            guard player === new else { return .stoppedWhileStarting }
+            if new.currentTime > 0 { return .started }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        guard player === new else { return .stoppedWhileStarting }
+        silence()
         return .failed
     }
 

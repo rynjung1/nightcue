@@ -1,4 +1,5 @@
 import AppIntents
+import Foundation
 import WidgetKit
 
 // No `AppIntentsPackage` here, in the app or in the extension. In task 1b, iOS on the simulator refused
@@ -12,7 +13,8 @@ public enum Action: String, Codable, Sendable {
 
     /// Notes where the action runs, before anything that could take long, and then does it.
     func run() async {
-        await NoteLog.shared.add(.ran(self, await Surroundings.now()))
+        let id = UUID()
+        await NoteLog.shared.add(.ran(self, id: id, await Surroundings.now()))
         let outcome: Outcome
         if ProcessKind.current == .app {
             outcome =
@@ -23,7 +25,7 @@ public enum Action: String, Codable, Sendable {
         } else {
             outcome = .noSoundHere
         }
-        await NoteLog.shared.add(.did(self, outcome))
+        await NoteLog.shared.add(.did(id: id, outcome))
         // A control doesn't draw the widget again by itself, and the widget shows these notes.
         if ProcessKind.current == .widgetExtension { WidgetCenter.shared.reloadAllTimelines() }
     }

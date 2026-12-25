@@ -2200,6 +2200,13 @@ No `AppIntentsPackage`: accepted, as Nightcue has none (task 6a, task 1b). Crite
 
 **For the change of the stops, after the trials (from ws0):** the names of the types stay, and a stop that was set up in Shortcuts before the update goes on working after it. To be checked on the simulator.
 
+**Plan (implementer, 2026-12-25)**
+- **1 and 2:** the answers go into the same list of notes as the actions, so "since the step before" is their order in one file, and an app that is closed between two steps goes on at the right one. The steps and the check of the notes are in `ButtonsKit`, with tests. An action is one line on the screen, but two in the file, so that one that is ended halfway is seen.
+- **More than asked:** each line says how long the app had run. A "first" action alone doesn't show that the app was closed, as Ryan may have opened it before. For a closed or a locked step the app says so if its note contradicts that, and offers the step again.
+- **Start before a stop:** for the stops in the background and of the automation a button in the step starts the beat. It is no action and has a line of its own, so it can't be taken for one. Answering a step ends a beat that still plays.
+- **A closed app and Stop A:** closing the app ends any beat, so nothing can be heard to stop. The answers are "Stayed silent", "A beat came" and "Can't tell" there.
+- **3 to 5** as asked. The new pitch is 990 Hz, S1's is 660. The widget comes in the large size only, for its ten lines.
+
 ### Task 6e: ACCEPTED at 9601440, sources at 4824bbd (2026-12-25)
 - 4824bbd is fdb2861 with main (38c7dc4) merged in. Verifier: Shared 481, Features-Package 303, Nightcue 35 (3 need an iPhone), 163 tests of the limits, the tracker, the watch, the actions and the buttons 20 times with the Mac busy: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on all nine points and the main risk, 6 low. Paths: only ws1's.
 - **Why the tests need a repair:** in CI of pull request 36 a quick test took up to 41 s. All that failed there came from three real limits, and 6e takes all three off real time. The next would be the tracker's own check every 15 real seconds, in the middle of a test that doesn't expect it. So trackers in tests that aren't about the watch get a sleep that never ends by itself: the acceptance tests by the manager (`untilCancelled`), the unit tests by the implementer.

@@ -5,7 +5,8 @@ enum PulseSound {
     static let sampleRate = 44_100
     /// Peak of the pulse, in dBFS. The task allows -30 at most.
     static let peak = -30.5
-    static let frequency = 660.0
+    /// S1 has 660, so that nobody takes one for the other.
+    static let frequency = 990.0
     static let pulseLength = 0.6
     static let loopLength = 1.5
 

@@ -1,72 +1,32 @@
-import AppIntents
 import ButtonsKit
 import SwiftUI
 
+/// One step of the checklist at a time.
 struct TrialScreen: View {
     @State private var notes: [Note] = []
     @State private var unsaved = 0
-    @State private var clearFailed = false
 
     var body: some View {
+        let checklist = Checklist(notes: notes)
         NavigationStack {
             List {
-                Section {
-                    HStack {
-                        Button("Start", intent: TrialStart())
-                        Button("Stop A", intent: TrialStopA())
-                        Button("Stop B", intent: TrialStopB())
-                    }
-                    .buttonStyle(.bordered)
-                } header: {
-                    Text("First, here")
-                } footer: {
-                    Text(
-                        "Put your headphones on and tap Start. You hear a soft beat, for a minute at most."
-                    )
+                if unsaved > 0 { Warning(text: "\(unsaved) notes are not saved yet.") }
+                if let step = checklist.step {
+                    StepSections(step: step, checklist: checklist, add: add)
+                } else {
+                    Text("All steps are done.")
                 }
-
-                ForEach(Trials.all) { trials in
-                    Section {
-                        ForEach(trials.places, id: \.self) { place in
-                            TickRow(title: place, key: "\(trials.id) \(place)")
-                        }
-                    } header: {
-                        Text(trials.id)
-                    } footer: {
-                        Text(trials.how)
-                    }
-                }
-
                 Section {
-                    if unsaved > 0 { warning("\(unsaved) notes are not saved yet.") }
-                    if clearFailed { warning("The notes could not be cleared.") }
-                    if notes.isEmpty { Text("Nothing yet").foregroundStyle(.secondary) }
-                    ForEach(Array(notes.enumerated().reversed()), id: \.offset) { _, note in
-                        VStack(alignment: .leading) {
-                            Text(note.time, format: .dateTime.hour().minute().second())
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                            Text(note.text).font(.callout)
-                        }
+                    NavigationLink("Answers and notes") {
+                        NotesScreen(notes: notes) { await read() }
                     }
-                    Button("Clear notes", role: .destructive) {
-                        Task {
-                            do {
-                                try await NoteLog.shared.clear()
-                                clearFailed = false
-                            } catch { clearFailed = true }
-                            await read()
-                        }
-                    }
-                } header: {
-                    Text("Notes of the app")
-                } footer: {
-                    Text(
-                        "What ran in the extension is not here. The widget on the Home Screen shows that."
-                    )
                 }
             }
-            .navigationTitle("Button trials")
+            .navigationTitle(
+                checklist.step == nil
+                    ? "Done" : "Step \(checklist.number + 1) of \(Step.all.count)"
+            )
+            .navigationBarTitleDisplayMode(.inline)
         }
         .task {
             // An action can add a note at any time.
@@ -77,52 +37,145 @@ struct TrialScreen: View {
         }
     }
 
+    private func add(_ events: [Checklist.Event]) async {
+        for event in events { await NoteLog.shared.add(event) }
+        await read()
+    }
+
     private func read() async {
         notes = await NoteLog.shared.all()
         unsaved = await NoteLog.shared.unsaved
     }
+}
 
-    private func warning(_ text: String) -> some View {
-        Text(text).foregroundStyle(.red)
+private struct Warning: View {
+    let text: String
+    var body: some View { Text(text).foregroundStyle(.red) }
+}
+
+private struct StepSections: View {
+    let step: Step
+    let checklist: Checklist
+    let add: ([Checklist.Event]) async -> Void
+
+    var body: some View {
+        Section {
+            ForEach(Array(step.what.enumerated()), id: \.offset) { index, text in
+                Text("\(index + 1).  \(text)")
+            }
+            if let hear = step.hear {
+                Text("What you should hear: \(hear)").foregroundStyle(.secondary)
+            }
+            if step.needsBeat { Button("Start the beat") { Task { await Beat.start() } } }
+            Button("Stop the beat") { Task { await Beat.stop() } }
+        } header: {
+            Text(step.title).font(.headline).textCase(nil)
+        }
+
+        if step.question.answers == ["Done"] {
+            Section {
+                button("Done", [.answered(step: step.id, "Done"), .next(step: step.id)])
+            }
+        } else if let answer = checklist.answer {
+            Section("Your answer") {
+                Text(answer).bold()
+                if step.isLocked {
+                    choice(
+                        "Did the phone ask to unlock?", Checklist.unlockAnswers,
+                        checklist.unlockAnswer
+                    ) { .askedToUnlock(step: step.id, $0) }
+                }
+            }
+            result
+        } else {
+            Section("What happened?") {
+                ForEach(step.question.answers, id: \.self) { answer in
+                    button(answer, [.answered(step: step.id, answer)])
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var result: some View {
+        Section("What the app noted") {
+            ForEach(checklist.noted) { LineView(line: $0) }
+            if checklist.needsWidget {
+                choice(
+                    "\(step.title): nothing noted in the app. Look at the widget.",
+                    Checklist.widgetAnswers, checklist.widgetAnswer
+                ) { .widgetSays(step: step.id, $0) }
+            }
+            if let problem = checklist.problem { Warning(text: problem) }
+        }
+        Section {
+            if checklist.isComplete { button("Next step", [.next(step: step.id)]) }
+            button("Do this step again", [.again(step: step.id)])
+        }
+    }
+
+    /// Answers end the beat, so that none goes on into the next step.
+    private func button(_ title: String, _ events: [Checklist.Event]) -> some View {
+        Button(title) {
+            Task {
+                await Beat.stop()
+                await add(events)
+            }
+        }
+    }
+
+    @ViewBuilder private func choice(
+        _ title: String, _ answers: [String], _ chosen: String?,
+        _ event: @escaping (String) -> Checklist.Event
+    ) -> some View {
+        Text(title)
+        if let chosen {
+            Text(chosen).bold()
+        } else {
+            ForEach(answers, id: \.self) { button($0, [event($0)]) }
+        }
     }
 }
 
-/// The trials with the phone or the app in one state.
-private struct Trials: Identifiable {
-    let id: String
-    let how: String
-    var places = ["From the widget", "From Control Center", "From an automation"]
+private struct LineView: View {
+    let line: Line
 
-    static let all = [
-        Trials(
-            id: "1. App closed",
-            how: """
-                Close this app in the app switcher before every tap. Use Start, Stop A and Stop B, \
-                one at a time. The notes keep the time, so you can read them at the end.
-                """),
-        Trials(
-            id: "2. App in the background",
-            how: """
-                Open this app, then go to the Home Screen. Start, listen, Stop A. Start again, \
-                listen, Stop B. Does the beat stop each time?
-                """),
-        Trials(
-            id: "3. Phone locked",
-            how: """
-                Lock the phone and wait half a minute. Then the same as in 2, with the widget on \
-                the Lock Screen. Write down if the phone asks for Face ID.
-                """),
-    ]
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(line.time, format: .dateTime.hour().minute().second())
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Text(line.text).font(.callout)
+        }
+    }
 }
 
-private struct TickRow: View {
-    let title: String
-    @AppStorage private var isDone: Bool
+private struct NotesScreen: View {
+    let notes: [Note]
+    let read: () async -> Void
+    @State private var clearFailed = false
 
-    init(title: String, key: String) {
-        self.title = title
-        _isDone = AppStorage(wrappedValue: false, key)
+    var body: some View {
+        List {
+            if clearFailed { Warning(text: "The notes could not be cleared.") }
+            Section {
+                ForEach(Line.all(from: notes).reversed()) { LineView(line: $0) }
+            } footer: {
+                Text("What ran in the extension is not here. The widget shows that.")
+            }
+            Section {
+                Button("Clear notes", role: .destructive) {
+                    Task {
+                        do {
+                            try await NoteLog.shared.clear()
+                            clearFailed = false
+                        } catch { clearFailed = true }
+                        await read()
+                    }
+                }
+            } footer: {
+                Text("This clears your answers too, and begins again with step 1.")
+            }
+        }
+        .navigationTitle("Answers and notes")
     }
-
-    var body: some View { Toggle(title, isOn: $isDone) }
 }

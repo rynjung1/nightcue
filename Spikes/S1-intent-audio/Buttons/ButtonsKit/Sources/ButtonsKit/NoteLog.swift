@@ -2,7 +2,7 @@ import Foundation
 
 /// What became of the sound.
 public enum Outcome: String, Codable, Sendable {
-    case started, playsAlready, stopped, nothingPlayed, noHeadphones, failed
+    case started, playsAlready, stopped, stoppedWhileStarting, nothingPlayed, noHeadphones, failed
     /// Another process than the app's, so there is no sound to start or stop.
     case noSoundHere
 }
@@ -14,72 +14,16 @@ public enum End: String, Codable, Sendable {
 
 public struct Note: Codable, Equatable, Sendable {
     public enum Event: Codable, Equatable, Sendable {
-        case ran(Action, Surroundings)
-        case did(Action, Outcome)
+        /// Written before the action touches the sound, so that one that is ended halfway is seen too.
+        case ran(Action, id: UUID, Surroundings)
+        case did(id: UUID, Outcome)
+        /// A button of the checklist, which is no action.
+        case byHand(Outcome)
         case ended(End)
+        case checklist(Checklist.Event)
     }
     public var time: Date
     public var event: Event
-
-    /// In plain words, without the time.
-    public var text: String {
-        switch event {
-        case .ran(let action, let around):
-            "\(action.rawValue) ran in \(around.process.text), \(around.appInit.text), \(around.lock.text)"
-        case .did(let action, let outcome): "\(action.rawValue): \(outcome.text)"
-        case .ended(let end): "Sound ended: \(end.text)"
-        }
-    }
-}
-
-extension ProcessKind {
-    fileprivate var text: String {
-        switch self {
-        case .app: "the app"
-        case .widgetExtension: "the extension"
-        case .unknown: "an unknown process"
-        }
-    }
-}
-extension AppInit {
-    fileprivate var text: String {
-        switch self {
-        case .finished: "app init finished"
-        case .notFinished: "app init not finished"
-        case .none: "no app init here"
-        }
-    }
-}
-extension Lock {
-    fileprivate var text: String {
-        switch self {
-        case .locked: "phone locked"
-        case .open: "phone unlocked, or locked just now"
-        case .cannotTell: "can't tell if locked"
-        }
-    }
-}
-extension Outcome {
-    fileprivate var text: String {
-        switch self {
-        case .started: "sound started"
-        case .playsAlready: "sound was on already"
-        case .stopped: "sound stopped"
-        case .nothingPlayed: "no sound was on"
-        case .noHeadphones: "no headphones, no sound"
-        case .failed: "sound failed to start"
-        case .noSoundHere: "no sound here, not in the app"
-        }
-    }
-}
-extension End {
-    fileprivate var text: String {
-        switch self {
-        case .limit: "60 seconds over"
-        case .headphonesGone: "headphones gone"
-        case .interrupted: "interrupted by iOS"
-        }
-    }
 }
 
 /// The notes of this process, in a file of its own. The app and the extension each have their own
@@ -100,6 +44,9 @@ public actor NoteLog {
         self.folder = folder
         file = folder.appending(path: "notes.jsonl")
     }
+
+    /// Adds what Ryan tapped in the checklist.
+    public func add(_ event: Checklist.Event) { add(.checklist(event)) }
 
     func add(_ event: Note.Event, at time: Date = Date()) {
         waiting.append(Note(time: time, event: event))
