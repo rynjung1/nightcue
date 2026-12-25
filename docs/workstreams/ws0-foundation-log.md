@@ -2407,12 +2407,16 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 **Criteria**
 1. **Install:** the exact commands for a signed Release build and its installation over cable, from a commit on main that was audited. No Team ID and no device name or identifier in the file or in a saved output. It says that a build log holds the Team ID and is deleted. How to tell on the phone that it is the right build.
 2. **For Ryan:** two automations, Google Docs opened and closed, with the steps of ws1's `SetupGuide`, not copied but named, so that they can't differ. Then the trials, each with what to do and what should happen, in plain words, no more than 15 minutes in all:
-   a. the first use with the app closed; b. a second one; c. locking the phone while Docs is open, and opening it again; d. after a restart, before and after the first unlock; e. with Nightcue swiped away in the app switcher; f. Docs, then another app, then Docs within 2 minutes.
+   a. the first use with the app closed; b. a second one; c. locking the phone while Docs is open, and opening it again; d. after a restart, once the phone was unlocked; e. with Nightcue swiped away in the app switcher; f. Docs, then another app, then Docs within 2 minutes.
    Ryan notes only whether a message appeared, and roughly how long Docs was open.
 3. **Reading the result:** the app shows nothing yet. So how the session store is copied from the iPhone to a new folder outside the repo, with the three SQLite files together, is read there without changing it, and is deleted afterwards. Only the study app, start, end and whether it is confirmed are read. Nothing of it goes into the log except conclusions (rule 8).
 4. **Expected:** one session for each opening, the continued one in f, starts that fit; the ends of Docs unconfirmed. What to do if an action ends the app or a message appears.
 5. **Taking it back:** which automations to delete, and that deleting the app deletes its data.
 6. The commands of 1 and 3 are tried on the simulator as far as they exist there; what couldn't be tried is marked as such. Apple's tools: from their own help texts or a source, not from memory.
+7. **Order (agreed with ws1, 2026-12-25):** ws1's own sitting with S1's lock test and 7a's trial app, then ws1's changed stops (6f) on main, then this one, so that Ryan sets up the automations once.
+   Before Ryan uses the app, the three tests that need an iPhone run there with the phone unlocked: `SessionsStoreOnPhoneTests`, `SleepFileOnPhoneTests`, `aSharedStoreHasTheDefaultFileProtection`, named one by one, as they install the same app and use folders of their own.
+   One more trial, from ws1's 9b: with a session running, close Nightcue by force and open it again; the session is there once. And, if a build can show it, the backup mark on the store's real folder.
+   Locking the phone doesn't tell iOS that Docs was closed (ws1), so c expects no stop. Not in this sitting: a full phone, the time before the first unlock, "Delete everything".
 **Not in this task:** the installation itself, and anything on the iPhone.
 **Rejected.** A list of sessions on the placeholder screen: ws5 builds the screens, and a list for tests could stay in by mistake.
 
