@@ -2366,6 +2366,36 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 `theActionsReachTheAppsOwnStore` expects `needsEnd` to be empty and fails for this reason, three runs of three on the Mac. The goal "records subject and minutes" isn't met as written either. The manager decides.
 **So far, on the Mac** (scratch package, UIKit replaced by a stub, the app's folder by one in scratch): the other tests of the app pass, three runs, except `iOSGrantsExtraTimeAndGetsItBack`, which needs the real UIKit. Seven planted faults are all caught. Not run yet: anything on the simulator.
 
+**Report (implementer, 2026-12-25), code at b9a5116.** Files: new `App/AppRoot.swift`, `NotBuiltYet.swift`, `RealParts.swift`, `AppRootUnitTests.swift`; `NightcueApp.swift`; the project (NightcuePolicy in the app, NightcueSessions out of the widget extension).
+
+*Actions that iOS starts* (NC-ws0, iOS Simulator). A UI test in scratch made a shortcut with the action and tapped its play button. Before each run the app wasn't running, and a planted sleep file said that a night is open.
+
+| Step | Debug | Release |
+| --- | --- | --- |
+| Start Google Docs Session, app closed | the session is in the app's store, no error shown | the same |
+| Is the night still open after it | yes, so no scene counted as active | the same |
+| Stop, after the app was ended | the session has an end, not confirmed, at its start; night still open; no error shown | the same |
+| The app opened by hand | the night is no longer open: `appWasOpened()` ran | the same |
+
+- One round each with the final project. One more Debug start ran before that with NightcueSessions still in the extension, with the same result; the first run of the app's tests was made with it too.
+- **The extension did contain the actions:** its metadata listed all eight. Now it has no action metadata, in Debug and Release, and the app's lists all eight.
+- `UIApplication.shared` works when `data` is made at its first use. Whether it would in `init` wasn't tried.
+
+*Commands,* on the final project
+- `xcodebuild test -scheme Nightcue`, NC-ws0: exit 0. 30 acceptance tests, 3 of them skipped (need an iPhone), and 20 of mine.
+- `swift test`: Packages/Shared 489 of 489 with warnings as errors, Tools/replay 7 of 7. Strict lint, `check-imports.sh`, `check-privacy.sh` pass.
+- Builds in Debug and Release: no warnings except "Metadata extraction skipped".
+- Not run: `test_task6_project.py` (the manager is changing it), the Features tests (nothing there changed).
+
+*Night edge cases:* iOS ends the app in a night and starts it for an action: shown above. Store that can't be opened: nothing happens, by a unit test. No sound exists, so the others don't apply.
+
+*Known gaps*
+- After the app was ended, a stop gives a Google Docs session no length at all: its end is its start. That is ws1's rule, and without a sound it will be common.
+- Criterion 5 rests on reading the code and on a unit test: I had no way to let iOS start the app in the background without an action.
+- The access and `NightParts` don't share an `uptime` yet; that follows after pull request 37.
+
+*Not verified:* an iPhone, a locked phone, and an automation that runs by itself: only the play button was used.
+
 ### Task 12h, round 1 at 42899bc: ACCEPTED (2026-12-25)
 `AppDataTests` and `AppDataUnitTests` 28/28 on the Mac, three runs. Review PASS, 4 low. Audit of 38c7dc4..42899bc: 0 critical, 0 high, 0 medium, 2 low. Its pull request comes together with 14a.
 | Source | Point | Where it goes |
