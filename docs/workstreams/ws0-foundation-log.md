@@ -2326,6 +2326,7 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 **Goal.** Ryan can set up the automations for Google Docs and Quizlet, and the app records subject and minutes. There is no sound yet, so every session is a silent one. That also lets us see early how iOS runs the actions on a locked iPhone, before the sound comes.
 **Criteria**
 1. The app makes one `AppData` for as long as it runs, in a folder of its own in Application Support (D54), and one `TrackerAccess`, both kept in constants. The access asks `AppData.tracker()` anew for each action and never keeps what it gets.
+   Once ws1's 6e is on main, the access gets the same `uptime` as `NightParts`, as it compares its times with the tracker's.
 2. The access is registered with `AppDependencyManager` in the app's `init`, before iOS can run an action, also when iOS starts the app in the background without a screen.
 3. The real parts that exist are used: `NightPlanner` and `CueController` from NightcuePolicy, the clock, `ExtraTime(UIApplication.shared).ask` without a default and without a closure around the expiration handler. For the parts that don't exist yet (engine, hearing check, study player, sleep signal) there is one honest stand-in in `App/`, not a fake from the test support:
    its engine, check and player throw an error of their own in `App/`, as the frozen contracts have none for this, they never say that something plays, and `microphoneIsAllowed` is false. So no night can start.
@@ -2351,6 +2352,24 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 
 **Plan (implementer).** What the player was asked for moves out of the gate into a new `StudySoundLedger` in NightcueNight: a small class with a lock, so that a gate checks and notes a start without an `await` between. `NightCoordinator` gets one as a last, optional parameter, and `AppData` gives the same one to every coordinator. Each start belongs to
 a gate: closing a gate stops everything, a plain `stop()` of an old gate only its own. 2: the gate looks at the coordinator's `now` before and after the memory. 3: as named.
+
+**Report (implementer), code at 45731d3, with main 34 and 35 merged in.** Done. Files: new `StudySoundLedger.swift`; `StudySoundGate.swift`, `NightCoordinator.swift`, `App/AppData.swift`, `App/AppFiles.swift` (a comment); `StudyGateUnitTests.swift` (6 new tests), `ClosedAppUnitTests.swift` (only its clock).
+- `StudySoundLedger` is public in NightcueNight, as `AppData` makes the one for the app's player. Nothing in it can be called from outside but its `init`. A coordinator without one makes its own, as before.
+- Gates are numbered in the order they were made. `stop()` ends what its own gate and earlier ones started, and leaves the loop of a later gate alone. `close()` ends everything.
+- Not repaired, as in 12e: an old start that comes back while a new loop plays takes its place in a player that allows that. The player has to refuse it.
+- The 5 seconds also count if the user opens the app meanwhile: that start is refused, and the next one plays.
+
+| Check | Result |
+| --- | --- |
+| `AppDataTests` with both new tests, and `AppDataUnitTests`, in a scratch package on the Mac with the merged sources | 28 of 28, three runs, the last with the final lock |
+| `swift test`, `Packages/Shared`, warnings as errors | 487 of 487, two runs of the final code |
+| 15 planted faults | all caught, two of them as a run that hangs, and two only after I had added tests |
+| The same with the thread sanitizer | no data race. Of ten runs of the final code, six of them with a line that prints the time, eight pass. Two fail in `withoutReadableDataThereIsNoNight` with `studySoundNotAllowed`: its `FailingBench` uses the real clock, and on the busy machine the memory's answer took 5.27 s in the run I measured, over the new limit |
+| `swift test`, `Tools/replay` | 7 of 7 |
+| Strict lint, `check-imports.sh`, `check-privacy.sh` | pass |
+
+**Open, older than this task:** `aPhoneThatIsFullAllNight` failed once in six normal runs of `NightcueNight`, and I didn't keep its message. It failed once under the sanitizer in 12d too, where I called it slowness. In 48 more runs, 22 of them beside 24 busy processes, it didn't fail. So the cause is unknown.
+**Proposal for the manager's file:** `FailingBench` gets a fixed `now`, like `DayBench`. Not run: `xcodebuild`, so nothing in the simulator and no Features tests; an iPhone.
 
 ### Task 12g, round 1 at 9176f8a: ACCEPTED (2026-12-24)
 Review PASS, 1 medium on a test, 3 low. Audit of origin/main..9176f8a: 0 critical, 0 high, 0 medium, 2 low. App tests in a Mac package: 26 of 26.
