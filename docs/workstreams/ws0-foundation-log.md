@@ -58,7 +58,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
 | 16a | Device runbook: the actions from Shortcuts on the locked iPhone | accepted at 40022b5 (round 2); the sitting waits for ws1's 6f and Ryan's yes |
-| 16b | Last corrections of 16a's runbook, and the comparison with ws1's changed stops | handed out |
+| 16b | Last corrections of 16a's runbook, and the comparison with ws1's changed stops | accepted at ac6d069 (round 1); the sitting waits for 7a's and Ryan's yes |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2402,6 +2402,9 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - `swift test`: Packages/Shared 489 of 489 with warnings as errors, Tools/replay 7 of 7. Strict lint, `check-imports.sh`, `check-privacy.sh` pass, and so does the source check in `test_task6_project.py`, run alone.
 - **App tests on the Mac: two of the manager's hang with 6e,** `aStartThatHangsOutlivesNoDeletionUnseen` and `aLoopThatComesAfterItsSessionIsSilenced`, also past their time limit. ws1's limits count on `uptime` now, and that of `Bench` stands still, so a player that never answers is waited for without end. On the phone the clock goes on. With `uptime: { .now + .seconds(clock.now.timeIntervalSince(begin.0)) }` in a scratch copy, 38 of 39 pass, three runs; the last one needs the real UIKit.
 - Not run: `xcodebuild`.
+
+### Task 16b, round 1 at ac6d069: ACCEPTED (2026-12-25)
+Read by the manager: the three points are done, the expected results fit 6f, and Apple's real tools ran the blocks that need no iPhone. `test_task6_project.py` 11 of 11 on f05e978.
 
 ### Pull request 40 (ws1, tasks 6f and 7a): review and audit at 41567e5 (2026-12-25)
 Merged as f05e978. Main is 41567e5 with the documents of pull request 39 (bd0fc2c), which shares no file with it; both were audited, so that covers the merge.
