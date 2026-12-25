@@ -2403,6 +2403,9 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - **App tests on the Mac: two of the manager's hang with 6e,** `aStartThatHangsOutlivesNoDeletionUnseen` and `aLoopThatComesAfterItsSessionIsSilenced`, also past their time limit. ws1's limits count on `uptime` now, and that of `Bench` stands still, so a player that never answers is waited for without end. On the phone the clock goes on. With `uptime: { .now + .seconds(clock.now.timeIntervalSince(begin.0)) }` in a scratch copy, 38 of 39 pass, three runs; the last one needs the real UIKit.
 - Not run: `xcodebuild`.
 
+### Pull request 41 (task 16b, documents only): audit at 688570d (2026-12-25)
+0 critical, 0 high, 0 medium, 2 low, both in the runbook's words and corrected by the manager after the merge: the sitting also waits for the music check, and a session that is much too long can mean that iOS never said that Docs was closed. The music check stands in ws1's log for 7a's sitting (on its branch).
+
 ### Task 16b, round 1 at ac6d069: ACCEPTED (2026-12-25)
 Read by the manager: the three points are done, the expected results fit 6f, and Apple's real tools ran the blocks that need no iPhone. `test_task6_project.py` 11 of 11 on f05e978.
 
