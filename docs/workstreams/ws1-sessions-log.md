@@ -1450,6 +1450,9 @@ the iPhone. The extension never registers an access that gives a tracker.
 - **D15. One action for each app, without a parameter** (2026-12-24). An action with a parameter asked again on the simulator, an entity too; forum thread 827414 has much the same for buttons, by one reply on the simulator only. Without a parameter it works either way, the setup has a step less, and no automation can be saved
   without an app or with "Ask Each Time". It costs eight entries in Shortcuts. Rejected: waiting for a test on Ryan's iPhone, as a working parameter would still be the weaker shape; a text parameter, which ran, but a typed name can be wrong.
 
+- **D16. Condition for the first change of a stored model** (from ws0, 2026-12-24). Since task 3d, store files without the main file mean a deletion that was cut short, and the next opening erases them. If SwiftData swaps the main file while it migrates, a kill in the middle would look the same, and what was saved would be lost.
+  So before any `@Model` type changes: find out what the migration does with the files, from a source or by killing it in the middle, and only then change it. ws1 owns this. Every model has only `Data` fields (D10), so that a new value in the content needs no migration.
+
 ## Reviews
 
 ### Task 1, part A: ACCEPTED at d14fef5, round 1 (2026-12-23)
@@ -1903,6 +1906,7 @@ The suite now runs one test at a time, and no other suite sets an access. In the
 | review | low | If half a mark is written and then nothing at all can be removed, the mark stays, and the store stays closed until files can be removed; then it is erased | accepted: Ryan asked for the deletion |
 
 - **A test that was wrong** (from CI of pull request 29): a store's file changed after a test had damaged it. Measured on the Mac: opening a damaged store never changes it (0 of 90); the old store that was still closing did (60 of 60). The tests now wait with `untilClosed`.
+- **From ws0's review of pull request 31** (2026-12-24): a damaged main file beside a `-wal` file with content, and no mark. The opening throws, and both files stay as they were. Test by the manager: `aDamagedMainFileBesideASideFileIsLeftAlone`, 15 times on the Mac; on the simulator with 6c.
 - **Not explained:** `theFolderIsLeftOutOfBackupsAtEveryOpening` failed once on the Mac, never on the simulator. Looked at again on the iPhone in 9b.
 
 ## Needs Ryan

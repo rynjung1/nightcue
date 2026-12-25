@@ -46,6 +46,35 @@ private func makeDamagedStore(in folder: URL, holding name: String) async throws
         #expect(try await NightcueStores(folder: folder).subjects.all() == [next])
     }
 
+    /// As iOS leaves a store that it ended in the middle of its work, with the main file damaged. The
+    /// user didn't ask to delete anything, so everything stays, also the side file with what was saved.
+    @Test func aDamagedMainFileBesideASideFileIsLeftAlone() async throws {
+        let (used, folder) = (newFolder(), newFolder())
+        defer {
+            remove(used)
+            remove(folder)
+        }
+        let stores = try await NightcueStores(folder: used)
+        let name = unusualName()
+        try await stores.subjects.save(subject(name))
+        // Copied while it is open, as closing it may empty the side file.
+        try FileManager.default.copyItem(at: used, to: folder)
+        let main = try database(under: folder)
+        let side = URL(filePath: main.path + "-wal")
+        let damaged = Data(repeating: 0x5A, count: 40_000)
+        try damaged.write(to: main)
+        let saved = try Data(contentsOf: side)
+        try #require(!saved.isEmpty)
+        #expect(try files(holding: name, under: folder) == [side.lastPathComponent])
+        let before = Set(try files(under: folder).map(\.lastPathComponent))
+
+        await #expect(throws: (any Error).self) { try await NightcueStores(folder: folder) }
+        #expect(try Data(contentsOf: main) == damaged)
+        #expect(try Data(contentsOf: side) == saved)
+        #expect(before.isSubset(of: try files(under: folder).map(\.lastPathComponent)))
+        #expect(try await stores.subjects.all().map(\.name) == [name])
+    }
+
     @Test func erasingAnOpenStoreIsRefusedAndChangesNothing() async throws {
         let folder = newFolder()
         defer { remove(folder) }
