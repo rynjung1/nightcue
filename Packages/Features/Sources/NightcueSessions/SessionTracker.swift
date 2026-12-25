@@ -19,6 +19,9 @@ import NightcueCore
 /// the last 3 hours. An older one is left out with its week, and nothing more than 12 weeks older is
 /// read.
 ///
+/// It waits at most 5 seconds for the player to start, 2 for it to stop and 1 for whether it plays.
+/// After that the session goes on in silence, and a loop that comes later is stopped.
+///
 /// Make only one for each store and player, and keep it for as long as the app runs. Its calls run one after the other, also while the player
 /// waits for headphones.
 public actor SessionTracker {
@@ -90,7 +93,7 @@ public actor SessionTracker {
 
     private let subjects: any SubjectStore
     private let sessions: any StudySessionStore
-    private let player: any StudySoundPlayer
+    let player: PatientPlayer
     private let clock: any NightcueClock
     private let uptime: @Sendable () -> ContinuousClock.Instant
     private let calendar: Calendar
@@ -132,7 +135,7 @@ public actor SessionTracker {
     ) {
         self.subjects = subjects
         self.sessions = sessions
-        self.player = player
+        self.player = PatientPlayer(player)
         self.clock = clock
         self.uptime = uptime
         self.calendar = calendar
@@ -161,7 +164,13 @@ public actor SessionTracker {
     /// - Parameter app: The app that was closed. If the session belongs to another app, nothing
     ///   changes: iOS may tell that one app closed only after the next has opened. Nil ends any.
     public func stop(app: StudyApp?) async throws {
-        try await turns.run { try await self.stopNow(app: app) }
+        try await stop(app: app, isLate: false)
+    }
+
+    /// - Parameter isLate: Whether the app was closed some time ago. Then nobody knows when, and the
+    ///   end isn't confirmed.
+    func stop(app: StudyApp?, isLate: Bool) async throws {
+        try await turns.run { try await self.stopNow(app: app, isLate: isLate) }
     }
 
     /// Looks whether the session still goes on, and ends it after 2 hours. The tracker calls it by
@@ -269,23 +278,23 @@ public actor SessionTracker {
             session: session, mode: mode, started: look.uptime, wasWatched: wasWatched,
             seen: look.time, checked: look.uptime)
         if let subject = subjects.first(where: { $0.id == session.subjectID }) {
-            // Without headphones it throws, and then nothing is playing.
+            // Without headphones nothing is playing.
             new.hasLoop =
-                (try? await player.start(signature: subject.signatureID, mode: mode)) != nil
+                await player.start(signature: subject.signatureID, mode: mode)
         }
         running = new
         watch()
         return session
     }
 
-    private func stopNow(app: StudyApp?) async throws {
+    private func stopNow(app: StudyApp?, isLate: Bool) async throws {
         if let running {
             if let app, app != running.session.app {
                 // Nothing to stop, so nothing to report.
                 try? await saveEnds()
                 return
             }
-            await endRunning(await lookNow(), isStop: true)
+            await endRunning(await lookNow(), isStop: !isLate)
             return try await saveEnds()
         }
         // No session of this start of the app is running, so no loop belongs to one.
@@ -309,7 +318,8 @@ public actor SessionTracker {
             return
         }
         let age = now.timeIntervalSince(last.start)
-        let isConfirmed = last.app.isAwayFromPhone && (0..<SessionRules.limit).contains(age)
+        let isConfirmed =
+            !isLate && last.app.isAwayFromPhone && (0..<SessionRules.limit).contains(age)
         let end = isConfirmed ? now : last.start
         // Before any other end is saved: if that fails, this one must not be lost.
         note(End(id: last.id, start: last.start, time: end, isConfirmed: isConfirmed))
@@ -393,7 +403,7 @@ public actor SessionTracker {
             !now.hasLoop && look.uptime - now.started < Self.latestFirstSound
         if isFirstInTime || (isOther && look.isPlaying) {
             let isPlaying =
-                (try? await player.start(signature: subject.signatureID, mode: now.mode)) != nil
+                await player.start(signature: subject.signatureID, mode: now.mode)
             now.hasLoop = now.hasLoop || isPlaying
         } else if isOther {
             // The old loop may only be changing headphones, and would come back.

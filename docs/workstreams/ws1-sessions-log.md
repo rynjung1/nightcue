@@ -1328,6 +1328,15 @@ From ws0's review and audit of pull request 29 (2026-12-24): one medium, one low
 - **Main risk.** A late start that is silenced takes the loop of a newer one with it.
 - Accepted, not changed (ws0 agrees): a second stop succeeds while the end of the first isn't saved yet. The end stays noted, and the next call tries again.
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `PatientPlayer.swift` (new), `TrackerAccess.swift`, `StudyIntents.swift`, `SessionTracker.swift`, `PatienceTests.swift` (new), `EraseTests.swift`. No contract change and no file outside my paths.
+- **1 to 3:** the tracker talks to the player only through `PatientPlayer`. After 5 s it gives up on a start and stops the player at once, as the loop may play without the call ever coming back. A start that comes back later is stopped if no loop is wanted then: also if a newer one was started and stopped meanwhile.
+- **The main risk:** a new start first says that a loop is wanted, and then waits for a late start's stop that is already on its way. So that stop can't hit the new loop.
+- **Added to the spec:** asking `isPlaying` waits at most 1 s and then counts as false. A player that hangs may not answer that either, and every call asks it first.
+- **4:** the 30 s count from the arrival. A start that didn't get the tracker by then does nothing, ever. **A stop fails for iOS too, but is still done when the tracker comes,** as no stop may be dropped, unless a newer start got the tracker before: that has ended everything already.
+  Nobody knows then when the app was closed, so its end isn't confirmed.
+- **What could go wrong:** a stop of the player that hangs for more than 2 s and then works could silence the next loop. That is silence, never a sound, and is left as it is. A slow phone could reach a limit without any fault; the session then goes on in silence.
+
 ### Task 7, a question before any Stop button (from ws0, 2026-12-24)
 In which process does a plain `AppIntent` run from a widget or a control? If it is the extension, no access is registered there and the loop plays on. Apple's text names `AudioPlaybackIntent` as running in the app from a widget, and says nothing for controls. The likely answer is to make the stops `AudioPlaybackIntent` too; it needs a source or
 the iPhone. The extension never registers an access that gives a tracker.
