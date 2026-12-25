@@ -177,7 +177,6 @@ private func waitUntil(_ isTrue: () async -> Bool) async throws {
 
 /// Lets other tasks reach the point where they wait, where no step shows it.
 private func settle() async {
-    for _ in 0..<50 { await Task.yield() }
     try? await Task.sleep(for: .milliseconds(20))
 }
 

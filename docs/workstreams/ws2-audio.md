@@ -68,6 +68,8 @@ Depends on: NightcueCore only. Simulator: `NC-ws2`
 - **Study sound:** `StudySoundPlayer.start` throws and plays nothing while a hearing check or a night is running, and starting a check
   or a night stops the study loop.
 - **The study player never waits without a limit:** `start` returns or throws within 5 seconds, also while it waits for headphones or the system hangs, and `stop()` returns within 1 second with the sound off. A `start` that is still going when `stop()` comes plays nothing afterwards. A `start` that a later one has overtaken never plays either, and never takes the later one's place. Test all three. Otherwise one hanging start would hold up every later stop and the 2-hour limit.
+  Count the 5 seconds on a clock that goes on while the phone sleeps (`ContinuousClock`), and look at it once more right before any sound: a start that iOS froze must not be heard for a moment on waking.
+  A `stop()` that a new `start` has overtaken leaves the new loop alone.
 - **`StudySoundPlayer.stop()` during a night or a hearing check** changes neither the engine nor the audio session: ws1's tracker can call it then, for example when an app automation fires at night.
   Test it: noise, cues and microphone go on.
 - **One cue ends by itself:** each `play` sounds the signature once, for at most 5 s. It never loops; only the study sound does.

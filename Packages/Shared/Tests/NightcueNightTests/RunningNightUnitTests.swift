@@ -213,7 +213,6 @@ private struct Running {
 
 /// Lets other tasks go on where no step shows that they did.
 private func settle() async {
-    for _ in 0..<50 { await Task.yield() }
     try? await Task.sleep(for: .milliseconds(20))
 }
 

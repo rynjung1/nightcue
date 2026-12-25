@@ -195,6 +195,12 @@ private final class Bench {
         }
     }
 
+    /// With 0o500 nothing can be added to the app's folder, or removed from it. What is in its subfolders can.
+    func setRights(_ rights: Int) throws {
+        try FileManager.default.setAttributes(
+            [.posixPermissions: rights], ofItemAtPath: folder.path)
+    }
+
     /// Makes the content of every stored session unreadable, and leaves its start as it is.
     func damageTheSessions() throws {
         let file = try #require(files.first { $0.hasSuffix(".store") })
@@ -372,6 +378,36 @@ private final class Bench {
             await #expect(throws: NightcueStoresError.self) { try await bench.data.coordinator() }
             withExtendedLifetime(held) {}
         }
+        try await bench.expectNothingLeft()
+    }
+
+    /// Task 12g. As on a full phone, where the app can't write its mark: nothing can be added to the folder. The sleep goes
+    /// first, so that it can't be left behind by a deletion that nobody knows of after a new start.
+    @Test(.timeLimit(.minutes(1))) func withoutAMarkTheSleepGoesFirst() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        try await bench.startNight()
+        try await bench.data.coordinator().endNight()
+        #expect(bench.files.contains { $0.hasSuffix("sleep.json") })
+        try bench.setRights(0o500)
+        defer { try? bench.setRights(0o700) }
+        do {
+            let held = try await bench.data.tracker()
+            await #expect(throws: NightcueStoresError.self) {
+                try await bench.data.deleteEverything()
+            }
+            #expect(!bench.files.contains { $0.hasSuffix("deletion-due") })
+            #expect(!bench.files.contains { $0.hasSuffix("sleep.json") }, "\(bench.files)")
+            #expect(!bench.filesWithTheName().isEmpty, "the store is whole")
+            // This app still knows that it isn't done.
+            await #expect(throws: (any Error).self) { try await bench.data.subjects() }
+            withExtendedLifetime(held) {}
+        }
+        // The next start can't know of it. It opens what is there, and a second try deletes it.
+        bench.restart()
+        #expect(try await bench.data.subjects().all().map(\.name) == [name])
+        try bench.setRights(0o700)
+        try await bench.data.deleteEverything()
         try await bench.expectNothingLeft()
     }
 
