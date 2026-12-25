@@ -152,9 +152,7 @@ private actor HangingPlayer: StudySoundPlayer {
         while await player.starts == 0 { try await Task.sleep(for: .milliseconds(1)) }
         try await soon { try await tracker.settle() }
         _ = try await start.value
-        await player.letGo()
-        while await player.isPlaying { try await Task.sleep(for: .milliseconds(1)) }
-        #expect(await player.stops > 0)
+        try await expectSilenceAfterLettingGo(player)
     }
 
     @Test func theLimitEndsASessionWhoseStartHung() async throws {
@@ -168,8 +166,7 @@ private actor HangingPlayer: StudySoundPlayer {
         let today = try await sessions.sessions(from: nine, to: .distantFuture)
         #expect(today.count == 1 && today.first?.end != nil && today.first?.endConfirmed == false)
         #expect(await player.stops > before)
-        await player.letGo()
-        while await player.isPlaying { try await Task.sleep(for: .milliseconds(1)) }
+        try await expectSilenceAfterLettingGo(player)
     }
 
     /// iOS can suspend the app in the middle of a start. Awake again, nobody expects the sound.
@@ -209,8 +206,12 @@ private actor HangingPlayer: StudySoundPlayer {
         try await tracker.stop(app: .googleDocs)
     }
 
-    /// Paper's stop is the real end, but not if nobody knows any more when it was.
-    @Test func aStopThatIsHeldUpInTheQueueConfirmsNoEnd() async throws {
+    /// Paper's stop is the real end, also behind a start that hangs, which takes about 13 s. But not
+    /// if nobody knows any more when it was.
+    @Test(arguments: [(13.0, true), (30, true), (31, false), (3600, false)])
+    func aStopThatWaitsTooLongInTheQueueConfirmsNoEnd(
+        seconds: TimeInterval, isConfirmed: Bool
+    ) async throws {
         let clock = FakeClock(now: nine)
         let door = Door()
         let tracker = tracker(
@@ -223,12 +224,21 @@ private actor HangingPlayer: StudySoundPlayer {
         await door.waitForSomeone()
         let stop = Task { try await tracker.stop(app: .paper) }
         try await letItQueue()
-        clock.advance(by: 3600)
+        clock.advance(by: seconds)
         await door.open()
         await first.value
         try await stop.value
         let today = try await sessions.sessions(from: nine, to: .distantFuture)
-        #expect(today.count == 1 && today.first?.end != nil && today.first?.endConfirmed == false)
+        #expect(today.count == 1 && today.first?.end != nil)
+        #expect(today.first?.endConfirmed == isConfirmed)
+    }
+
+    /// The loop comes after all. Only one more stop shows that it was noticed.
+    private func expectSilenceAfterLettingGo(_ player: HangingPlayer) async throws {
+        let before = await player.stops
+        await player.letGo()
+        while await player.stops == before { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(await !player.isPlaying)
     }
 
     /// Nothing outside shows that a call waits for its turn, so give it time to get there.

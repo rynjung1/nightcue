@@ -25,7 +25,8 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5f | Session tracker: small repairs | proposed; goes with 5d |
 | 3d | Store: "Delete everything" works on a full phone too | accepted at db22dbb and audited |
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
-| 6c | A start that hangs or comes late never keeps the sound on or the limit off | changes requested at 9455609, round 3; before ws0's task 14 |
+| 6c | A start that hangs or comes late never keeps the sound on or the limit off | accepted at 2bc1e52 and audited |
+| 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | proposed; before ws0's task 14 |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
@@ -2010,6 +2011,32 @@ Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests
 - The others of the first two reports stay, without the one about a stop inside the tracker, which is settled.
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
+
+### Task 6c: ACCEPTED at 2bc1e52, round 3 (2026-12-24)
+- 2bc1e52 is 18afa96 with main (c28578c) merged in; ws1's files are the same in both. Verifier: Shared 470, Features-Package 282, Nightcue 32 (3 need an iPhone), 142 tests of the limits, the tracker and the actions 20 times: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on every criterion and both points, 4 low. Paths: only ws1's.
+- After that the manager changed only HangingPlayerAcceptanceTests, run 8 times on the Mac: two tests now wait for the stop that silences the late loop, and the one for Paper's stop also waits 13, 30 and 31 s. It is called `aStopThatWaitsTooLongInTheQueueConfirmsNoEnd` now, and it fails if the 30 s are cut to 5.
+- Most likely way it is still wrong: iOS suspends and wakes the app in another way than a clock that jumps. Task 9b, on the iPhone.
+
+### Audit of task 6c, origin/main..2bc1e52 (2026-12-24)
+0 critical, 0 high, 0 medium, 4 low. Privacy: no finding.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | The tracker waits 5 s for a start, and ws2's player may take just as long for Bluetooth headphones. A good start of 4.9 s can be cut off, and the session stays silent | task 6d |
+| 2 | low | If ws0's gate stops a late loop itself, a new start doesn't wait for that stop, which could end the new loop. Silence only | told ws0 and ws2 |
+| 3 | low | A late stop keeps the tracker while it waits, so one "Delete everything" can fail and has to be tried again | task 6d |
+| 4 | low | Two tests of the manager could end before the late loop began | fixed, see above |
+| audit | note | ws2's own 5 s have to count while the phone sleeps, and be looked at before any sound | told ws2, through ws0 |
+| review | low | The 30 s of the action and the 30 s in the tracker add up, so a sound can begin about 60 s late at most | accepted |
+| review | low | A new start behind the stop of a late one has less than 5 s | better with task 6d |
+| review | low | The documentation of `start`, `stop` and `confirm` doesn't mention the 30 s | task 6d |
+
+### Task 6d: repairs from the audits of 6c (not handed out; before ws0's task 14)
+1. The tracker waits 7 s for `player.start` instead of 5, so that a player that takes its full 5 s isn't cut off. All that depends on it stays below the 10 s of ws0's task 12f, counted from the closing of the gate.
+2. A late stop holds the tracker weakly while it waits. If the tracker is gone, there is nothing to stop.
+3. A late stop never ends a session that began after the stop arrived, also if a button in the app started it and not a `TrackerAccess`. That settles the condition for the first start button.
+4. The documentation of `start(app:mode:)`, `stop(app:)` and `confirm(subject:for:)` names the 30 s.
+- Rejected for 1: 4 s in ws2's brief, as slow headphones need the time.
 
 ### Task 3d: ACCEPTED at db22dbb, round 1 (2026-12-24)
 - Verifier: Features 249, Nightcue 31 (3 need an iPhone), 87 tests with the real store 30 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all six criteria, 4 low. Paths: only the module, its tests and this log.
