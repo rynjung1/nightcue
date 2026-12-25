@@ -5,7 +5,9 @@ import NightcueCore
 public enum NightCoordinatorError: Error, Equatable, Sendable {
     /// The app may not use the microphone, so there can be no night.
     case microphoneNotAllowed
-    /// The study sound can't play now: Start Night is open, or a night runs.
+    /// The study sound can't play now: Start Night is open, or a night runs. Also for a start that was stopped
+    /// before it played, or that waited more than 5 seconds to learn whether an earlier night is still open. The
+    /// next start may work then.
     case studySoundNotAllowed
     /// The study sound didn't stop within 10 seconds, so it could still be heard. No night begins then. Once the
     /// player has answered, everything works again.
@@ -40,7 +42,9 @@ public actor NightCoordinator {
     /// The study sound for every other module. Its `start` throws
     /// ``NightCoordinatorError/studySoundNotAllowed`` from ``prepare()`` until the night has ended or
     /// Start Night is left. In a new coordinator it also throws that if an earlier one was gone before its night
-    /// was ended, until 12 hours after that night's start, and while nobody can tell: see ``appWasOpened()``.
+    /// was ended, until 12 hours after that night's start, and while nobody can tell: see ``appWasOpened()``. A
+    /// start that waits more than 5 seconds for that answer is refused too, even if the answer allows it: iOS may
+    /// have suspended the app, and nobody expects the sound any more. Another start may play.
     public nonisolated var studySound: any StudySoundPlayer { studyGate }
 
     /// The hearing check for every other module. Its `begin` throws
@@ -104,8 +108,9 @@ public actor NightCoordinator {
     ///   - sleepSignal: Makes sleep estimates from the night's microphone levels.
     ///   - makeController: Makes the controller of one night, from its plan with the cue time that is left.
     ///   - calendar: Asked each time, so that a new time zone counts.
-    ///   - now: The time by which a level grows old, and by which a night saves its record at most once a
-    ///     minute. It must also run while the phone sleeps.
+    ///   - now: The time by which a level grows old, by which a night saves its record at most once a minute,
+    ///     and by which a study start that waited more than 5 seconds for `sleepMemory` is refused. It must also
+    ///     run while the phone sleeps.
     ///   - wait: Returns after that time, and throws if the task is cancelled. A night ends by itself with it,
     ///     and an unsaved record is tried again. It must also count while the phone sleeps. Without one, the
     ///     continuous clock counts.
@@ -113,6 +118,8 @@ public actor NightCoordinator {
     ///     Called when a night ends through ``endNight()`` or after 12 hours, while the sound is still on. What
     ///     it returned is called once, when the sound is off and the store has answered, saved or not. The sound
     ///     stays on while this runs, so it must return at once.
+    ///   - studySoundLedger: What `studySound` was asked for before. Needed if another coordinator has used
+    ///     the same player.
     public init(
         engine: any NightAudioEngine, hearingCheck: any HearingCheck,
         studySound: any StudySoundPlayer,
@@ -127,11 +134,14 @@ public actor NightCoordinator {
         // wrong address, depending on unrelated code.
         wait: (@Sendable (Duration) async throws -> Void)? = nil,
         // Not async: a call that hangs would leave the sound on.
-        extraTime: (@Sendable () -> @Sendable () -> Void)? = nil
+        extraTime: (@Sendable () -> @Sendable () -> Void)? = nil,
+        studySoundLedger: StudySoundLedger? = nil
     ) {
         self.engine = engine
         checkGate = HearingCheckGate(check: hearingCheck, now: now)
-        studyGate = StudySoundGate(player: studySound) {
+        studyGate = StudySoundGate(
+            player: studySound, ledger: studySoundLedger ?? StudySoundLedger(), now: now
+        ) {
             do {
                 guard let start = try await sleepMemory.load()?.openNight else { return true }
                 // False for a start in the future too, and for one that is no number.

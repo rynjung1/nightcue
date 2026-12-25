@@ -101,8 +101,8 @@ extension DayBench {
     try await bench.waitFor { $0.cues.count == 180 }
     #expect(await bench.coordinator.unsavedNights.count == 1)
     await bench.coordinator.endNight()
-    // 30 minutes: one try at the start, one a minute, and the end.
-    #expect((966...972).contains(bench.failuresLeft))
+    // 30 minutes: one try at the start, one a minute, and the end. On a slow machine some of them become one.
+    #expect((966...985).contains(bench.failuresLeft), "\(bench.failuresLeft) left")
     #expect(bench.saved.isEmpty)
     #expect(try await bench.coordinator.nights(last: 9).map(\.cues.count) == [180])
     bench.setting.withLock { $0.saveFailures = 0 }

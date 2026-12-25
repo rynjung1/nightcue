@@ -83,9 +83,10 @@ protection: it would also change files that the extension makes (Apple's text on
 - UI test: complete the Start Night flow with fakes; the start-night action is called once,
   after `heard()` returned a level, and never without one. The UI never calls `beginNight` itself: ws0's coordinator does.
 - **Don't keep what the app's data gives you.** The coordinator, the tracker and the stores all hold the open store, and while a screen keeps one, "Delete everything" fails. Ask for them anew each time, and let go of them when the screen closes.
-  Offer no "Delete everything" before ws0 says so: its test on a full phone is still missing (ws0's log, "From ws1's audit of 3d").
+  "Delete everything" comes with ws0's task 15: say while it works that the app should stay open, say "Deleted" only once it is done, and after any error "Not everything could be deleted. Please try again."
 - **Start Night shows `studySoundNotStopped`** (`prepare()` and `startNight` can throw it after up to 10 seconds, so show that something is going on): the study sound couldn't be stopped, so no night was started. Offer to try again, and if that fails too, say to close Nightcue and open it again.
-- **Starting and stopping a session goes through the action that the app shell hands you,** never straight to `SessionTracker.start`. Otherwise a late stop from Shortcuts could end the session that was just started here.
+- **Starting and stopping a session goes through the action that the app shell hands you,** never straight to `SessionTracker.start`. Otherwise a late stop from Shortcuts could end the session that was just started here, or be dropped while the loop plays on.
+  The app shell uses a public start and stop of `TrackerAccess` for it, which ws1 still has to make. Tell ws1 before the first start button is built what it needs: the mode, the session as a result, the errors. No start button before that is on main.
 - Dynamic Type up to the largest accessibility size without clipping on the night screens;
   VoiceOver labels on every control.
 - The report never claims a cue was in deep sleep without Health stages.

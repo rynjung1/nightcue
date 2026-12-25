@@ -4,83 +4,75 @@ import NightcueCore
 /// the app it is careful: iOS may have closed the app during a night, and someone may still be asleep.
 actor StudySoundGate: StudySoundPlayer {
     private let player: any StudySoundPlayer
+    private let ledger: StudySoundLedger
+    /// The number of this gate in the ledger.
+    private let number: Int
+    private let now: @Sendable () -> ContinuousClock.Instant
     private let noNightIsOpen: @Sendable () async -> Bool
     private var isOpen = true
     /// Whether an earlier start of the app may have left a night open.
     private var isCareful = true
-    /// How often the sound was stopped. A start that sees this change is refused.
+    /// How often the sound was stopped. A start that sees this change while it waits for the memory is refused.
     private var stops = 0
-    /// Starts that the player has not answered yet, and that nobody has stopped.
-    private var wantedStarts = 0
-    /// The number of the last start. They count up.
-    private var lastNumber = 0
-    /// The latest start that has succeeded, if neither a stop nor a later start that failed came after it.
-    private var wantedLoop: Int?
-    /// Whether a refused start came back late and its loop was left on, because a later start was still wanted.
-    private var isRefusedLoopOn = false
     /// Starts that wait until the memory has said whether a night is open.
     private var waitingForMemory: [CheckedContinuation<Bool, Never>] = []
-    /// Starts that the player has not answered yet, and stops of ``close()``.
-    private var pending = 0
-    private var waitingForPlayer: [Int: CheckedContinuation<Bool, Never>] = [:]
-    private var lastWaiter = 0
 
     /// How long ``close()`` waits for the player, which should answer within 5 seconds.
     private static let longestWait = Duration.seconds(10)
 
-    /// - Parameter noNightIsOpen: Asks the memory. It is called before a loop starts, and may take its time.
-    init(player: any StudySoundPlayer, noNightIsOpen: @escaping @Sendable () async -> Bool) {
+    /// How long a start may wait for the memory. After that nobody expects its sound any more: iOS may have
+    /// suspended the app, and it is hours later.
+    private static let longestReading = Duration.seconds(5)
+
+    /// - Parameters:
+    ///   - ledger: The one ledger of this player.
+    ///   - now: A clock that also runs while the phone sleeps.
+    ///   - noNightIsOpen: Asks the memory. It is called before a loop starts, and may take its time.
+    init(
+        player: any StudySoundPlayer, ledger: StudySoundLedger,
+        now: @escaping @Sendable () -> ContinuousClock.Instant,
+        noNightIsOpen: @escaping @Sendable () async -> Bool
+    ) {
         self.player = player
+        self.ledger = ledger
+        number = ledger.addGate()
+        self.now = now
         self.noNightIsOpen = noNightIsOpen
     }
 
     var isPlaying: Bool { get async { await player.isPlaying } }
 
     /// Starts a loop. Throws ``NightCoordinatorError/studySoundNotAllowed``, with nothing playing, while
-    /// the gate is closed, if it closed or was stopped before the loop had started, or if someone may be
-    /// asleep since an earlier start of the app.
+    /// the gate is closed, if it closed or was stopped before the loop had started, if someone may be asleep
+    /// since an earlier start of the app, or if it took more than 5 seconds to find that out.
     func start(signature: SignatureID, mode: ListeningMode) async throws {
         guard isOpen else { throw NightCoordinatorError.studySoundNotAllowed }
-        // Not on its way yet: nothing may wait for a memory that hangs.
         let stopsBefore = stops
-        guard await isAllowedByMemory(), isOpen, stops == stopsBefore else {
-            throw NightCoordinatorError.studySoundNotAllowed
-        }
-        pending += 1
-        wantedStarts += 1
-        lastNumber += 1
-        let number = lastNumber
-        defer { playerHasAnswered() }
+        let began = now()
+        // Not on its way yet: nothing may wait for a memory that hangs.
+        guard await isAllowedByMemory(), isOpen, stops == stopsBefore,
+            now() - began <= Self.longestReading
+        else { throw NightCoordinatorError.studySoundNotAllowed }
+        // No `await` since the checks, or the gate could close in between and not know of this start.
+        let start = ledger.begin(for: number)
+        defer { ledger.answered() }
         do {
             try await player.start(signature: signature, mode: mode)
         } catch {
-            if stops == stopsBefore {
-                wantedStarts -= 1
-                // The loop before it is gone too.
-                if let loop = wantedLoop, loop < number { wantedLoop = nil }
-                if isRefusedLoopOn, isNothingWanted {
-                    isRefusedLoopOn = false
-                    await player.stop()
-                }
-            }
+            if ledger.failed(start) == .silence { await player.stop() }
             throw isOpen ? error : NightCoordinatorError.studySoundNotAllowed
         }
-        // The stop may have reached the player before this start did.
-        guard isOpen, stops == stopsBefore else {
-            // A later start that is still wanted goes on.
-            if isNothingWanted { await player.stop() } else { isRefusedLoopOn = true }
-            throw NightCoordinatorError.studySoundNotAllowed
-        }
-        wantedStarts -= 1
-        wantedLoop = max(number, wantedLoop ?? number)
-        // This loop has taken its place.
-        isRefusedLoopOn = false
+        // A stop may have reached the player before this start did.
+        let verdict = ledger.succeeded(start)
+        if verdict == .silence { await player.stop() }
+        guard verdict == .counts else { throw NightCoordinatorError.studySoundNotAllowed }
     }
 
-    /// Stops the loop. A start that is still going is refused, or it could play after this.
+    /// Stops the loop. A start that is still going is refused, or it could play after this. A loop that a later
+    /// gate has started goes on.
     func stop() async {
-        refuseStartsSoFar()
-        await player.stop()
+        refuseThoseWaiting()
+        if ledger.stop(for: number) { await player.stop() }
     }
 
     /// Refuses new starts and stops the loop. When this returns true, nothing plays, waits for headphones, or
@@ -88,22 +80,15 @@ actor StudySoundGate: StudySoundPlayer {
     /// may still come, and is silenced as soon as it does.
     func close() async -> Bool {
         isOpen = false
-        refuseStartsSoFar()
+        refuseThoseWaiting()
         // Always, not only if something plays: a loop that waits for other headphones looks silent.
+        ledger.beginStoppingAll()
         // In its own task, as it may hang too.
-        pending += 1
-        Task {
+        Task { [player, ledger] in
             await player.stop()
-            playerHasAnswered()
+            ledger.answered()
         }
-        lastWaiter += 1
-        let waiter = lastWaiter
-        let limit = Task {
-            try? await Task.sleep(for: Self.longestWait, clock: .continuous)
-            waitingForPlayer.removeValue(forKey: waiter)?.resume(returning: false)
-        }
-        defer { limit.cancel() }
-        return await withCheckedContinuation { waitingForPlayer[waiter] = $0 }
+        return await ledger.waitForAnswers(atMost: Self.longestWait)
     }
 
     /// Allows starts again. Starts nothing.
@@ -117,13 +102,8 @@ actor StudySoundGate: StudySoundPlayer {
         answerThoseWaiting(true)
     }
 
-    private var isNothingWanted: Bool { wantedStarts == 0 && wantedLoop == nil }
-
-    private func refuseStartsSoFar() {
+    private func refuseThoseWaiting() {
         stops += 1
-        wantedStarts = 0
-        wantedLoop = nil
-        isRefusedLoopOn = false
         answerThoseWaiting(false)
     }
 
@@ -141,12 +121,5 @@ actor StudySoundGate: StudySoundPlayer {
     private func answerThoseWaiting(_ isAllowed: Bool) {
         for waiter in waitingForMemory { waiter.resume(returning: isAllowed) }
         waitingForMemory = []
-    }
-
-    private func playerHasAnswered() {
-        pending -= 1
-        guard pending == 0 else { return }
-        for waiter in waitingForPlayer.values { waiter.resume(returning: true) }
-        waitingForPlayer = [:]
     }
 }

@@ -70,6 +70,40 @@ class Project(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)["project"]["targets"]
 
+    # Task 14a. Apple's texts disagree on where an action runs that the app and an extension both contain. A stop in the
+    # extension would find no tracker, and the study loop would play on. So only the app has them until ws1's trial 7a.
+    def test_only_the_app_has_the_study_actions(self):
+        apps = ["GoogleDocs", "Quizlet", "GoodNotes", "Paper"]
+        actions = [f"{verb}{app}Session" for verb in ["Start", "Stop"] for app in apps]
+        for name, app in self.apps.items():
+            with self.subTest(name):
+                known = (app / "Metadata.appintents/extract.actionsdata").read_text()
+                missing = [action for action in actions if f'"{action}"' not in known]
+                self.assertEqual(missing, [], "iOS doesn't learn of these")
+                extension = self.extension(name)
+                found = [
+                    file.name
+                    for file in extension.rglob("*")
+                    if file.is_file() and any(action.encode() in file.read_bytes() for action in actions)
+                ]
+                self.assertEqual(found, [], "the extension contains study actions")
+
+    # Task 14a. No test in the app can see these lines: without the first an action ends the app, without the second the
+    # study sound stays refused after a night that iOS cut short. What they do was tried by hand on the simulator.
+    def test_the_app_registers_its_actions_and_notes_that_it_was_opened(self):
+        code = {
+            file.name: re.sub(r"//.*", "", file.read_text()) for file in (ROOT / "App").glob("*.swift")
+        }
+        app = code["NightcueApp.swift"]
+        self.assertRegex(app, r"(?m)^    init\(\) \{\s*AppRoot\.register\(\)")
+        opened = r"AppRoot\.sceneChanged\(to: phase, in: AppRoot\.data\)"
+        self.assertRegex(app, r"\.onChange\(of: phase, initial: true\)[^}]*" + opened)
+        # One of each, and the data in the folder that the other tests look at.
+        everything = "\n".join(code.values())
+        self.assertEqual(re.findall(r"\bAppData\((.*?),", everything), ["folder: folder"])
+        # With the clock of the tracker, as they compare their times. Left out, it would still compile.
+        self.assertEqual(re.findall(r"\bTrackerAccess\b\s*([({][^)\n]*)", everything), ["(uptime: uptime"])
+
     def test_scheme_is_shared(self):
         path = "Nightcue.xcodeproj/xcshareddata/xcschemes/Nightcue.xcscheme"
         self.assertEqual(run("git", "ls-files", path).stdout.strip(), path)

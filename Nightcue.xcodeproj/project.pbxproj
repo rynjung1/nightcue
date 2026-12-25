@@ -15,6 +15,10 @@
 			isa = PBXBuildFile;
 			productRef = AC000000000000000000003A /* NightcueNight */;
 		};
+		AC0000000000000000000058 /* NightcuePolicy in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = AC0000000000000000000057 /* NightcuePolicy */;
+		};
 		AC0000000000000000000007 /* NightcueSessions in Frameworks */ = {
 			isa = PBXBuildFile;
 			productRef = AC0000000000000000000006 /* NightcueSessions */;
@@ -39,10 +43,6 @@
 					RemoveHeadersOnCopy,
 				);
 			};
-		};
-		AC000000000000000000001F /* NightcueSessions in Frameworks */ = {
-			isa = PBXBuildFile;
-			productRef = AC000000000000000000001E /* NightcueSessions */;
 		};
 		AC000000000000000000003C /* NightcueCore in Frameworks */ = {
 			isa = PBXBuildFile;
@@ -208,6 +208,7 @@
 			files = (
 				AC0000000000000000000004 /* NightcueCore in Frameworks */,
 				AC000000000000000000003B /* NightcueNight in Frameworks */,
+				AC0000000000000000000058 /* NightcuePolicy in Frameworks */,
 				AC0000000000000000000007 /* NightcueSessions in Frameworks */,
 				AC0000000000000000000009 /* NightcueAudio in Frameworks */,
 				AC000000000000000000000B /* NightcueSensing in Frameworks */,
@@ -219,7 +220,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				AC000000000000000000001F /* NightcueSessions in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -299,7 +299,6 @@
 			);
 			name = NightcueWidgets;
 			packageProductDependencies = (
-				AC000000000000000000001E /* NightcueSessions */,
 			);
 			productName = NightcueWidgets;
 			productReference = AC0000000000000000000011 /* NightcueWidgets.appex */;
@@ -326,6 +325,7 @@
 			packageProductDependencies = (
 				AC0000000000000000000003 /* NightcueCore */,
 				AC000000000000000000003A /* NightcueNight */,
+				AC0000000000000000000057 /* NightcuePolicy */,
 				AC0000000000000000000006 /* NightcueSessions */,
 				AC0000000000000000000008 /* NightcueAudio */,
 				AC000000000000000000000A /* NightcueSensing */,
@@ -762,6 +762,11 @@
 			package = AC0000000000000000000002 /* XCLocalSwiftPackageReference "Packages/Shared" */;
 			productName = NightcueNight;
 		};
+		AC0000000000000000000057 /* NightcuePolicy */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AC0000000000000000000002 /* XCLocalSwiftPackageReference "Packages/Shared" */;
+			productName = NightcuePolicy;
+		};
 		AC0000000000000000000006 /* NightcueSessions */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = AC0000000000000000000005 /* XCLocalSwiftPackageReference "Packages/Features" */;
@@ -781,11 +786,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AC0000000000000000000005 /* XCLocalSwiftPackageReference "Packages/Features" */;
 			productName = NightcueUI;
-		};
-		AC000000000000000000001E /* NightcueSessions */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = AC0000000000000000000005 /* XCLocalSwiftPackageReference "Packages/Features" */;
-			productName = NightcueSessions;
 		};
 		AC000000000000000000003D /* NightcueCore */ = {
 			isa = XCSwiftPackageProductDependency;

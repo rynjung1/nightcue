@@ -390,6 +390,8 @@ private final class FailingBench: Sendable {
 
     init(_ part: String) {
         let failing = failing
+        // Stands still, so that a slow machine can't make a study start wait too long.
+        let begin = ContinuousClock.now
         @Sendable func fail(_ name: String) throws {
             if name == part, failing.isOn.withLock({ $0 }) { throw Unreadable() }
         }
@@ -408,7 +410,7 @@ private final class FailingBench: Sendable {
             clock: FakeClock(now: Date(timeIntervalSince1970: 1_750_000_000)),
             sleepMemory: SleepMemory(load: { nil }, save: { _ in }),
             sleepSignal: FakeSleepSignalSource(script: []),
-            makeController: { FakeCueController(plan: $0) })
+            makeController: { FakeCueController(plan: $0) }, now: { begin })
     }
 }
 

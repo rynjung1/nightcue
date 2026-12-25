@@ -24,6 +24,8 @@ actor AppData {
 
     private let files: AppFiles
     private let parts: NightParts
+    /// The player outlives every coordinator, and so does what it hasn't answered yet.
+    private let studySoundLedger = StudySoundLedger()
     private var opened: Opened?
     /// Whether a deletion began and isn't finished. The mark on the disk says so too, unless it couldn't be written.
     private var isDeletionDue = false
@@ -62,8 +64,9 @@ actor AppData {
     ///
     /// Throws if something couldn't be removed, for example because someone still holds the store. From then on nothing
     /// opens before the rest is gone, and every call tries that first. A new start of the app knows of it only from a
-    /// mark on the disk, which may not fit on a full phone. If someone also held the store then, the new start opens it
-    /// whole, only without the last sleep, and the user has to ask again.
+    /// mark on the disk, which may not fit on a full phone. If someone also held the store then, or if iOS closed the
+    /// app before the store was touched, the new start opens it whole, at most without the last sleep. The user has to
+    /// ask again.
     ///
     /// Goes on if its task is cancelled.
     func deleteEverything() async throws {
@@ -149,7 +152,8 @@ actor AppData {
                 subjects: stores.subjects, nights: stores.nights),
             planner: parts.planner, maxCueTime: parts.maxCueTime, clock: parts.clock,
             sleepMemory: SleepMemory(file: files.sleep), sleepSignal: parts.sleepSignal,
-            makeController: parts.makeController, now: parts.uptime, extraTime: parts.extraTime)
+            makeController: parts.makeController, now: parts.uptime, extraTime: parts.extraTime,
+            studySoundLedger: studySoundLedger)
         let tracker = SessionTracker(
             subjects: stores.subjects, sessions: stores.sessions, player: coordinator.studySound,
             clock: parts.clock, uptime: parts.uptime)
