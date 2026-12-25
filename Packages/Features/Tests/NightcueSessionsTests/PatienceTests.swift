@@ -213,6 +213,29 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         #expect(await player.isSounding)
     }
 
+    /// The app is suspended while the next start waits for that stop.
+    @Test func aStartThatWaitedTooLongForAStopPlaysNothing() async throws {
+        let (late, stop) = (Gate(), Gate())
+        let player = SlowPlayer(startGates: [1: late], stopGate: stop)
+        let patient = PatientPlayer(player, clock: time.clock)
+        let first = Task { await patient.start(signature: signature, mode: .alone) }
+        try await until { await player.log.contains("start 1") }
+        time.advance(by: .seconds(5))
+        try await until { await player.log.contains("stop") }
+        time.advance(by: .seconds(2))
+        #expect(await !first.value)
+        await late.open()
+        try await until { await player.log.filter { $0 == "stop" }.count == 2 }
+        // The next look at the clock is the one that sets the limit of the new start.
+        time.advanceAfterNextLook(by: .seconds(3600))
+        let next = Task { await patient.start(signature: signature, mode: .alone) }
+        try await until { await player.log.filter { $0 == "stop" }.count == 3 }
+        await stop.open()
+        #expect(await !next.value)
+        #expect(await !player.log.contains("start 2"))
+        #expect(await !player.isSounding)
+    }
+
     @Test func aPlayerThatDoesNotAnswerIsNotPlaying() async throws {
         let player = SlowPlayer(lookGate: Gate())
         let patient = PatientPlayer(player, clock: time.clock)

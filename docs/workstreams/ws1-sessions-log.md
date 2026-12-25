@@ -1988,6 +1988,11 @@ Verifier: green. Features-Package 278, Nightcue 31 (3 need an iPhone), 144 tests
 | audit 3 | low | The player's 5 s begin only after an earlier wait | point 2 |
 | review | low | `runBehindSlowStart` in the unit tests still needs the machine to be faster than 5 s | accepted: passed 20 of 20 times with the Mac busy |
 
+**Plan (implementer, 2026-12-24)**
+- **Files:** `SessionTracker.swift`, `PatientPlayer.swift`, `PatienceTests.swift` (1 new test).
+- **1:** `start`, `confirm(subject:for:)` and `stop` read `uptime()` before `turns.run`. A stop looks at it together with the time that it takes as the end, so a suspension while the player is asked counts too, not only one in the queue.
+- **2:** the 5 s begin before the wait, with one look after it. It stays that small.
+
 ### Task 3d: ACCEPTED at db22dbb, round 1 (2026-12-24)
 - Verifier: Features 249, Nightcue 31 (3 need an iPhone), 87 tests with the real store 30 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all six criteria, 4 low. Paths: only the module, its tests and this log.
 - The manager's four tests also pass on the old code; the implementer's unit tests show the change. Two more tests by the manager since then, `theNextOpeningRemovesEveryFileOfTheRest` and `aFolderThatCannotBeReadLosesNothing`: run on the Mac 10 times, and each failed when its fault was put in. They run on the simulator with 6c.

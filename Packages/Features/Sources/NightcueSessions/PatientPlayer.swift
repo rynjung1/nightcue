@@ -99,8 +99,13 @@ actor PatientPlayer {
     func start(signature: SignatureID, mode: ListeningMode) async -> Bool {
         // First, so that no late start is silenced from here on: that stop could hit this loop.
         isWanted = true
+        let deadline = clock.now() + startLimit
         await silencing?.value
-        let isPlaying = await within(until: clock.now() + startLimit, on: clock) { [player] in
+        guard clock.now() < deadline else {
+            await stop()
+            return false
+        }
+        let isPlaying = await within(until: deadline, on: clock) { [player] in
             (try? await player.start(signature: signature, mode: mode)) != nil
         } late: { isPlaying in
             if isPlaying { await self.silenceIfUnwanted() }
