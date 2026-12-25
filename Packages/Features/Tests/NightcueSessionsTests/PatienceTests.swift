@@ -839,7 +839,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
     }
 
     /// The line runs one step at a time, so there the second look would wait for the first.
-    @Test func theTimeIsReadBeforeTheLine() async throws {
+    @Test(arguments: [false, true]) func theTimeIsReadBeforeTheLine(isStop: Bool) async throws {
         let looks = Box(0)
         let access = TrackerAccess(
             limit: Self.limit,
@@ -853,10 +853,16 @@ private func until(_ isSo: () async throws -> Bool) async throws {
                     return .now
                 }, sleep: { _ in try await untilCancelled(.zero) })
         ) { throw Refused() }
-        let start = Task { try await access.start(app: .googleDocs, mode: .alone) }
-        let stop = Task { try await access.stop(app: nil) }
-        await #expect(throws: Refused.self) { try await start.value }
-        await #expect(throws: Refused.self) { try await stop.value }
+        let calls = (1...2).map { _ in
+            Task {
+                if isStop {
+                    try await access.stop(app: nil)
+                } else {
+                    try await access.start(app: .googleDocs, mode: .alone)
+                }
+            }
+        }
+        for call in calls { await #expect(throws: Refused.self) { try await call.value } }
     }
 
     @Test func aLateStopNeverEndsANewerSession() async throws {
