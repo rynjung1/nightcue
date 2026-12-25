@@ -57,7 +57,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
-| 16a | Device runbook: the actions from Shortcuts on the locked iPhone | accepted at 6bda2c7 (round 1); the sitting waits for ws1's 6f and Ryan's yes |
+| 16a | Device runbook: the actions from Shortcuts on the locked iPhone | round 2 after the audit; the sitting waits for ws1's 6f and Ryan's yes |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2402,7 +2402,19 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - **App tests on the Mac: two of the manager's hang with 6e,** `aStartThatHangsOutlivesNoDeletionUnseen` and `aLoopThatComesAfterItsSessionIsSilenced`, also past their time limit. ws1's limits count on `uptime` now, and that of `Bench` stands still, so a player that never answers is waited for without end. On the phone the clock goes on. With `uptime: { .now + .seconds(clock.now.timeIntervalSince(begin.0)) }` in a scratch copy, 38 of 39 pass, three runs; the last one needs the real UIKit.
 - Not run: `xcodebuild`.
 
-### Task 16a, round 1 at 6bda2c7: ACCEPTED (2026-12-25)
+### Task 16a, round 2: what the audit of 3bacbab found (2026-12-25)
+0 critical, 0 high, 3 medium, 4 low. All in `docs/DEVICE-RUNBOOK.md` except 7. The implementer repairs 1 to 6:
+1. (medium) **Ryan runs parts D and E alone, in their own Terminal window.** What an agent reads leaves the Mac, and rule 10 covers the sessions' times. The agent gets only what Ryan tells: how many sessions, and which row of the tables fits. The runbook's first lines name all that Ryan agrees to: installing, the three tests, copying the store.
+   Better than printing times: the query says for each session only what is needed (app, length in seconds, minutes since the session before, confirmed), so that a pasted result holds no clock times either.
+2. (medium) If the source copy fails, the steps after it build the repo's own files, and the number still agrees. Nothing may go on after a failed step, and a check shows that the folder and the commit are the right ones.
+3. (medium) Comments behind a command don't work in a Terminal window with zsh's defaults. Out of the blocks, then tried once with `zsh -f -i`.
+4. (low) After a closed window the clean-up says nothing and leaves everything behind. Ryan notes the folder; the clean-up stops without it and shows that it is gone.
+5. (low) "End equals start" in trials 2 to 5 is missing from the table: iOS ended Nightcue in between.
+6. (low) "Damaged means that Nightcue was writing" and "deleting the app deletes its data" need a source or the mark.
+7. (low) ws5's brief promised too much about a late stop. Corrected by the manager.
+**Manager's own mistake:** round 1 was accepted without asking who runs part E.
+
+### Task 16a, round 1 at 6bda2c7: accepted, reopened by the audit (2026-12-25)
 Read by the manager against the criteria; the commands that need no iPhone were tried by the implementer. Agreed changes: the forced close is the first trial, b and c are one, and more than 2 minutes lie between the trials.
 Open, owner ws0, before the sitting: compare the expected result with ws1's 6f; Ryan's yes to installing, to the three tests and to copying the session store to the Mac (asked 2026-12-25). Where iOS lists crash reports is from memory and marked so: looked up only if a session is missing.
 
