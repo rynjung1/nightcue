@@ -60,7 +60,8 @@ public struct NightcueStores: Sendable {
     /// A ``SessionTracker`` holds the stores, and may be playing a sound. So call its
     /// ``SessionTracker/settle()`` first, go on if that throws, let go of the tracker, and then erase.
     ///
-    /// If it is cut short, the next opening finishes it before it opens the store. It does nothing
+    /// It works on a full phone too. If it is cut short, the next opening finishes it before it opens
+    /// the store, and so does another call. It does nothing
     /// if there is no store in the folder, and leaves files alone that aren't the store's.
     ///
     /// Never move or rename the folder while the store is open: it is recognised by its path, so an
@@ -71,7 +72,7 @@ public struct NightcueStores: Sendable {
     ///   for that. If its task is cancelled while it waits, it throws `CancellationError`, and
     ///   nothing was changed either.
     public static func erase(folder: URL) async throws {
-        try await StoreFile.erase(folder)
+        try await StoreFile.erase(StoreFolder(url: folder))
     }
 }
 

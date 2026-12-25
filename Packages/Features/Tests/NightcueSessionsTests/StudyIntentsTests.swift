@@ -134,10 +134,12 @@ private struct Weak {
         let last = LastTracker(rig: rig)
         let start = StartGoogleDocsSession()
         let stop = StopGoogleDocsSession()
-        try await start.run(with: last.access)
+        // One for the whole test, as the app keeps one.
+        let access = last.access
+        try await start.run(with: access)
         // The time limit fails the test if it is never let go.
         while last.isHeld { try await Task.sleep(for: .milliseconds(1)) }
-        try await stop.run(with: last.access)
+        try await stop.run(with: access)
         while last.isHeld { try await Task.sleep(for: .milliseconds(1)) }
         // Both actions still exist here, so they hold none.
         _ = (start, stop)
