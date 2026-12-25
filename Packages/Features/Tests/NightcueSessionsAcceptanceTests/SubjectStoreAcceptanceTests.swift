@@ -111,7 +111,7 @@ private func subject(_ name: String, id: SubjectID = UUID()) -> Subject {
     }
 
     /// Stands for a clean-up cut short: the app killed halfway, or another reader in the way.
-    @Test(.timeLimit(.minutes(1))) func anUnfinishedCleanUpIsReportedAndFinishedLater()
+    @Test(.timeLimit(.minutes(5))) func anUnfinishedCleanUpIsReportedAndFinishedLater()
         async throws
     {
         let folder = newFolder()
@@ -149,7 +149,7 @@ private func subject(_ name: String, id: SubjectID = UUID()) -> Subject {
         #expect(holding.isEmpty, "Still in \(holding)")
     }
 
-    @Test(.timeLimit(.minutes(1))) func deletingAllAgainAfterABlockedCleanUpFinishesIt()
+    @Test(.timeLimit(.minutes(5))) func deletingAllAgainAfterABlockedCleanUpFinishesIt()
         async throws
     {
         let folder = newFolder()
