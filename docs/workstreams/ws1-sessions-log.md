@@ -29,7 +29,8 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | accepted at 71533ef and audited |
 | 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | accepted at 9601440; sources audited at 4824bbd |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | put off to task 7 (D17) |
-| 7 | Widget and Control Center control, without subject names | proposed |
+| 7a | Trial app: where a start and a stop run from a widget, a control and an automation | handed out 2026-12-25; the trials on the iPhone need Ryan's OK |
+| 7 | Widget and Control Center control, without subject names | proposed; waits for the trials of 7a |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
@@ -1376,6 +1377,40 @@ From ws0's review and audit of pull request 29 (2026-12-24): one medium, one low
 ### Task 7, a question before any Stop button (from ws0, 2026-12-24)
 In which process does a plain `AppIntent` run from a widget or a control? If it is the extension, no access is registered there and the loop plays on. Apple's text names `AudioPlaybackIntent` as running in the app from a widget, and says nothing for controls. The likely answer is to make the stops `AudioPlaybackIntent` too; it needs a source or
 the iPhone. The extension never registers an access that gives a tracker.
+
+**What the researcher found (2026-12-25)**
+- Widget: Apple documents that `AudioPlaybackIntent` runs in the app's process and a plain `AppIntent` in the extension's (WidgetKit, "Adding interactivity to widgets and Live Activities").
+- Control: open. The page "Configuring the runtime behavior of your app intents" says a control's intent runs "from the extension in the background". The page of `LiveActivityIntent` gives a control as an example of launching the app. Nothing names `AudioPlaybackIntent` in a control.
+- A plain `AppIntent` that app and extension both contain: Apple's texts and developers' reports contradict each other. **So our plain stops could also go to the extension when an automation runs them**, once the extension links NightcueSessions. In S1 only the app had the types.
+- Whether `App.init` is finished before `perform()` isn't documented. A missing `@Dependency` is reported as an error or a crash.
+- Locked phone: the default policy allows it, but the widget article says buttons are inactive until the phone is unlocked. Reports of controls that ask for Face ID are weak.
+- Choosing the process (`allowedExecutionTargets`) is documented for iOS 27 only.
+
+### Task 7a: a trial app for the buttons (handed out 2026-12-25)
+**Goal.** Know, before the widget is built, in which process a start and a stop run from each place, and whether an automation runs an action of the new shape by itself. The code is thrown away.
+
+**Where.** `Spikes/S1-intent-audio/Buttons/`, a project of its own with its own bundle id. S1's app stays as it is: trial 5 needs its signed build. What the implementer kept from the Shortcuts trial app may be used.
+
+**Criteria**
+1. An app and a widget extension, both linking one local Swift package that holds the actions, with `AppIntentsPackage` where Apple asks for it. That is the shape Nightcue will have.
+2. Three actions without a parameter: Start (`AudioPlaybackIntent`), Stop A (`AudioPlaybackIntent`), Stop B (plain `AppIntent`). No dialog, no value, not opening the app, no `@Dependency`.
+3. Each action notes: which one, app or extension process, whether `App.init` had finished in that process, whether the phone was locked as far as the process can tell, and whether the sound started or stopped. If it can't tell something, it notes that and doesn't guess.
+4. The notes are readable without an App Group, which would need a new registration in Ryan's developer account: each process keeps its own. The app shows its own; the widget shows the extension's last ones.
+5. A widget for the Home Screen and one for the Lock Screen, and one control for each action.
+6. The sound is S1's soft loop, mixed with other audio, through headphones only, and ends by itself after 60 s, however it was started. An action that lands in the extension makes no sound and says so.
+7. The app has a screen with the trials as a short checklist in plain words, and one button that clears its notes. No subject names. Nothing leaves the phone.
+8. It builds for the simulator without warnings from our sources, opens on NC-ws1, and Start and Stop A work from the app's process there. The privacy and import checks pass. A new kind of file: ask first.
+9. No Team ID in any file; signing only through the ignored `Config/Local.xcconfig`. No signed build and no install in this task.
+
+**The trials** (manager with Ryan, after the review and Ryan's OK): each action from the widget, the control and an automation, with the app closed by force and with it in the background; then with the phone locked.
+
+**What the answers decide.** Stop A runs in the app everywhere: all stops become `AudioPlaybackIntent`. Stop A runs in the extension from a control: no Stop in Control Center for now, only in the widget and the app. Start doesn't run from an automation: back to the shape of S1's Start.
+
+**Rejected:** building the widget first and trying it in Nightcue, as a stop that lands in the wrong process leaves the loop on without a sign, and Nightcue has no player yet. `LiveActivityIntent` for the stops, as they change no Live Activity.
+
+**Out of scope:** Nightcue's sources, the look of the widget, `@Dependency`, timing measurements.
+
+**Main risk:** the trial app differs from Nightcue in how the types are linked, and the answer doesn't carry over. Criterion 1 is there for that.
 
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
