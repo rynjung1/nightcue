@@ -339,6 +339,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
     private final class Host: Sendable {
         let sessions: FakeStudySessionStore
         let clock = FakeClock(now: nine)
+        let subjects: SlowSubjects
         let player: any StudySoundPlayer
         private let gates: [Int: Gate]
         private let state = Mutex((asked: 0, given: 0, last: Weak()))
@@ -356,6 +357,7 @@ private func until(_ isSo: () async throws -> Bool) async throws {
                     start: nine - 90_000, end: nine - 89_000, endConfirmed: true)
             }
             sessions = FakeStudySessionStore(sessions: past + open)
+            subjects = SlowSubjects(store: FakeSubjectStore(subjects: [math]), clock: clock)
             self.gates = gates
             self.player = player
         }
@@ -367,8 +369,9 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         /// - Parameter time: The one of the access.
         func makeTracker(_ time: ManualTime) -> SessionTracker {
             SessionTracker(
-                subjects: FakeSubjectStore(subjects: [math]), sessions: sessions, player: player,
-                clock: clock, limits: time.trackerClock, calendar: Calendar(identifier: .gregorian))
+                subjects: subjects, sessions: sessions, player: player, clock: clock,
+                limits: time.trackerClock, calendar: Calendar(identifier: .gregorian),
+                sleep: untilCancelled)
         }
         /// - Parameters:
         ///   - tracker: The one that the app keeps, or nil for a new one each time.
@@ -534,6 +537,45 @@ private func until(_ isSo: () async throws -> Bool) async throws {
             #expect(try await host.recent().contains { $0.app == .googleDocs })
             #expect(!player.calls.contains { if case .start = $0 { true } else { false } })
         }
+    }
+
+    /// The access found the stop in time, but then it waits for its turn in the tracker.
+    @Test(arguments: [false, true]) func aStopThatGetsLateInTheTrackerSparesOnlyANewerSession(
+        isNewer: Bool
+    ) async throws {
+        let time = ManualTime(timersEnd: false)
+        let (opening, turn) = (Gate(), Gate())
+        let host = Host(gates: [1: opening])
+        let tracker = host.makeTracker(time)
+        // One look when the tracker comes, and one before it is used.
+        let access = host.access(time, tracker: tracker) {
+            time.advance(afterLooks: 2, by: .seconds(60))
+        }
+        if !isNewer {
+            try await tracker.start(app: .googleDocs, mode: .alone)
+            time.advance(by: .seconds(1))
+        }
+        let stop = Task { try await access.stop(app: .googleDocs) }
+        try await until { host.asked == 1 }
+        if isNewer {
+            time.advance(by: .seconds(1))
+            try await tracker.start(app: .googleDocs, mode: .alone)
+        }
+        // Another call has the turn while the time passes.
+        host.subjects.gate.value = turn
+        let other = Task { try? await tracker.confirm(subject: UUID(), for: UUID()) }
+        try await until { await turn.hasSomeone }
+        let before = time.now
+        await opening.open()
+        try await until { time.now >= before + .seconds(60) }
+        await turn.open()
+        await other.value
+        // No error: the access had it in time.
+        try await stop.value
+        let session = try #require(try await host.recent().first)
+        #expect((session.end == nil) == isNewer)
+        #expect(!session.endConfirmed)
+        #expect(await tracker.player.isPlaying == isNewer)
     }
 
     /// Starts a session whose player hangs, and runs another action behind it until its time is over.
@@ -785,7 +827,7 @@ private struct SlowSubjects: SubjectStore {
                 looks.value += 1
                 return now
             },
-            calendar: Calendar(identifier: .gregorian))
+            calendar: Calendar(identifier: .gregorian), sleep: untilCancelled)
     }
 
     /// The app is suspended while the answer waits behind another call.
@@ -871,7 +913,7 @@ private struct NotingPlayer: StudySoundPlayer {
                     return zero + .seconds(isLater ? 60 : 0)
                 },
                 sleep: { _ in try await Task.sleep(for: .seconds(3600)) }),
-            calendar: Calendar(identifier: .gregorian))
+            calendar: Calendar(identifier: .gregorian), sleep: untilCancelled)
     }
 
     /// Runs the call with a suspension after each of its looks up to the player. Only after the last
@@ -944,7 +986,7 @@ private struct SuspendingPlayer: StudySoundPlayer {
             subjects: FakeSubjectStore(), sessions: sessions,
             player: SuspendingPlayer(clock: clock, time: time), clock: clock,
             uptime: { zero + .seconds(clock.now.timeIntervalSince(nine)) },
-            calendar: Calendar(identifier: .gregorian))
+            calendar: Calendar(identifier: .gregorian), sleep: untilCancelled)
         try await tracker.stop(app: .paper)
         let after = try await sessions.sessions(from: .distantPast, to: .distantFuture)
         #expect(after.map(\.endConfirmed) == [isConfirmed])

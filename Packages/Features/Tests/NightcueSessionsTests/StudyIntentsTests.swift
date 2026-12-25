@@ -31,7 +31,7 @@ private struct Rig {
             subjects: FakeSubjectStore(subjects: [math]), sessions: sessions, player: player,
             clock: clock,
             uptime: uptime,
-            calendar: Calendar(identifier: .gregorian))
+            calendar: Calendar(identifier: .gregorian), sleep: untilCancelled)
     }
     func today() async throws -> [StudySession] {
         try await sessions.sessions(from: nine, to: .distantFuture)
@@ -62,7 +62,7 @@ private struct Weak {
         _ = try await stop.perform()
         #expect(rig.player.playing == nil)
         #expect(try await rig.today().map(\.end) == [nine + 30])
-        stop.access = TrackerAccess { throw Refused() }
+        stop.access = TrackerAccess(uptime: rig.uptime) { throw Refused() }
         await #expect(throws: StudyIntentError.notStopped) { _ = try await stop.perform() }
     }
 

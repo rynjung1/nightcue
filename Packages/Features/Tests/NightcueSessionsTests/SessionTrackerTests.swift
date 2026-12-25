@@ -92,7 +92,7 @@ private final class Rig: Sendable {
             sessions: RefusingSessions(store: sessions, refusal: refusal), player: player,
             clock: clock,
             uptime: { zero.advanced(by: .seconds(real.now.timeIntervalSince(nine))) },
-            calendar: Calendar(identifier: .gregorian))
+            calendar: Calendar(identifier: .gregorian), sleep: untilCancelled)
     }
 
     /// A tracker as after iOS ended the app: same stores, no memory.

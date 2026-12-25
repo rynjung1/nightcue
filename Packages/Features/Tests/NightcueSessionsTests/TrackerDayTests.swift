@@ -22,7 +22,7 @@ private let minute = 60.0
         SessionTracker(
             subjects: stores.subjects, sessions: stores.sessions, player: player, clock: clock,
             uptime: { [clock, zero] in zero + .seconds(clock.now.timeIntervalSince(nine)) },
-            calendar: Calendar(identifier: .gregorian))
+            calendar: Calendar(identifier: .gregorian), sleep: untilCancelled)
     }
 
     /// Goes on until this many minutes after nine, with a check every 15 seconds.
