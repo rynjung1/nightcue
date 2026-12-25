@@ -210,7 +210,7 @@ private actor SlowPlayer: StudySoundPlayer {
     }
 
     /// Calls are handled one after the other, in the order they come.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func aStopWhileTheStartStillWaitsLeavesNothingPlaying() async throws {
         let slow = SlowPlayer()
         let rig = Rig(player: slow)

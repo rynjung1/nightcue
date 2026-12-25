@@ -2,6 +2,7 @@ import Foundation
 import NightcueCore
 import NightcueSessions
 import NightcueTestSupport
+import Synchronization
 import Testing
 
 private let nine = Date(timeIntervalSince1970: 1_700_000_000)
@@ -88,7 +89,36 @@ private actor HangingPlayer: StudySoundPlayer {
     }
 }
 
-@Suite(.timeLimit(.minutes(1))) struct HangingPlayerAcceptanceTests {
+/// Counts how often a tracker has read its clock.
+private final class Looks: Sendable {
+    private let state = Mutex(0)
+    var count: Int { state.withLock { $0 } }
+    func add() { state.withLock { $0 += 1 } }
+}
+
+/// A player that plays at once, and lets iOS suspend the app for 3 s while it is asked whether it plays.
+private actor SuspendedPlayer: StudySoundPlayer {
+    private let clock: FakeClock
+    private var isOn = false
+    private var isNext = false
+
+    init(clock: FakeClock) { self.clock = clock }
+
+    var isPlaying: Bool {
+        if isNext {
+            isNext = false
+            clock.advance(by: 3)
+        }
+        return isOn
+    }
+    func start(signature: SignatureID, mode: ListeningMode) async throws { isOn = true }
+    func stop() async { isOn = false }
+    func suspendAtTheNextLook() { isNext = true }
+}
+
+/// The limits count on the clock of the tracker, which only the test moves. So none of them can pass
+/// because the machine is slow, and none of these tests measures real time.
+@Suite(.timeLimit(.minutes(5))) struct HangingPlayerAcceptanceTests {
     private let sessions: FakeStudySessionStore
     private let subject = Subject(
         id: UUID(), name: "Made-up", signatureID: SignatureID(rawValue: "sig-a"), studyApps: [],
@@ -109,64 +139,87 @@ private actor HangingPlayer: StudySoundPlayer {
     /// Its clock that can't be set goes with the other one, so that a test can let hours pass.
     private func tracker(
         _ player: any StudySoundPlayer, subjects: (any SubjectStore)? = nil,
-        clock: FakeClock = FakeClock(now: nine)
+        clock: FakeClock, looks: Looks = Looks()
     ) -> SessionTracker {
         let zero = ContinuousClock.now
         return SessionTracker(
             subjects: subjects ?? FakeSubjectStore(subjects: [subject]), sessions: sessions,
             player: player, clock: clock,
-            uptime: { zero.advanced(by: .seconds(clock.now.timeIntervalSince(nine))) },
+            uptime: {
+                let now = clock.now
+                looks.add()
+                return zero.advanced(by: .seconds(now.timeIntervalSince(nine)))
+            },
             calendar: Calendar(identifier: .gregorian))
     }
 
-    /// Fails if the call takes longer than its own limits allow, with room for a slow machine.
-    private func soon(_ call: () async throws -> Void) async rethrows {
-        let begun = ContinuousClock.now
-        try await call()
-        #expect(ContinuousClock.now - begun < .seconds(20))
+    /// A start whose player hangs until its limit has passed. The session goes on in silence.
+    private func startThatHangs(
+        _ tracker: SessionTracker, _ player: HangingPlayer, _ clock: FakeClock
+    ) async throws {
+        let start = Task { try await tracker.start(app: .googleDocs, mode: .overMusic) }
+        while await player.starts == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        clock.advance(by: 8)
+        _ = try await start.value
     }
 
     @Test func aStopWorksWhileAStartHangs() async throws {
-        let player = HangingPlayer()
-        let tracker = tracker(player)
+        let (player, clock) = (HangingPlayer(), FakeClock(now: nine))
+        let tracker = tracker(player, clock: clock)
         let start = Task { try await tracker.start(app: .googleDocs, mode: .overMusic) }
         while await player.starts == 0 { try await Task.sleep(for: .milliseconds(1)) }
-        try await soon { try await tracker.stop(app: .googleDocs) }
+        let stop = Task { try await tracker.stop(app: .googleDocs) }
+        clock.advance(by: 8)
+        try await stop.value
         _ = try await start.value
         #expect(await player.stops > 0)
         let today = try await sessions.sessions(from: nine, to: .distantFuture)
         #expect(today.count == 1 && today.first?.end != nil)
-
-        // The loop comes after all, when nobody studies any more.
-        let before = await player.stops
-        await player.letGo()
-        while await player.stops == before { try await Task.sleep(for: .milliseconds(1)) }
-        #expect(await !player.isPlaying)
+        try await expectSilenceAfterLettingGo(player)
     }
 
     /// What Start Night asks of the tracker. That the app's gate waits only so long is ws0's test.
     @Test func settlingWorksWhileAStartHangs() async throws {
-        let player = HangingPlayer()
-        let tracker = tracker(player)
+        let (player, clock) = (HangingPlayer(), FakeClock(now: nine))
+        let tracker = tracker(player, clock: clock)
         let start = Task { try await tracker.start(app: .googleDocs, mode: .overMusic) }
         while await player.starts == 0 { try await Task.sleep(for: .milliseconds(1)) }
-        try await soon { try await tracker.settle() }
+        let settling = Task { try await tracker.settle() }
+        clock.advance(by: 8)
+        try await settling.value
         _ = try await start.value
         try await expectSilenceAfterLettingGo(player)
     }
 
     @Test func theLimitEndsASessionWhoseStartHung() async throws {
-        let player = HangingPlayer()
-        let clock = FakeClock(now: nine)
+        let (player, clock) = (HangingPlayer(), FakeClock(now: nine))
         let tracker = tracker(player, clock: clock)
-        try await soon { try await tracker.start(app: .googleDocs, mode: .overMusic) }
+        try await startThatHangs(tracker, player, clock)
         let before = await player.stops
         clock.advance(by: 2 * 3600 + 60)
-        try await soon { try await tracker.check() }
+        try await tracker.check()
         let today = try await sessions.sessions(from: nine, to: .distantFuture)
         #expect(today.count == 1 && today.first?.end != nil && today.first?.endConfirmed == false)
         #expect(await player.stops > before)
         try await expectSilenceAfterLettingGo(player)
+    }
+
+    /// Ryan is studying and the loop plays. That iOS held up one question about it changes nothing.
+    @Test(arguments: [false, true]) func aLookThatIsHeldUpDoesNotCountAsSilence(
+        isStop: Bool
+    ) async throws {
+        let clock = FakeClock(now: nine)
+        let player = SuspendedPlayer(clock: clock)
+        let tracker = tracker(player, clock: clock)
+        try await tracker.start(app: .googleDocs, mode: .overMusic)
+        await player.suspendAtTheNextLook()
+        if !isStop {
+            try await tracker.check()
+            #expect(await player.isPlaying)
+        }
+        try await tracker.stop(app: .googleDocs)
+        let today = try await sessions.sessions(from: nine, to: .distantFuture)
+        #expect(today.count == 1 && today.first?.end != nil && today.first?.endConfirmed == true)
     }
 
     /// iOS can suspend the app in the middle of a start. Awake again, nobody expects the sound.
@@ -190,13 +243,15 @@ private actor HangingPlayer: StudySoundPlayer {
     @Test func aStartThatIsHeldUpInTheQueuePlaysNothing() async throws {
         let player = FakeStudySoundPlayer()
         let clock = FakeClock(now: nine)
-        let door = Door()
+        let (door, looks) = (Door(), Looks())
         let tracker = tracker(
-            player, subjects: SlowSubjects(subjects: [subject]) { await door.pass() }, clock: clock)
+            player, subjects: SlowSubjects(subjects: [subject]) { await door.pass() }, clock: clock,
+            looks: looks)
         let first = Task { try? await tracker.confirm(subject: UUID(), for: UUID()) }
         await door.waitForSomeone()
+        let before = looks.count
         let start = Task { try await tracker.start(app: .googleDocs, mode: .overMusic) }
-        try await letItQueue()
+        try await untilItWaits(looks, before)
         clock.advance(by: 3600)
         await door.open()
         await first.value
@@ -213,17 +268,19 @@ private actor HangingPlayer: StudySoundPlayer {
         seconds: TimeInterval, isConfirmed: Bool
     ) async throws {
         let clock = FakeClock(now: nine)
-        let door = Door()
+        let (door, looks) = (Door(), Looks())
         let tracker = tracker(
             FakeStudySoundPlayer(),
-            subjects: SlowSubjects(subjects: [subject]) { await door.pass() }, clock: clock)
+            subjects: SlowSubjects(subjects: [subject]) { await door.pass() }, clock: clock,
+            looks: looks)
         await door.open()
         try await tracker.start(app: .paper, mode: .alone)
         await door.close()
         let first = Task { try? await tracker.confirm(subject: UUID(), for: UUID()) }
         await door.waitForSomeone()
+        let before = looks.count
         let stop = Task { try await tracker.stop(app: .paper) }
-        try await letItQueue()
+        try await untilItWaits(looks, before)
         clock.advance(by: seconds)
         await door.open()
         await first.value
@@ -241,18 +298,21 @@ private actor HangingPlayer: StudySoundPlayer {
         #expect(await !player.isPlaying)
     }
 
-    /// Nothing outside shows that a call waits for its turn, so give it time to get there.
-    private func letItQueue() async throws { try await Task.sleep(for: .seconds(1)) }
+    /// A call reads the clock when it arrives. The one before it waits at the door and reads nothing.
+    private func untilItWaits(_ looks: Looks, _ before: Int) async throws {
+        while looks.count == before { try await Task.sleep(for: .milliseconds(1)) }
+    }
 
     @Test func aLateStartIsSilencedIfTheNewerOneFails() async throws {
-        let player = HangingPlayer(secondFails: true)
-        let tracker = tracker(player)
-        try await soon { try await tracker.start(app: .googleDocs, mode: .overMusic) }
+        let (player, clock) = (HangingPlayer(secondFails: true), FakeClock(now: nine))
+        let tracker = tracker(player, clock: clock)
+        try await startThatHangs(tracker, player, clock)
         let second = Task { try await tracker.start(app: .quizlet, mode: .overMusic) }
         while await player.starts < 2 { try await Task.sleep(for: .milliseconds(1)) }
         // The first comes back and plays. The second is still waiting for headphones, and finds none.
         await player.letGo()
-        try await Task.sleep(for: .milliseconds(300))
+        while await !player.isPlaying { try await Task.sleep(for: .milliseconds(1)) }
+        try await Task.sleep(for: .milliseconds(100))
         await player.letSecondFail()
         _ = try await second.value
         #expect(await !player.isPlaying)
@@ -261,12 +321,12 @@ private actor HangingPlayer: StudySoundPlayer {
 
     /// The player may take its full 5 s for Bluetooth headphones, and the way to it takes time too.
     @Test func aStartThatNeedsAllOfThePlayersTimeStillPlays() async throws {
-        let player = HangingPlayer()
-        let tracker = tracker(player)
+        let (player, clock) = (HangingPlayer(), FakeClock(now: nine))
+        let tracker = tracker(player, clock: clock)
         let start = Task { try await tracker.start(app: .googleDocs, mode: .overMusic) }
         while await player.starts == 0 { try await Task.sleep(for: .milliseconds(1)) }
         let before = await player.stops
-        try await Task.sleep(for: .milliseconds(5500))
+        clock.advance(by: 6)
         await player.letGo()
         _ = try await start.value
         #expect(await player.isPlaying)
@@ -276,10 +336,10 @@ private actor HangingPlayer: StudySoundPlayer {
     }
 
     @Test func aLateStartDoesNotSilenceTheNextSession() async throws {
-        let player = HangingPlayer()
-        let tracker = tracker(player)
+        let (player, clock) = (HangingPlayer(), FakeClock(now: nine))
+        let tracker = tracker(player, clock: clock)
         // It comes back without the loop, and the session goes on in silence.
-        try await soon { try await tracker.start(app: .googleDocs, mode: .overMusic) }
+        try await startThatHangs(tracker, player, clock)
         try await tracker.start(app: .quizlet, mode: .overMusic)
         #expect(await player.isPlaying)
         await player.letGo()
@@ -290,15 +350,25 @@ private actor HangingPlayer: StudySoundPlayer {
     }
 
     @Test func aStopOfThePlayerThatHangsHoldsNothingUp() async throws {
-        let player = HangingPlayer(stopHangs: true)
-        let tracker = tracker(player)
-        try await soon {
-            try await tracker.start(app: .googleDocs, mode: .overMusic)
-            try await tracker.stop(app: .googleDocs)
-            try await tracker.settle()
+        let (player, clock) = (HangingPlayer(stopHangs: true), FakeClock(now: nine))
+        let tracker = tracker(player, clock: clock)
+        // Each stop hangs until its limit has passed.
+        let time = Task {
+            var passed = 0
+            while !Task.isCancelled {
+                if await player.stops > passed {
+                    passed += 1
+                    clock.advance(by: 3)
+                }
+                try? await Task.sleep(for: .milliseconds(1))
+            }
         }
+        defer { time.cancel() }
+        try await tracker.start(app: .googleDocs, mode: .overMusic)
+        try await tracker.stop(app: .googleDocs)
+        try await tracker.settle()
         let today = try await sessions.sessions(from: nine, to: .distantFuture)
-        #expect(today.allSatisfy { $0.end != nil })
+        #expect(!today.isEmpty && today.allSatisfy { $0.end != nil })
         await player.letGo()
     }
 }

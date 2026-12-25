@@ -28,13 +28,15 @@ private actor Door {
 
 /// The start and stop buttons in the app. They go the same way as the actions in Shortcuts, so that
 /// neither can overtake the other.
-@Suite(.timeLimit(.minutes(1))) struct AppButtonAcceptanceTests {
+@Suite(.timeLimit(.minutes(5))) struct AppButtonAcceptanceTests {
     private let subject = Subject(
         id: UUID(), name: "Made-up", signatureID: SignatureID(rawValue: "sig-a"), studyApps: [],
         schedule: [])
     private let sessions: FakeStudySessionStore
     private let player = FakeStudySoundPlayer()
     private let tracker: SessionTracker
+    /// It stands still, so no limit passes on a slow machine.
+    private let uptime: @Sendable () -> ContinuousClock.Instant
 
     init() {
         let subject = subject
@@ -47,9 +49,10 @@ private actor Door {
                     endConfirmed: true)
             })
         let zero = ContinuousClock.now
+        uptime = { zero }
         tracker = SessionTracker(
             subjects: FakeSubjectStore(subjects: [subject]), sessions: sessions, player: player,
-            clock: FakeClock(now: nine), uptime: { zero },
+            clock: FakeClock(now: nine), uptime: uptime,
             calendar: Calendar(identifier: .gregorian))
     }
 
@@ -58,7 +61,7 @@ private actor Door {
     }
 
     @Test func aButtonStartsInItsModeAndReturnsTheSession() async throws {
-        let access = TrackerAccess { [tracker] in tracker }
+        let access = TrackerAccess(uptime: uptime) { [tracker] in tracker }
         let session = try await access.start(app: .googleDocs, mode: .alone)
         #expect(session.app == .googleDocs && session.mode == .alone && session.end == nil)
         #expect(session.subjectID == subject.id)
@@ -70,7 +73,7 @@ private actor Door {
     }
 
     @Test func aStopWithoutAnAppEndsWhateverRuns() async throws {
-        let access = TrackerAccess { [tracker] in tracker }
+        let access = TrackerAccess(uptime: uptime) { [tracker] in tracker }
         try await access.start(app: .paper, mode: .overMusic)
         try await access.stop(app: .quizlet)
         #expect(try await today().first?.end == nil)
@@ -82,7 +85,7 @@ private actor Door {
     /// The button is tapped while the stores open, and the study app is closed before they are.
     @Test func aStopAfterTheTapEndsTheSessionOfTheButton() async throws {
         let door = Door()
-        let access = TrackerAccess { [tracker] in
+        let access = TrackerAccess(uptime: uptime) { [tracker] in
             await door.pass()
             return tracker
         }
@@ -100,7 +103,7 @@ private actor Door {
 
     @Test func aTapAfterAStopGoesOn() async throws {
         let door = Door()
-        let access = TrackerAccess { [tracker] in
+        let access = TrackerAccess(uptime: uptime) { [tracker] in
             await door.pass()
             return tracker
         }

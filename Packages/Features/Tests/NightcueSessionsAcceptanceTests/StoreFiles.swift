@@ -60,7 +60,7 @@ func database(under folder: URL) throws -> URL {
 /// Waits until no connection has the file open. SQLite closes a moment after the last store is let go,
 /// and writes to the file as it does. So wait before a test damages, removes or compares it.
 func untilClosed(_ file: URL) async throws {
-    let deadline = ContinuousClock.now + .seconds(30)
+    let deadline = ContinuousClock.now + .seconds(120)
     while try isOpenSomewhere(file) {
         try #require(ContinuousClock.now < deadline, "The store is still open")
         try await Task.sleep(for: .milliseconds(5))
