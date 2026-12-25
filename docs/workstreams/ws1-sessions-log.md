@@ -1337,6 +1337,40 @@ From ws0's review and audit of pull request 29 (2026-12-24): one medium, one low
   Nobody knows then when the app was closed, so its end isn't confirmed.
 - **What could go wrong:** a stop of the player that hangs for more than 2 s and then works could silence the next loop. That is silence, never a sound, and is left as it is. A slow phone could reach a limit without any fault; the session then goes on in silence.
 
+**Report (implementer, 2026-12-24): ready for review**
+
+*Files:* `PatientPlayer.swift` (new), `TrackerAccess.swift`, `StudyIntents.swift`, `SessionTracker.swift`, `PatienceTests.swift` (new, 13 tests), `EraseTests.swift` (1 new test, 1 new name); this log.
+
+*Commands* (3777efb, on NC-ws1, one at a time; lowest free space 17,058,512 KB)
+- `xcodebuild test -scheme Features-Package`: exit 0, 269 tests: 145 unit and 118 acceptance tests of Sessions, and 6 placeholders. The two new tests of `EraseCutShortAcceptanceTests` are among them.
+- 18 suites (tracker, watch, day, actions, setup guide, `HangingPlayerAcceptanceTests`, the new ones) with `-test-iterations 30`: exit 0, 2,040 unit and 2,100 acceptance tests.
+- `EraseTests`, `EraseCutShort…` and `DamagedStoreAcceptanceTests` with `-test-iterations 30`: exit 0, 480 unit and 330 acceptance tests.
+- The suites with short limits and those of the actions 40 times with the Mac busy: exit 0, 520 unit and 480 acceptance tests.
+- `swift format lint`: clean. `check-privacy.sh`: 80 files, `check-imports.sh`: 54 files, no violations. `test_task17_privacy.py`: 43 tests OK. No compiler warnings from Swift files.
+- Not run: the Nightcue scheme, `swift test` for Packages/Shared and Tools/replay.
+
+*Do the tests notice a fault?* Eight faults put in one by one, run on the Mac with `PatienceTests` and `HangingPlayerAcceptanceTests`. Seven were found: a new start that doesn't wait for the stop of a late one; a late start never silenced, or always; no stop at the limit; a late stop dropped, done after a newer start, or confirmed.
+**Not found:** the last look whether a start is still in time, just before it calls the tracker. It only counts if the tracker comes in the same moment in which the 30 s end, which I can't bring about in a test.
+
+*What the limits are now*
+| | Longest wait |
+| --- | --- |
+| the player: start, stop, whether it plays | 5 s, 2 s, 1 s |
+| a stop behind a start that hangs, if the player still answers the rest | about 5 s |
+| the same if the player answers nothing | start up to 10 s (look 1, stop 2, start 5, stop 2), then the stop up to 3 s |
+| an action, for the tracker | 30 s from its arrival |
+
+*Night edge cases:* 6 (iOS ends the app): a stop that is still waiting for the tracker is lost with the app; the loop is off then too, and the open session ends as a leftover. Start Night gets its turn after the times above, and a loop that comes later is silenced. A first start in the evening that hangs can't sound in the night by itself.
+
+*Known gaps*
+- A stop of the player that takes over 2 s and works later could silence the loop of the next session.
+- While the player hangs without answering, a sound that it already plays can't be stopped by the tracker.
+- A store that hangs, not the player, still holds up the tracker. A start that has the tracker already waits for it without a limit, and later actions fail after 30 s; stops behind it are done afterwards.
+- A late stop counts from when it is done, so a session that was watched ends unconfirmed at the last moment it was seen, and Ryan is asked.
+- An older start that comes back while a newer loop plays is left alone, as the spec says. That it doesn't play is up to ws2's player.
+
+*Not verified:* everything on the iPhone, a real player that hangs, and whether iOS lets an action wait for 30 s.
+
 ### Task 7, a question before any Stop button (from ws0, 2026-12-24)
 In which process does a plain `AppIntent` run from a widget or a control? If it is the extension, no access is registered there and the loop plays on. Apple's text names `AudioPlaybackIntent` as running in the app from a widget, and says nothing for controls. The likely answer is to make the stops `AudioPlaybackIntent` too; it needs a source or
 the iPhone. The extension never registers an access that gives a tracker.
