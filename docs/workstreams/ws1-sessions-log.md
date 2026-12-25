@@ -29,7 +29,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | accepted at 71533ef and audited |
 | 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | accepted at 9601440; sources audited at 4824bbd |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | put off to task 7 (D17) |
-| 7a | Trial app: where a start and a stop run from a widget, a control and an automation | handed out 2026-12-25; the trials on the iPhone need Ryan's OK |
+| 7a | Trial app: where a start and a stop run from a widget, a control and an automation | changes requested, round 1; the trials on the iPhone need Ryan's OK |
 | 7 | Widget and Control Center control, without subject names | proposed; waits for the trials of 7a |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
@@ -1394,7 +1394,7 @@ the iPhone. The extension never registers an access that gives a tracker.
 **Where.** `Spikes/S1-intent-audio/Buttons/`, a project of its own with its own bundle id. S1's app stays as it is: trial 5 needs its signed build. What the implementer kept from the Shortcuts trial app may be used.
 
 **Criteria**
-1. An app and a widget extension, both linking one local Swift package that holds the actions, with `AppIntentsPackage` where Apple asks for it. That is the shape Nightcue will have.
+1. An app and a widget extension, both linking one local Swift package that holds the actions, without `AppIntentsPackage`, as Nightcue (changed in round 1). That is the shape Nightcue will have.
 2. Three actions without a parameter: Start (`AudioPlaybackIntent`), Stop A (`AudioPlaybackIntent`), Stop B (plain `AppIntent`). No dialog, no value, not opening the app, no `@Dependency`.
 3. Each action notes: which one, app or extension process, whether `App.init` had finished in that process, whether the phone was locked as far as the process can tell, and whether the sound started or stopped. If it can't tell something, it notes that and doesn't guess.
 4. The notes are readable without an App Group, which would need a new registration in Ryan's developer account: each process keeps its own. The app shows its own; the widget shows the extension's last ones.
@@ -2178,6 +2178,27 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 *Known gap:* between that look and the first line of the player there is still a moment, only much shorter. The others of the first report stay.
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
+
+### Task 7a: CHANGES REQUESTED at f498de6, round 1 (2026-12-25)
+Verifier: builds for the simulator and the unsigned Release for iOS succeed without warnings from our sources, 5 package tests pass, app and extension each list the three actions, lint and checks pass. Reviewer: the actions, the player and the process detection are sound; criteria 4 and 7 fail in practice, as the notes can't be matched to the trials and some steps can't be followed. Audit: 0 critical, 0 high, 1 medium, 3 low, no privacy finding. Paths: only ws1's.
+
+The trials are cut from 27 combinations to the 14 below. **Changes:**
+1. **Checklist (criterion 7): one fixed order, one step on the screen at a time, each with what to do and what should be heard.** The answers are "Beat started" or "Beat stopped", "It didn't", and "Can't tell". An answer is kept with its time.
+   - Step 0: Shortcuts lists all three actions. If not, stop: that says nothing about processes.
+   - App swiped away before each tap: widget Start, Stop A; control Start, Stop A.
+   - App in the background: the same four, then control Stop B.
+   - Automation "app is opened, Run Immediately", with a harmless app, one step each: Start, Stop A, Stop B. The setup is on the screen, step by step, for one automation whose action is exchanged.
+   - Phone locked: control Start, Stop A. The face kept away from the phone, the padlock closed at the tap, and the question whether it asked to unlock.
+   - Every stop within 10 s of its start. If the beat goes on, Stop A before the next step.
+2. **Notes (criterion 4):** one line for each action, and a mark on the first action of a new process, so that "app closed" can be checked. The widget shows ten lines and the time it was drawn. After each answer the app says which action it noted since the step before, or "nothing noted in the app: look at the widget", with a field to choose "widget says extension" or "widget says nothing".
+3. **Start's note (criterion 3):** the wait runs in a task of its own, as in S1, so that a cancelled action isn't noted as a failed sound. "Stopped while starting" is an outcome of its own.
+4. **Can't be mistaken for S1 and doesn't stay (audit, medium):** another pitch than S1's. The first step says to disconnect Bluetooth speakers. The last step says to delete the automation, then the app, the same day; never a time of day or a Focus as the trigger.
+5. **The scheme's Run uses Release.** The app is opened from the Home Screen for the trials.
+
+Logged, not changed: a Bluetooth speaker counts as headphones (as in the contracts); a note waiting for a full disk is lost when the app is closed; "60 seconds over" can carry a late time. "Clear notes" also clears the answers, as part of 1.
+No `AppIntentsPackage`: accepted, as Nightcue has none (task 6a, task 1b). Criterion 1 is changed to that. The locked automation is left out: Nightcue's automations run when an app opens, on an unlocked phone. The one from the Focus is S1's trial 10.
+
+**For the change of the stops, after the trials (from ws0):** the names of the types stay, and a stop that was set up in Shortcuts before the update goes on working after it. To be checked on the simulator.
 
 ### Task 6e: ACCEPTED at 9601440, sources at 4824bbd (2026-12-25)
 - 4824bbd is fdb2861 with main (38c7dc4) merged in. Verifier: Shared 481, Features-Package 303, Nightcue 35 (3 need an iPhone), 163 tests of the limits, the tracker, the watch, the actions and the buttons 20 times with the Mac busy: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on all nine points and the main risk, 6 low. Paths: only ws1's.
