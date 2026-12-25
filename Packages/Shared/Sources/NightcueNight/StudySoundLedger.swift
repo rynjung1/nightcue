@@ -1,5 +1,4 @@
-import NightcueCore
-import Synchronization
+import Foundation
 
 /// What the app's study player was asked for and hasn't answered yet, and which loop is still wanted.
 ///
@@ -35,7 +34,7 @@ public final class StudySoundLedger: Sendable {
 
         var isNothingWanted: Bool { wantedStarts.isEmpty && wantedLoop == nil }
     }
-    private let state = Mutex(State())
+    private let state = Locked(State())
 
     /// Creates a ledger for a player that hasn't been asked for anything yet.
     public init() {}
@@ -137,5 +136,21 @@ public final class StudySoundLedger: Sendable {
             }
             if isDone { waiter.resume(returning: true) }
         }
+    }
+}
+
+/// A value that only one thread at a time can touch.
+///
+/// `@unchecked Sendable` is safe here because `value` is private and every access goes through `lock`.
+private final class Locked<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(_ value: Value) { self.value = value }
+
+    func withLock<Result>(_ body: (inout Value) -> Result) -> Result {
+        lock.lock()
+        defer { lock.unlock() }
+        return body(&value)
     }
 }

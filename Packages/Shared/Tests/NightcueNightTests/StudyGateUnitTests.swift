@@ -77,7 +77,10 @@ private final class Player: StudySoundPlayer {
     init() { gate = Self.gate(player, ledger) }
 
     private static func gate(_ player: Player, _ ledger: StudySoundLedger) -> StudySoundGate {
-        StudySoundGate(player: player, ledger: ledger, now: { .now }, noNightIsOpen: { true })
+        // No time passes, so that a slow machine can't make the memory late.
+        let now = ContinuousClock.now
+        return StudySoundGate(
+            player: player, ledger: ledger, now: { now }, noNightIsOpen: { true })
     }
 
     /// Starts this loop, and returns once the player has been asked.

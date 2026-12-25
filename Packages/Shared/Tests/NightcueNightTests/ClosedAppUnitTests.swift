@@ -100,6 +100,7 @@ private final class App: Sendable {
         self.memory = memory
         let box = Box()
         let lastEnd = lastEnd
+        let begin = ContinuousClock.now
         coordinator = NightCoordinator(
             engine: engine, hearingCheck: FakeHearingCheck(levelWhenHeard: ceiling, engine: engine),
             studySound: studySound ?? player,
@@ -122,6 +123,8 @@ private final class App: Sendable {
                 calendar.timeZone = .gmt
                 return calendar
             },
+            // Only the test moves the time, so that a slow machine can't make the memory late.
+            now: { begin + .seconds(clock.now.timeIntervalSince(time)) },
             wait: { _ in
                 await lastEnd.pass()
                 try Task.checkCancellation()
