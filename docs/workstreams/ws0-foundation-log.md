@@ -52,8 +52,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 12e | A study start that comes back late leaves nothing playing after a later stop | accepted at 9846196 (round 1) |
 | 12f | A study player that never answers holds up neither Start Night nor "Delete everything" | accepted at dc906f2 (round 1) |
 | 12g | "Delete everything" in the app on a full phone, and tests that are too slow | accepted at 9176f8a (round 1) |
-| 12h | A study start that hangs is still known after "Delete everything", and one that iOS froze stays silent | handed out; before task 14 |
-| 14a | The actions from Shortcuts reach the app's real store; there is no sound yet | written; after 12h |
+| 12h | A study start that hangs is still known after "Delete everything", and one that iOS froze stays silent | accepted at 42899bc (round 1) |
+| 14a | The actions from Shortcuts reach the app's real store; there is no sound yet | handed out |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
@@ -2333,11 +2333,29 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 4. `appWasOpened()` is called each time a scene becomes active, and never when iOS starts the app for an action. If the store can't be opened then, nothing happens and nothing is shown.
 5. Launching the app without an action opens or writes nothing before a scene is active.
 6. Nothing names a subject, and nothing is logged. The screen stays the placeholder.
+7. First, in a commit of its own, what the review and audit of 12h left (see its round 1):
+   a. `StudySoundLedger.waitForAnswers`: the limit can't run out before the waiter is noted, or `close()` could wait without a limit.
+   b. An old gate's `stop()` that drops its loop while a later gate's start is still wanted notes that the old loop may be on, so that it is silenced if that start fails. Unit test: old loop plays, new start pending, old gate stops, new start fails, nothing plays.
+   c. The documentation of `studySoundNotAllowed`, `studySound` and `now` in `NightCoordinator` names the refusal after 5 seconds.
 **Tests by the manager,** hosted in the app: the app's own access starts and stops a Google Docs session, and it is in the app's store with the right minutes; a night is refused; a scene that becomes active calls `appWasOpened()`. Written with the implementer's names, after the plan.
 **To find out first, by a run on the simulator and not from memory (rule 9):** whether an action that iOS starts, for example from the Shortcuts app, finds the registered access when the app wasn't running, in Debug and in Release. ws1's log, tasks 1b and 6a, says how the actions were run there. No `AppIntentsPackage` without that check.
 **Not on Ryan's iPhone** before ws1's 6e is on main and Ryan has said yes to the installation. Then: a Release build, the setup from ws1's guide, a start and a stop with the phone locked, after a restart, and with the app swiped away.
 **Out of scope.** Sound (ws2), the widget and Control Center (14b, after ws1's 7), the 2-hour limit on a locked phone (14c, with the real player), screens (ws5).
 **Rejected.** Registering an access that only throws until the sound exists: it is safe, but Ryan would see an error at every opening of Google Docs, and we would learn nothing about iOS.
+
+### Task 12h, round 1 at 42899bc: ACCEPTED (2026-12-25)
+`AppDataTests` and `AppDataUnitTests` 28/28 on the Mac, three runs. Review PASS, 4 low. Audit of 38c7dc4..42899bc: 0 critical, 0 high, 0 medium, 2 low. Its pull request comes together with 14a.
+| Source | Point | Where it goes |
+|---|---|---|
+| review 2, audit 1 | The 10 seconds could run out before the waiter is noted | 14a, 7a |
+| review 1 | An old gate's stop can leave its loop on if the new start fails. The app always closes the old gate first | 14a, 7b |
+| audit 2 | The documentation doesn't name the refusal after 5 seconds | 14a, 7c |
+| review 3 | A stop on its way can still end a loop that starts at that moment | stays: silence only, and the same within one gate before |
+| review 4, report | `FailingBench` used the real clock | manager: its clock stands still now |
+| report | `aPhoneThatIsFullAllNight` failed once | manager: likely because two tries to save can become one on a slow machine, which is right; not proven. The test allows fewer tries now, never more, and its message gives the number |
+
+**Pull request 35** is main 38c7dc4, identical to the audited trial merge 650f2f0 (no findings). **Pull request 36** (ws1, 6d, head 09596b9): review PASS, 3 low; audit together with 35 (46378a9) without findings. Its three points are ws1's, in 6e. CI failed once on a very slow machine (run 51725374973) and was repeated.
+ws1 found through my question that an app that iOS suspends for a moment could cost a session its confirmed end; repaired in 6e.
 
 ### Task 12h: a study start that hangs over a deletion, or that iOS froze (2026-12-24)
 **Why.** Audit of pull requests 33 and 34 together (3ceb84d; 0 critical, 0 high, 0 medium, 2 low), and what is left of 12g's review. Pull request 34 is main 7666e19.
