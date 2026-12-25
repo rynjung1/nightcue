@@ -57,7 +57,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
-| 16a | Device runbook: the actions from Shortcuts on the locked iPhone | round 2 after the audit; the sitting waits for ws1's 6f and Ryan's yes |
+| 16a | Device runbook: the actions from Shortcuts on the locked iPhone | accepted at 40022b5 (round 2); the sitting waits for ws1's 6f and Ryan's yes |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2401,6 +2401,9 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - `swift test`: Packages/Shared 489 of 489 with warnings as errors, Tools/replay 7 of 7. Strict lint, `check-imports.sh`, `check-privacy.sh` pass, and so does the source check in `test_task6_project.py`, run alone.
 - **App tests on the Mac: two of the manager's hang with 6e,** `aStartThatHangsOutlivesNoDeletionUnseen` and `aLoopThatComesAfterItsSessionIsSilenced`, also past their time limit. ws1's limits count on `uptime` now, and that of `Bench` stands still, so a player that never answers is waited for without end. On the phone the clock goes on. With `uptime: { .now + .seconds(clock.now.timeIntervalSince(begin.0)) }` in a scratch copy, 38 of 39 pass, three runs; the last one needs the real UIKit.
 - Not run: `xcodebuild`.
+
+### Task 16a, round 2 at 40022b5: ACCEPTED (2026-12-25)
+Read by the manager against the six points; the implementer ran all blocks in `zsh -f -i` with stand-ins for Apple's tools, in order and with faults. Ryan runs every block, not only those that read. Open as before: Apple's real tools with the changed blocks, and everything on the iPhone; the blocks say STOP if they don't fit.
 
 ### Task 16a, round 2: what the audit of 3bacbab found (2026-12-25)
 0 critical, 0 high, 3 medium, 4 low. All in `docs/DEVICE-RUNBOOK.md` except 7. The implementer repairs 1 to 6:
