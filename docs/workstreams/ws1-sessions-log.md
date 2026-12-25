@@ -26,7 +26,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 3d | Store: "Delete everything" works on a full phone too | accepted at db22dbb and audited |
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
 | 6c | A start that hangs or comes late never keeps the sound on or the limit off | accepted at 2bc1e52 and audited |
-| 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | changes requested at 2ae6a31, round 2; before ws0's task 14 |
+| 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | accepted at 71533ef and audited |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
@@ -2055,6 +2055,21 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 *Known gap:* between that look and the first line of the player there is still a moment, only much shorter. The others of the first report stay.
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
+
+### Task 6d: ACCEPTED at 71533ef, round 2 (2026-12-24)
+- Verifier: Shared 480, Features-Package 290, Nightcue 32 (3 need an iPhone), 137 tests of the limits, the tracker and the actions 20 times: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on all four points, 3 low, all in tests. Paths: only ws1's.
+- Most likely way it is still wrong: ws2's real player doesn't keep to its own 5 s, or iOS suspends the app inside it. Task 9b and ws2's own tests.
+
+### Audit of task 6d, origin/main..71533ef (2026-12-24)
+0 critical, 0 high, 0 medium, 2 low. Privacy: no finding.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | The tracker looks at its 30 s and then goes over to `PatientPlayer`, which begins its 7 s only there. If iOS suspends the app on that short way, the start gets fresh 7 s and the loop plays on, hours late | **owner ws1, with the next task that changes the module (6b), and before anything of ws0's task 14 goes on Ryan's iPhone:** the tracker's own look is asked again beside the one in the work closure, for `confirm` too |
+| 2 | low | In the app the player behind the tracker is ws0's gate. It reads the sleep file before it calls the real player, so the moment that is left after our last look is longer than the report says | told ws0, which had planned a look at the clock there |
+| review | low | `anAnswerThatWaitedInTheQueueStartsNoSound` counts the look before it reads the time, so a paused machine could make it fail | with task 6b: read the time first |
+| review | low | `aStartThatIsSuspendedOnTheWayToThePlayerNeverGetsThere` also passes if the look stands before the closure. It doesn't guard the place | noted; the comment in the code says why it stands there. Better with point 1 |
+| review | low | Some checks ask `isPlaying` through the real 1 s limit | accepted; passed 20 of 20 times |
 
 ### Task 6c: ACCEPTED at 2bc1e52, round 3 (2026-12-24)
 - 2bc1e52 is 18afa96 with main (c28578c) merged in; ws1's files are the same in both. Verifier: Shared 470, Features-Package 282, Nightcue 32 (3 need an iPhone), 142 tests of the limits, the tracker and the actions 20 times: all passed. Lint, privacy and imports passed, no compiler warnings. Reviewer: PASS on every criterion and both points, 4 low. Paths: only ws1's.
