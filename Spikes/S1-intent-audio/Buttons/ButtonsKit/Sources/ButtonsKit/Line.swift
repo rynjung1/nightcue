@@ -10,6 +10,7 @@ public struct Line: Identifiable, Equatable, Sendable {
     /// Nil if it was no action.
     var action: Action?
     var around: Surroundings?
+    var outcome: Outcome?
 
     /// Oldest first.
     public static func all(from notes: [Note]) -> [Line] {
@@ -24,7 +25,7 @@ public struct Line: Identifiable, Equatable, Sendable {
                     id: index, time: note.time,
                     text: "\(action.rawValue) in \(around.text), "
                         + (outcomes[id]?.text ?? "ended before it was done"),
-                    action: action, around: around)
+                    action: action, around: around, outcome: outcomes[id])
             case .did: nil
             case .byHand(let outcome):
                 Line(id: index, time: note.time, text: "Checklist button: \(outcome.text)")

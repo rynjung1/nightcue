@@ -125,16 +125,23 @@ public struct Step: Identifiable, Sendable {
             "In Shortcuts, open the automation for Calculator and remove its action.",
             "Add Trial \(action.rawValue) instead, and tap the blue checkmark.",
         ]
+        let closeBoth = "In the app switcher, swipe Calculator away, and this app too."
         let closeCalculator = "Swipe Calculator away in the app switcher, but not this app."
         return Step(
-            id: "automation-\(action.rawValue)", title: "Automation: \(action.rawValue)",
+            id: "automation-\(action.rawValue)",
+            title:
+                "Automation: \(action.rawValue), \(isStart ? "app closed" : "app in the background")",
             what: isStart
-                ? setup + [closeCalculator, "Open Calculator.", "Listen for a few seconds.", back]
+                ? setup + [
+                    closeBoth, "Open Calculator from the Home Screen.", "Listen for a few seconds.",
+                    back,
+                ]
                 : swap + [
                     closeCalculator, "Come back here and tap Start the beat below.",
                     "Within 10 seconds, open Calculator from the Home Screen.", back,
                 ], hear: isStart ? beat : "The beat stops.",
-            question: isStart ? .started : .stopped, action: action, needsBeat: !isStart)
+            question: isStart ? .started : .stopped, action: action, isAppClosed: isStart,
+            needsBeat: !isStart)
     }
 
     private static let lock = [
@@ -161,7 +168,7 @@ public struct Step: Identifiable, Sendable {
     private static let cleanUp = Step(
         id: "clean", title: "Clean up today",
         what: [
-            "Take pictures of the screen Answers and notes, and of the widget.",
+            "Take pictures of the screen Answers and notes, and of the widget. Don't tap Clear notes.",
             "Delete the automation for Calculator in Shortcuts.",
             "Then delete this app. Its widget, its controls and all notes go with it.",
         ], question: .ready)

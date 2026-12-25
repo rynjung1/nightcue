@@ -115,19 +115,29 @@ private func ran(
         let answer = Note.Event.checklist(.answered(step: step, "Beat stopped"))
         // Another action and a button of the checklist don't either.
         let without = Checklist(notes: notes(old + [ran(.start), .byHand(.started), answer]))
-        #expect(without.step?.id == step && without.needsWidget && !without.isComplete)
+        #expect(without.step?.id == step && without.widgetQuestion != nil && !without.isComplete)
         #expect(without.noted.count == 1)
         let says = Note.Event.checklist(.widgetSays(step: step, "Widget says extension"))
         #expect(Checklist(notes: notes(old + [answer, says])).isComplete)
-        let with = Checklist(notes: notes(old + [ran(.stopA), answer]))
-        #expect(!with.needsWidget && with.isComplete && with.problem == nil)
+        let id = UUID()
+        let with = Checklist(
+            notes: notes(
+                old + [.byHand(.started), ran(.stopA, id: id), .did(id: id, .stopped), answer]))
+        #expect(with.widgetQuestion == nil && with.isComplete && with.problem == nil)
     }
 
     @Test func anAppThatWasNotClosedIsNoticed() {
         let step = "closed-widget-Start"
         func problem(isFirst: Bool, seconds: Double) -> String? {
-            Checklist(notes: notes(upTo(step) + [ran(.start, isFirst: isFirst, seconds: seconds)]))
-                .problem
+            Checklist(
+                notes: notes(
+                    upTo(step) + [
+                        ran(.start, isFirst: isFirst, seconds: seconds),
+                        // A second tap doesn't change what the first one showed.
+                        ran(.start, seconds: seconds + 3),
+                        .checklist(.answered(step: step, "Beat started")),
+                    ])
+            ).problem
         }
         #expect(problem(isFirst: true, seconds: 0.3) == nil)
         #expect(problem(isFirst: false, seconds: 0.3) != nil)
@@ -144,9 +154,79 @@ private func ran(
                         ran(.start, lock: lock), .checklist(.answered(step: step, "Beat started")),
                     ] + more))
         }
-        #expect(list(.open).problem != nil)
+        #expect(list(.open).problem != nil && list(.cannotTell).problem != nil)
+        #expect(list(.open).problem != list(.cannotTell).problem)
         #expect(list(.locked).problem == nil && !list(.locked).isComplete)
         #expect(list(.locked, [.checklist(.askedToUnlock(step: step, "No"))]).isComplete)
+    }
+
+    @Test(arguments: ["background-widget-Start", "automation-Stop A"])
+    func anAppThatWasClosedInTheBackgroundIsNoticed(step: String) throws {
+        let action = try #require(Step.all.first { $0.id == step }?.action)
+        func problem(isFirst: Bool) -> String? {
+            let id = UUID()
+            return Checklist(
+                notes: notes(
+                    upTo(step) + [
+                        ran(action, id: id, isFirst: isFirst, seconds: 0.4), .did(id: id, .stopped),
+                        .checklist(.answered(step: step, "Can't tell")),
+                    ])
+            ).problem
+        }
+        #expect(problem(isFirst: true)?.contains("was closed") == true)
+        #expect(problem(isFirst: false) == nil)
+    }
+
+    /// The widget still shows the line of an earlier step, or of the first try.
+    @Test func anOlderLineOfTheWidgetIsRuledOutByItsTime() throws {
+        let step = "background-control-Stop B"
+        let first = upTo(step) + [.checklist(.answered(step: step, "It didn't"))]
+        let again = first + [.checklist(.again(step: step))]
+        func time(_ index: Int) -> String {
+            Date(timeIntervalSince1970: Double(index)).formatted(
+                .dateTime.hour().minute().second())
+        }
+        let old = try #require(Checklist(notes: notes(first)).widgetQuestion)
+        #expect(old.contains("Stop B") && old.contains("after \(time(first.count - 2))"))
+        let new = try #require(Checklist(notes: notes(again)).widgetQuestion)
+        #expect(new.contains("after \(time(again.count - 1))"))
+    }
+
+    @Test func aStopWithoutABeatProvesNothing() {
+        func problem(_ step: String, _ events: [Note.Event]) -> String? {
+            Checklist(
+                notes: notes(
+                    upTo(step) + events + [.checklist(.answered(step: step, "Beat stopped"))])
+            ).problem
+        }
+        let (stopA, stopB, id) = ("background-widget-Stop A", "background-control-Stop B", UUID())
+        let late: [Note.Event] = [
+            .byHand(.started), .ended(.limit), ran(.stopA, id: id), .did(id: id, .nothingPlayed),
+        ]
+        #expect(problem(stopA, late) != nil)
+        #expect(
+            problem(stopA, [.byHand(.started), ran(.stopA, id: id), .did(id: id, .stopped)]) == nil)
+        // One that the app didn't see: its beat has to last until the answer, which then stops it.
+        #expect(problem(stopB, []) != nil)
+        #expect(problem(stopB, [.byHand(.noHeadphones)]) != nil)
+        #expect(problem(stopB, [.byHand(.started), .ended(.limit)]) != nil)
+        #expect(problem(stopB, [.byHand(.started), .ended(.headphonesGone)]) != nil)
+        #expect(
+            problem(
+                stopB, [.byHand(.started), .ended(.limit), .byHand(.started), .byHand(.stopped)])
+                == nil)
+        // With the app closed no beat can be on, and the step says so.
+        #expect(
+            problem(
+                "closed-widget-Stop A",
+                [ran(.stopA, id: id, isFirst: true, seconds: 0.4), .did(id: id, .nothingPlayed)])
+                == nil)
+    }
+
+    @Test func theStepShowsWhatItsButtonDid() {
+        #expect(Checklist(notes: notes([ran(.start)])).lastButton == nil)
+        let list = Checklist(notes: notes([.byHand(.started), .byHand(.noHeadphones)]))
+        #expect(list.lastButton?.text.contains("no headphones") == true)
     }
 
     @Test func aStepDoneAgainForgetsItsAnswersAndNotes() {

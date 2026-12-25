@@ -68,10 +68,20 @@ private struct StepSections: View {
             if let hear = step.hear {
                 Text("What you should hear: \(hear)").foregroundStyle(.secondary)
             }
-            if step.needsBeat { Button("Start the beat") { Task { await Beat.start() } } }
-            Button("Stop the beat") { Task { await Beat.stop() } }
+            if step.needsBeat {
+                Button("Start the beat") {
+                    Task {
+                        await Beat.start()
+                        await add([])
+                    }
+                }
+            }
+            button("Stop the beat", [])
+            if let line = checklist.lastButton { LineView(line: line) }
         } header: {
             Text(step.title).font(.headline).textCase(nil)
+        } footer: {
+            if step.id != Step.all.last?.id { Text(Checklist.stoppingEarly) }
         }
 
         if step.question.answers == ["Done"] {
@@ -101,11 +111,10 @@ private struct StepSections: View {
     @ViewBuilder private var result: some View {
         Section("What the app noted") {
             ForEach(checklist.noted) { LineView(line: $0) }
-            if checklist.needsWidget {
-                choice(
-                    "\(step.title): nothing noted in the app. Look at the widget.",
-                    Checklist.widgetAnswers, checklist.widgetAnswer
-                ) { .widgetSays(step: step.id, $0) }
+            if let question = checklist.widgetQuestion {
+                choice(question, Checklist.widgetAnswers, checklist.widgetAnswer) {
+                    .widgetSays(step: step.id, $0)
+                }
             }
             if let problem = checklist.problem { Warning(text: problem) }
         }
