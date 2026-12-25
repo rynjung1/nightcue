@@ -2376,7 +2376,7 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 | review 4, report | `FailingBench` used the real clock | manager: its clock stands still now |
 | report | `aPhoneThatIsFullAllNight` failed once | manager: likely because two tries to save can become one on a slow machine, which is right; not proven. The test allows fewer tries now, never more, and its message gives the number |
 
-**Pull request 35** is main 38c7dc4, identical to the audited trial merge 650f2f0 (no findings). **Pull request 36** (ws1, 6d, head 09596b9): review PASS, 3 low; audit together with 35 (46378a9) without findings. Its three points are ws1's, in 6e. CI failed once on a very slow machine (run 51725374973) and was repeated.
+**Pull request 35** is main 38c7dc4, identical to the audited trial merge 650f2f0 (no findings). **Pull request 36** (ws1, 6d, head 09596b9): review PASS, 3 low; audit together with 35 (46378a9) without findings. Its three points are ws1's, in 6e. CI failed twice on a very slow machine (run 51725374973, the last time in attempt 3), as ws1's tests count real seconds. So it isn't merged: 6e makes the tests independent of speed, and one pull request brings both. Rejected: repeating it until a fast machine comes.
 ws1 found through my question that an app that iOS suspends for a moment could cost a session its confirmed end; repaired in 6e.
 
 ### Task 12h: a study start that hangs over a deletion, or that iOS froze (2026-12-24)
