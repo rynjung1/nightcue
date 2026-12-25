@@ -2419,6 +2419,16 @@ Waits for ws1's 6f on main. **Nothing of Nightcue is installed before ws1's sitt
 2. The clean-up removes only its own worktree (`git worktree remove --force "$W/src"`), not `prune`, which also touches the records of others.
 3. The first block of part C is marked as not tried in this form, then tried once with Apple's tools, without installing. And "close the window" at the end of part F.
 
+**Plan (implementer, 2026-12-25):** only `docs/DEVICE-RUNBOOK.md`. The condition at its start names ws1's sitting instead of 6f. The query gives whole seconds, and the tables say 120. The clean-up uses `git worktree remove` for its own folder. Then parts A, C (first block) and F run from the file with Apple's tools, on main, and `test_task6_project.py` in the same copy.
+
+**Report (implementer, 2026-12-25).** Only `docs/DEVICE-RUNBOOK.md`.
+- *Compared with 6f:* the expected results stay. Its new rule concerns a start and a stop within 1 second, and the trials keep at least 20 seconds between them. The start of the chapter now waits for ws1's sitting with 7a's trial app.
+- *1:* seconds since the last session, rounded up: 120.4 shows as 121 and exactly 120 as 120, so the table's "more than 120" agrees with ws1's rule. Tried on a made-up store.
+- *2:* the clean-up removes only `$W/src`. Tried beside another worktree whose folder was away: git still knew it afterwards.
+- *3:* parts A, C (first block) and F ran from the file, in `zsh -f -i`, with Apple's tools on f05e978: READY, and the signature, `get-task-allow` and the build number agree, without `-allowProvisioningUpdates`. So that block needs no mark. "Close the window" stands after the clean-up.
+- `test_task6_project.py` on f05e978: 11 of 11, no study action in the widget extension.
+- *Not tried:* the blocks for the iPhone (B, C second block, the copy in E). They keep their marks.
+
 ### Task 16a, round 2 at 40022b5: ACCEPTED (2026-12-25)
 Read by the manager against the six points; the implementer ran all blocks in `zsh -f -i` with stand-ins for Apple's tools, in order and with faults. Ryan runs every block, not only those that read. Open as before: Apple's real tools with the changed blocks, and everything on the iPhone; the blocks say STOP if they don't fit.
 
