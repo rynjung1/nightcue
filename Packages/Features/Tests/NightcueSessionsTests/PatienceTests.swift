@@ -481,3 +481,68 @@ private func until(_ isSo: () async throws -> Bool) async throws {
         try await until { !host.isHeld }
     }
 }
+
+/// Subjects that take 60 seconds to be read, if the test says so.
+private struct SlowSubjects: SubjectStore {
+    let store: FakeSubjectStore
+    let clock: FakeClock
+    let isSlow = Switch()
+
+    final class Switch: Sendable {
+        private let state = Mutex(false)
+        var isOn: Bool {
+            get { state.withLock { $0 } }
+            set { state.withLock { $0 = newValue } }
+        }
+    }
+
+    func all() async throws -> [Subject] {
+        if isSlow.isOn { clock.advance(by: 60) }
+        return try await store.all()
+    }
+    func save(_ subject: Subject) async throws { try await store.save(subject) }
+    func delete(_ id: SubjectID) async throws { try await store.delete(id) }
+    func deleteAll() async throws { try await store.deleteAll() }
+}
+
+@Suite(.timeLimit(.minutes(1))) struct HeldUpAnswerTests {
+    private let player = FakeStudySoundPlayer()
+    private let biology = Subject(
+        id: UUID(), name: "Another", signatureID: SignatureID(rawValue: "sig-b"), studyApps: [],
+        schedule: [])
+    private let subjects: SlowSubjects
+    private let tracker: SessionTracker
+
+    init() {
+        let clock = FakeClock(now: nine)
+        subjects = SlowSubjects(
+            store: FakeSubjectStore(subjects: [math, biology]), clock: clock)
+        let zero = ContinuousClock.now
+        tracker = SessionTracker(
+            subjects: subjects, sessions: FakeStudySessionStore(), player: player, clock: clock,
+            uptime: { zero + .seconds(clock.now.timeIntervalSince(nine)) },
+            calendar: Calendar(identifier: .gregorian))
+    }
+
+    @Test func theAnswerIsSavedButStartsNoSound() async throws {
+        let session = try await tracker.start(app: .googleDocs, mode: .alone)
+        subjects.isSlow.isOn = true
+        try await tracker.confirm(subject: math.id, for: session.id)
+        #expect(player.playing == nil)
+        // Given again without a delay, it does.
+        subjects.isSlow.isOn = false
+        try await tracker.confirm(subject: math.id, for: session.id)
+        #expect(player.playing == math.signatureID)
+    }
+
+    /// The sound of the old subject is wrong in any case.
+    @Test func anotherSubjectStopsTheOldLoop() async throws {
+        let session = try await tracker.start(app: .googleDocs, mode: .alone)
+        try await tracker.confirm(subject: math.id, for: session.id)
+        #expect(player.playing == math.signatureID)
+        subjects.isSlow.isOn = true
+        try await tracker.confirm(subject: biology.id, for: session.id)
+        #expect(player.playing == nil)
+        #expect(player.calls.last == .stop)
+    }
+}
