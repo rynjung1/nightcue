@@ -22,8 +22,8 @@ struct TrialScreen: View {
                     }
                 }
             }
-            // A new step begins at its top.
-            .id(checklist.number)
+            // A new step begins at its top, and so does one that is done again.
+            .id([checklist.number, checklist.tries])
             .navigationTitle(
                 checklist.step == nil
                     ? "Done" : "Step \(checklist.number + 1) of \(Step.all.count)"
@@ -110,13 +110,14 @@ private struct StepSections: View {
 
     @ViewBuilder private var result: some View {
         Section("What the app noted") {
+            // Before the question about the widget, which is no use then.
+            if let problem = checklist.problem { Warning(text: problem) }
             ForEach(checklist.noted) { LineView(line: $0) }
             if let question = checklist.widgetQuestion {
                 choice(question, Checklist.widgetAnswers, checklist.widgetAnswer) {
                     .widgetSays(step: step.id, $0)
                 }
             }
-            if let problem = checklist.problem { Warning(text: problem) }
         }
         Section {
             if checklist.isComplete { button("Next step", [.next(step: step.id)]) }

@@ -24,6 +24,8 @@ public struct Checklist: Sendable {
     public private(set) var step: Step?
     /// Counted from 0.
     public private(set) var number = 0
+    /// How often a step was done again, all in all.
+    public private(set) var tries = 0
     public private(set) var answer: String?
     public private(set) var unlockAnswer: String?
     public private(set) var widgetAnswer: String?
@@ -45,7 +47,7 @@ public struct Checklist: Sendable {
             case .askedToUnlock(_, let text): unlockAnswer = text
             case .widgetSays(_, let text): widgetAnswer = text
             case .again, .next:
-                if case .next(let step) = event { done.insert(step) }
+                if case .next(let step) = event { done.insert(step) } else { tries += 1 }
                 (answer, unlockAnswer, widgetAnswer) = (nil, nil, nil)
                 (begin, began) = (index + 1, note.time)
             }

@@ -237,7 +237,7 @@ private func ran(
                     ran(.start), .checklist(.answered(step: step, "It didn't")),
                     .checklist(.again(step: step)),
                 ]))
-        #expect(list.step?.id == step && list.answer == nil && list.noted.isEmpty)
+        #expect(list.step?.id == step && list.tries == 1 && list.answer == nil && list.noted.isEmpty)
     }
 }
 
