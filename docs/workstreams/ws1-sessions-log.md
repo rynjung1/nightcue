@@ -23,9 +23,9 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 5e | Session tracker: a damaged session blocks nothing but its own time | accepted at 17898f8 and audited |
 | 5d | Session tracker: the lock rule (takes in what was task 4) | proposed; waits for S1 trial 5 |
 | 5f | Session tracker: small repairs | proposed; goes with 5d |
-| 3d | Store: "Delete everything" works on a full phone too | handed out 2026-12-24 |
+| 3d | Store: "Delete everything" works on a full phone too | accepted at db22dbb and audited |
 | 6a | App Intents: start and stop; wording of the setup guide | accepted at 978a7dc and audited |
-| 6c | A start that hangs or comes late never keeps the sound on or the limit off | proposed; after 3d, before ws0's task 14 |
+| 6c | A start that hangs or comes late never keeps the sound on or the limit off | handed out 2026-12-24; before ws0's task 14 |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | proposed; after 6a |
 | 7 | Widget and Control Center control, without subject names | proposed |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
@@ -1312,13 +1312,18 @@ Each time no file was left in the folder, a new store opened empty while the dis
 
 *Not verified:* the iPhone, where iOS may free space by itself and files are protected (9b).
 
-### Task 6c: a start that hangs or comes late (not handed out; after 3d)
+### Task 6c: a start that hangs or comes late (handed out 2026-12-24)
 From ws0's review and audit of pull request 29 (2026-12-24): one medium, one low. **A condition for ws0's task 14.** Criteria, tests follow with the task:
 1. The tracker waits at most 5 s for `player.start`, and 2 s for `player.stop`. After that the session goes on as a silent one, and the tracker is free for the next call: `stop`, `check()` with the 2-hour limit, and `settle()`.
 2. A start of the player that comes back after that is silenced at once, unless a newer start has taken its place: that one's loop goes on.
 3. A stop silences the sound within a few seconds, also while a start hangs. After a start and then a stop the loop is off. No stop is ever dropped.
 4. An action waits at most 30 s for the tracker, counted from when it arrived, on a clock that goes on while the phone sleeps. A start whose turn comes later plays nothing, records nothing and fails; the next action isn't held up by it. A tracker that arrives late is let go.
 5. Tests with a closure and with a player that never return, and with ones that return late.
+- **Tests.** `HangingPlayerAcceptanceTests` (4), with the real limits, so each takes some seconds. Type-checked, not run.
+- **Yours to test.** Criterion 4, with a shorter limit in place of the 30 s: an access that never returns, and one that returns late; a start and then a stop behind it; the tracker that came late is let go.
+  And from the audit of 3d: the folder's sync fails after the main file has gone. `erase` throws, the `-wal` file is still there, `isEraseDue()` is true, and the next opening finishes it. The old test `nothingIsRemovedIfTheMarkCannotBeWritten` gets a name that is true now.
+- **May change.** `Packages/Features/Sources/NightcueSessions/`, `Packages/Features/Tests/NightcueSessionsTests/`, and the plan and report under this task. **Audit:** yes, sound.
+- **Not ws1's part** (ws0, 2026-12-24): a late loop behind an error of ws0's gate is closed by ws0's task 12e, before its task 14. That a start which was overtaken never begins to play is a requirement in ws2's brief. The tracker silences only a late start that comes back without an error.
 - Rejected: a stop that goes round the tracker straight to the player, as start and stop could then change places. Rejected: relying on ws2's own limits (5 s and 1 s) alone.
 - **Main risk.** A late start that is silenced takes the loop of a newer one with it.
 - Accepted, not changed (ws0 agrees): a second stop succeeds while the end of the first isn't saved yet. The end stays noted, and the next call tries again.
@@ -1872,6 +1877,24 @@ The suite now runs one test at a time, and no other suite sets an access. In the
 | --- | --- | --- | --- |
 | 1 | low | The tests that no action keeps the tracker make a new access for each run, so they wouldn't see the access itself keeping it. Today's code doesn't | with task 3d: one access for the whole test, also in the manager's |
 | 2 | low | A stop that worked can still report an unrelated older end that can't be saved | task 5f, point 0 |
+
+### Task 3d: ACCEPTED at db22dbb, round 1 (2026-12-24)
+- Verifier: Features 249, Nightcue 31 (3 need an iPhone), 87 tests with the real store 30 times, all passed; lint, privacy and imports exit 0; no compiler warnings. Reviewer: PASS on all six criteria, 4 low. Paths: only the module, its tests and this log.
+- The manager's four tests also pass on the old code; the implementer's unit tests show the change. Two more tests by the manager since then, `theNextOpeningRemovesEveryFileOfTheRest` and `aFolderThatCannotBeReadLosesNothing`: run on the Mac 10 times, and each failed when its fault was put in. They run on the simulator with 6c.
+- Most likely way it is still wrong: the iPhone treats a full disk differently from a 20 MB image. 9b.
+
+### Audit of task 3d, f6dcea2..db22dbb (2026-12-24)
+0 critical, 0 high, 0 medium, 3 low. Privacy: no finding. No way was found to erase a healthy store, or to report success while a file is left.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | On a full phone, a deletion that fails before the main file goes, as someone still holds the store, is forgotten at the next start of the app | told ws0: its error text has to say that nothing is deleted yet, and its own documentation promises more |
+| 2 | low | No test for a folder sync that fails after the main file has gone | with task 6c |
+| 3 | low | Texts of ws0 and ws5 still say that nothing is deleted on a full phone | told ws0 |
+| review | low | If half a mark is written and then nothing at all can be removed, the mark stays, and the store stays closed until files can be removed; then it is erased | accepted: Ryan asked for the deletion |
+
+- **A test that was wrong** (from CI of pull request 29): a store's file changed after a test had damaged it. Measured on the Mac: opening a damaged store never changes it (0 of 90); the old store that was still closing did (60 of 60). The tests now wait with `untilClosed`.
+- **Not explained:** `theFolderIsLeftOutOfBackupsAtEveryOpening` failed once on the Mac, never on the simulator. Looked at again on the iPhone in 9b.
 
 ## Needs Ryan
 
