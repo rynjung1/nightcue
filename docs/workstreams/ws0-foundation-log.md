@@ -50,7 +50,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 12c | The app shell's extra time from iOS, and the sleep file on a real iPhone | accepted at 316122e (round 1); the iPhone part is open |
 | 12d | After iOS ended the app during a night, the study sound stays off | accepted at a185822 (round 2) |
 | 12e | A study start that comes back late leaves nothing playing after a later stop | accepted at 9846196 (round 1) |
-| 12f | A study player that never answers holds up neither Start Night nor "Delete everything" | written; before task 14 |
+| 12f | A study player that never answers holds up neither Start Night nor "Delete everything" | accepted at dc906f2 (round 1) |
+| 12g | "Delete everything" in the app on a full phone, and tests that are too slow | handed out; before task 14 |
 | 13 | Device runbook, first part: signing with Config/Local.xcconfig, and the entitlements of the signed app | signed build done 2026-12-23; the rest after 17 |
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
@@ -2318,6 +2319,48 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - Old action names (review 5): corrected on our branch.
 - Task 15: the app's own start and stop buttons go through the same one `TrackerAccess` as the Shortcuts, as a late stop from Shortcuts only knows of starts that came through it (ws1, audit of 6c). Or ws1's 5f has made the tracker compare the times first. No start button is wired before one of the two.
 - `TrackerAccess` for task 14: one, in a constant, as two don't wait for each other; the tracker is fetched inside the closure each time.
+
+### Task 12g: "Delete everything" in the app on a full phone (2026-12-24)
+**Why.** The three points of ws1's audit of 3d and the low one of the trial merge of pull request 31, see below. 3d is on main now.
+**Criteria**
+1. If the app's own mark can't be written, the folder of the sleep file goes before the store is erased. A kill after the store's main file has gone then leaves no sleep behind. With the mark the order stays as it is.
+2. If that early removal fails, the deletion goes on, and the sleep file is tried again at the end as today.
+3. The documentation of `deleteEverything` says what is true: a deletion that failed is remembered after a new start of the app only if the mark could be written. On a full phone, with someone still holding the store, a new start forgets it: the store is whole and the user has to ask again.
+4. The comment on `withoutItsMarkTheDeletionGoesOn` no longer says that nothing is deleted on a full phone.
+5. Tests only: `aStudySoundOnItsWayEndsInSilence` and `prepareWaitsForEveryStartOnItsWay` hold the player for up to 9 s on a busy machine, close to the limit of 10 s, because `settle()` yields 50 times. `settle()` in `StartAndEndTests`, `NightCoordinatorTests` and `RunningNightUnitTests` only sleeps for its 20 ms; the implementer may change that in my file.
+   And the three test points of 12f's review, listed below.
+**Tests.** `withoutAMarkTheSleepGoesFirst` in `AppDataTests`; it fails today. The implementer's own for criterion 2.
+**Text for the user** (task 15, ws5): after any error, "Not everything could be deleted. Please try again.", which is true in every case. **Rejected:** a second kind of error for "nothing was deleted yet", as the user does the same in both cases.
+**Verified by the manager after it:** on a full 30 MB disk image on the Mac, also with a store that is still held, followed by a new start. On an iPhone: task 16.
+
+**Plan (implementer).** `finishDeletion` starts with the sleep folder if there is no mark, ignores an error there, and waits until that is on the disk. So a later try in the same app, from `open()`, does it too. My test for criterion 2 takes away the rights to the app's folder and to the sleep folder: the store goes all the same, and the sleep with the next
+try. The rest are comments and tests.
+
+**Report (implementer), code at ffc8d14.** Done. Files: `App/AppData.swift`, `App/AppFiles.swift`; `AppDataUnitTests.swift` (2 new tests, one comment); `StudyGateUnitTests.swift` and `ClosedAppUnitTests.swift` (the three test points; 1 new test); `settle()` in the three files the task names, the manager's `StartAndEndTests.swift` among them.
+- The early removal is also done when an unfinished deletion goes on at the next opening in the same app, if there is still no mark.
+- If something else lies in the mark's place, that counts as the mark, as before: a new start then goes on with the deletion.
+- `closingAgainStillWaitsForAnOldStart` now closes twice.
+
+| Check | Result |
+| --- | --- |
+| `AppDataTests` with `withoutAMarkTheSleepGoesFirst`, and `AppDataUnitTests`, in a scratch package on the Mac | 26 of 26, three runs, and once with the thread sanitizer. Before the last test was added 25 of 25, five runs |
+| `swift test`, `Packages/Shared`, warnings as errors | 481 of 481, two runs; `NightcueNight` alone twelve more times |
+| 4 planted faults in the deletion | all caught, one of them only after I had added `withItsMarkTheSleepGoesLast` |
+| Strict lint (also `Tests/AppTests`), `check-imports.sh`, `check-privacy.sh` | pass |
+
+Not run: `xcodebuild`, so nothing in the simulator; a disk that is really full; an iPhone; `Packages/Shared` with the thread sanitizer.
+
+### Task 12f, round 1 at dc906f2: ACCEPTED (2026-12-24)
+Verified in a copy: 480 of 480, and four more full runs with 24 busy processes beside them; the night's tests 30 times without a failure, and once with the thread sanitizer without a data race.
+Review PASS, 1 medium, 4 low. Audit of origin/main..dc906f2: 0 critical, 0 high, 0 medium, 3 low.
+- Medium: after "Delete everything" a new coordinator doesn't know of a start that the old one's player never answered, so a night could begin while that loop may still come. The new gate sends its own stop first, and ws2's brief requires that a start plays nothing after a stop. So only a player that breaks this rule gets there. Owner ws2, with the test its
+  brief asks for; ws0 checks it before the real player is connected (task 14).
+- "Delete everything" also needs ws1's 6c, as the tracker waits for the same player (audit 1): once 6c is on main, ws0 writes an app test of `deleteEverything()` with a player that never answers, before task 14.
+- `studySoundNotStopped` is now in ws5's brief (audit 2).
+- With task 12g: `aStartNightThatGivesUpIsClosed` waits until the held stop has finished (review 4, audit 3); `closingAgainStillWaitsForAnOldStart` closes twice, or is renamed; and a new test: a second try while the start is still unanswered gives up too, and a third works after the answer.
+- A late stop can end a loop that was started after Start Night gave up (review 2): accepted, it errs towards silence.
+- A hearing check can be disturbed for a moment by a late loop after `startNight` gave up (review 3): accepted, as the next start still refuses the night.
+- The 10 seconds run on while iOS has the app paused (report): accepted, a second try works.
 
 ### Task 12f: a study player that never answers (2026-12-24)
 **Why.** ws1's audit of 6c: the tracker gives up on a hanging start after 5 s, but `StudySoundGate.close()` waits for it without a limit, so Start Night and "Delete everything" hang until the app is started again. The rest are points of 12e's review and audit.

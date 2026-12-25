@@ -105,10 +105,14 @@ private final class Player: StudySoundPlayer {
     @Test func closingAgainStillWaitsForAnOldStart() async throws {
         let (first, late) = try await start("a")
         let closing = Task { await gate.close() }
-        while player.stopCount == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        while player.stopCount < 1 { try await Task.sleep(for: .milliseconds(1)) }
+        let again = Task { await gate.close() }
+        while player.stopCount < 2 { try await Task.sleep(for: .milliseconds(1)) }
         try await Task.sleep(for: .milliseconds(20))
+        #expect(player.loop == nil)
         player.answer(first)
         #expect(await closing.value, "it came in time")
+        #expect(await again.value)
         await expectRefused(late)
         #expect(player.loop == nil)
     }

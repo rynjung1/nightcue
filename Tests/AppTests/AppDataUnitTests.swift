@@ -276,8 +276,7 @@ private final class Bench {
         try await bench.expectEmpty()
     }
 
-    /// Something in the mark's place keeps it from being written, and `erase` can still write its own. That isn't a
-    /// full phone: there `erase` fails too, and nothing is deleted.
+    /// Something in the mark's place keeps it from being written.
     @Test(.timeLimit(.minutes(1))) func withoutItsMarkTheDeletionGoesOn() async throws {
         let bench = Bench()
         _ = try await bench.saveASubject()
@@ -288,7 +287,54 @@ private final class Bench {
         try await bench.expectEmpty()
     }
 
-    /// Neither the mark can be written nor the sleep removed. While this app runs it knows that all the same.
+    /// With the mark the sleep goes after the store: while someone holds that, nothing is gone yet.
+    @Test(.timeLimit(.minutes(1))) func withItsMarkTheSleepGoesLast() async throws {
+        let bench = Bench()
+        try await bench.startNight()
+        try await bench.data.coordinator().endNight()
+        let sleep = bench.folder.appending(path: "sleep/sleep.json")
+        do {
+            let held = try await bench.data.tracker()
+            await #expect(throws: NightcueStoresError.self) {
+                try await bench.data.deleteEverything()
+            }
+            #expect(FileManager.default.fileExists(atPath: bench.mark.path))
+            #expect(FileManager.default.fileExists(atPath: sleep.path))
+            withExtendedLifetime(held) {}
+        }
+        try await bench.data.deleteEverything()
+        #expect(!FileManager.default.fileExists(atPath: sleep.path))
+        try await bench.expectEmpty()
+    }
+
+    /// No mark, and the sleep can't be removed first. The store goes all the same, and the sleep with the next try.
+    @Test(.timeLimit(.minutes(1))) func aSleepThatStaysHoldsUpNoDeletion() async throws {
+        let bench = Bench()
+        _ = try await bench.saveASubject()
+        try await bench.startNight()
+        try await bench.data.coordinator().endNight()
+        let sleep = bench.folder.appending(path: "sleep")
+        let file = sleep.appending(path: "sleep.json")
+        func setRights(_ rights: Int) throws {
+            for folder in [bench.folder, sleep]
+            where FileManager.default.fileExists(atPath: folder.path) {
+                try FileManager.default.setAttributes(
+                    [.posixPermissions: rights], ofItemAtPath: folder.path)
+            }
+        }
+        try setRights(0o500)
+        defer { try? setRights(0o700) }
+        await #expect(throws: (any Error).self) { try await bench.data.deleteEverything() }
+        #expect(!FileManager.default.fileExists(atPath: bench.mark.path))
+        #expect(!FileManager.default.fileExists(atPath: bench.database.path))
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        try setRights(0o700)
+        try await bench.expectEmpty()
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
+    /// Neither the mark can be written nor the folder of the sleep removed. While this app runs it knows that all the
+    /// same.
     @Test(.timeLimit(.minutes(1))) func aFailedDeletionWithoutAMarkIsRemembered() async throws {
         let bench = Bench()
         _ = try await bench.saveASubject()
