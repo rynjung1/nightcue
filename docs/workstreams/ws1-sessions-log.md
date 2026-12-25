@@ -29,7 +29,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | accepted at 71533ef and audited |
 | 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | accepted at 9601440; sources audited at 4824bbd |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | put off to task 7 (D17) |
-| 7a | Trial app: where a start and a stop run from a widget, a control and an automation | changes requested, round 1; the trials on the iPhone need Ryan's OK |
+| 7a | Trial app: where a start and a stop run from a widget, a control and an automation | changes requested, round 2; the trials on the iPhone need Ryan's OK |
 | 7 | Widget and Control Center control, without subject names | proposed; waits for the trials of 7a |
 | 8 | Shortcuts setup content for Google Docs and Quizlet, and the AirPods step, as data | accepted at 270c266; three wordings change in task 6a |
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
@@ -2178,6 +2178,16 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 *Known gap:* between that look and the first line of the player there is still a moment, only much shorter. The others of the first report stay.
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
+
+### Task 7a: CHANGES REQUESTED at 171c548, round 2 (2026-12-25)
+Reviewer: all of round 1 and the criteria pass, except that an old line of the widget can be taken for the result of a step. Audit: 0 critical, 0 high, 1 medium, 4 low, no privacy finding. The verifier runs once, on the final state. **Last changes:**
+1. **Which line of the widget counts (wrong conclusion):** the question names the action and the time the step began, also after "Do this step again": only a top line with that action and a later time counts. If "Drawn" is earlier than the tap, wait and look again. Answers: "Widget says extension", "Nothing new in the widget", "Can't tell". A test with an older line.
+2. **Stopping early (audit, medium):** every step up to the last shows one line: "Stopping for today? Delete the Calculator automation if you made it, then this app." The same after "No" in step 0.
+3. **A stop that proves nothing says so:** a stop that found no sound on, or a beat that ended by its 60 s or by its headphones within the step, gives a warning and offers the step again. "Start the beat" shows on the step whether it started.
+4. **Warnings that are right:** a closed step counts if any matching line of the step started the app. "Can't tell if locked" gets words of its own. A background step whose action started the app says that the app was closed.
+5. **"Automation: Start" with this app swiped away first**, as Nightcue will often be closed then. It is marked as a closed step. The two stops stay in the background, as a beat has to be on.
+
+Logged, not changed: "Clear notes" doesn't ask again (the last step should name the button to leave alone); one question about unlocking for two taps in the locked stop; the 5 s after `App.init`.
 
 ### Task 7a: CHANGES REQUESTED at f498de6, round 1 (2026-12-25)
 Verifier: builds for the simulator and the unsigned Release for iOS succeed without warnings from our sources, 5 package tests pass, app and extension each list the three actions, lint and checks pass. Reviewer: the actions, the player and the process detection are sound; criteria 4 and 7 fail in practice, as the notes can't be matched to the trials and some steps can't be followed. Audit: 0 critical, 0 high, 1 medium, 3 low, no privacy finding. Paths: only ws1's.
