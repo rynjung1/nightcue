@@ -13,16 +13,22 @@ public struct SleepStart: Codable, Equatable, Sendable {
     /// When the latest night of this sleep started, if nobody has ended it. If iOS closed the app during that
     /// night, a new start of the app knows from this that someone may be asleep.
     public var openNight: Date?
+    /// The `plan.night` of the latest record that was deleted because nobody could read it. How much cue time
+    /// that night had used is lost with it, so it gets no more. Every later sleep keeps this date.
+    public var removedNight: Date?
 
     /// Creates a sleep from its parts.
     public init(
-        night: Date, start: Date, dayStart: Date? = nil, dayEnd: Date? = nil, openNight: Date? = nil
+        night: Date, start: Date, dayStart: Date? = nil, dayEnd: Date? = nil,
+        openNight: Date? = nil,
+        removedNight: Date? = nil
     ) {
         self.night = night
         self.start = start
         self.dayStart = dayStart
         self.dayEnd = dayEnd
         self.openNight = openNight
+        self.removedNight = removedNight
     }
 }
 

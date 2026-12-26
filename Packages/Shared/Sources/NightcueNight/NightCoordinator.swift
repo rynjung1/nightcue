@@ -16,6 +16,8 @@ public enum NightCoordinatorError: Error, Equatable, Sendable {
     case hearingCheckNotAllowed
     /// The sessions, the subjects or the nights before can't be read, for example because the storage is full.
     case studyDataUnreadable
+    /// A night's record wasn't deleted, as it couldn't be remembered first that this night gets no more cues.
+    case removalNotRemembered
     /// The coordinator was closed for good, because everything is being deleted.
     case closed
 }
@@ -157,7 +159,7 @@ public actor NightCoordinator {
         self.planner = planner
         self.maxCueTime = maxCueTime
         self.clock = clock
-        sleepKeeper = SleepKeeper(memory: sleepMemory)
+        sleepKeeper = SleepKeeper(memory: sleepMemory, timer: timer)
         self.sleepSignal = sleepSignal
         self.makeController = makeController
         self.calendar = calendar
@@ -369,6 +371,39 @@ public actor NightCoordinator {
         guard phase == .idle, !isClosed else { return }
         await rememberTheEnd()
         await sleepKeeper.finish(isolation: self)
+    }
+
+    /// Deletes the record of one night that can't be read, once the user has confirmed it. How much cue time that
+    /// night had used is lost with the record. So first it is remembered that this night gets no more: every
+    /// later start that would have gone on with the record plays the noise, but no cues. An older night takes
+    /// nothing from tonight. Works with Start Night open too, which stays open.
+    ///
+    /// - Throws ``NightCoordinatorError/closed`` after ``close()``, `NightAudioError.alreadyRunning` while a night
+    ///   runs, and `CancellationError` if the task was cancelled before the deletion. Nothing is deleted then.
+    /// - Throws ``NightCoordinatorError/removalNotRemembered``, and deletes nothing, if that can't be written
+    ///   within 10 seconds.
+    /// - Otherwise throws what `delete` throws. The night may get no more cues then, though its record is there.
+    ///
+    /// - Parameters:
+    ///   - night: The record's `plan.night`; nil if nobody can tell. Without it, or if it lies in the future, it
+    ///     counts as the present night.
+    ///   - delete: Deletes that one record. Every other call waits for it, so it must not call the coordinator.
+    public func removeNight(
+        _ night: Date?, by delete: @Sendable () async throws -> Void
+    ) async throws {
+        await turns.take()
+        defer { turns.pass() }
+        if isClosed { throw NightCoordinatorError.closed }
+        if phase == .running { throw NightAudioError.alreadyRunning }
+        try Task.checkCancellation()
+        let time = clock.now
+        let calendar = calendar()
+        let isRemembered = await sleepKeeper.remember(
+            { StudyData.removing(night, from: $0, at: time, calendar: calendar) }, isolation: self)
+        if isClosed { throw NightCoordinatorError.closed }
+        guard isRemembered else { throw NightCoordinatorError.removalNotRemembered }
+        try Task.checkCancellation()
+        try await delete()
     }
 
     /// Closes the coordinator for good, before everything is deleted. Ends the night without saving it, stops

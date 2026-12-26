@@ -39,6 +39,8 @@ public struct StudyData: Sendable {
         var history: [NightSummary]
         /// The record of this night so far, of this sleep or an earlier one in the same study day.
         var record: NightSummary?
+        /// The record of this night was deleted, so nobody knows how much cue time is left.
+        var isCueTimeLost: Bool
     }
 
     /// Reads all of it, or throws: a part that can't be read is never taken for an empty one.
@@ -51,7 +53,7 @@ public struct StudyData: Sendable {
         let day: StudyDay
         var sleep: SleepStart
         if let last = Self.sleepThatGoesOn(
-            at: time, today: today, remembered: remembered, history: history)
+            at: time, today: today, remembered: remembered, history: history, calendar: calendar)
         {
             sleep = last
             // The day it began in, if that is remembered, also after 04:00 or a flight.
@@ -60,9 +62,11 @@ public struct StudyData: Sendable {
             // The day of this moment. Only the date can come from an earlier sleep of the day, such as a nap,
             // so that both share a record. After travel, that date isn't 18:00 here.
             day = today
-            let earlier = history.last { today.contains($0.plan.night) }
-            sleep = SleepStart(night: earlier?.plan.night ?? today.night, start: time)
+            let earlier = history.last { today.contains($0.plan.night) }?.plan.night
+            let removed = remembered?.removedNight.flatMap { today.contains($0) ? $0 : nil }
+            sleep = SleepStart(night: earlier ?? removed ?? today.night, start: time)
         }
+        sleep.removedNight = remembered?.removedNight
         sleep.dayStart = day.start
         sleep.dayEnd = day.end
         let sessions = try await usableSessions(day.start, day.end)
@@ -72,12 +76,43 @@ public struct StudyData: Sendable {
                 $0.end != nil && $0.endConfirmed && day.contains($0.start)
             },
             subjects: try await subjects.all(), history: history,
-            record: history.last { $0.plan.night == sleep.night })
+            record: history.last { $0.plan.night == sleep.night },
+            isCueTimeLost: sleep.removedNight.map {
+                let hasBegun = StudyDay(ofNight: $0, calendar: calendar).start <= time
+                // A later one than this sleep's: the memory missed a sleep, and this may be that one.
+                return day.contains($0) || $0 == sleep.night || (hasBegun && $0 > sleep.night)
+            } ?? false)
+    }
+
+    /// What has to be remembered before the record of `night` is deleted.
+    ///
+    /// - Parameter night: The record's `plan.night`. Nil, and a date in the future, count as the present night.
+    static func removing(
+        _ night: Date?, from remembered: SleepStart?, at time: Date, calendar: Calendar
+    ) -> SleepStart {
+        func hasBegun(_ night: Date) -> Bool {
+            // The calendar gives a day even for one that is no number.
+            night.timeIntervalSinceReferenceDate.isFinite
+                && StudyDay(ofNight: night, calendar: calendar).start <= time
+        }
+        let today = StudyDay(containing: time, calendar: calendar)
+        let present = sleepThatGoesOn(
+            at: time, today: today, remembered: remembered, history: [], calendar: calendar)
+        var removed = night.flatMap { hasBegun($0) ? $0 : nil } ?? present?.night ?? today.night
+        // Only the latest one can still matter tonight.
+        if let earlier = remembered?.removedNight, hasBegun(earlier) {
+            removed = max(removed, earlier)
+        }
+        // Without a sleep to go with it, one so long ago that nothing goes on with it.
+        var sleep = remembered ?? SleepStart(night: removed, start: .distantPast)
+        sleep.removedNight = removed
+        return sleep
     }
 
     /// The last sleep, if a start at `time` continues it.
     private static func sleepThatGoesOn(
-        at time: Date, today: StudyDay, remembered: SleepStart?, history: [NightSummary]
+        at time: Date, today: StudyDay, remembered: SleepStart?, history: [NightSummary],
+        calendar: Calendar
     ) -> SleepStart? {
         func goesOn(_ sleep: SleepStart) -> Bool {
             let age = time.timeIntervalSince(sleep.start)
@@ -88,16 +123,24 @@ public struct StudyData: Sendable {
             // more than 12 hours.
             return !(sleep.start < today.night && time >= today.night)
         }
+        let removed = remembered?.removedNight
         // One in the future comes from a clock that was wrong. `<=` on dates would let in one that is no number.
         let remembered = remembered.flatMap {
             time.timeIntervalSince($0.start) >= 0 ? $0 : nil
         }
         if let remembered, goesOn(remembered) { return remembered }
         // A record that began after what is remembered: saving the memory failed that time.
-        return
+        let recorded =
             history
             .map { SleepStart(night: $0.plan.night, start: $0.lightsOut) }
             .filter { $0.start > remembered?.start ?? .distantPast && goesOn($0) }
             .max { $0.start < $1.start }
+        if let recorded { return recorded }
+        // The same, but that record was deleted, and at most a nap before that night is remembered. When the
+        // night began is unknown: at the latest at the end of its study day.
+        guard let removed, remembered?.start ?? .distantPast < removed else { return nil }
+        let end = StudyDay(ofNight: removed, calendar: calendar).end
+        guard time >= end, time < end + 12 * 3_600 else { return nil }
+        return SleepStart(night: removed, start: time)
     }
 }

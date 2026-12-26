@@ -21,7 +21,7 @@ struct Tonight {
             night: reading.sleep.night, sessions: reading.sessions, subjects: reading.subjects,
             history: reading.history, ceiling: ceiling)
         // In doubt none: `>=` is false for a value that is no number.
-        let limit = cueTimeLimit >= 0 ? cueTimeLimit : 0
+        let limit = cueTimeLimit >= 0 && !reading.isCueTimeLost ? cueTimeLimit : 0
         plan.maxCueTime = plan.maxCueTime <= limit ? max(plan.maxCueTime, 0) : limit
         lightsOut = reading.time
         record = NightRecord(

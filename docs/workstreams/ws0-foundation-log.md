@@ -2436,6 +2436,14 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - New error `NightCoordinatorError.removalNotRemembered`, for a note that failed or hung.
 - *What could go wrong:* a second deletion of an older night must not take the place of tonight's date. A date in the future is wrong, so it counts as the present night.
 
+**Report (implementer, 2026-12-25).** Changed: `NightCoordinator`, `SleepKeeper`, `SleepMemory`, `StudyData`, `StudyDay`, `Tonight`; new `RemovedNightUnitTests` (13). Done as planned.
+- Beyond the criteria: the start after a lost sleep memory (third point of the plan). Without it, a damaged sleep file and a damaged record together gave a restart after 04:00 the whole cue time again.
+- *Runs:* Shared 509 of 509, Tools/replay 7 of 7 (before the last two tests were added), strict lint, `check-imports` and `check-privacy` clean. The two `RemovedNight` files 10 times in a row: passed (also before those two).
+- *Planted faults:* 12. Nine were found at once, two more by the two added tests. One changes nothing: writing the note before a waiting end, as both writes hold the whole sleep.
+- *Night edge cases:* full storage: nothing is deleted (test). App closed between note and deletion: the record is still there, the night has no cues. Time zone: tested with a nap before a flight. The running night isn't touched.
+- *Not run:* the app and Features builds and tests (no build turn), an iPhone.
+- *Known gaps:* a sleep file that can't be read at the next start of the app loses the note too, and the night gets its cue time again. A deletion that hangs holds up Start Night, as a store that hangs does today. If the deletion fails, that night has no cues although its record is there. After a lost sleep memory, a nap before 16:00 the next day can get no cues.
+
 #### Task 20b: the app shell (written in outline)
 `AppData` gives the entries that block Start Night (sessions of the study day in question, nights among the last 365, and those without a date), and deletes one: a night through `removeNight`, a session in turn with the tracker, never while a night runs. An older damaged session blocks nothing and isn't offered. Tests by the manager once ws1's names are on main.
 
