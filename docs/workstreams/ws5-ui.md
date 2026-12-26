@@ -40,6 +40,8 @@ script enforces it.
 6. **Settings:** default sound source, max cue time (≤ 30 min; cues × `cueInterval`), delete all data
    (one action from the app shell, after a confirmation; it says so if something could not be deleted). This is the only place that offers
    erasing. If the data can't be opened, say so and offer to try again, never to erase: before the first unlock a healthy store fails too.
+   **One entry that can't be read (Ryan, 2026-12-25):** if Start Night is refused with `.studyDataUnreadable`, ask the app shell which entries can't be read. For each, name its kind and date ("the study session of 3 June, 14:10", "the night of 3 June", or "of an unknown day"), never a subject.
+   Offer to delete that one, say what is lost (a session doesn't count for tonight; a deleted record of tonight means no more cues tonight), and delete only after a confirmation, one at a time. If the shell names none, offer only to try again.
 7. **Failures in plain words:** microphone not allowed (Start Night is refused, with the way to Settings); storage full (with it, reading can fail too, on
    every screen: say so and offer to try again; Start Night is refused before the hearing check if the data can't be read; a report that isn't saved yet says so); a night
    that ended unexpectedly ("Nightcue stopped during the night", without a time: the summary has none; the sign is that the last stop isn't `.userEnded` and the app shell says no night is running); more than 8 subjects, so that two share a sound. The Start Night

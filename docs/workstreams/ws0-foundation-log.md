@@ -59,6 +59,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
 | 16a | Device runbook: the actions from Shortcuts on the locked iPhone | accepted at 40022b5 (round 2); the sitting waits for ws1's 6f and Ryan's yes |
 | 16b | Last corrections of 16a's runbook, and the comparison with ws1's changed stops | accepted at ac6d069 (round 1); the sitting waits for 7a's and Ryan's yes |
+| 20a | A night's record that is deleted because it can't be read leaves no fresh cue time for its sleep | handed out |
+| 20b | The app names what can't be read and blocks Start Night, and deletes one entry after Ryan confirmed it | after 20a and ws1's part |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2402,6 +2404,30 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - `swift test`: Packages/Shared 489 of 489 with warnings as errors, Tools/replay 7 of 7. Strict lint, `check-imports.sh`, `check-privacy.sh` pass, and so does the source check in `test_task6_project.py`, run alone.
 - **App tests on the Mac: two of the manager's hang with 6e,** `aStartThatHangsOutlivesNoDeletionUnseen` and `aLoopThatComesAfterItsSessionIsSilenced`, also past their time limit. ws1's limits count on `uptime` now, and that of `Bench` stands still, so a player that never answers is waited for without end. On the phone the clock goes on. With `uptime: { .now + .seconds(clock.now.timeIntervalSince(begin.0)) }` in a scratch copy, 38 of 39 pass, three runs; the last one needs the real UIKit.
 - Not run: `xcodebuild`.
+
+### Task 20: one night or session that can't be read (2026-12-25)
+**Ryan's decision (2026-12-25):** "Start Night should name the night or session that can't be read, and delete only that one after I confirm." Nothing is ever deleted by itself, and never more than one entry for one confirmation.
+**Three parts, no change of NightcueCore**
+- **ws1, the store:** finds the damaged entries, and deletes exactly one. Proposed on `NightcueStores`: `damagedEntries() async throws -> [DamagedEntry]` and `delete(_ entry: DamagedEntry) async throws`; `DamagedEntry` is `Identifiable` and `Sendable`, with `kind` (`.session`, `.night`) and `date: Date?` (a session's start, a night's `plan.night`; nil if nobody can tell). Rules:
+  only an entry whose content can't be decoded counts. One of which only the field for finding is damaged is read from its content, as sessions are already and nights not yet, and isn't offered. If the store itself can't be read (locked, full, damaged as a whole), it throws and names nothing. `delete` looks again, and changes nothing if the entry has changed or can be read now.
+- **ws0, the coordinator (20a)** and **the app shell (20b).**
+- **ws5, the screen:** names the entry with its kind and date, never a subject, says what is lost, and asks. The brief has it.
+**Not decided by Ryan, so not offered: a damaged subject.** Start Night stays refused then, as today. Asked when the screen is built.
+
+#### Task 20a: a deleted record leaves no fresh cue time
+**Why.** The cue time that a sleep has left is counted from its record. If that record is deleted, the next start of the same night would get the whole cue time again, up to 30 minutes more beside someone who sleeps.
+**Interface.** `NightCoordinator.removeNight(_ night: Date?, by delete: @Sendable () async throws -> Void) async throws`. `night` is the record's `plan.night`, nil if nobody can tell.
+**Criteria**
+1. After it, every start that would have shared that record gets no cue time: the same sleep, and any other in its study day, such as the night after a nap. The night itself starts, with noise and record. Later days aren't touched. A night that nobody can date counts as the present one.
+2. That is kept in the sleep file, also over a new start of the app, more starts, and the end of a night. A file of today's version can still be read. It holds no more than a date.
+3. First the note, then the deletion. If the note can't be written, nothing is deleted and it throws. If the deletion throws, that error comes through; the note may stay.
+4. In its turn with every other call. While a night runs it throws `NightAudioError.alreadyRunning`, after `close()` `.closed`, and deletes nothing. If Start Night is open, a later start must count with it too.
+5. An older night that shares nothing with the present one costs tonight no cue time.
+**Tests.** `RemovedNightTests` (7), tried by the manager on a rough solution. Unit tests of your own: criterion 4's last sentence, a sleep over 04:00, a sleep file without the new field, a memory that hangs.
+**Rejected.** Refusing to delete tonight's record: Ryan wants to get rid of it, and Start Night would stay refused until 04:00. Guessing the used cue time: nobody knows it.
+
+#### Task 20b: the app shell (written in outline)
+`AppData` gives the entries that block Start Night (sessions of the study day in question, nights among the last 365, and those without a date), and deletes one: a night through `removeNight`, a session in turn with the tracker, never while a night runs. An older damaged session blocks nothing and isn't offered. Tests by the manager once ws1's names are on main.
 
 ### Pull request 41 (task 16b, documents only): audit at 688570d (2026-12-25)
 0 critical, 0 high, 0 medium, 2 low, both in the runbook's words and corrected by the manager after the merge: the sitting also waits for the music check, and a session that is much too long can mean that iOS never said that Docs was closed. The music check stands in ws1's log for 7a's sitting (on its branch).
