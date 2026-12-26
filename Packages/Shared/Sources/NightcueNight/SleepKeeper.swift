@@ -189,14 +189,18 @@ final class SleepKeeper {
     }
 
     private func write(noted note: Note, isolation: isolated any Actor) async {
-        // Given up while it waited.
-        guard note.isWritten == nil else { return }
-        let before = sleep
-        let noted = note.edit(before)
-        guard (try? await memory.save(noted)) != nil else { return note.answer(false) }
-        // A night may have begun meanwhile, if nobody waited any more. It is written next.
-        if sleep == before { sleep = noted }
-        note.answer(true)
+        // Until it was given up, also while it waited.
+        while note.isWritten == nil {
+            let before = sleep
+            let noted = note.edit(before)
+            guard (try? await memory.save(noted)) != nil else { return note.answer(false) }
+            if sleep == before {
+                sleep = noted
+                return note.answer(true)
+            }
+            // A slow reading has answered meanwhile. Without the note in what is known now, the next write would
+            // take it out of the file again.
+        }
     }
 
     private func writeEnd(isolation: isolated any Actor) async {

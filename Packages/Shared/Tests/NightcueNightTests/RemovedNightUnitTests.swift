@@ -29,6 +29,8 @@ private actor Hold {
         for waiter in waiting { waiter.resume() }
         waiting = []
     }
+    /// Lets later calls pass, and goes on holding those that wait.
+    func holdOnlyThese() { isArmed = false }
 }
 
 private final class App: Sendable {
@@ -201,7 +203,10 @@ private func waitUntil(_ isTrue: () async -> Bool) async throws {
     }
 
     /// A date that can't be right, or can't even be written, counts as the present night.
-    @Test(arguments: [ten + 1_000 * hour, Date(timeIntervalSince1970: .nan)])
+    @Test(arguments: [
+        ten + 1_000 * hour, Date(timeIntervalSince1970: .nan), Date(timeIntervalSince1970: 1e300),
+        Date(timeIntervalSince1970: -1e300), Date(timeIntervalSince1970: .infinity), .distantPast,
+    ])
     func aDateThatCanNotBeRightIsThePresentNight(_ night: Date) async throws {
         let app = App()
         #expect(try await app.night(0) == 1_800)
@@ -286,6 +291,32 @@ private func waitUntil(_ isTrue: () async -> Bool) async throws {
         await hold.open()
         try await app.remove(tonight, at: 1)
         #expect(app.deletions.withLock { $0 } == 1)
+        #expect(try await app.night(1.5) == 0)
+    }
+
+    /// The app was opened, and that reading is slow. Start Night's own reading failed. The slow one answers while the
+    /// note is saved, and knows the sleep.
+    @Test func aSlowReadingDoesNotLoseTheNote() async throws {
+        let app = App(SleepStart(night: tonight, start: ten, openNight: ten))
+        await app.loading.arm()
+        let opening = Task { await app.coordinator.appWasOpened() }
+        try await waitUntil { await app.loading.count == 1 }
+        await app.loading.holdOnlyThese()
+        app.isUnreadable.withLock { $0 = true }
+        await app.saving.arm()
+        let removing = Task { try await app.remove(tonight, at: 1) }
+        try await waitUntil { await app.saving.count == 1 }
+        app.isUnreadable.withLock { $0 = false }
+        await app.loading.open()
+        // The slow answer has arrived once the end that it was for is done waiting.
+        for _ in 0..<1_000 { await Task.yield() }
+        #expect(app.deletions.withLock { $0 } == 0)
+        await app.saving.open()
+        try await removing.value
+        await opening.value
+        // What the next start of the app would find.
+        let sleep = try #require(app.sleep.withLock { $0 })
+        #expect(sleep.removedNight == tonight && sleep.start == ten)
         #expect(try await app.night(1.5) == 0)
     }
 

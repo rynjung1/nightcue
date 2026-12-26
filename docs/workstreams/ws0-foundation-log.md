@@ -2459,6 +2459,13 @@ Manager's run: 509/509, the new tests 5 more times. Reviewer: 1 medium, 2 low. A
 - The date of the deleted night stays in the sleep file: now in ARCHITECTURE.md. It goes with "Delete everything".
 - An entry without a date, or with one in the future, costs tonight's cues: now in ws5's brief.
 
+**Plan, round 2 (implementer, 2026-12-25).** 1 and 2: the start counts as the deleted night if that night lies before today's study day, less than 12 hours have passed since the end of its own, and it isn't 18:00 here yet. 3: if what is known changed while the note was saved, the note is made again from that and saved again, within the same 10 seconds. 5: a date more than 100 years away counts as none, before any calendar sees it.
+
+**Report, round 2.** All five are done as planned, 4 in the comment of `removeNight`.
+- Shared 512 of 512. The `RemovedNight` tests 10 times more: 23 of 23 each time.
+- Each repair taken out again: 1 and 2 are found by the manager's new tests, 3 by `aSlowReadingDoesNotLoseTheNote`, 5 by `aDateThatCanNotBeRightIsThePresentNight`. For 5, those absurd dates didn't crash without the repair either, but some gave the night its cue time again.
+- Not run: Tools/replay in this round, the app and Features builds, an iPhone, Linux.
+
 #### Task 20b: the app shell (written in outline)
 `AppData` gives the entries that block Start Night (sessions of the study day in question, nights among the last 365, and those without a date), and deletes one: a night through `removeNight`, a session in turn with the tracker, never while a night runs. An older damaged session blocks nothing and isn't offered. Tests by the manager once ws1's names are on main.
 

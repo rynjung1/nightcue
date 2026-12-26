@@ -86,13 +86,14 @@ public struct StudyData: Sendable {
 
     /// What has to be remembered before the record of `night` is deleted.
     ///
-    /// - Parameter night: The record's `plan.night`. Nil, and a date in the future, count as the present night.
+    /// - Parameter night: The record's `plan.night`. Nil, and a date in the future or more than 100 years ago, count as the
+    ///   present night.
     static func removing(
         _ night: Date?, from remembered: SleepStart?, at time: Date, calendar: Calendar
     ) -> SleepStart {
         func hasBegun(_ night: Date) -> Bool {
-            // The calendar gives a day even for one that is no number.
-            night.timeIntervalSinceReferenceDate.isFinite
+            // It comes from a damaged record. No calendar has to cope with one that is absurd or no number.
+            abs(night.timeIntervalSince(time)) < 100 * 366 * 86_400
                 && StudyDay(ofNight: night, calendar: calendar).start <= time
         }
         let today = StudyDay(containing: time, calendar: calendar)
@@ -137,10 +138,12 @@ public struct StudyData: Sendable {
             .max { $0.start < $1.start }
         if let recorded { return recorded }
         // The same, but that record was deleted, and at most a nap before that night is remembered. When the
-        // night began is unknown: at the latest at the end of its study day.
-        guard let removed, remembered?.start ?? .distantPast < removed else { return nil }
-        let end = StudyDay(ofNight: removed, calendar: calendar).end
-        guard time >= end, time < end + 12 * 3_600 else { return nil }
+        // night began is unknown: at the latest at the end of its study day, and before 18:00 here. A start in the
+        // study day of its date needs nothing from here: it takes that date anyway.
+        guard let removed, remembered?.start ?? .distantPast < removed, removed < today.start,
+            time < today.night,
+            time < StudyDay(ofNight: removed, calendar: calendar).end + 12 * 3_600
+        else { return nil }
         return SleepStart(night: removed, start: time)
     }
 }

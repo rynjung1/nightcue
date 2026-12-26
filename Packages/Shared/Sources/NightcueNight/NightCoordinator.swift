@@ -379,14 +379,17 @@ public actor NightCoordinator {
     /// nothing from tonight. Works with Start Night open too, which stays open.
     ///
     /// - Throws ``NightCoordinatorError/closed`` after ``close()``, `NightAudioError.alreadyRunning` while a night
-    ///   runs, and `CancellationError` if the task was cancelled before the deletion. Nothing is deleted then.
+    ///   runs. Nothing is changed then, unless ``close()`` came meanwhile.
+    /// - Throws `CancellationError`, and deletes nothing, if the task was cancelled before the deletion.
     /// - Throws ``NightCoordinatorError/removalNotRemembered``, and deletes nothing, if that can't be written
     ///   within 10 seconds.
-    /// - Otherwise throws what `delete` throws. The night may get no more cues then, though its record is there.
+    /// - Otherwise throws what `delete` throws.
+    ///
+    /// After any of the last three the night may get no more cues, though its record is still there.
     ///
     /// - Parameters:
-    ///   - night: The record's `plan.night`; nil if nobody can tell. Without it, or if it lies in the future, it
-    ///     counts as the present night.
+    ///   - night: The record's `plan.night`; nil if nobody can tell. Without it, or if it lies in the future or
+    ///     more than 100 years ago, it counts as the present night.
     ///   - delete: Deletes that one record. Every other call waits for it, so it must not call the coordinator.
     public func removeNight(
         _ night: Date?, by delete: @Sendable () async throws -> Void

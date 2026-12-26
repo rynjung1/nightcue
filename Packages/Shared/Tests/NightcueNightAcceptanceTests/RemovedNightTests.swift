@@ -152,3 +152,36 @@ func aSleepWhoseRecordWasDeletedGetsNoMoreCues(_ night: String?) async throws {
     }
     #expect(deletions.count == 0)
 }
+
+/// A nap in Los Angeles whose record is deleted, then a flight. The next evening in London is another study day.
+@Test(.timeLimit(.minutes(1))) func aDeletedNapTakesNothingFromTheNextEvening() async throws {
+    let times = CueTimes()
+    let bench = DayBench(try at("2025-06-10T14:00", "America/Los_Angeles"))
+    bench.setting.withLock { $0.zone = "America/Los_Angeles" }
+    times.watch(bench)
+    try await bench.startAfterACheck()
+    await bench.coordinator.endNight()
+    let night = try #require(try await bench.nights.nights(last: 1).last?.plan.night)
+    try await bench.coordinator.removeNight(night) { try await bench.nights.deleteAll() }
+
+    bench.setting.withLock { $0.zone = "Europe/London" }
+    bench.clock.set(try at("2025-06-11T22:00", "Europe/London"))
+    try await bench.startAfterACheck()
+    #expect(times.last == 1_800)
+    await bench.coordinator.endNight()
+}
+
+/// The sleep file was lost, so only the deletion is remembered. It is midnight in Toronto, where the night began, but
+/// already the next study day in London.
+@Test(.timeLimit(.minutes(1))) func aFlightDoesNotBringTheCuesBack() async throws {
+    let times = CueTimes()
+    let bench = DayBench(try at(bedtime))
+    times.watch(bench)
+    try await bench.coordinator.removeNight(try at(evening)) {}
+
+    bench.setting.withLock { $0.zone = "Europe/London" }
+    bench.clock.set(try at("2025-06-11T05:00", "Europe/London"))
+    try await bench.startAfterACheck()
+    #expect(times.last == 0)
+    await bench.coordinator.endNight()
+}
