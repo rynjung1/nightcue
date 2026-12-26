@@ -39,8 +39,12 @@ private let shortSession = #"""
     """#
 
 private let nine = Date(timeIntervalSinceReferenceDate: 800_000_000.25)
-private let subject = UUID(uuidString: "6F1D2C3B-0A49-4E58-8C67-7B6A5D4E3F21")
-private let other = UUID(uuidString: "0B1C2D3E-4F50-4A61-9B72-8C93A4B5C6D7")
+private func makeSubject() throws -> UUID {
+    try #require(UUID(uuidString: "6F1D2C3B-0A49-4E58-8C67-7B6A5D4E3F21"))
+}
+private func makeOther() throws -> UUID {
+    try #require(UUID(uuidString: "0B1C2D3E-4F50-4A61-9B72-8C93A4B5C6D7"))
+}
 
 private func makeFullNight() throws -> NightSummary {
     let id = SignatureID(rawValue: "sig-a")
@@ -48,8 +52,8 @@ private func makeFullNight() throws -> NightSummary {
     return NightSummary(
         plan: NightPlan(
             night: nine,
-            cued: [SubjectWeight(subjectID: try #require(subject), signatureID: id, weight: 0.5)],
-            uncuedControl: try #require(other), isAdaptationNight: false,
+            cued: [SubjectWeight(subjectID: try makeSubject(), signatureID: id, weight: 0.5)],
+            uncuedControl: try makeOther(), isAdaptationNight: false,
             controlSignature: SignatureID(rawValue: "sig-control"), cueWindow: 900...10_800,
             cueInterval: 10, maxCueTime: 1_800, ceiling: DBFS(value: -42.5)),
         lightsOut: nine + 600, sleepOnset: nine + 1_200,
@@ -79,11 +83,11 @@ private func makeShortNight() -> NightSummary {
 private func makeSessions() throws -> [StudySession] {
     [
         StudySession(
-            id: try #require(subject), app: .goodNotes, subjectID: try #require(other),
+            id: try makeSubject(), app: .goodNotes, subjectID: try makeOther(),
             subjectConfirmed: true, mode: .overMusic, start: nine, end: nine + 1_800,
             endConfirmed: true),
         StudySession(
-            id: try #require(other), app: .paper, subjectID: nil, subjectConfirmed: false,
+            id: try makeOther(), app: .paper, subjectID: nil, subjectConfirmed: false,
             mode: .alone, start: nine + 86_400, end: nil, endConfirmed: false),
     ]
 }

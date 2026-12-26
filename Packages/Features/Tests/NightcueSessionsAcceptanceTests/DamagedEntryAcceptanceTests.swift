@@ -128,6 +128,30 @@ private let allDates = [nine, nine + day, nine + 2 * day]
         #expect(try await stores.damagedEntries().isEmpty)
     }
 
+    /// Else the night would be there twice, and the cue time it has used could be counted from the old
+    /// record. The other nights stay as they are.
+    @Test func savingANightWithADamagedDateReplacesIt() async throws {
+        let folder = newFolder()
+        defer { remove(folder) }
+        try await fill(folder)
+        for row in 0..<3 {
+            try await damage(.nights, row, field: Table.nights.date, in: folder)
+        }
+        let stores = try await NightcueStores(folder: folder)
+        for minute in 1...2 {
+            var changed = night(1)
+            changed.lightsOut += Double(minute) * 60
+            try await stores.nights.save(changed)
+            let all = try await stores.nights.nights(last: 365)
+            #expect(all.map(\.plan.night) == allDates)
+            #expect(
+                all.map(\.lightsOut) == [night(0).lightsOut, changed.lightsOut, night(2).lightsOut])
+        }
+        // One that isn't there yet, beside the damaged ones.
+        try await stores.nights.save(night(3))
+        #expect(try await stores.nightDates() == allDates + [nine + 3 * day])
+    }
+
     @Test func anEntryThatNobodyCanDateIsNamedWithoutADate() async throws {
         let folder = newFolder()
         defer { remove(folder) }

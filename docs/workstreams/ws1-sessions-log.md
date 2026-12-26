@@ -14,7 +14,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
 | 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318 and audited |
 | 3c | Store: no date and no id in the system log, also when an insert is refused | accepted at c99608c and audited |
-| 2d | Store: name the nights and sessions that can't be read, and delete exactly one | handed out 2026-12-25 |
+| 2d | Store: name the nights and sessions that can't be read, and delete exactly one | changes requested, round 1 |
 | 2b | Store, part 2: StudySessionStore | accepted at da891e5 and audited |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
@@ -2263,6 +2263,25 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 *Known gap:* between that look and the first line of the player there is still a moment, only much shorter. The others of the first report stay.
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
+
+### Task 2d: CHANGES REQUESTED at ae94e2d, round 1 (2026-12-25)
+Reviewer: the seven criteria pass, no way found in which a healthy entry is named or deleted. The verifier runs on the repaired state. Paths: only ws1's. **To repair:**
+1. **`save` of a night whose date field is damaged replaces that row** (contract: "replacing any with the same `plan.night`"). If no row matches by the field, look at the rows whose field can't be read or isn't a number, by their content, and write the content; the field is put right with it. Test: `savingANightWithADamagedDateReplacesIt`. Found by the implementer, reviewer and auditor: since 2d such a night is read again, so a night started again could count its cue time from the old record and pass `maxCueTime`.
+2. **A note that failed half way doesn't stay** (criterion 5): if `noteCleanUpDue()` throws and nothing was due before, the mark goes again. A unit test with a failing sync.
+3. **Comments:** an entry whose date field is damaged too makes every range fail, not only its own. The fingerprint isn't of "all that is stored".
+
+### Audit of task 2d, ae94e2d (2026-12-25)
+0 critical, 0 high, 1 medium, 2 low. Privacy: no finding.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | A night is there twice after its date field was damaged, and the cue time may be counted from the old record | repair 1 above, before the merge |
+| 2 | low | A session whose id field is damaged can't be ended or answered: the tracker takes "not found" for "deleted", and the session is asked for up to 12 weeks | **owner ws1, with the next task on the store:** look it up by its content, as with the date. Minutes are lost, nothing sounds |
+| 3 | low | A note that failed half way stays | repair 2 above |
+| reviewer | low | An older build after a newer one takes contents that it doesn't know for damaged | **condition for ws0:** never install an older build over a newer one while entries can be deleted |
+| reviewer | low | The description of an entry shows its date | callers don't log it (rule 10); told ws0 |
+
+Deleting tonight's own record would give it fresh cue time: that is ws0's task 20a.
 
 ### Task 6f: ACCEPTED at 711b99e, sources at 8a23da8 (2026-12-25)
 Verifier: Shared 489, Features-Package 311, Nightcue 47 and 3 that need an iPhone, 171 tests 20 times with the Mac busy: all passed. In the built app all eight actions carry the audio protocol; the extension lists none. Lint, privacy and imports pass. Reviewer: the four criteria and the main risk pass. Paths: only ws1's.
