@@ -2412,6 +2412,8 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
   only an entry whose content can't be decoded counts. One of which only the field for finding is damaged is read from its content, as sessions are already and nights not yet, and isn't offered. If the store itself can't be read (locked, full, damaged as a whole), it throws and names nothing. `delete` looks again, and changes nothing if the entry has changed or can be read now.
 - **ws0, the coordinator (20a)** and **the app shell (20b).**
 - **ws5, the screen:** names the entry with its kind and date, never a subject, says what is lost, and asks. The brief has it.
+  **ws1's answer (its task 2d, spec at 2c217f7):** names and rules stay. `delete` throws an error of its own if the entry has changed or can be read now, and does nothing if it is gone. If the clean-up fails it throws with the step `cleanUp`, but the entry is gone. A deletion that is cut short sets `wasCleanUpDueAtOpening`, so no text may then speak of "Delete everything": 20b asks `damagedEntries()` again.
+  **Condition for ws0, before any change of a stored type in NightcueCore:** contents that no longer decode would make every old night look damaged and be offered for deletion. So a stored example of today's content, as fixed text, has to go on being read. ws1 is asked to add that test for a session and a night with 2d, so that CI refuses such a change by itself.
 **Not decided by Ryan, so not offered: a damaged subject.** Start Night stays refused then, as today. Asked when the screen is built.
 
 #### Task 20a: a deleted record leaves no fresh cue time
@@ -2425,6 +2427,14 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 5. An older night that shares nothing with the present one costs tonight no cue time.
 **Tests.** `RemovedNightTests` (7), tried by the manager on a rough solution. Unit tests of your own: criterion 4's last sentence, a sleep over 04:00, a sleep file without the new field, a memory that hangs.
 **Rejected.** Refusing to delete tonight's record: Ryan wants to get rid of it, and Start Night would stay refused until 04:00. Guessing the used cue time: nobody knows it.
+
+**Plan (implementer, 2026-12-25)**
+- `SleepStart` gets one more date, `removedNight`: the latest night whose record was deleted. Every later sleep takes it along. `NightcueCore` isn't touched.
+- `StudyData` decides what it means: no cue time if that night is the sleep's own, lies in its study day, or is a later one that has begun. A new sleep of that day takes the deleted record's date, as it would have with the record.
+- If the sleep of that night isn't remembered (its save failed, or the file was damaged), a start up to 12 hours after the end of its study day goes on with it. Nobody knows then when it began.
+- `SleepKeeper` writes the note in its line of writes, and says whether it was written. It gives up after 10 seconds, so a file that hangs can't block Start Night for ever.
+- New error `NightCoordinatorError.removalNotRemembered`, for a note that failed or hung.
+- *What could go wrong:* a second deletion of an older night must not take the place of tonight's date. A date in the future is wrong, so it counts as the present night.
 
 #### Task 20b: the app shell (written in outline)
 `AppData` gives the entries that block Start Night (sessions of the study day in question, nights among the last 365, and those without a date), and deletes one: a night through `removeNight`, a session in turn with the tracker, never while a night runs. An older damaged session blocks nothing and isn't offered. Tests by the manager once ws1's names are on main.
