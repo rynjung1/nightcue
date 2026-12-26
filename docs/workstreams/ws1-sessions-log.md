@@ -14,6 +14,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
 | 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318 and audited |
 | 3c | Store: no date and no id in the system log, also when an insert is refused | accepted at c99608c and audited |
+| 2d | Store: name the nights and sessions that can't be read, and delete exactly one | handed out 2026-12-25 |
 | 2b | Store, part 2: StudySessionStore | accepted at da891e5 and audited |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
@@ -36,7 +37,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; 6d and 6e together are merged (37, as ee68434, identical to the audited commit); the last waits for 5d to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; 6d and 6e together are merged (37, as ee68434, identical to the audited commit); 6f and 7a's trial app too (40, as f05e978); the last waits for 5d to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -685,6 +686,31 @@ From the audit of task 3b, finding 1, and small points of its review.
   - `erase` is refused, with `stillOpen`, while anything outside the app has the store open, also when it finishes an erasing at opening; the store then stays closed. Nothing else opens it today (D8).
   - A store made before this task doesn't fit the new models. What happens then wasn't tried, as nothing has shipped.
 - **Cleaned up:** build files, measuring copy and stores are deleted; NC-ws1 is shut down.
+
+### Task 2d: one entry that can't be read (handed out 2026-12-25)
+**Why.** Ryan's decision, passed on by ws0 (2026-12-25): "Start Night should name the night or session that can't be read, and delete only that one after I confirm." ws0's plan is in its log, "Task 20". This task is the store's part. NightcueCore doesn't change.
+
+**Interface**, public on `NightcueStores`:
+- `damagedEntries() async throws -> [DamagedEntry]`, oldest first, those without a date last.
+- `delete(_ entry: DamagedEntry) async throws`.
+- `DamagedEntry: Identifiable, Sendable` with `kind` (`.session`, `.night`), `date: Date?` and `id`.
+
+**Criteria** (tests: `DamagedEntryAcceptanceTests`, tried on a rough solution and with seven planted faults)
+1. Only a night or a session whose content can't be decoded is named. A night of which only the field for the date is damaged is read from its content, as sessions are already, also by `nights(last:)`.
+2. `date` is a session's start or the night's `plan.night`, from the field; nil if that is damaged too or holds a stand-in.
+3. If the store can't be read, it throws and names nothing. One kind that can't be read is enough for that.
+4. `delete` looks again in the write that deletes. An entry that was changed, or can be read by now, stays, and it throws an error of its own kind. An entry that is gone already: nothing happens, no error. An entry of another store never deletes a row here.
+5. The deleted text is gone from the files, as after `deleteAll()`: noted before, cleaned after, and finished at the next opening if it was cut short. A call that deletes nothing leaves no note of its own, and never removes one that was due before.
+6. No subject, name or content in the type, in its description or dump, or in an error. A fingerprint of the content is fine.
+7. An end that the tracker had noted for a deleted session blocks nothing afterwards.
+
+**Unit tests, by the implementer:** a content that was changed but still can't be decoded; two damaged entries of the same date; a kill between the note, the deletion and the clean-up; another reader that holds up the clean-up (the entry is gone, and the error says `cleanUp`).
+
+**Out of scope:** damaged subjects and scores (Ryan hasn't decided), any deletion by itself, repairing a damaged field, no change of a stored `@Model` (D16).
+
+**Rejected:** the session's own id as the handle, as the field with it can be damaged and a night has none. Leaving out the clean-up for a single row, as its text would stay in the files.
+
+**Main risk:** a healthy entry is named, and Ryan deletes it. That also happens if a type in NightcueCore changes so that old contents no longer decode: then every old night looks damaged. **Condition for ws0 and any later change of a stored Core type:** old contents have to go on decoding, shown by a test with a stored example, before it reaches the iPhone.
 
 ### Task 2b: study sessions in the store (handed out 2026-12-24)
 
