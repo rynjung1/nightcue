@@ -720,6 +720,19 @@ From the audit of task 3b, finding 1, and small points of its review.
 - **A night's damaged date field:** read from the content, with the code of the sessions.
 - **What could go wrong:** the entry might keep the store open, so that "Delete everything" is refused; a test holds one meanwhile.
 
+**Report (implementer, 2026-12-25): ready for review**
+- **Changed:** new `DamagedEntry.swift` and `DamagedEntryTests.swift`; `NightcueStores`, `StoreFile`, `NightRecord`, `SessionRecord`, `RecordCoding`; this log. No stored `@Model` has another field.
+- **Runs on NC-ws1** (iOS 26.5): `Features-Package` succeeded, 184 unit, 143 acceptance and 1 placeholder test. 20 repeats of the store suites: 960 and 220 passed. Scheme `Nightcue` succeeded, 30 and 20.
+- **Planted faults,** on the Mac: 11, of which 10 were found. Leaving out the first look is not found, as the look in the write decides; the first one only saves writing the note for nothing.
+- **Unit tests asked for:** all four are there. Also: a failed deletion, with and without an older note; an entry that is gone; odd dates; an entry that is held while everything is erased.
+- **Checks:** lint 0, `check-imports` and `check-privacy` no violations, `test_task17_privacy.py` OK. Two warnings of the compiler, both in `OldContentAcceptanceTests` (lines 52 and 82, a `#require` that is not needed).
+- **Night edge cases:** nothing here runs in the night by itself. Killed halfway, a full phone (as a write that fails) and a clean-up that is held up are covered.
+- **Not verified:** an iPhone; the time for many long nights, as each call decodes all of them. `swift test` of `Packages/Shared` and `Tools/replay` not run, as nothing there changed.
+- **Known gaps:**
+  - If only the date field of a night is damaged and that night is saved again, it gets a second row: `save` finds a night by that field. Before this task `nights(last:)` threw there, now it gives the night twice. Repairing the field was out of scope.
+  - A date field with 8 wrong bytes passes for a date, so a damaged entry could be named with a wrong one.
+  - An entry whose note was written and whose app was then killed is still there, while `wasCleanUpDueAtOpening` is true, as for `deleteAll()`.
+
 ### Task 2b: study sessions in the store (handed out 2026-12-24)
 
 **Goal.** Sessions are kept with everything the rules of task 4 need, and the store stays small over a year of nights.
