@@ -59,7 +59,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
 | 16a | Device runbook: the actions from Shortcuts on the locked iPhone | accepted at 40022b5 (round 2); the sitting waits for ws1's 6f and Ryan's yes |
 | 16b | Last corrections of 16a's runbook, and the comparison with ws1's changed stops | accepted at ac6d069 (round 1); the sitting waits for 7a's and Ryan's yes |
-| 20a | A night's record that is deleted because it can't be read leaves no fresh cue time for its sleep | handed out |
+| 20a | A night's record that is deleted because it can't be read leaves no fresh cue time for its sleep | round 2 |
 | 20b | The app names what can't be read and blocks Start Night, and deletes one entry after Ryan confirmed it | after 20a and ws1's part |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
@@ -2443,6 +2443,21 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - *Night edge cases:* full storage: nothing is deleted (test). App closed between note and deletion: the record is still there, the night has no cues. Time zone: tested with a nap before a flight. The running night isn't touched.
 - *Not run:* the app and Features builds and tests (no build turn), an iPhone.
 - *Known gaps:* a sleep file that can't be read at the next start of the app loses the note too, and the night gets its cue time again. A deletion that hangs holds up Start Night, as a store that hangs does today. If the deletion fails, that night has no cues although its record is there. After a lost sleep memory, a nap before 16:00 the next day can get no cues.
+
+#### Task 20a, review of 7c4c8e4: CHANGES REQUESTED, round 2 (2026-12-25)
+Manager's run: 509/509, the new tests 5 more times. Reviewer: 1 medium, 2 low. Auditor (221671b..7c4c8e4): 0 critical, 0 high, 0 medium, 4 low; privacy clean.
+**To change**
+1. Criterion 1, `StudyData.sleepThatGoesOn`, the last lines: after a nap whose record is deleted and a flight, the next evening gets no cues. Past 18:00 here it can't be that sleep any more. Test: `aDeletedNapTakesNothingFromTheNextEvening`, red now.
+2. Criterion 1, same place: after a flight, a start before `end` that already lies in another study day gets the whole cue time. Test: `aFlightDoesNotBringTheCuesBack`, red now.
+3. Criterion 3, `SleepKeeper.write(noted:)`: if an older, slow reading comes back while the note is saved, the note is lost in memory, yet the deletion goes ahead, and the next write removes it from the file. Delete only if the note is also kept in memory. Unit test: one reading that hangs, one that throws.
+4. The comment of `removeNight`: after `removalNotRemembered` and after a cancellation the night may be without cues too.
+5. A unit test with a finite date far outside every calendar, such as 1e300: no crash, as the date comes from a damaged record.
+**Accepted, with owner**
+- A nap whose record was deleted, with no night that day: a first start from 04:00 to 16:00 the next day gets no cues. It can't be told from a night whose start couldn't be saved. Silence is the safe side. ws0, nothing planned.
+- If the sleep file can't be read at a later start of the app, the note is lost and that night can get its cue time again, at most 30 minutes and under the ceiling. Needs two faults at once. ws0: looked at again with 20b, before anything in the app calls `removeNight`.
+- A deletion that hangs holds up Start Night and also "Delete everything": 20b.
+- The date of the deleted night stays in the sleep file: now in ARCHITECTURE.md. It goes with "Delete everything".
+- An entry without a date, or with one in the future, costs tonight's cues: now in ws5's brief.
 
 #### Task 20b: the app shell (written in outline)
 `AppData` gives the entries that block Start Night (sessions of the study day in question, nights among the last 365, and those without a date), and deletes one: a night through `removeNight`, a session in turn with the tracker, never while a night runs. An older damaged session blocks nothing and isn't offered. Tests by the manager once ws1's names are on main.
