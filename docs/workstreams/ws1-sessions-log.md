@@ -710,7 +710,7 @@ From the audit of task 3b, finding 1, and small points of its review.
 
 **Rejected:** the session's own id as the handle, as the field with it can be damaged and a night has none. Leaving out the clean-up for a single row, as its text would stay in the files.
 
-**Main risk:** a healthy entry is named, and Ryan deletes it. That also happens if a type in NightcueCore changes so that old contents no longer decode: then every old night looks damaged. **Condition for ws0 and any later change of a stored Core type:** old contents have to go on decoding, shown by a test with a stored example, before it reaches the iPhone.
+**Main risk:** a healthy entry is named, and Ryan deletes it. That also happens if a type in NightcueCore changes so that old contents no longer decode: then every old night looks damaged. **Condition for ws0 and any later change of a stored Core type:** old contents have to go on decoding, shown by a test with a stored example, before it reaches the iPhone. The example stands in `OldContentAcceptanceTests` (asked for by ws0): two nights and two sessions, made up, as fixed text in today's format. So CI refuses such a change. Subjects and scores have no such example yet; they are never offered for deletion. Owner ws1, with the next task on the store.
 
 ### Task 2b: study sessions in the store (handed out 2026-12-24)
 
