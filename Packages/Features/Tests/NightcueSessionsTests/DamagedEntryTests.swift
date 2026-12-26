@@ -164,6 +164,27 @@ private func run(_ statement: String, on database: OpaquePointer?) throws {
         }
     }
 
+    /// The field is cut off, or its bytes are no number.
+    @Test(arguments: [7, 8]) func savingANightPutsItsDamagedDateRight(length: Int) async throws {
+        try await withFile { file, _ in
+            func fields() async throws -> [Data] {
+                try await file.read { try $0.fetch(FetchDescriptor<NightRecord>()).map(\.night) }
+            }
+            // Neither its field nor its content gives a date, so it is no match.
+            try await addNight(file, at: nine + 86_400, content: "broken")
+            try await StoredNights(file: file).save(night(at: nine))
+            try await file.write { context in
+                for record in try context.fetch(FetchDescriptor<NightRecord>()) {
+                    record.night = Data(repeating: 0xFF, count: length)
+                }
+            }
+            try await StoredNights(file: file).save(night(at: nine, signature: "sig-02"))
+            let found = try await fields()
+            #expect(found.count == 2)
+            #expect(found.contains(RecordCoding.bytes(of: nine)))
+        }
+    }
+
     @Test func oneThatIsGoneLeavesTheNoteOfAnotherDeletion() async throws {
         try await withFile { file, _ in
             try await addNight(file, content: "broken")
@@ -250,6 +271,26 @@ private func run(_ statement: String, on database: OpaquePointer?) throws {
             let next = try await NightcueStores(folder: folder)
             #expect(await !next.isCleanUpDue())
             #expect(try !isInFiles(mark, folder))
+        }
+    }
+
+    /// The mark is made, but can't be brought to the disk.
+    @Test(arguments: [false, true]) func aNoteThatFailsHalfWayDoesNotStay(
+        isDue: Bool
+    ) async throws {
+        try await withFolder { folder in
+            var steps = FileSteps()
+            steps.sync = { _ in throw CocoaError(.fileWriteUnknown) }
+            let file = try await StoreFile.open(folder, steps: steps)
+            try await addNight(file, content: "broken")
+            let entry = try #require(try await found(file).first)
+            if isDue { try StoreFolder(url: folder).write(.cleanUp) }
+            let error = await #expect(throws: NightcueStoresError.self) {
+                try await file.delete(entry)
+            }
+            #expect(error?.step == .noteCleanUp)
+            #expect(await file.isCleanUpDue == isDue)
+            #expect(try await found(file).map(\.id) == [entry.id])
         }
     }
 

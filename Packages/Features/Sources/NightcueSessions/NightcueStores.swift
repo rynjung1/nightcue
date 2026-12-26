@@ -52,7 +52,8 @@ public struct NightcueStores: Sendable {
     public func isCleanUpDue() async -> Bool { await file.isCleanUpDue }
 
     /// The nights and study sessions whose content can't be read, oldest first, those without a date
-    /// last. It only reads. Each of them makes reading fail for every range that it is in.
+    /// last. It only reads. Each of them makes reading fail for every range that it is in, and
+    /// one without a date for all ranges, unless its date is only a stand-in.
     ///
     /// - Throws: ``NightcueStoresError`` if the store can't be read. Then nobody knows what is damaged.
     public func damagedEntries() async throws -> [DamagedEntry] {

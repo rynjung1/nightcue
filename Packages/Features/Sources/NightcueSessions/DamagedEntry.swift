@@ -18,7 +18,7 @@ public struct DamagedEntry: Identifiable, Sendable {
     public struct ID: Hashable, Sendable {
         /// Holds the store's own number too, so it fits no entry of another store.
         let row: PersistentIdentifier
-        /// A hash of all that is stored, to see a change.
+        /// A hash of the date field and the content, to see a change. Not of a session's id field.
         let fingerprint: Data
     }
 

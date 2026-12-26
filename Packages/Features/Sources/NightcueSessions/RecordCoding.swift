@@ -48,13 +48,19 @@ enum RecordCoding {
         return date
     }
 
+    /// The date in a field, also a stand-in. Nil if the field is damaged or isn't a number.
+    static func dateToSort(from field: Data) -> Date? {
+        guard let date = try? date(from: field), !date.timeIntervalSinceReferenceDate.isNaN else {
+            return nil
+        }
+        return date
+    }
+
     /// The date in a field for finding; if that can't be read, the one that `content` gives. Without
     /// this, one damaged field would fail the reading of all. Throws if both are damaged, as nobody can
     /// say then where the entry belongs.
     static func date(from field: Data, orIn content: () throws -> Date) throws -> Date {
-        if let date = try? date(from: field), !date.timeIntervalSinceReferenceDate.isNaN {
-            return date
-        }
+        if let date = dateToSort(from: field) { return date }
         // By way of the bytes, for the stand-in of a date that isn't a number.
         return try date(from: bytes(of: content()))
     }

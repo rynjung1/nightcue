@@ -30,11 +30,27 @@ struct StoredNights: NightLogStore {
         try await file.write { context in
             let night = RecordCoding.bytes(of: summary.plan.night)
             let same = FetchDescriptor(predicate: #Predicate<NightRecord> { $0.night == night })
-            if let record = try context.fetch(same).first {
+            if let record = try context.fetch(same).first
+                ?? Self.record(withDamagedDate: night, in: context)
+            {
                 record.content = try RecordCoding.encode(summary)
+                // Only a damaged one is another.
+                if record.night != night { record.night = night }
             } else {
                 context.insert(try NightRecord(summary))
             }
+        }
+    }
+
+    /// The night whose date can only be found in its content, as the field is damaged. Without this it
+    /// would be saved a second time.
+    private static func record(
+        withDamagedDate night: Data, in context: ModelContext
+    ) throws -> NightRecord? {
+        try context.fetch(FetchDescriptor<NightRecord>()).first {
+            guard RecordCoding.dateToSort(from: $0.night) == nil, let date = try? $0.readableDate()
+            else { return false }
+            return RecordCoding.bytes(of: date) == night
         }
     }
 

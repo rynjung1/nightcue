@@ -38,8 +38,10 @@ actor StoreFile {
     /// Opens the store. First it finishes an erasing that is due, then a clean-up.
     ///
     /// - Parameter patience: How long a deletion keeps trying. Opening tries for at most a second.
-    static func open(_ url: URL, patience: Duration = .seconds(3)) async throws -> StoreFile {
-        let folder = StoreFolder(url: url)
+    static func open(
+        _ url: URL, patience: Duration = .seconds(3), steps: FileSteps = FileSteps()
+    ) async throws -> StoreFile {
+        let folder = StoreFolder(url: url, steps: steps)
         let wasCleanUpDue = folder.has(.cleanUp)
         try attempt(.makeFolder) {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -166,8 +168,9 @@ actor StoreFile {
             // Before the mark: most calls that have nothing to delete end here.
             guard try await self.isThere(entry) else { return }
             let wasDue = await self.isCleanUpDue
-            try await self.noteCleanUpDue()
             do {
+                // If this fails, half of a mark may be there.
+                try await self.noteCleanUpDue()
                 guard try await self.deleteRow(of: entry) else {
                     if !wasDue { await self.forgetCleanUp() }
                     return
