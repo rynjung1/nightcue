@@ -37,7 +37,7 @@ actor StoreFile {
 
     /// Opens the store. First it finishes an erasing that is due, then a clean-up.
     ///
-    /// - Parameter patience: How long `deleteAll` keeps trying. Opening tries for at most a second.
+    /// - Parameter patience: How long a deletion keeps trying. Opening tries for at most a second.
     static func open(_ url: URL, patience: Duration = .seconds(3)) async throws -> StoreFile {
         let folder = StoreFolder(url: url)
         let wasCleanUpDue = folder.has(.cleanUp)
@@ -113,14 +113,16 @@ actor StoreFile {
 
     /// Changes the store in one save. If it throws, nothing was changed, and nothing is left in a
     /// context for a later save to write.
-    func write(_ work: (ModelContext) throws -> Void) throws {
+    @discardableResult
+    func write<Value: Sendable>(_ work: (ModelContext) throws -> Value) throws -> Value {
         try Self.attempt(.write) {
             try Self.writing.withLock {
                 let context = ModelContext(container)
                 context.autosaveEnabled = false
                 do {
-                    try work(context)
+                    let value = try work(context)
                     try context.save()
+                    return value
                 } catch {
                     // Without this, SwiftData keeps the store open for good once a later save
                     // succeeds, and it couldn't be erased before the app starts again.
@@ -156,7 +158,30 @@ actor StoreFile {
         }
     }
 
-    // MARK: The steps of deleteAll
+    /// Deletes one damaged entry, if it is still as it was found, and then removes its text from the
+    /// files. A call that deletes nothing leaves the mark for the clean-up as it was.
+    func delete(_ entry: DamagedEntry) async throws {
+        try await Self.turns.run {
+            let deadline = ContinuousClock.now + self.patience
+            // Before the mark: most calls that have nothing to delete end here.
+            guard try await self.isThere(entry) else { return }
+            let wasDue = await self.isCleanUpDue
+            try await self.noteCleanUpDue()
+            do {
+                guard try await self.deleteRow(of: entry) else {
+                    if !wasDue { await self.forgetCleanUp() }
+                    return
+                }
+            } catch {
+                // Only if the row is there for sure: else its text may be left without a mark.
+                if !wasDue, await self.isStored(entry) { await self.forgetCleanUp() }
+                throw error
+            }
+            try await self.cleanUp(until: deadline)
+        }
+    }
+
+    // MARK: The steps of a deletion
 
     var isCleanUpDue: Bool { folder.has(.cleanUp) }
 
@@ -172,10 +197,35 @@ actor StoreFile {
         }
     }
 
+    /// Whether the entry can be deleted: false if it is gone. Throws if it was changed.
+    private func isThere(_ entry: DamagedEntry) throws -> Bool {
+        try read { try $0.row(of: entry) != nil }
+    }
+
+    /// Whether the row is there, changed or not. False if nobody can say.
+    private func isStored(_ entry: DamagedEntry) -> Bool {
+        do { return try isThere(entry) } catch let error as NightcueStoresError {
+            return error.step == .entryChanged
+        } catch { return false }
+    }
+
+    /// Looks again in the same write, so that nothing can be saved in between. False if it is gone.
+    func deleteRow(of entry: DamagedEntry) throws -> Bool {
+        try write { context in
+            guard let row = try context.row(of: entry) else { return false }
+            context.delete(row)
+            return true
+        }
+    }
+
+    /// For a mark whose deletion didn't happen. If it can't be removed, the next opening cleans once
+    /// more, which is harmless.
+    private func forgetCleanUp() { try? folder.remove(.cleanUp) }
+
     private func cleanUp(until deadline: ContinuousClock.Instant) async throws {
         try await Self.retry(until: deadline) { try await self.removeDeletedText() }
-        // Only now. If the mark can't be removed, the next opening cleans once more, which is harmless.
-        try? folder.remove(.cleanUp)
+        // Only now.
+        forgetCleanUp()
     }
 
     private func removeDeletedText() throws {

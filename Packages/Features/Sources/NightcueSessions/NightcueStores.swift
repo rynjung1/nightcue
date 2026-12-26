@@ -39,7 +39,7 @@ public struct NightcueStores: Sendable {
         selfChecks = StoredScores(file: file)
     }
 
-    /// Whether a clean-up after a `deleteAll()` was due when this opening began, also if it is done
+    /// Whether a clean-up after a deletion was due when this opening began, also if it is done
     /// by now. The deletion may even have been cut short before it deleted anything: then what it
     /// was meant to delete is still there.
     ///
@@ -48,8 +48,26 @@ public struct NightcueStores: Sendable {
     /// keep a mark of your own until the last one is done.
     public var wasCleanUpDueAtOpening: Bool { file.wasCleanUpDue }
 
-    /// Whether a clean-up after a `deleteAll()` is due now: deleted text may still be in a file.
+    /// Whether a clean-up after a deletion is due now: deleted text may still be in a file.
     public func isCleanUpDue() async -> Bool { await file.isCleanUpDue }
+
+    /// The nights and study sessions whose content can't be read, oldest first, those without a date
+    /// last. It only reads. Each of them makes reading fail for every range that it is in.
+    ///
+    /// - Throws: ``NightcueStoresError`` if the store can't be read. Then nobody knows what is damaged.
+    public func damagedEntries() async throws -> [DamagedEntry] {
+        try await file.read { try $0.damagedEntries() }
+    }
+
+    /// Deletes one damaged entry for good, and removes its text from the files. Call it only when Ryan
+    /// has confirmed this very entry.
+    ///
+    /// If the entry is gone already nothing happens, and that is no error.
+    ///
+    /// - Throws: ``NightcueStoresError``. With the step `entryChanged` the entry isn't what it was, or
+    ///   can be read by now, and it stays. With `cleanUp` it is gone, but its text may still be in a
+    ///   file, and the next opening tries again. With any other step it stays.
+    public func delete(_ entry: DamagedEntry) async throws { try await file.delete(entry) }
 
     /// Removes the store in `folder` for good, without opening it. This works on a damaged store too.
     ///
@@ -90,10 +108,13 @@ public struct NightcueStoresError: Error, Equatable, Sendable {
         case read
         /// Saving or deleting. Nothing was changed.
         case write
+        /// Deleting a damaged entry that was changed meanwhile, or can be read again. Nothing was
+        /// deleted: ask again for the damaged ones.
+        case entryChanged
         /// Noting that a clean-up is due. Nothing was deleted.
         case noteCleanUp
         /// Removing what was deleted from the files. It is gone for every reader, but its text may
-        /// still be in a file. The next opening, or another `deleteAll()`, tries again.
+        /// still be in a file. The next opening, or another deletion, tries again.
         case cleanUp
         /// Removing the whole store. It may be gone in part, or not at all.
         case erase

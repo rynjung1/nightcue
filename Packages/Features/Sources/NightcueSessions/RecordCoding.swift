@@ -39,4 +39,23 @@ enum RecordCoding {
         let pattern = bytes.reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
         return Date(timeIntervalSinceReferenceDate: Double(bitPattern: pattern))
     }
+
+    /// The date in a field, or nil if it is damaged, isn't a number or is a stand-in.
+    static func realDate(from bytes: Data) -> Date? {
+        guard let date = try? date(from: bytes), date.timeIntervalSinceReferenceDate.isFinite,
+            date != .distantPast
+        else { return nil }
+        return date
+    }
+
+    /// The date in a field for finding; if that can't be read, the one that `content` gives. Without
+    /// this, one damaged field would fail the reading of all. Throws if both are damaged, as nobody can
+    /// say then where the entry belongs.
+    static func date(from field: Data, orIn content: () throws -> Date) throws -> Date {
+        if let date = try? date(from: field), !date.timeIntervalSinceReferenceDate.isNaN {
+            return date
+        }
+        // By way of the bytes, for the stand-in of a date that isn't a number.
+        return try date(from: bytes(of: content()))
+    }
 }

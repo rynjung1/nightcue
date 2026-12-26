@@ -17,18 +17,11 @@ import SwiftData
         content = try RecordCoding.encode(session)
     }
 
-    /// The start as it is stored for finding; if that can't be read, the one in the content. Without
-    /// this, one damaged field would fail the reading of every range. Throws if both are damaged, as
-    /// nobody can say then which day the session belongs to.
+    /// The start as it is stored for finding; if that can't be read, the one in the content.
     func readableStart() throws -> Date {
-        if let date = try? RecordCoding.date(from: start),
-            !date.timeIntervalSinceReferenceDate.isNaN
-        {
-            return date
+        try RecordCoding.date(from: start) {
+            try RecordCoding.decode(StudySession.self, from: content).start
         }
-        let session = try RecordCoding.decode(StudySession.self, from: content)
-        // By way of the bytes, for the stand-in of a start that isn't a number.
-        return try RecordCoding.date(from: RecordCoding.bytes(of: session.start))
     }
 }
 

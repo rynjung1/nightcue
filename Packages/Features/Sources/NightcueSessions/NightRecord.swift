@@ -13,6 +13,13 @@ import SwiftData
         night = RecordCoding.bytes(of: summary.plan.night)
         content = try RecordCoding.encode(summary)
     }
+
+    /// The night's date as it is stored for finding; if that can't be read, the one in the content.
+    func readableDate() throws -> Date {
+        try RecordCoding.date(from: night) {
+            try RecordCoding.decode(NightSummary.self, from: content).plan.night
+        }
+    }
 }
 
 /// The nights in the store.
@@ -37,7 +44,7 @@ struct StoredNights: NightLogStore {
             // A query can't sort data, and SwiftData reads whole rows even if asked for one field.
             // So all rows are read, and only the nights asked for are decoded.
             try context.fetch(FetchDescriptor<NightRecord>())
-                .map { (date: try RecordCoding.date(from: $0.night), content: $0.content) }
+                .map { (date: try $0.readableDate(), content: $0.content) }
                 .sorted { $0.date < $1.date }
                 .suffix(count)
                 .map { try RecordCoding.decode(NightSummary.self, from: $0.content) }

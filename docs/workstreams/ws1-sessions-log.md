@@ -712,6 +712,14 @@ From the audit of task 3b, finding 1, and small points of its review.
 
 **Main risk:** a healthy entry is named, and Ryan deletes it. That also happens if a type in NightcueCore changes so that old contents no longer decode: then every old night looks damaged. **Condition for ws0 and any later change of a stored Core type:** old contents have to go on decoding, shown by a test with a stored example, before it reaches the iPhone. The example stands in `OldContentAcceptanceTests` (asked for by ws0): two nights and two sessions, made up, as fixed text in today's format. So CI refuses such a change. Subjects and scores have no such example yet; they are never offered for deletion. Owner ws1, with the next task on the store.
 
+**Plan (implementer, 2026-12-25; written beside the first version of the code, not before it)**
+- **Finding:** `DamagedEntry.swift` decodes every night and session in one read. Its `id` is the store's own number for the row plus a hash of what is stored. The entry holds the date and nothing else.
+- **Deleting:** in turn with the other deletions. Look, note the clean-up, look again and delete in one write, clean up. If nothing was deleted, a note of this call goes and an older one stays; it stays too if nobody can say whether the row is still there.
+- **Row of another store:** all rows are read and compared, as asking SwiftData for a number it doesn't know may end the app.
+- **Errors:** a new step `entryChanged` of `NightcueStoresError`.
+- **A night's damaged date field:** read from the content, with the code of the sessions.
+- **What could go wrong:** the entry might keep the store open, so that "Delete everything" is refused; a test holds one meanwhile.
+
 ### Task 2b: study sessions in the store (handed out 2026-12-24)
 
 **Goal.** Sessions are kept with everything the rules of task 4 need, and the store stays small over a year of nights.
