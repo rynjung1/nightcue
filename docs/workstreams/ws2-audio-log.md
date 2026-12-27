@@ -1511,6 +1511,12 @@ Reviewer: pass, all five criteria met. Auditor: 0 critical, 0 high, 1 medium, 4 
 - Likely cause, from the code: the first listening also makes all nine sounds to compare with, and the three groups that failed are the first that listen, on a machine where other suites hold the processor.
 - Repair (manager): the sounds are made before, and the test waits for free threads like `StudyLimitTests`. The suite's 3 s stay. Type-checked and linted; whether it was the cause, the next CI run shows.
 
+#### CI at 9502984: `followsTheContract` passes, one stop took 1.11 s (2026-12-27)
+- `aStopEndsInTime(.deactivate)`: the player gives up after 0.8 s, and the test went on 0.31 s later. `StudySoundTests` ran at the same time in the same process. Read from the code and the times in CI's log, not measured.
+- Repair (manager): both suites are now in `StudyPlayerSuites` and run one after the other. For the rules of 1 s and 5 s, a timer beside the call measures how late the machine wakes; only that is allowed on top, up to 1 s.
+- **Rejected:** a longer limit in the test, which would also let a slower player pass; repeating a failed test, which hides the same.
+- Still without that allowance: the limits after a notice (150 and 500 ms) and the one answer within 40 ms. If one of them fails on CI, the machine is the first suspect, but it has to be shown.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
