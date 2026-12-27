@@ -11,6 +11,12 @@ struct NightSoundTests {
     private static let ones = [Float](repeating: 1, count: 2 * 48_000)
     private static let tolerance = 0.01
 
+    private final class Flag: Sendable {
+        private let value = Atomic(false)
+        var isSet: Bool { value.load(ordering: .relaxed) }
+        func set() { value.store(true, ordering: .relaxed) }
+    }
+
     private func sound(noise: Double? = nil, ceiling: Double = -40) throws -> NightSound {
         let loop = try noise.map {
             try PinkNoise.loop(level: DBFS(value: $0), sampleRate: Self.rate)
@@ -100,10 +106,10 @@ struct NightSoundTests {
     /// Whatever comes first: once a reduction has returned, no later piece is louder, new cues included.
     @Test func noOrderOfCallsLetsALouderCueOut() async throws {
         let sound = try sound(ceiling: -10)
-        let isOver = Atomic(false)
+        let isOver = Flag()
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
-                while !isOver.load(ordering: .relaxed) {
+                while !isOver.isSet {
                     try? sound.play(Self.ones, level: DBFS(value: 0))
                     await Task.yield()
                 }
@@ -115,7 +121,7 @@ struct NightSoundTests {
                 _ = render(sound, seconds: 0.01)
                 #expect(loudest(render(sound, seconds: 0.03)) <= gain(ceiling) * 1.0001)
             }
-            isOver.store(true, ordering: .relaxed)
+            isOver.set()
         }
     }
 
@@ -172,10 +178,10 @@ struct NightSoundTests {
     /// While the audio thread renders all the time.
     @Test func playAndStopThatMeet() async throws {
         let sound = try sound()
-        let isOver = Atomic(false)
+        let isOver = Flag()
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
-                while !isOver.load(ordering: .relaxed) { _ = render(sound, seconds: 0.005) }
+                while !isOver.isSet { _ = render(sound, seconds: 0.005) }
             }
             for _ in 0..<300 {
                 DispatchQueue.concurrentPerform(iterations: 4) { index in
@@ -187,7 +193,7 @@ struct NightSoundTests {
                 }
             }
             sound.stopCues()
-            isOver.store(true, ordering: .relaxed)
+            isOver.set()
         }
         _ = render(sound, seconds: 0.01)
         #expect(loudest(render(sound, seconds: 6)) == 0)
