@@ -27,7 +27,8 @@ iPhone is used only overnight (D1).
 | 7f | The study player never waits without a limit; then its pull request to main (45) | **merged into main at 4d89fc3**, not connected to the app yet |
 | 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
 | 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | **accepted at 37bf0bd**; two small changes before the merge |
-| 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices`; device test | to do |
+| 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | handed out 2026-12-27 |
+| 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
 | 11 | Device checklist, edge-case table, final audit, pull request to main | to do |
@@ -1403,6 +1404,38 @@ Reviewer: pass on all five points. Auditor: 0 critical, 0 high, 0 medium, 2 low,
 - The comment about the reading stands above `beginReading()` again.
 
 **Checked:** all audio tests and S4 type-check. Lint, privacy and import checks: clean. **Not run:** any test. The limit of -56 dBFS in the new test lies between two calculated levels, -51.5 and -61.
+
+### Task 8b: the hearing check on the real iPhone (handed out 2026-12-27)
+On `worktree-ws2-audio`, on top of the final 8a. Not pushed before pull request 47 is merged.
+
+**Goal.** The app can run a hearing check, in exactly the session that the night will use, so that its level is worth something at night.
+
+**Acceptance criteria**
+1. *One session for check and night,* set in one place: `.playAndRecord`, mode `.default`, options `.mixWithOthers`, `.allowBluetoothA2DP`, `.defaultToSpeaker`; the wish for 10 ms buffers; after the
+   activation the built-in microphone as preferred input, a wish too. As in S2. The study sound keeps its own session, also after a check.
+2. *Microphone.* `AudioServices` tells whether it is allowed (granted, not asked, denied) and has a call that asks. Making `AudioServices` and `begin` never ask. Without permission `begin` throws, activates
+   nothing and starts no engine. The check itself opens no input and records nothing.
+3. *Outputs.* A check plays only if all outputs are on the headphone list, or all are built in. Otherwise `begin` throws and nothing is heard (car, AirPlay, HDMI, hands-free, unknown).
+4. *Our own activation.* If it changes the outputs, `begin` goes on with those that are there afterwards, and chooses the speed by them. Any later change ends the check as before. A new session with the same
+   outputs is no change.
+5. *Errors.* `.interrupted` only if another app plays or iOS refuses the audio. A missing permission and an output that doesn't fit get errors of their own that the app shell can tell apart: public in
+   NightcueAudio, not in NightcueCore. No text for Ryan in them.
+6. *`AudioServices.shared.hearingCheck`,* with the same owner as `studySound`. `.study` and all its tests stay as they are.
+7. *No call hangs:* the limits of 8a hold with the new steps, also if iOS hangs while it is asked for the permission or the input.
+
+**Acceptance tests.** The manager's, for `PhoneAudio` on the simulator (session of the check, no input, study afterwards) and on the pretend iPhone (3, 4, 5). Yours: the races in 4 and 7.
+**Out of scope.** The night engine, S4 (8c), any screen, the volume buttons (CCR-10).
+**Main risk.** The level doesn't mean the same at night. With the night's open microphone iOS may play louder or quieter than in the check, which opens none. 8c measures that on the iPhone. If they
+differ, the check has to open the input too.
+
+**Decided**
+
+| Question | Decision | Rejected |
+| --- | --- | --- |
+| Check without permission | Refused: the night couldn't start either, and iOS may give another session | Letting it run, and refusing only at night |
+| Who asks for the permission | The app shell, at a moment that explains it | `begin`: a system question in the middle of a check |
+| AirPlay, car, HDMI | Refused: the sound comes late, so the level would be too high | Allowing it with a larger margin: nobody knows how late |
+| A tap while the rise is still fast | `heard()` returns the level as the contract says. 8c counts such taps, and the guess is lowered if there are any | Throwing the level away: not in the contract |
 
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
