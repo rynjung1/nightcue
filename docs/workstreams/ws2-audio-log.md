@@ -24,7 +24,7 @@ iPhone is used only overnight (D1).
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
-| 7f | The study player never waits without a limit; then its pull request to main (45) | code passed review and audit at 53c2e74 |
+| 7f | The study player never waits without a limit; then its pull request to main (45) | **merged into main at 4d89fc3**, not connected to the app yet |
 | 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
 | 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | handed out 2026-12-24 |
 | 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices`; device test | to do |
@@ -1565,6 +1565,19 @@ Reviewer: pass, all five criteria met. Auditor: 0 critical, 0 high, 1 medium, 4 
 - Repair (manager): both suites are now in `StudyPlayerSuites` and run one after the other. For the rules of 1 s and 5 s, a timer beside the call measures how late the machine wakes; only that is allowed on top, up to 1 s.
 - **Rejected:** a longer limit in the test, which would also let a slower player pass; repeating a failed test, which hides the same.
 - Still without that allowance: the limits after a notice (150 and 500 ms) and the one answer within 40 ms. If one of them fails on CI, the machine is the first suspect, but it has to be shown.
+
+#### Pull request 45 merged into main (2026-12-27)
+CI green in all jobs at eaaaf8f. ws0: review passed, audit 0 critical, 0 high, 0 medium, 2 low, on eaaaf8f. Main at 4d89fc3 has the same content, so that audit is also the one after the merge.
+
+| ws0's point, all low | Decision |
+| --- | --- |
+| The timer for the machine's delay runs on Swift's threads, which a faulty player could block | Fixed (manager): a thread of its own |
+| `AudioHardware` says that `outputs` can't block | Implementer, with 8a: correct the comment before anything else calls it |
+| No test for a notice without an answer during a start's first look | Manager's test, with 8a. Expected then: the start looks again. The same headphones: it plays. Others, or no answer: it throws, nothing is heard, `isPlaying` is false. Until 8a it always throws. "Fails silently" in the review of 53c2e74 means just that: it throws, and nothing is heard |
+| After a notice without an answer, the 2 s of invariant 8 count from the end of the limit, so up to 2.25 s after the change | Implementer: count from the arrival of the notice. **Before the player is connected**, together with the 50 ms |
+| No allowance for a slow machine in the limits after a notice | Known, see above |
+
+**Before the player is connected, all of these:** the check on the iPhone, ws1's 6g and 6h, the 50 ms, the 2 s from the arrival of the notice.
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 

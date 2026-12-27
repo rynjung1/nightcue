@@ -53,7 +53,8 @@ extension StudyPlayerSuites {
         }
 
         /// The call ends within `rule` seconds. A busy machine may wake everybody late: a timer beside the call shows
-        /// by how much, and only that is allowed on top, up to 1 s.
+        /// by how much, and only that is allowed on top, up to 1 s. It has a thread of its own, so that
+        /// a player that blocks Swift's threads doesn't count as a late machine.
         private func expectEnd(
             within rule: Double, sourceLocation: SourceLocation = #_sourceLocation,
             _ call: () async -> Void
@@ -61,7 +62,7 @@ extension StudyPlayerSuites {
             let start = ContinuousClock.now
             // About when the player itself gives up.
             let due = start + .seconds(rule - 0.2)
-            let timer = Task.detached {
+            let timer = OwnThread.begin {
                 try? await Task.sleep(until: due, clock: .continuous)
                 return ContinuousClock.now - due
             }
