@@ -31,7 +31,8 @@ iPhone is used only overnight (D1).
 | 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | S4 accepted, app code of 2af5dd9; the check with Ryan is open |
 | 8d | A check that stood still never goes on | **accepted at e812d75** |
 | 9a | The night's sound: pink noise and one cue at a time, ceiling, fades. Only the calculation, no session and no microphone | accepted 2026-12-27, code of 722d9f5 |
-| 9b | NightAudioEngine on the pretend iPhone: begin and end, refusals, microphone levels, streams, "a night's calls end with it" | to do |
+| 9b | The night on the pretend iPhone: begin and end, cues, refusals, silence at every disturbance | handed out 2026-12-27 |
+| 9b2 | Microphone levels and both streams on the pretend iPhone; the type becomes the `NightAudioEngine` | to do |
 | 9c | The same on the real iPhone: session, microphone, permission | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
 | 11 | Device checklist, edge-case table, final audit, pull request to main | to do |
@@ -1796,6 +1797,46 @@ All three points of round 1 are closed. Auditor on 0e71f22..722d9f5: 0 critical,
 
 **Also for 9b:** turns start at 0 in each `NightSound`, so a call keeps the object together with its turn; test: a new night begins before an old `play` goes on. The wait for a start has a limit, and ends also when a higher number has
 started. A cue without samples never starts.
+
+### Task 9b: a night on the pretend iPhone (handed out 2026-12-27)
+**Goal.** `NightSound` plays through the one `AudioOwner`, with the refusals of the contract, and everything that disturbs the night makes it silent. Split from the old 9b, which was too large: microphone and streams are 9b2.
+
+**Interface** (internal, for the acceptance tests)
+```swift
+final class NightPlayer: Sendable {
+    init(owner: AudioOwner)
+    func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws
+    func play(signature: SignatureID, level: DBFS) async throws
+    func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS
+    func stopCues() async
+    func endNight() async
+}
+```
+**Acceptance criteria**
+1. *Begin.* Ends the study sound, activates `.night`, and returns once the noise is being rendered. Refuses in this order: `.alreadyRunning` (also while another `beginNight` is still on its way; nothing about that night changes),
+   `.hearingCheckNeeded`, `.invalidLevel`. While a hearing check runs it throws and leaves the check alone. If it throws, nothing plays, the audio is given back and no night is in progress. It gives up after 4.5 s, also if iOS hangs,
+   and nothing of it is heard later. The noise is at most at -30, the ceiling at most at -20, the highest level a check can return.
+2. *`.hearingCheckNeeded`:* if no check was answered since the app started; if the outputs have changed since the last answer, with or without a night, also if they are back by now; after `.outputIsGone`, whatever the readings say; after a
+   notice that iOS didn't answer in time; and if the outputs after our own activation aren't those of the check. Speaker and receiver count as one device while nothing of ours is active, because our own session switches between
+   them. Only an answered check lifts it.
+3. *Play.* Refuses in the order `.notRunning`, `.cuesBlocked`, `.invalidLevel`. Returns once its own cue has begun, after 2 s at the latest, otherwise it stops that cue and throws. Checking the night and the block, and handing over the
+   cue, are one step. A `play` that a stop, a disturbance, a newer `play`, the end of the night or of its task overtakes throws and is never heard, also not in the next night. An unknown signature throws and changes nothing.
+4. *Ceiling.* As the contract says, also while cues are blocked. It holds for the rest of the night.
+5. *Disturbances:* outputs changed, an interruption, a services reset, an engine that halts. Before the notice returns, cue and noise are ending, and both are silent after 10 ms of rendered sound. Then cues are blocked and the noise is off
+   for the rest of the night, which is still in progress. A notice without a change does nothing. If iOS doesn't tell the outputs within the limits of the owner, that counts as a change.
+6. *An engine that stands still for more than 1 s:* its cue never goes on.
+7. *End.* Silent at once and all given back, also if a `beginNight` is on its way: that one throws. Returns after 0.8 s at the latest. Harmless without a night. A new night has nothing of the old one: no block, no ceiling, no cue.
+8. *The rest.* No study sound and no hearing check during a night. Study sound and hearing check behave as before. No call to the hardware on the main thread, and none while a lock is held.
+
+**Acceptance tests** (manager, `NightPlayerTests`): one group for each criterion, on rendered samples, with hanging calls, notices inside of calls, and calls that meet.
+
+**Out of scope.** Microphone, `events()`, `micLevels()`, the shared conformance suite (9b2 and 10). *Coming back after a disturbance is task 10:* until then cues stay blocked after an interruption too, which is stricter than the contract, and a
+night can't begin while iOS refuses the audio. The real iPhone (9c). `AudioServices` doesn't change: nothing in the app can begin a night yet.
+**Main risk.** A cue that is handed over just as the block or the end of the night comes, and sounds afterwards.
+**Decided.** The night is a claim of the owner, which stays the only place that hears notices and starts engines. How the owner tells the night is the implementer's choice, but the block takes effect on the thread of the notice.
+The errors the contract doesn't name (overtaken, too slow, audio in use) stay internal, as with the study sound.
+**Rejected.** An observer of its own for the night: two places would decide what a change is, and one could still play. Trusting the caller about the check: after a new start of the app nobody knows whether the output is the same.
+Holding the ceiling to the level of the last answer: the contract lets the caller choose, and ws4 plans with it; -20 is enough as a second guard.
 
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
