@@ -28,7 +28,7 @@ iPhone is used only overnight (D1).
 | 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
 | 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | **accepted at 37bf0bd**; two small changes before the merge |
 | 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | **accepted at 790f8ec**, not connected before 8c |
-| 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | two last repairs, round 3 |
+| 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | S4 accepted, app code of 2af5dd9; the check with Ryan is open |
 | 8d | A check that stood still never goes on | **accepted at e812d75** |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1655,6 +1655,12 @@ Logged, not repaired, owner manager (S4 is deleted after the sitting):
 **Tests of mine:** the looks after a tap without a level (none) and after a cancel; a clock that jumps in both trials, before the first and before the third part, and right after a part began; a preparation of 9 s that is allowed.
 
 **Checked:** type-check of S4 and its tests, normal and `-O`; lint; privacy and imports: clean.
+
+#### Task 8c, round 3: S4 ACCEPTED, app code of 2af5dd9 (2026-12-27)
+- The manager read both repairs. S4's 76 tests pass on NC-ws2 at 940fdf3, once; three planted faults were caught at 2af5dd9 (looks after a tap, times during a check, a standstill ignored).
+- At 2af5dd9 one test failed without a fault: the test counted from the wrong moment and went on too early. Only the test changed after that.
+- The signed Release build is from 23841db, whose code is that of 2af5dd9. Not installed: that needs Ryan's yes.
+- Open: the sitting itself, steps in ws2-audio-s4-session.md. The task ends with its results.
 
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
