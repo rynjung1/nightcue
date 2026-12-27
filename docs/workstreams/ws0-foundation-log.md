@@ -60,7 +60,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 16a | Device runbook: the actions from Shortcuts on the locked iPhone | accepted at 40022b5 (round 2); the sitting waits for ws1's 6f and Ryan's yes |
 | 16b | Last corrections of 16a's runbook, and the comparison with ws1's changed stops | accepted at ac6d069 (round 1); the sitting waits for 7a's and Ryan's yes |
 | 20a | A night's record that is deleted because it can't be read leaves no fresh cue time for its sleep | accepted at eff9e4a and audited |
-| 20b | The app names what can't be read and blocks Start Night, and deletes one entry after Ryan confirmed it | handed out |
+| 20b | The app names what can't be read and blocks Start Night, and deletes one entry after Ryan confirmed it | accepted at b96349f and audited |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2475,6 +2475,13 @@ Manager's run: Shared 512/512, Tools/replay 7/7, strict lint, check-imports and 
 - Pull request 42 merged as 7f83da5 (2026-12-26), CI passed. Main equals eff9e4a, which was audited, except for this log.
 - **A test run of the RemovedNight tests hung for 21 hours (found 2026-12-26):** not the committed code. It was a planted fault of round 1 (a note that is never given up), whose helper process outlived the time limit of the script. With the code of eff9e4a 30 of 30 runs finished, the longest in 0.7 s.
   If a later change breaks that time limit, `aMemoryThatHangsDeletesNothing` hangs instead of failing, as a waiting continuation doesn't react to the end of the test; then only CI's own limit ends it. Left as it is. Rejected: a cancellable wait only for the test, as it would change code that is right.
+
+#### Task 20b: ACCEPTED at b96349f (2026-12-26)
+Manager's run: Shared 523/523, the app's data tests on the Mac 39/39, replay 7/7, test_task6_project 11/11, lint and both checks clean. Implementer: scheme Nightcue on the simulator passed, 3 skipped that need an iPhone. Reviewer: PASS, 1 low. Auditor (3e5ce8d..b96349f): 0 critical, 0 high, 0 medium, 1 low; privacy clean.
+- ARCHITECTURE.md didn't say that a start can note a night as removed too (audit, low): corrected with this commit, no code.
+- If a record is deleted under a wrong date, the next start's note can't be written, and iOS then closes the app, a third start finds a record with cue time 0 and a readable file, and gives the cue time again (review, low): **owner ws0, before a build that can delete entries goes on the iPhone.** Repair: a record planned without cues counts as doubtful also when the file is readable; first look at what that does to a user who has set the cue time to 0.
+- Accepted: a damaged sleep file without a record of that study day costs that day its cues. Rejected: giving them, as the file may be the only trace of a deletion.
+- **What still stands before a build that can delete entries goes on the iPhone:** the point above, ws1's task 2e, a test on an iPhone locked since its restart, and ws5's screen with the confirmation.
 
 #### Pull request 43 (ws1, task 2d) reviewed at 506a384 and merged (2026-12-26)
 ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log changed after it. ws0's reviewer: PASS, 3 low. CI passed, main equals 506a384, so no new audit of main.
