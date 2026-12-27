@@ -6,7 +6,8 @@ import Testing
 // Task 4. The fakes pass the audio suites, and each rig below has one planted fault that the suite
 // must report under the right rule. The hearing faults run in a set time; `fakesPassTheAudioSuites`,
 // `aCheckThatStartsAtZeroGainPasses` and `hearingSuiteCatchesInRealTime` keep the suite's real time covered.
-// Task 19 adds the noise's level, interruptions, the end of a cue and a forbidden microphone.
+// Task 19 adds the noise's level, interruptions, the end of a cue and a forbidden microphone. Task 30 adds an
+// output that changes and changes back.
 
 private func level(_ value: Double) -> DBFS { DBFS(value: value) }
 private let firstSound = SignatureID(rawValue: "sig-01")
@@ -38,6 +39,8 @@ private enum EngineFault: CaseIterable {
     case missesARouteChangeDuringACall, noiseRisesAfterACue, noiseIsNotLimitedOnASpeaker
     case missesAChangeDuringACallBeforeTheNight, microphoneStaysOffAfterAChangeDuringACall
     case remembersAChangeFromBeforeTheCheck
+    case forgetsAChangeThatIsUndone, forgetsAnUndoneChangeOfTheLastNight
+    case forgetsAnUndoneChangeDuringACall
 
     var rule: String {
         switch self {
@@ -75,7 +78,8 @@ private enum EngineFault: CaseIterable {
         case .playsAfterRouteChange, .missesARouteChangeDuringACall: "engine.routeBlocks"
         case .playsDuringInterruption, .resumesAfterAnInterruption: "engine.interruptionBlocks"
         case .startsWithAStaleCheck, .missesAChangeDuringACallBeforeTheNight,
-            .remembersAChangeFromBeforeTheCheck:
+            .remembersAChangeFromBeforeTheCheck, .forgetsAChangeThatIsUndone,
+            .forgetsAnUndoneChangeOfTheLastNight, .forgetsAnUndoneChangeDuringACall:
             "engine.hearingCheckNeeded"
         case .sharesOneStream: "engine.independentStreams"
         case .neverFinishesStreams: "engine.streamsFinish"
@@ -129,7 +133,12 @@ private actor BrokenEngineRig: AudioConformanceRig {
                 default: break
                 }
                 throw NightAudioError.alreadyRunning
-            } catch NightAudioError.hearingCheckNeeded where fault == .startsWithAStaleCheck {}
+            } catch NightAudioError.hearingCheckNeeded where fault == .startsWithAStaleCheck {
+            } catch NightAudioError.hearingCheckNeeded {
+                guard await rig.rig?.takesTheOldOutputForUnchanged ?? false else {
+                    throw NightAudioError.hearingCheckNeeded
+                }
+            }
         }
 
         func play(signature: SignatureID, level: DBFS) async throws {
@@ -212,6 +221,22 @@ private actor BrokenEngineRig: AudioConformanceRig {
     private(set) var changedInACallBeforeTheNight = false
     private var lastCue: SoundingSound?
     private var cueAge = 0.0
+    private var changesBeforeANight = 0
+    private var changesInANight = 0
+    private var changesInACall = 0
+    /// Only compares the output with that of the check. Every second change goes back to it.
+    var takesTheOldOutputForUnchanged: Bool {
+        switch fault {
+        case .forgetsAChangeThatIsUndone:
+            changesInANight == 0 && changesBeforeANight.isMultiple(of: 2)
+        case .forgetsAnUndoneChangeOfTheLastNight:
+            changesBeforeANight == 0 && changesInANight.isMultiple(of: 2)
+        case .forgetsAnUndoneChangeDuringACall:
+            changesInANight == 0 && changesBeforeANight == changesInACall
+                && changesInACall.isMultiple(of: 2)
+        default: false
+        }
+    }
 
     init(fault: EngineFault) {
         let base = FakeNightAudioEngine()
@@ -267,6 +292,8 @@ private actor BrokenEngineRig: AudioConformanceRig {
     }
 
     func changeOutputDevice() async {
+        if base.ceiling == nil { changesBeforeANight += 1 } else { changesInANight += 1 }
+        if isInterrupted { changesInACall += 1 }
         if fault == .missesARouteChangeDuringACall, isInterrupted { return }
         if fault == .missesAChangeDuringACallBeforeTheNight, isInterrupted, base.ceiling == nil {
             return

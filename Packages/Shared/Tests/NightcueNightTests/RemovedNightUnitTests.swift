@@ -48,6 +48,8 @@ private final class App: Sendable {
     /// Every wait of the coordinator: the 12 hours of a night, and the 10 seconds of a note.
     let waits = Hold()
     let zone = Mutex(TimeZone.gmt)
+    /// The user's setting.
+    let cueTime = Mutex<TimeInterval>(1_800)
     let deletions = Mutex(0)
     let nights: FakeNightLogStore
     let coordinator: NightCoordinator
@@ -65,7 +67,8 @@ private final class App: Sendable {
             studyData: StudyData(
                 settle: {}, usableSessions: { _, _ in [] }, subjects: FakeSubjectStore(),
                 nights: nights),
-            planner: DatedPlanner(), maxCueTime: { 1_800 }, clock: clock,
+            planner: DatedPlanner(), maxCueTime: { box.app?.cueTime.withLock { $0 } ?? 1_800 },
+            clock: clock,
             sleepMemory: SleepMemory(
                 load: { try await box.app?.load() }, save: { try await box.app?.save($0) }),
             sleepSignal: FakeSleepSignalSource(script: []),
@@ -413,6 +416,28 @@ private func waitUntil(_ isTrue: () async -> Bool) async throws {
         let next = isNewStart ? App(third.sleep.withLock { $0 }, nights: first.nights) : third
         next.zone.withLock { $0 = london }
         #expect(try await next.night(23) == 1_800)
+    }
+
+    /// The first night of the study day had cue time, so its record still tells what is left.
+    @Test(arguments: [false, true]) func aSettingOfZeroForALaterStartTakesNothing(
+        _ isNewStart: Bool
+    ) async throws {
+        let app = App()
+        #expect(try await app.night(0) == 1_800)
+        var record = try #require(try await app.nights.nights(last: 1).last)
+        record.cues = (1...3).map {
+            CueEvent(time: ten + Double($0) * 10, signatureID: sigA, level: ceiling, pDeep: 0.9)
+        }
+        try await app.nights.save(record)
+
+        app.cueTime.withLock { $0 = 0 }
+        #expect(try await app.night(1) == 0)
+        #expect(app.sleep.withLock { $0 } != nil)
+
+        let third = isNewStart ? App(app.sleep.withLock { $0 }, nights: app.nights) : app
+        third.cueTime.withLock { $0 = 1_800 }
+        #expect(try await third.night(2) == 1_770, "three cues of 10 seconds are used")
+        #expect(try #require(third.sleep.withLock { $0 }).removedNight == nil)
     }
 
     /// A record whose planned cue time makes no sense tells nothing about what was used.
