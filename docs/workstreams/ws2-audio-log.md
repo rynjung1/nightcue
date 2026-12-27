@@ -1647,6 +1647,15 @@ Logged, not repaired, owner manager (S4 is deleted after the sitting):
   start when the newest one fails: silence, or a sound that Stop and the 10 minutes still end.
 - The end of the comparison by a call has no test, and a comparison begun during a call isn't refused by S4. Both are checked in the sitting.
 
+#### Report for task 8c, round 3 (implementer, 2026-12-27)
+**No test has run on this state.** There was no build turn, so it is only type-checked. The module is unchanged.
+1. *Looks:* a tap throws them away, also one that gets no level. Only a check that was cancelled, or that S4 ended (a start, a new check, a comparison, 10 minutes), writes them.
+2. *Standstill:* the time counts from look to look over the whole comparison. More than 10 s in a trial or in the silence before a part, the fade before it included, or more than 1 s during a part ends it with `frozen`.
+
+**Tests of mine:** the looks after a tap without a level (none) and after a cancel; a clock that jumps in both trials, before the first and before the third part, and right after a part began; a preparation of 9 s that is allowed.
+
+**Checked:** type-check of S4 and its tests, normal and `-O`; lint; privacy and imports: clean.
+
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
 

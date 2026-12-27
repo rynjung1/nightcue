@@ -288,6 +288,35 @@ private struct PretendRandom: RandomNumberGenerator {
             ])
     }
 
+    /// The third is the first part: two trials come before it.
+    @Test(arguments: [1, 2, 3, 5]) func aStandstillInTheSilenceEndsIt(prepare: Int) async throws {
+        hardware.duringPrepare = { [hardware, clock] _ in
+            if hardware.prepared.count == prepare { clock.pass(Comparison.longestSilence) }
+        }
+        await comparison.start(.input, sound)
+        try await finish()
+        #expect(hardware.prepared.count == prepare)
+        #expect(hardware.plays.count == max(0, prepare - 3) && !hardware.isSounding)
+        #expect(rows.all.last == "comparison failed: frozen")
+    }
+
+    /// Slow is not frozen.
+    @Test func aLongPreparationIsAllowed() async throws {
+        hardware.openingTime = Comparison.longestSilence - 1
+        await comparison.start(.input, sound)
+        try await finish()
+        #expect(comparison.isAsking && hardware.plays.count == 6)
+    }
+
+    /// After the wait too, and not only during it.
+    @Test func aStandstillBetweenTwoLooksEndsAPart() async throws {
+        hardware.duringPlay = { [clock] part in if part == 2 { clock.pass(1.5) } }
+        await comparison.start(.input, sound)
+        try await finish()
+        #expect(hardware.plays.count == 2 && !hardware.isSounding)
+        #expect(rows.all.last == "comparison failed: frozen")
+    }
+
     /// The app stood still, and so nobody knows what was heard.
     @Test func aFrozenPartEndsIt() async throws {
         hardware.duringPlay = { [clock] part in

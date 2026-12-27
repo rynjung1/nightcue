@@ -257,14 +257,15 @@ private final class PretendClock: Sendable {
             ])
     }
 
-    /// Without a level, what iOS did isn't lost.
-    @Test(arguments: [true, false]) func aCheckWithoutALevelKeepsItsLooks(isTapped: Bool)
+    /// What iOS did isn't lost, but how many looks there were would tell when a tap came, also one without a level.
+    @Test(arguments: [true, false]) func onlyACheckWithoutATapKeepsItsLooks(isTapped: Bool)
         async throws
     {
         await check.begin(sound, .earbuds, call: .none)
         try await Task.sleep(for: .milliseconds(100))
         if isTapped { await check.heard() } else { await check.cancel() }
-        #expect(rows.all.contains("0.00 0.00 s after begin: Headphones, input none"))
+        #expect(rows.all.contains("0.00 0.00 s after begin: Headphones, input none") == !isTapped)
+        #expect(rows.all.contains { $0.contains("after begin") } == !isTapped)
     }
 
     /// A row that is due from before the check would come during it or after it.

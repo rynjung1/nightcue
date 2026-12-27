@@ -52,7 +52,7 @@ enum RiseRule {
 ///
 /// The level that was heard is only shown. The time from `begin` to the tap would give it away too, because the rise is
 /// known. So the count of the record starts anew when a check ends, no row during one has a time, and the looks at the
-/// outputs are recorded only for a check that ended without a level. The part of the rise is recorded only once for each
+/// outputs are recorded only for a check that ended without a tap. The part of the rise is recorded only once for each
 /// kind of check, and never for the phone's own speaker, where its limit depends on the distance: several limits and the
 /// differences together would narrow the level down.
 @MainActor @Observable final class CheckProbe {
@@ -96,7 +96,7 @@ enum RiseRule {
     private var begun = 0.0
     private var permissionQuestions = 0
     private var looking: Task<Void, Never>?
-    /// What the looks have found. In the record only once the check has ended without a level.
+    /// What the looks have found. In the record only once the check has ended without a tap.
     private var looks: [String] = []
     /// Whether `begin` of the module has returned.
     private var hasBegun = false
@@ -206,9 +206,9 @@ enum RiseRule {
             probe.add("tapped before begin returned")
             return await cancel()
         }
-        let (kind, slowFrom, looks) = (kind, slowFrom, looks)
-        // Not yet: how many there are would tell how early the tap was.
-        self.looks = []
+        let (kind, slowFrom) = (kind, slowFrom)
+        // Also if there is no level: how many there are would tell how early the tap was.
+        looks = []
         end()
         begins += 1
         let number = begins
@@ -219,7 +219,6 @@ enum RiseRule {
             (self.level, message) = (level, "Heard")
         } catch {
             let text = Probe.text(for: error)
-            looks.forEach { probe.add($0) }
             probe.add("heard, but no level: \(text), \(phone.outputs())")
             guard number == begins else { return }
             (level, message) = (nil, "No level: \(text)")
@@ -271,7 +270,7 @@ enum RiseRule {
         isRunning = false
         // Does nothing to the count of the study sound.
         probe.endCheck()
-        // Without a level there is nothing to tell.
+        // A tap has thrown them away before.
         looks.forEach { probe.add($0) }
         looks = []
     }

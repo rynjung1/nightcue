@@ -79,6 +79,8 @@ enum Impression: String, CaseIterable {
     static let lookInterval = 0.1
     /// From one look to the next during a part. After a longer one nobody knows what was heard.
     static let longestGap = 1.0
+    /// The same for a trial, and for the silence before a part.
+    static let longestSilence = 10.0
     /// In dBFS. Well below the limit of -20.
     static let levelInHeadphones = -50.0
     static let levelOnSpeaker = -35.0
@@ -210,10 +212,12 @@ enum Impression: String, CaseIterable {
         var silence = Self.shortestSilence
         var outputs: [OutputMemory.Output] = []
         var level = Self.levelInHeadphones
+        var last = now()
         for setting in kind.settings {
             let begin = now()
             try await hardware.prepare(setting, sound, level: level)
             try Task.checkCancellation()
+            try notice(&last, within: Self.longestSilence)
             silence = max(silence, now() - begin)
             let new = hardware.outputs
             rows.append(
@@ -232,6 +236,8 @@ enum Impression: String, CaseIterable {
             let begin = now()
             try await hardware.prepare(setting, sound, level: level)
             try await wait(until: begin + silence)
+            // From the last look at the part before.
+            try notice(&last, within: Self.longestSilence)
             silence = max(silence, now() - begin)
             try check(outputs)
             let time = CheckProbe.number(now() - begin, digits: 2)
@@ -244,17 +250,24 @@ enum Impression: String, CaseIterable {
             let end = now() + Self.partLength
             var hasOtherAudio = false
             while now() < end {
-                let last = now()
-                try await wait(until: min(end, last + Self.lookInterval))
-                guard now() - last <= Self.longestGap else { throw Failure.frozen }
+                try await wait(until: min(end, now() + Self.lookInterval))
+                try notice(&last, within: Self.longestGap)
                 try check(outputs)
                 hasOtherAudio = hasOtherAudio || hardware.isOtherAudioPlaying
             }
+            try notice(&last, within: Self.longestGap)
             // Only recorded: nobody knows yet whether iOS counts S4's own engines too.
             if hasOtherAudio { rows.append("part \(index + 1): iOS says that other audio plays") }
             await hardware.fadeOut()
             try Task.checkCancellation()
         }
+    }
+
+    /// Throws if S4 stood still since the last look.
+    private func notice(_ last: inout Double, within longest: Double) throws {
+        let time = now()
+        guard time - last <= longest else { throw Failure.frozen }
+        last = time
     }
 
     private func check(_ outputs: [OutputMemory.Output]) throws {
