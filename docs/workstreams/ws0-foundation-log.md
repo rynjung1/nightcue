@@ -2506,6 +2506,11 @@ Manager's run: Shared 523/523, the app's data tests on the Mac 39/39, replay 7/7
 
 - **A fourth condition before the study player is connected (task 14c): ws2's task 8a on main** (reported by ws2, 2026-12-27). While a notice still waits for its answer, an answer from before it can let a starting sound out, up to 0.25 s on the phone's speaker. Main's player (4d89fc3) has this gap, and our review and audit of pull request 45 didn't find it. Nothing in the app uses the player. 8a repairs it; its review here checks exactly this case, with its test. Owner ws2, then ws0.
 
+- **Conditions for the hearing check and the first real night (reported by ws2 with its task 8b, 2026-12-27).** All wait for ws2's check on the iPhone (task 8c):
+  1. The app shell doesn't connect `AudioServices.shared.hearingCheck` before 8c has shown what iOS does when a check is started during a call. Owner ws0.
+  2. No real night with cues before 8c has shown that check and night are equally loud, on speaker and earbuds, as the ceiling comes from the check. It stands beside CCR-10. Owner ws0, task 16.
+  3. The shell doesn't read `microphonePermission` on the main thread before 8c has timed it. It asks iOS without a time limit. Owner ws0, with the connection.
+
 #### Pull request 43 (ws1, task 2d) reviewed at 506a384 and merged (2026-12-26)
 ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log changed after it. ws0's reviewer: PASS, 3 low. CI passed, main equals 506a384, so no new audit of main.
 - A night whose date field has wrong bytes that still give a date is saved a second time; a second restart could then count its cue time from the old row (low): already ws1's, with its next task on the store.
