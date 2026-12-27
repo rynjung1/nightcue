@@ -24,9 +24,10 @@ Rules for every chapter
 What we want to know: does opening Google Docs start a session by itself, also after a restart and when Nightcue isn't
 running? There is no sound yet, so nothing is heard. The app shows only its name.
 
-Do this only after ws1's sitting with its trial app (its task 7a) has shown that a stop of the audio kind runs on the
-iPhone. If it doesn't, the stops change again, and Ryan would have to set up the automations twice. "What should be there"
-below fits the rules of ws1's task 6f. Look again if they have changed since.
+Do this only after ws1's sitting with its trial app (its task 7a) has shown two things on the iPhone: a stop of the audio
+kind runs, and it doesn't pause music that is playing. If one of them fails, the stops change again, and Ryan would have to
+set up the automations twice. "What should be there" below fits the rules of ws1's task 6f. Look again if they have
+changed since.
 
 You need: the iPhone with its cable, unlocked for parts B, C and E; Google Docs on it, signed in; 25 GB free on the Mac, or
 the build turn (`CLAUDE.md`).
@@ -214,7 +215,7 @@ minutes yet. That is right.
 
 | What is there instead | What it means |
 | --- | --- |
-| Fewer than five | The automation didn't run, or its action failed: did a message appear? Look in Shortcuts for "No actions", Run Immediately and the right app. Or a wait was too short, and one session holds two trials: then it is much too long |
+| Fewer than five | The automation didn't run, or its action failed: did a message appear? Look in Shortcuts for "No actions", Run Immediately and the right app. Or one session holds two trials, and is much too long: a wait was too short, or iOS never said that Docs was closed |
 | One too many after trial 1 | A forced close or the opening of Nightcue makes a second session: a fault for ws1 |
 | One too many in trial 2 or 3, more than 120 seconds after the last | The end that Nightcue saw was long before the second opening. That fits the rules, tell ws1 |
 | One too many, 120 seconds or less after the last | A rule is broken: a fault for ws1 |

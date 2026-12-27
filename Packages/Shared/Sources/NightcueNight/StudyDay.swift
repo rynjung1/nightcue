@@ -46,6 +46,11 @@ struct StudyDay {
         }
     }
 
+    /// The study day of a record, if nothing but its `plan.night` is known.
+    init(ofNight night: Date, calendar: Calendar) {
+        self.init(of: SleepStart(night: night, start: night), calendar: calendar)
+    }
+
     /// Whether `time` lies in this day. False if it isn't a number.
     func contains(_ time: Date) -> Bool {
         time >= start && time < end
