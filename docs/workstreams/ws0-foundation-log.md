@@ -2494,6 +2494,8 @@ Manager's run: Shared 523/523, the app's data tests on the Mac 39/39, replay 7/7
   Rejected: fixing the numbers now without a measurement, as too short a limit ends a loop at a harmless notice; asking Ryan now, as the numbers that decide it are missing.
 
 - **Pull request 45 at eaaaf8f: PASS (2026-12-27).** Reviewer, on the difference to 45208a3: 4 low. Auditor: 0 critical, 0 high, 0 medium, 2 low; privacy of 32 commits clean. CI passed on that commit, and it holds main (a21c471). The medium of 45208a3 is repaired: without an answer from iOS the loop falls silent at a limit, and no older answer lets it out. A start that iOS refuses to answer throws, so the contract is kept.
+  Merged as 4d89fc3; main equals eaaaf8f, which was audited. The conditions before the player is connected still stand.
+
   | Point (all low) | Owner |
   |---|---|
   | The timer for a late machine shares Swift's threads with the player, so a block of up to 1 s could pass as lateness (review and audit) | ws2, next audio task: a timer on a thread of its own, or the fixed limit in `askingWhetherItPlaysHoldsUpNoStop` |
