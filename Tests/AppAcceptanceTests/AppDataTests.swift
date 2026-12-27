@@ -227,6 +227,8 @@ private final class Bench {
         let path = folder.appending(path: file).path
         try #require(sqlite3_open_v2(path, &connection, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
         let sql = "UPDATE ZSESSIONRECORD SET ZCONTENT = x'07'"
+        // The app may still be writing.
+        sqlite3_busy_timeout(connection, 5_000)
         try #require(sqlite3_exec(connection, sql, nil, nil, nil) == SQLITE_OK)
         try #require(sqlite3_changes(connection) == 1)
     }

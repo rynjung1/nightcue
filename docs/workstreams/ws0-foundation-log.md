@@ -2534,6 +2534,13 @@ Manager's run: Shared 523/523, the app's data tests on the Mac 39/39, replay 7/7
 
   Rejected: merging and logging the first point, as a loosened test is what the merge rule's review is there to stop, and the repair is one test.
 
+- **Pull request 49 at b50ab21: review PASS, audit 0 critical, 0 high, 0 medium, 3 low (2026-12-27), privacy clean. Not merged: CI failed once,** in ws0's own `nothingSingleIsDeletedDuringANight`, not in ws2's part. The test's helper got "busy" from SQLite, as the app was still writing. The helper now waits up to 5 s (this commit, not run yet: needs a build turn or CI). The failed job runs again on b50ab21; merge only if it passes.
+  | Point (all low), owner ws2, with its next audio task | |
+  |---|---|
+  | `AudioOwner.swift:1135`: an unanswered "gone" is forgotten if a newer notice gave up first | also set the flag if the outputs are unknown |
+  | `AudioOwner.swift:228`, `:692`: a check can be refused though nothing changed for it | accepted: the safe side, a second tap works |
+  | ws2's log 1561-1568 says both that the tests ran and that they didn't | correct it |
+
 #### Pull request 43 (ws1, task 2d) reviewed at 506a384 and merged (2026-12-26)
 ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log changed after it. ws0's reviewer: PASS, 3 low. CI passed, main equals 506a384, so no new audit of main.
 - A night whose date field has wrong bytes that still give a date is saved a second time; a second restart could then count its cue time from the old row (low): already ws1's, with its next task on the store.
