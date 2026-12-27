@@ -54,6 +54,10 @@ final class AudioOwner: Sendable {
     static let longestStop = 0.8
     /// The same for the first look at the outputs. It blocks the thread of the call.
     private static let longestLook = 1.0
+    /// The same after a notice. Without an answer nobody knows where the loop plays: perhaps from the speaker.
+    /// So then it is lost. Shorter if iOS says that an output is gone: the contract wants silence within 0.05 s.
+    static let longestDoubt = 0.25
+    static let longestDoubtAfterLoss = 0.04
     /// The same for the question whether the loop plays.
     static let longestAnswer = 0.4
 
@@ -221,6 +225,17 @@ final class AudioOwner: Sendable {
             sound?.gate?.stop()
         }
 
+        /// iOS didn't tell the outputs in time. Whatever is out counts as lost, unless a newer reading has told
+        /// them since. A start whose sound isn't out yet looks again by itself. Returns whether the sound was
+        /// lost by it.
+        mutating func loseOutputs(reading: Int) -> Bool {
+            guard reading > lastReading, !isSoundOver, sound?.outputs != nil else { return false }
+            // Without a fade, which others might hear.
+            sound?.gate?.close()
+            loseSound()
+            return true
+        }
+
         /// Takes note of the outputs, whether a notice or a start has read them: iOS moves the sound before
         /// it says so. A reading that began before the last one on record may be outdated, and changes nothing.
         /// Returns whether the sound was lost by it.
@@ -241,9 +256,10 @@ final class AudioOwner: Sendable {
 
     private let hardware: any AudioHardware
     private let queue = DispatchQueue(label: "nightcue.audio", qos: .userInitiated)
-    /// For the first look of a start. Side by side, so that one that hangs doesn't hold up a newer start.
+    /// For the first look of a start and the look after a notice. Side by side, so that one that hangs doesn't
+    /// hold up a newer one.
     private let looks = DispatchQueue(
-        label: "nightcue.audio.looks", qos: .userInitiated, attributes: .concurrent)
+        label: "nightcue.audio.looks", qos: .userInteractive, attributes: .concurrent)
     /// Never held during a call to the hardware, which may send a notice from inside it.
     private let state = Mutex(State())
     private let questions: Questions
@@ -473,7 +489,10 @@ final class AudioOwner: Sendable {
             answer.isThere.signal()
         }
         // In short pieces: the clock of a semaphore stands still while the phone sleeps.
-        while answer.isThere.wait(timeout: .now() + Self.lookInterval) == .timedOut {
+        while true {
+            let left = ContinuousClock.now.duration(to: end) / .seconds(1)
+            let piece = min(max(left, 0), Self.lookInterval)
+            if answer.isThere.wait(timeout: .now() + piece) == .success { break }
             guard .now < end else { return nil }
         }
         return answer.outputs.withLock { $0 }
@@ -716,10 +735,17 @@ final class AudioOwner: Sendable {
                 return true
             }
             guard isLost else { return }
-        case .outputsMayHaveChanged:
+        case .outputsMayHaveChanged, .outputIsGone:
+            let isGone = notice == .outputIsGone
+            let limit = isGone ? Self.longestDoubtAfterLoss : Self.longestDoubt
+            let end = ContinuousClock.now + .seconds(limit)
             let reading = state.withLock { $0.beginReading() }
-            let outputs = hardware.outputs()
-            guard state.withLock({ $0.see(outputs, reading: reading) }) else { return }
+            let outputs = outputs(until: end)
+            let isLost = state.withLock { state in
+                guard let outputs else { return state.loseOutputs(reading: reading) }
+                return state.see(outputs, reading: reading)
+            }
+            guard isLost else { return }
         }
         queue.async { [self] in goOnOrEnd() }
     }

@@ -196,7 +196,7 @@ import Testing
         }
         let halts = hardware.state.withLock { $0.halts.count }
         hardware.send(.outputsMayHaveChanged)
-        while hardware.state.withLock({ $0.halts.count }) == halts {
+        for _ in 0..<1_000 where hardware.state.withLock({ $0.halts.count }) == halts {
             try await Task.sleep(for: .milliseconds(2))
         }
         hardware.forgetSounds()
@@ -224,6 +224,60 @@ import Testing
         #expect(hardware.loudest == 0 && hardware.isOff)
         try await player.start(signature: sound, mode: .overMusic)
         #expect(await player.isPlaying)
+    }
+
+    // MARK: Outputs that iOS doesn't tell
+
+    enum Late: CaseIterable { case same, others }
+
+    /// The loop is lost by then. The same earbuds don't bring it back, but others do, as after any loss.
+    @Test(arguments: Late.allCases, [AudioNotice.outputIsGone, .outputsMayHaveChanged])
+    func anAnswerAfterTheLimitDecidesNothing(late: Late, notice: AudioNotice) async throws {
+        try await player.start(signature: sound, mode: .overMusic)
+        let limit =
+            notice == .outputIsGone
+            ? AudioOwner.longestDoubtAfterLoss : AudioOwner.longestDoubt
+        hardware.state.withLock {
+            if late == .others { $0.outputs = [AudioOutput(type: "Headphones", id: "cable")] }
+            $0.duringLook = { Thread.sleep(forTimeInterval: limit + 0.05) }
+        }
+        let halts = hardware.state.withLock { $0.halts.count }
+        hardware.send(notice)
+        #expect(hardware.state.withLock { $0.duringLook == nil })
+        #expect(await !player.isPlaying)
+        for _ in 0..<1_000 where hardware.state.withLock({ $0.halts.count }) == halts {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        try await Task.sleep(for: .seconds(AudioOwner.longestMove))
+        #expect(await player.isPlaying == (late == .others))
+        #expect((hardware.peak() > 0) == (late == .others))
+        #expect(hardware.isOff == (late == .same))
+    }
+
+    /// As when a microphone is plugged in while iOS is a little slow.
+    @Test func aSlowAnswerToAHarmlessNoticeEndsNothing() async throws {
+        try await player.start(signature: sound, mode: .overMusic)
+        for _ in 0..<5 {
+            hardware.state.withLock { $0.duringLook = { Thread.sleep(forTimeInterval: 0.1) } }
+            hardware.send(.outputsMayHaveChanged)
+            #expect(await player.isPlaying)
+        }
+        #expect(hardware.state.withLock { $0.plays == 1 && $0.halts.isEmpty })
+        #expect(hardware.peak() > 0)
+    }
+
+    /// A newer look has told by then that nothing has changed.
+    @Test func aNewerAnswerSettlesTheDoubt() async throws {
+        try await player.start(signature: sound, mode: .overMusic)
+        let gate = Gate()
+        hardware.state.withLock { $0.duringLook = { gate.hold() } }
+        let telling = CallThread.begin { [hardware] in hardware.send(.outputsMayHaveChanged) }
+        await gate.isReached()
+        hardware.send(.outputsMayHaveChanged)
+        await telling.value
+        gate.open()
+        #expect(await player.isPlaying)
+        #expect(hardware.state.withLock { $0.plays == 1 && $0.halts.isEmpty })
     }
 
     /// Whoever cancels doesn't wait for iOS either.

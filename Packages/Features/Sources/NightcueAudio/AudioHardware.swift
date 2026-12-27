@@ -34,6 +34,8 @@ enum AudioUse: Sendable {
 enum AudioNotice: Equatable, Sendable {
     /// The outputs may still be the same.
     case outputsMayHaveChanged
+    /// An output is gone, for example unplugged headphones. Not necessarily one that a sound plays in.
+    case outputIsGone
     case interruptionBegan
     case interruptionEnded
     /// The engine with this number stopped by itself.

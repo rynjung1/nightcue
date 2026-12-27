@@ -15,6 +15,13 @@ import Testing
         private let all = Mutex<[AudioNotice]>([])
         func add(_ notice: AudioNotice) { all.withLock { $0.append(notice) } }
         var halts: Int { all.withLock { $0.filter { $0 == .engineHalted(7) }.count } }
+        /// Those since the last call.
+        func take() -> [AudioNotice] {
+            all.withLock { all in
+                defer { all = [] }
+                return all
+            }
+        }
     }
 
     init() {
@@ -29,6 +36,27 @@ import Testing
 
     private func reportChange(of engine: AVAudioEngine?) {
         center.post(name: .AVAudioEngineConfigurationChange, object: engine)
+    }
+
+    /// Only this one reason says that an output is gone. Any other, and none, is still a change.
+    @Test func theReasonOfARouteChangeIsRead() {
+        func post(_ info: [AnyHashable: Any]?) -> [AudioNotice] {
+            center.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: info)
+            return notices.take()
+        }
+        let key = AVAudioSessionRouteChangeReasonKey
+        let gone = AVAudioSession.RouteChangeReason.oldDeviceUnavailable
+        #expect(post([key: gone.rawValue]) == [.outputIsGone])
+        // As iOS sends it.
+        #expect(post([key: NSNumber(value: gone.rawValue)]) == [.outputIsGone])
+        let others: [AVAudioSession.RouteChangeReason] = [
+            .unknown, .newDeviceAvailable, .categoryChange, .override, .wakeFromSleep,
+            .noSuitableRouteForCategory, .routeConfigurationChange,
+        ]
+        for reason in others { #expect(post([key: reason.rawValue]) == [.outputsMayHaveChanged]) }
+        for info in [nil, [:], [key: "2"], [key: UInt(99)]] as [[AnyHashable: Any]?] {
+            #expect(post(info) == [.outputsMayHaveChanged])
+        }
     }
 
     /// Rendered offline, through the same connection as on the phone.

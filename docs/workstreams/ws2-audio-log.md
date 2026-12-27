@@ -1381,6 +1381,22 @@ Xcode; `followsTheContract` failed, because the pretend iPhone was too slow ther
 
 Open, for the check on the iPhone: how long iOS takes to tell the outputs at a real loss. S4 gets this repair before block 2 of the check.
 
+#### Report for task 7f, round 2 fixes (implementer, 2026-12-26)
+- *Outputs that iOS doesn't tell:* after a notice the owner waits 250 ms for them, or 40 ms after `outputIsGone`. Without an answer the loop is lost: silent without a fade, as it may be
+  the speaker that plays it. From there on it is a loss like any other, so others may get it back under CCR-13, and the same headphones may not.
+- A late answer is thrown away. If a newer look has told the outputs meanwhile, that one counts, and nothing is lost.
+- A start whose sound isn't out yet isn't ended by this: it looks at the outputs itself before it lets anything out.
+- *`PhoneAudio`* sends `outputIsGone` only for the reason `oldDeviceUnavailable`. Any other reason, an unreadable one or none is `outputsMayHaveChanged`.
+
+**Checked on the Mac, without `PhoneAudio`** (code as in the commit of this report)
+- All audio tests: 167 of 167, once. Before I put a limit on two waits in my tests: once each normally, next to 8 busy loops, and with `-O`, all passed.
+- 5 planted faults: all caught. Two of them first made my own test wait forever, hence that limit.
+- S4 and the tests of `PhoneAudio` type-checked. Lint, privacy and import checks: clean.
+
+**Not run:** Xcode and the simulator, so also not `theReasonOfARouteChangeIsRead`, my test for the part in `PhoneAudio`. Shared and Tools/replay not repeated.
+**For the manager:** `noticesArriveAtOnce` in `PhoneAudioTests` still expects `outputsMayHaveChanged` for `oldDeviceUnavailable`. That contradicts this round, and will fail in CI.
+**Known limits:** the 40 ms include the way to another thread and back. On a very busy iPhone a harmless `oldDeviceUnavailable`, for a device that isn't the loop's own, could end the loop.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
