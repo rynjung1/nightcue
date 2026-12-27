@@ -25,5 +25,5 @@ final class StudyLoop: StudySoundPlayer {
 
     func stop() async { await owner.stopStudy() }
 
-    var isPlaying: Bool { get async { owner.isStudyPlaying } }
+    var isPlaying: Bool { get async { await owner.isStudyPlaying() } }
 }

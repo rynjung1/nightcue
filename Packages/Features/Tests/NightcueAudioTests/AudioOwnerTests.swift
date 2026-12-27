@@ -144,7 +144,7 @@ final class BenchHardware: AudioHardware {
 }
 
 /// Runs a call on a thread of its own, so that a busy Mac can't delay it. As in the acceptance tests.
-private final class CallThread: TaskExecutor {
+final class CallThread: TaskExecutor {
     private let queue = DispatchQueue(label: "test.call-thread")
 
     func enqueue(_ job: consuming ExecutorJob) {
@@ -164,7 +164,7 @@ private final class CallThread: TaskExecutor {
 }
 
 /// Holds a call to the hardware until the test lets it go.
-private final class Gate: Sendable {
+final class Gate: Sendable {
     private let entered = DispatchSemaphore(value: 0)
     private let opened = DispatchSemaphore(value: 0)
 

@@ -21,7 +21,7 @@ public enum SubjectStoreConformance {
     public static func run(
         _ make: @escaping @Sendable () async throws -> any SubjectStore
     ) async -> [Violation] {
-        let report = Report()
+        let report = Report.forStore()
         let math = Subject(
             id: UUID(), name: "MATH 239", signatureID: sigA, studyApps: [.goodNotes, .quizlet],
             schedule: [
@@ -108,7 +108,7 @@ public enum StudySessionStoreConformance {
     public static func run(
         _ make: @escaping @Sendable () async throws -> any StudySessionStore
     ) async -> [Violation] {
-        let report = Report()
+        let report = Report.forStore()
         let far = (from: base.addingTimeInterval(-1_000 * hour), to: base + 1_000 * hour)
 
         @Sendable func all(_ rule: String, _ store: any StudySessionStore) async throws
@@ -341,7 +341,7 @@ public enum NightLogStoreConformance {
     public static func run(
         _ make: @escaping @Sendable () async throws -> any NightLogStore
     ) async -> [Violation] {
-        let report = Report()
+        let report = Report.forStore()
 
         @Sendable func save(
             _ rule: String, _ store: any NightLogStore, _ nights: [NightSummary]
@@ -488,7 +488,7 @@ public enum SelfCheckStoreConformance {
     public static func run(
         _ make: @escaping @Sendable () async throws -> any SelfCheckStore
     ) async -> [Violation] {
-        let report = Report()
+        let report = Report.forStore()
         let (math, art) = (UUID(), UUID())
         // Scores are dated to the start of a local day.
         let calendar = Calendar.current

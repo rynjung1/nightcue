@@ -4,10 +4,20 @@ import Synchronization
 /// Between an engine and its sound: digital silence unless it is open. It also notes when it was last
 /// asked for sound.
 ///
+/// A sound may have to begin by a certain time. If iOS froze the app in between, nothing of it is heard on
+/// waking: until `keep` is called, every piece looks at the clock. A sound that is being heard when its time
+/// is over fades out.
+///
 /// `render` belongs to the audio thread: it doesn't allocate, lock, or call anything that may wait.
 final class SoundGate: Sendable {
     private let renderer: SoundRenderer
+    private static let isOver: UInt64 = 1
+    /// A sound that wasn't asked for in so many seconds was interrupted, and doesn't come back for a fade.
+    private static let longestBreak = 0.1
+
     private let isOpen = Atomic(false)
+    /// From here on only silence comes. 0 once the sound may stay, and `isOver` once it came too late.
+    private let latest: Atomic<UInt64>
     /// When the engine last asked for the open sound. 0 if it never did.
     private let lastRequest = Atomic<UInt64>(0)
     /// Whether a piece with more than digital silence in it was made, and whether the engine then came back
@@ -15,7 +25,24 @@ final class SoundGate: Sendable {
     private let hasSounded = Atomic(false)
     private let wasTaken = Atomic(false)
 
-    init(_ renderer: SoundRenderer) { self.renderer = renderer }
+    init(_ renderer: SoundRenderer, until end: ContinuousClock.Instant? = nil) {
+        self.renderer = renderer
+        // Read first, so that a break between the two readings makes it earlier and not later.
+        let now = Self.now()
+        let left = end.map { max(0, ContinuousClock.now.duration(to: $0) / .seconds(1)) }
+        latest = Atomic(left.map { now + UInt64($0 * 1e9) } ?? 0)
+    }
+
+    /// The sound has begun, and no longer depends on the clock. Returns false if it was too late: either this
+    /// or the end of the sound comes first, never both.
+    func keep() -> Bool {
+        let latest = latest.load(ordering: .acquiring)
+        guard latest > 0 else { return true }
+        guard latest != Self.isOver, Self.now() < latest else { return false }
+        return self.latest.compareExchange(
+            expected: latest, desired: 0, ordering: .acquiringAndReleasing
+        ).exchanged
+    }
 
     /// Lets the sound out from now on. After `stop` nothing comes.
     func open() { isOpen.store(true, ordering: .releasing) }
@@ -53,11 +80,26 @@ final class SoundGate: Sendable {
     }
 
     func render(into output: UnsafeMutableBufferPointer<Float>) {
-        guard isOpen.load(ordering: .acquiring) else {
+        let now = Self.now()
+        let latest = latest.load(ordering: .acquiring)
+        var isLate = latest > 0 && now >= latest
+        if isLate, latest != Self.isOver {
+            // Unless `keep` was quicker.
+            isLate =
+                self.latest.compareExchange(
+                    expected: latest, desired: Self.isOver, ordering: .acquiringAndReleasing
+                ).exchanged
+        }
+        let last = lastRequest.load(ordering: .relaxed)
+        let mayFade =
+            hasSounded.load(ordering: .relaxed)
+            && Self.isRecent(last, at: now, within: Self.longestBreak)
+        guard isOpen.load(ordering: .acquiring), !isLate || mayFade else {
             output.update(repeating: 0)
             return
         }
-        lastRequest.store(Self.now(), ordering: .releasing)
+        if isLate { renderer.stop() }
+        lastRequest.store(now, ordering: .releasing)
         let hadSounded = hasSounded.load(ordering: .relaxed)
         if hadSounded { wasTaken.store(true, ordering: .releasing) }
         renderer.render(into: output)
@@ -66,6 +108,7 @@ final class SoundGate: Sendable {
         }
     }
 
-    /// In nanoseconds, on a clock that never jumps.
+    /// In nanoseconds, on a clock that never jumps and goes on while the phone sleeps, like
+    /// `ContinuousClock`.
     private static func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }
 }

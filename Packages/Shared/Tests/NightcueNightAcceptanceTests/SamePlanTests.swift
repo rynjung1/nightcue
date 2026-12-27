@@ -25,16 +25,18 @@ import Testing
                 night: day, sessions: sessions, subjects: subjects, history: history,
                 ceiling: DBFS(value: -40)))
     }
-    func night(_ date: Date) -> NightSummary {
+    func night(_ date: Date, after history: [NightSummary]) -> NightSummary {
         let plan = planner.plan(
-            night: date, sessions: sessions, subjects: subjects, history: [],
+            night: date, sessions: sessions, subjects: subjects, history: history,
             ceiling: DBFS(value: -40))
         let cue = CueEvent(
             time: date, signatureID: subjects[0].signatureID, level: DBFS(value: -50), pDeep: 0.9)
         return NightSummary(
             plan: plan, lightsOut: date, sleepOnset: nil, cues: [cue], stops: [], healthStages: [])
     }
-    let before = night(day - 86_400)
-    #expect(try plan([before]) == plan([before, night(day)]))
-    #expect(try plan([]) == plan([night(day)]))
+    let before = night(day - 86_400, after: [])
+    let tonight = night(day, after: [before])
+    #expect(tonight.plan.uncuedControl != nil && !tonight.plan.cued.isEmpty)
+    #expect(try plan([before]) == plan([before, tonight]))
+    #expect(try plan([]) == plan([night(day, after: [])]))
 }

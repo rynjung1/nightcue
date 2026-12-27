@@ -283,12 +283,13 @@ private final class BlockingStore: SubjectStore {
     func deleteAll() async throws { block() }
 }
 
-@Test(.timeLimit(.minutes(1))) func suitesSurviveCodeThatBlocksItsThread() async {
-    // Together these block more threads than the machine has cores.
+@Test(.timeLimit(.minutes(3))) func suitesSurviveCodeThatBlocksItsThread() async {
+    // Together these block more threads than the machine has cores. Each suite ends at the first call that hangs.
+    let count = ProcessInfo.processInfo.activeProcessorCount + 4
     let store = BlockingStore()
     defer { store.release() }
     await withTaskGroup(of: [Violation].self) { group in
-        for _ in 0..<4 { group.addTask { await SubjectStoreConformance.run { store } } }
+        for _ in 0..<count { group.addTask { await SubjectStoreConformance.run { store } } }
         for await found in group { #expect(found != []) }
     }
     #expect(await SelfCheckStoreConformance.run { FakeSelfCheckStore() } == [])

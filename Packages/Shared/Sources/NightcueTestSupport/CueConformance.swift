@@ -48,7 +48,7 @@ public enum CueControllingConformance {
         await report.group(rule, { try await make(night.plan) }) { made in
             // One limit for the whole night, which is thousands of calls.
             actions = try await report.run(
-                rule, "running \(night.name)", limit: Report.makeTimeLimit
+                rule, "running \(night.name)", limit: Report.nightTimeLimit
             ) {
                 var controller = made
                 return night.steps.map {
