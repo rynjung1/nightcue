@@ -62,6 +62,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 20a | A night's record that is deleted because it can't be read leaves no fresh cue time for its sleep | accepted at eff9e4a and audited |
 | 20b | The app names what can't be read and blocks Start Night, and deletes one entry after Ryan confirmed it | accepted at b96349f and audited |
 | 20c | The cues stay lost also if the start after such a deletion can't write that down | accepted at f6970c6 and audited |
+| 30 | Engine suite: an output that changes and changes back still needs a new hearing check | handed out 2026-12-27 |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2527,6 +2528,15 @@ ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log chan
 - A night whose date field has wrong bytes that still give a date is saved a second time; a second restart could then count its cue time from the old row (low): already ws1's, with its next task on the store.
 - A damaged entry whose date field gives a believable wrong date is named with it: accepted under 20a.
 - No test shows that a damaged page of the file makes `damagedEntries()` throw instead of naming healthy entries (low): ws1, next task on the store. **No build in which entries can be deleted goes on the iPhone before that**, nor before a device test of the same on a phone locked since its restart.
+
+#### Task 30: there and back still needs a new hearing check (handed out 2026-12-27)
+From the audit of pull request 47. The contract: `beginNight` throws `.hearingCheckNeeded` after any change of output since the last completed check. An engine that only compares the output now with that of the check would miss earbuds, speaker, earbuds. Every case of the suite changes the output only once, so it wouldn't catch that.
+**Criteria**
+1. `NightAudioEngineConformance` has the case "changed, and changed back" under the rule `engine.hearingCheckNeeded`: once before any night, once during a night for the next one. `beginNight` is refused both times, and works after a completed check. Both planted faults in `engineSuiteCatches` are found; the fakes pass.
+2. The comment of `AudioConformanceRig.changeOutputDevice()` says that the device is another one after each call, and that a second call goes back to the one before. ws2's rig already does that. No new member in the protocol.
+3. The two points left from 20c, in `NightCoordinator`: the comment of the init's `maxCueTime` says it exactly (a study day whose first night was planned with 0; a sleep that goes on past 04:00 belongs to the day before), and a unit test in which the setting goes to 0 for a second start and up again for a third, also in a new start of the app: the third gets what is left, and `removedNight` stays nil.
+**Rejected.** A new rig member for the way back: every rig would have to change, ws2's too, for something that a second call already does.
+**Out of scope.** The contracts, ws2's files, the hearing check's own suite.
 
 #### Task 20c: a lost note doesn't bring the cues back (handed out 2026-12-27)
 Closes the reviewer's low finding of 20b: a record is deleted under a wrong date; the next start sees that it is gone and gives no cues, but can't write that into the sleep file; iOS closes the app. The third start finds the old file and a record again, and gives the whole cue time.
