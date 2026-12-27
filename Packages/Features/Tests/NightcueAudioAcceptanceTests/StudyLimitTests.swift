@@ -271,6 +271,46 @@ extension StudyPlayerSuites {
             try await expectNothingLeftOnceItGoesOn()
         }
 
+        enum NextLook: CaseIterable { case sameEarbuds, otherEarbuds, speaker, noAnswer }
+
+        /// A new subject while a loop plays. During the first look of the new start iOS says that an output is
+        /// gone, but not in time where the sound goes. The old loop ends, and the answer from before counts for
+        /// nothing. So the start looks again: it plays only if the same earbuds are still there.
+        @Test(arguments: NextLook.allCases)
+        func aStartLooksAgainAfterANoticeWithoutAnAnswer(finds next: NextLook) async throws {
+            try await player.start(signature: first, mode: .overMusic)
+            hardware.holdNextAnswer()
+            // Not `starting`, which would wait for the look.
+            let start = OwnThread.begin { [player, second] in
+                (try? await player.start(signature: second, mode: .overMusic)) != nil
+            }
+            try await wait { hardware.isHoldingAnswer }
+            hardware.hang(in: .outputs)
+            await OwnThread.begin { [hardware] in hardware.send(.outputIsGone) }.value
+            hardware.forgetSounds()
+            hardware.releaseAnswer()
+            #expect(isSilent)
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(!hardware.hasSounded, "nobody has told the outputs since the notice")
+            switch next {
+            case .sameEarbuds, .noAnswer: break
+            case .otherEarbuds: hardware.changeWithoutNotice(to: FakeAudioHardware.otherEarbuds)
+            case .speaker: hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+            }
+            if next != .noAnswer { hardware.goOn() }
+            if next == .sameEarbuds {
+                #expect(await start.value)
+                #expect(hardware.heard().map(\.signature) == [second])
+                #expect(await player.isPlaying)
+            } else {
+                await expectEnd(within: 5) { #expect(await !start.value) }
+                #expect(!hardware.hasSounded)
+                #expect(await !player.isPlaying)
+                hardware.changeWithoutNotice(to: FakeAudioHardware.earbuds)
+                try await expectNothingLeftOnceItGoesOn()
+            }
+        }
+
         /// iOS also reports changes that don't concern the loop, such as a new microphone.
         @Test(arguments: [AudioNotice.outputIsGone, .outputsMayHaveChanged])
         func aNoticeWithoutAChangeEndsNothing(notice: AudioNotice) async throws {
