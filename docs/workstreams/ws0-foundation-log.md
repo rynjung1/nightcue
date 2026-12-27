@@ -2484,7 +2484,7 @@ Manager's run: Shared 523/523, the app's data tests on the Mac 39/39, replay 7/7
 - **What still stands before a build that can delete entries goes on the iPhone:** the point above, ws1's task 2e, a test on an iPhone locked since its restart, and ws5's screen with the confirmation.
 
 - Pull request 44 merged as 3ecca01 (2026-12-26), CI passed. Main's code equals b96349f, which was audited.
-- **ws2's study player (pull request 45) isn't connected to the app, also after its merge, before all three:** the check with Ryan on the iPhone; ws1's tracker no longer relies on a single false from `isPlaying` (told by ws2, ws1 knows); ws1's repair of a start that comes behind its stop (6g). Owner ws0, task 14c.
+- **ws2's study player (pull request 45) isn't connected to the app, also after its merge, before all three:** the check with Ryan on the iPhone; ws1's tracker no longer relies on a single false from `isPlaying` (ws1's task 6h, spec at 1436051); ws1's repair of a start that comes behind its stop (6g). Owner ws0, task 14c.
 
 #### Pull request 43 (ws1, task 2d) reviewed at 506a384 and merged (2026-12-26)
 ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log changed after it. ws0's reviewer: PASS, 3 low. CI passed, main equals 506a384, so no new audit of main.
