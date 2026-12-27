@@ -142,14 +142,34 @@ import Testing
         #expect(sound.latestStartedCue == next && next != nil)
     }
 
-    // The same if the stop comes just after the audio thread took the cue.
-    @Test func aRendererThatWasStoppedFirstHasNotBegun() throws {
-        let renderer = try SoundRenderer(
-            samples: Self.steady, sampleRate: Self.rate, level: DBFS(value: -20), loops: false)
-        renderer.stop()
-        var output = [Float](repeating: 0.7, count: 480)
-        output.withUnsafeMutableBufferPointer { renderer.render(into: $0) }
-        #expect(!renderer.hasBegun && renderer.isFinished && output.allSatisfy { $0 == 0 })
+    /// Whoever gave a cue up must know for sure whether it was heard.
+    @Test func aCueBeginsOrIsCancelled() throws {
+        let sound = try night()
+        let cue = { try sound.renderer(of: Self.steady, level: DBFS(value: -40)) }
+        let late = try #require(sound.start(cue(), turn: sound.newTurn()))
+        #expect(late.cancel() && late.isCancelled)
+        #expect(rendered(sound).allSatisfy { $0 == 0 })
+        #expect(!late.hasBegun && sound.latestStartedCue == nil)
+        let heard = try #require(sound.start(cue(), turn: sound.newTurn()))
+        #expect(rendered(sound).contains { $0 > 0 })
+        #expect(heard.hasBegun && !heard.cancel() && !heard.isCancelled)
+    }
+
+    /// Without a fade, and nothing of them stays in memory.
+    @Test func droppedCuesAreOverAtOnce() throws {
+        let sound = try night()
+        try sound.play(Self.steady, level: DBFS(value: -40))
+        _ = rendered(sound)
+        let waiting = try #require(
+            sound.start(
+                sound.renderer(of: Self.steady, level: DBFS(value: -40)), turn: sound.newTurn()))
+        sound.dropCues()
+        #expect(rendered(sound).allSatisfy { $0 == 0 })
+        #expect(waiting.isCancelled && !sound.isCueSounding)
+        sound.stopCues()
+        #expect(sound.heldCues == 0)
+        try sound.play(Self.steady, level: DBFS(value: -40))
+        #expect(rendered(sound).contains { $0 > 0 })
     }
 
     // MARK: Long pieces

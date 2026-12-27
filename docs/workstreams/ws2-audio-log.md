@@ -1838,6 +1838,22 @@ The errors the contract doesn't name (overtaken, too slow, audio in use) stay in
 **Rejected.** An observer of its own for the night: two places would decide what a change is, and one could still play. Trusting the caller about the check: after a new start of the app nobody knows whether the output is the same.
 Holding the ceiling to the level of the last answer: the contract lets the caller choose, and ws4 plans with it; -20 is enough as a second guard.
 
+#### Report for task 9b (implementer, 2026-12-27)
+**No test has run,** neither the manager's nor mine. There was no build turn, so it is only type-checked.
+- *The night in the owner:* one record from the call of `beginNight` to its end. Notices disturb it on their own thread, under the owner's lock. `play` looks at night and block and hands the cue over under the same lock.
+- *A cue* either begins or is cancelled, decided by one atomic step. So whoever gives a cue up knows for sure whether it was heard. `play` gives up after 1.8 s, to stay within the 2.
+- *`.hearingCheckNeeded`:* the owner counts changes of the outputs. A check is valid while the count is the one at the tap. Speaker and receiver are one device, except during a night, where every difference counts.
+- *`NightGate`* (new) is silent until the outputs after our own activation are known, and ends a cue after a standstill of more than 1 s. The noise goes on then, and later cues sound.
+
+**Choices the spec leaves open**
+1. `.outputIsGone` during a night always disturbs it, also if the outputs look the same (as in the manager's test).
+2. A `beginNight` that is refused for the check or a level still ends the study sound: "if it throws, nothing plays". It leaves everything alone for `.alreadyRunning` and while a check runs.
+3. A notice without an answer in time needs a new check and disturbs the night, also if a newer reading has found the same outputs. The study sound goes on in that case.
+
+**Tests of mine:** `NightPlayerUnitTests`, and two in `NightSoundUnitTests` for the cue's one step and for dropped cues.
+**Not known:** whether iOS names other outputs while no session of ours is active, apart from speaker and receiver. Then every check would be void at once. For the iPhone (9c).
+**Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
 

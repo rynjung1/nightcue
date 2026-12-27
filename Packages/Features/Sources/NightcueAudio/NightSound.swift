@@ -17,14 +17,43 @@ import Synchronization
 ///
 /// `@unchecked Sendable`: the variables are used by `render` alone.
 final class NightSound: @unchecked Sendable {
-    private final class Cue: Sendable {
+    /// One cue that was accepted. Either it begins or it is cancelled, whichever comes first, and never both.
+    final class Cue: Sendable {
+        private enum Fate {
+            static let open = 0
+            static let begun = 1
+            static let cancelled = 2
+        }
         /// Its turn. Each cue has a higher one than all before it.
         let number: Int
-        let renderer: SoundRenderer
+        fileprivate let renderer: SoundRenderer
+        private let fate = Atomic(Fate.open)
 
-        init(number: Int, renderer: SoundRenderer) {
+        fileprivate init(number: Int, renderer: SoundRenderer) {
             self.number = number
             self.renderer = renderer
+        }
+
+        var hasBegun: Bool { fate.load(ordering: .acquiring) == Fate.begun }
+        var isCancelled: Bool { fate.load(ordering: .acquiring) == Fate.cancelled }
+
+        /// It will never be heard, unless it has begun already. Then this does nothing and returns false.
+        @discardableResult func cancel() -> Bool {
+            let old = fate.compareExchange(
+                expected: Fate.open, desired: Fate.cancelled, ordering: .acquiringAndReleasing)
+            return old.exchanged || old.original == Fate.cancelled
+        }
+
+        fileprivate func stop() {
+            cancel()
+            renderer.stop()
+        }
+
+        /// Audio thread. Returns false if it was cancelled before.
+        fileprivate func begin() -> Bool {
+            let old = fate.compareExchange(
+                expected: Fate.open, desired: Fate.begun, ordering: .acquiringAndReleasing)
+            return old.exchanged || old.original == Fate.begun
         }
     }
     private struct Control {
@@ -74,7 +103,8 @@ final class NightSound: @unchecked Sendable {
     deinit { room.deallocate() }
 
     /// For a `play` that follows. Take it when the cue is asked for: from then on a stop or a newer turn ends it, however
-    /// long its sound takes to make. Doesn't touch a cue that sounds.
+    /// long its sound takes to make. Doesn't touch a cue that sounds. One that `play` has accepted, but that hasn't begun,
+    /// still sounds until the newer `play` replaces it.
     func newTurn() -> Int {
         control.withLock { control in
             control.turns += 1
@@ -89,10 +119,17 @@ final class NightSound: @unchecked Sendable {
         // A bad level takes no turn, which would end a cue that is on its way.
         let level = try Levels.checked(level)
         let turn = turn ?? newTurn()
-        // Before the lock, because it copies the sound.
-        let renderer = try SoundRenderer(
-            samples: samples, sampleRate: sampleRate, level: level, loops: false)
-        return control.withLock { control in
+        return start(try renderer(of: samples, level: level), turn: turn)?.number
+    }
+
+    /// The first half of `play`. It copies the sound, so it doesn't belong into a lock.
+    func renderer(of samples: [Float], level: DBFS) throws -> SoundRenderer {
+        try SoundRenderer(samples: samples, sampleRate: sampleRate, level: level, loops: false)
+    }
+
+    /// The second half, which is quick. Each renderer is good for one cue.
+    func start(_ renderer: SoundRenderer, turn: Int) -> Cue? {
+        control.withLock { control in
             guard turn == control.turns, turn > control.overTurns else { return nil }
             control.overTurns = turn
             stopHeld(&control)
@@ -100,7 +137,7 @@ final class NightSound: @unchecked Sendable {
             control.held.append(cue)
             // Empty since `stopHeld`: only calls that have the lock put something in.
             next.store(Unmanaged.passUnretained(cue), ordering: .releasing)
-            return turn
+            return cue
         }
     }
 
@@ -129,7 +166,7 @@ final class NightSound: @unchecked Sendable {
 
     /// Stops all cues, and lets go of those that the audio thread has no more use for.
     private func stopHeld(_ control: inout Control) {
-        for cue in control.held { cue.renderer.stop() }
+        for cue in control.held { cue.stop() }
         // One that is still in there will never get to the audio thread.
         let waiting = next.exchange(nil, ordering: .acquiringAndReleasing) != nil
         if waiting { control.held.removeLast() }
@@ -151,6 +188,20 @@ final class NightSound: @unchecked Sendable {
     }
 
     // MARK: The audio thread
+
+    /// Ends every cue without a fade, also one that hasn't begun. For after a time in which nothing was heard.
+    func dropCues() {
+        if let (cue, number) = present {
+            present = nil
+            Self.cancel(cue)
+            done.store(number, ordering: .releasing)
+        }
+        if let cue = next.exchange(nil, ordering: .acquiringAndReleasing) {
+            let number = Self.number(of: cue)
+            Self.cancel(cue)
+            done.store(number, ordering: .releasing)
+        }
+    }
 
     /// Overwrites `output` with the next frames.
     func render(into output: UnsafeMutableBufferPointer<Float>) {
@@ -194,13 +245,20 @@ final class NightSound: @unchecked Sendable {
         cue.takeUnretainedValue().number
     }
 
-    /// Whether the cue wasn't over before and wasn't stopped before it began, and whether it is over now.
+    @inline(never) private static func cancel(_ cue: Unmanaged<Cue>) {
+        cue.takeUnretainedValue().cancel()
+    }
+
+    /// Whether the cue sounded in this part, and whether it is over now. One that was stopped before it began never does.
     @inline(never) private static func render(
         _ cue: Unmanaged<Cue>, into part: UnsafeMutableBufferPointer<Float>, atMost limit: Float
     ) -> (hadSound: Bool, isOver: Bool) {
-        let renderer = cue.takeUnretainedValue().renderer
-        let wasOver = renderer.isFinished
-        renderer.render(into: part, atMost: limit)
-        return (!wasOver && renderer.hasBegun, renderer.isFinished)
+        let cue = cue.takeUnretainedValue()
+        guard !cue.renderer.isFinished, cue.begin() else {
+            part.update(repeating: 0)
+            return (false, true)
+        }
+        cue.renderer.render(into: part, atMost: limit)
+        return (true, cue.renderer.isFinished)
     }
 }

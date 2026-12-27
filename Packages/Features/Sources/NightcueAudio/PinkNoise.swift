@@ -1,5 +1,6 @@
 import Foundation
 import NightcueCore
+import Synchronization
 
 /// The quiet noise of a night.
 enum PinkNoise {
@@ -15,6 +16,16 @@ enum PinkNoise {
         let checked = try Levels.checked(level)
         guard SoundRenderer.isUsable(sampleRate) else { return [] }
         let gain = Double(Levels.gain(of: DBFS(value: min(checked.value, highest))))
+        let limit = gain * highestCrest
+        return unit(sampleRate: sampleRate).map { Float(max(-limit, min($0 * gain, limit))) }
+    }
+
+    /// The last one that was made, because it takes a moment and is the same each time.
+    private static let made = Mutex<(sampleRate: Double, loop: [Double])?>(nil)
+
+    /// A loop whose loudest second is 0.01 dB below 1, so that rounding can't lift it above a level.
+    private static func unit(sampleRate: Double) -> [Double] {
+        if let made = made.withLock({ $0 }), made.sampleRate == sampleRate { return made.loop }
         let second = Int(sampleRate)
         let count = second * loopSeconds
         let blend = second / 10
@@ -27,11 +38,10 @@ enum PinkNoise {
             loop[index] = raw[index] * sin(position) + raw[count + index] * cos(position)
         }
         let loudest = loudestSecond(of: loop, sampleRate: sampleRate)
-        guard loudest > 0 else { return [Float](repeating: 0, count: count) }
-        // 0.01 dB lower, so that rounding can't lift the result above the level.
-        let scale = gain * 0.9988 / loudest
-        let limit = gain * highestCrest
-        return loop.map { Float(max(-limit, min($0 * scale, limit))) }
+        let scale = loudest > 0 ? 0.9988 / loudest : 0
+        for index in loop.indices { loop[index] *= scale }
+        made.withLock { [loop] in $0 = (sampleRate, loop) }
+        return loop
     }
 
     /// `noise` itself, or turned down if any second of it is louder than `highest`. Moments that are louder than the

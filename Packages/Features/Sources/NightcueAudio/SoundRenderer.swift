@@ -41,8 +41,6 @@ final class SoundRenderer: @unchecked Sendable {
     /// How far a sound that rises has risen, and for how many frames it has been at the top.
     private var lift = 1.0
     private var topFrames = 0
-    /// Whether anything was rendered before a stop. Only for the audio thread.
-    private(set) var hasBegun = false
 
     /// The bits of the gain that was rendered last, before a stop.
     private let rendered = Atomic<UInt32>(0)
@@ -123,7 +121,6 @@ final class SoundRenderer: @unchecked Sendable {
             return
         }
         let isStopped = stopped.load(ordering: .acquiring)
-        if !isStopped { hasBegun = true }
         let wanted = Float(bitPattern: wanted.load(ordering: .acquiring))
         aim(at: isStopped ? 0 : Double(min(wanted, limit)))
 
