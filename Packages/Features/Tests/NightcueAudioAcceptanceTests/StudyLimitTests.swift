@@ -29,6 +29,17 @@ import Testing
         #expect(condition())
     }
 
+    /// How long after `start` the last sound came. Waits until nothing was heard for 0.3 s.
+    private func silence(after start: ContinuousClock.Instant) async throws -> Duration {
+        let end = start + .seconds(3)
+        while .now < end {
+            try await Task.sleep(for: .milliseconds(20))
+            let last = max(try #require(hardware.lastSounded), start)
+            if .now - last > .milliseconds(300) { return last - start }
+        }
+        return .seconds(3)
+    }
+
     /// iOS answers again. Nothing is left of what was given up, and the next start works.
     private func expectNothingLeftOnceItGoesOn() async throws {
         hardware.goOn()
@@ -152,12 +163,11 @@ import Testing
         try await wait { hardware.isHanging && hardware.hasSounded }
         hardware.whilePlayRuns(nil)
         // Not `starting`, which waits until the new start has stopped looking for the outputs, up to 1 s.
-        let new = Task { [player, second] in
+        let called = ContinuousClock.now
+        let new = OwnThread.begin { [player, second] in
             (try? await player.start(signature: second, mode: .overMusic)) != nil
         }
-        try await Task.sleep(for: .milliseconds(300))
-        // The rest of the fade, if the audio thread had no turn.
-        _ = hardware.render(seconds: 0.05)
+        #expect(try await silence(after: called) < .milliseconds(800))
         hardware.forgetSounds()
         #expect(isSilent)
         if newOneFails {
@@ -170,6 +180,45 @@ import Testing
             #expect(await !old.value)
             #expect(hardware.heard().map(\.signature) == [second])
         }
+    }
+
+    /// Earbuds drop, and iOS is too busy to say where the sound goes now: it may be the speaker. The times are
+    /// longer than those of the player, for a busy Mac.
+    @Test(arguments: [
+        (AudioNotice.outputIsGone, Duration.milliseconds(150)),
+        (.outputsMayHaveChanged, .milliseconds(500)),
+    ])
+    func aLoopFallsSilentIfItsOutputsStayUnknown(
+        notice: AudioNotice, limit: Duration
+    ) async throws {
+        try await player.start(signature: first, mode: .overMusic)
+        hardware.hang(in: .outputs)
+        hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+        let told = ContinuousClock.now
+        let telling = OwnThread.begin { [hardware] in hardware.send(notice) }
+        #expect(try await silence(after: told) < limit)
+        hardware.forgetSounds()
+        #expect(isSilent)
+        #expect(await !player.isPlaying)
+        hardware.goOn()
+        await telling.value
+        // The same headphones never bring it back.
+        hardware.change(to: FakeAudioHardware.earbuds)
+        try await Task.sleep(for: .milliseconds(1_500))
+        #expect(await !player.isPlaying)
+        try await expectNothingLeftOnceItGoesOn()
+    }
+
+    /// iOS also reports changes that don't concern the loop, such as a new microphone.
+    @Test(arguments: [AudioNotice.outputIsGone, .outputsMayHaveChanged])
+    func aNoticeWithoutAChangeEndsNothing(notice: AudioNotice) async throws {
+        try await player.start(signature: first, mode: .overMusic)
+        let calls = hardware.calls
+        for _ in 0..<20 { hardware.send(notice) }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(hardware.calls == calls)
+        #expect(hardware.heard().map(\.signature) == [first])
+        #expect(await player.isPlaying)
     }
 
     /// ws1's tracker asks all the time. If iOS doesn't answer, the questions must not pile up and take the

@@ -24,7 +24,7 @@ iPhone is used only overnight (D1).
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
-| 7f | The study player never waits without a limit; then its pull request to main (45) | accepted at abc9132, once CI is green on the final commit |
+| 7f | The study player never waits without a limit; then its pull request to main (45) | changes requested by ws0, round 2 |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1360,6 +1360,26 @@ Xcode; `followsTheContract` failed, because the pretend iPhone was too slow ther
 | Reviewer: no test of a start that is heard already when a newer one is called | `anOvertakenStartThatIsHeardFallsSilent`, added by the manager |
 | Second reviewer, on that test (21a541e): it missed a sound that is silenced only after the new start has looked for the outputs, and could fail by chance on a slow machine | Both fixed by the manager. It fails with each of two planted faults: silenced after the look, never silenced |
 | Auditor, low: S4's 10-minute stop trusts `isPlaying` | Logged. S4 is thrown away after the check on the iPhone, and deleted that evening |
+
+#### ws0's review of pull request 45 at 45208a3: CHANGES REQUESTED, round 2 (2026-12-26)
+0 critical, 0 high, 1 medium, 1 low. Main is merged since.
+1. *Medium: a loop can go on from the speaker while iOS hangs* (ws0's reviewer and auditor). At a notice that the outputs may have changed, the owner asks iOS for them without a limit, and
+   silences the loop only after the answer. Confirmed on the pretend iPhone: it plays on for more than 3 s. **Wanted:**
+   - If iOS doesn't tell the outputs in time after such a notice, the loop is lost, as if its headphones were gone: silent at once and for good, except under CCR-13. An answer that comes later changes
+     nothing about that.
+   - In time means 40 ms for a notice with the reason `oldDeviceUnavailable`, in Apple's words "The old device became unavailable (e.g. headphones have been unplugged)"
+     (AVAudioSessionTypes.h), and 250 ms for all others, also for a reason that can't be read. So the reason only shortens the limit and is never the only guard.
+   - `PhoneAudio` reads the reason and sends `AudioNotice.outputIsGone` for it, with a test of its own.
+   - A notice without a real change ends nothing if iOS answers in time.
+   - Tests: `aLoopFallsSilentIfItsOutputsStayUnknown` (fails now), `aNoticeWithoutAChangeEndsNothing` (passes and must stay so).
+2. *Low: `anOvertakenStartThatIsHeardFallsSilent` depended on a fixed 300 ms.* Fixed by the manager: a thread of its own, and the time of the last sound instead of a pause.
+
+| Question | Decision | Rejected |
+| --- | --- | --- |
+| Silence first at `oldDeviceUnavailable`, and ask then | No: 40 ms keep the contract's 50 ms and need no way to let the sound out again | Silencing first: a device that isn't the loop's own could go too, and the loop would have to come back by itself |
+| 40 ms for every reason | No | A harmless notice, as for a new device, would end the loop whenever iOS is a little slow |
+
+Open, for the check on the iPhone: how long iOS takes to tell the outputs at a real loss. S4 gets this repair before block 2 of the check.
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 

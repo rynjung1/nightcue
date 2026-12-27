@@ -52,6 +52,7 @@ final class FakeAudioHardware: AudioHardware {
         /// Whether anything but digital silence was rendered.
         var hasSounded = false
         var enginesHeard: Set<Int> = []
+        var lastSounded: ContinuousClock.Instant?
         var isActive = false
         var haltedAt: ContinuousClock.Instant?
         var refusesActivation = false
@@ -181,6 +182,9 @@ final class FakeAudioHardware: AudioHardware {
     /// The engines that rendered anything but digital silence since the start of the test.
     var enginesHeard: Set<Int> { state.withLock { $0.enginesHeard } }
 
+    /// When anything but digital silence was last rendered. A busy Mac delays a test, but not this.
+    var lastSounded: ContinuousClock.Instant? { state.withLock { $0.lastSounded } }
+
     /// From here on `hasSounded` counts anew.
     func forgetSounds() {
         rendering.withLock { _ in state.withLock { $0.hasSounded = false } }
@@ -278,6 +282,7 @@ final class FakeAudioHardware: AudioHardware {
                 state.withLock {
                     $0.hasSounded = true
                     $0.enginesHeard.insert(sound.engine)
+                    $0.lastSounded = .now
                 }
             }
             return parts
@@ -434,6 +439,13 @@ final class OwnThread: TaskExecutor {
     func enqueue(_ job: consuming ExecutorJob) {
         let job = UnownedJob(job)
         queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+
+    /// Makes the call, and doesn't wait for anything.
+    static func begin<Value: Sendable>(
+        _ body: @escaping @Sendable () async -> Value
+    ) -> Task<Value, Never> {
+        Task(executorPreference: OwnThread()) { await body() }
     }
 
     /// Makes the call, and returns once it waits for something.
