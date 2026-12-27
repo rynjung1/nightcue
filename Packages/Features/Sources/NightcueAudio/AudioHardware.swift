@@ -48,6 +48,8 @@ protocol AudioHardware: Sendable {
     /// Calls `handler` for every notice, on any thread.
     func observe(_ handler: @escaping @Sendable (AudioNotice) -> Void)
     func outputs() -> Set<AudioOutput>
+    /// Whether another app plays, also one that mixes with ours.
+    func isOtherAudioPlaying() -> Bool
     /// Sets up the session and activates it. Returns the sample rate of the output.
     func activate(_ use: AudioUse) throws -> Double
     /// Starts an engine that plays one sound. The caller gives every engine a number of its own, with which

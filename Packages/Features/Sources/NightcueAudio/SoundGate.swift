@@ -23,6 +23,12 @@ final class SoundGate: Sendable {
     /// Digital silence from the next piece on, without a fade.
     func close() { isOpen.store(false, ordering: .releasing) }
 
+    /// The gain that was rendered last, before any stop.
+    var lastGain: Double { renderer.lastGain }
+
+    /// Whether a sound that rises has ended by itself.
+    var hasRunOut: Bool { renderer.hasRunOut }
+
     /// Fades the sound out for good.
     func stop() { renderer.stop() }
 

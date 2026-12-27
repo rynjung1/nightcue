@@ -112,6 +112,8 @@ final class PhoneAudio: AudioHardware {
         return Set(outputs.map { AudioOutput(type: $0.portType.rawValue, id: $0.uid) })
     }
 
+    func isOtherAudioPlaying() -> Bool { AVAudioSession.sharedInstance().isOtherAudioPlaying }
+
     func activate(_ use: AudioUse) throws -> Double {
         guard use == .study else { throw PhoneAudioError.unsupportedUse }
         let session = AVAudioSession.sharedInstance()

@@ -7,7 +7,7 @@ import Testing
 
 /// Hardware with earbuds in, whose calls a test can hold up or change something in. It renders by itself, like
 /// the iPhone.
-private final class BenchHardware: AudioHardware {
+final class BenchHardware: AudioHardware {
     struct State {
         var outputs: Set<AudioOutput> = [AudioOutput(type: "BluetoothA2DPOutput", id: "earbuds")]
         var handler: (@Sendable (AudioNotice) -> Void)?
@@ -35,6 +35,7 @@ private final class BenchHardware: AudioHardware {
         var looks: [Set<AudioOutput>] = []
         /// Whether the engine doesn't ask for sound.
         var isStalled = false
+        var isOtherAudioPlaying = false
         /// The loudest sample that was ever rendered.
         var loudest: Float = 0
     }
@@ -80,6 +81,7 @@ private final class BenchHardware: AudioHardware {
         during?()
         return outputs
     }
+    func isOtherAudioPlaying() -> Bool { state.withLock { $0.isOtherAudioPlaying } }
     func activate(_ use: AudioUse) throws -> Double {
         state.withLock { $0.duringActivation }?()
         return try state.withLock {
