@@ -1306,6 +1306,35 @@ plus up to 0.5 dB for Bluetooth's delay. ws4 has to stay below the check by more
   the sound to the speaker although Bluetooth headphones are connected: S2 uses both together, so check there first.
 - `isOtherAudioPlaying` also counts apps that mix. What it says while our own session is active is not documented: **device test**.
 
+#### Report for task 8a (implementer, 2026-12-27)
+**One acceptance test fails in the project: `followsTheContract`, because of the pretend iPhone.** Measured: the check rises for about 69.5 s, reaches -20 dBFS and ends by itself. Its engine is
+halted up to 0.25 s later (`checkInterval`), because the audio thread can't do that. In that gap only digital silence comes. `soundingNow()` calls that "a sound at -160" instead of "no sound",
+and `watchRise` takes it for a check that has stopped rising. "After about 3 s" was wrong: that is only the earliest moment at which `watchRise` minds.
+With these two lines in a temporary copy, after `guard isClear else { continue }`, the whole contract passes:
+`// Digital silence where the signature isn't silent: it has ended, and only the engine still runs.`
+`if output[piece..<piece + 480].allSatisfy({ $0 == 0 }) { return nil }`
+
+**What it does**
+- *The check* (`HearingFade`, `SoundRise`) uses the owner's queue, engine numbers, gate and clean-up, with a kind of ticket of its own. The rise is computed in `SoundRenderer`, sample by sample.
+- *Limits, as in 7f:* `begin` gives up after 4.5 s, `cancel` returns after 0.8 s at the latest and `heard()` after 0.8 s. A `begin` that is cancelled returns at once, also while iOS hangs.
+  What was given up stays silent, and is cleaned up when iOS answers.
+- *`heard()`* silences the check first and asks iOS then. No level if iOS doesn't answer, if the outputs differ, if another app plays, or if the check has just ended by itself.
+- *`keep()`* says whether it came in time. Either it or the end of the sound wins, never both.
+- *A notice without an answer during a look:* a start or a `begin` looks again, within its limit. The same headphones: it goes on. Others: it ends. A check that is already out ends.
+- *The 2 s of a move* count from the arrival of the notice, or of the earliest one still waiting for an answer.
+- The comment at `AudioHardware` says that `outputs` may block too.
+
+**Checked on the Mac, without `PhoneAudio`**
+- With the acceptance tests as in the project: 206 of 207, only `followsTheContract` failed. After that I added two tests; the code of the module stayed the same.
+- With the two lines above in a temporary copy: 209 of 209, once each normally, next to 8 busy loops, and with `-O`. That includes `aStartLooksAgainAfterANoticeWithoutAnAnswer`, all cases.
+- 12 planted faults. 10 were caught at once. The other two led to new tests that catch them: `anotherAppThatBeginsEndsIt`, `aTapJustAfterTheEndIsRefused`.
+- Shared: 527 of 527. All audio tests and S4 type-check. Lint, privacy and import checks: clean.
+
+**Not run:** Xcode and the simulator, so also not the tests of `PhoneAudio`. Tools/replay.
+**Known gaps**
+- Another app that begins to play is noticed within 0.25 s, plus the time that iOS takes to answer.
+- For 8b: activating the real session for the microphone may itself change the outputs, which would end `begin`. And whether `isOtherAudioPlaying` is right for an app that mixes needs a device test.
+
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
 because the app waits for it (ws0). Task 8a stays on `worktree-ws2-audio` and goes on afterwards, on top of this.

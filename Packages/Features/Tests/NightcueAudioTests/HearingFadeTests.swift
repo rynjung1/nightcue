@@ -286,6 +286,38 @@ import Testing
         try await study.start(signature: first, mode: .overMusic)
     }
 
+    /// Nobody would hear the check under it, and the level would be too high. iOS sends no notice for this. The
+    /// check must not go on once the other app is quiet again either.
+    @Test func anotherAppThatBeginsEndsIt() async throws {
+        try await check.begin(signature: first, source: .earbuds)
+        hardware.state.withLock { $0.isOtherAudioPlaying = true }
+        try await Task.sleep(for: .milliseconds(600))
+        hardware.state.withLock { $0.isOtherAudioPlaying = false }
+        #expect(hardware.isOff)
+        #expect(hardware.peak() == 0)
+        await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+        #expect(owner.lastCheckedOutputs == nil)
+        hardware.state.withLock { $0.isOtherAudioPlaying = true }
+        hardware.forgetSounds()
+        #expect(await beginning(first).value as? HearingCheckError == .interrupted)
+        #expect(hardware.loudest == 0)
+        try await expectOffAndFree()
+    }
+
+    /// It has just ended by itself, and the engine still runs. Nobody can have heard it now, so there is no level.
+    @Test func aTapJustAfterTheEndIsRefused() async throws {
+        // At the top from the start, so that its end comes soon.
+        let rise = SoundRise(top: HearingFade.start, slowFrom: HearingFade.start)
+        try await owner.startCheck(first, level: HearingFade.start, rise)
+        while !hasRested() {}
+        await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+        #expect(owner.lastCheckedOutputs == nil)
+        try await expectOffAndFreeSoon()
+    }
+
+    /// Whether the sound stays silent for longer than its own rest.
+    private func hasRested() -> Bool { hardware.samples(48_000).allSatisfy { $0 == 0 } }
+
     // MARK: The rise
 
     @Test func theSlowPartDependsOnTheDistance() {
