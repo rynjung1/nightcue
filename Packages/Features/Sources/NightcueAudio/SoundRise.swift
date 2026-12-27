@@ -16,7 +16,7 @@ struct SoundRise {
 
     let top: DBFS
     let slowFrom: DBFS
-    /// The same if any headphones are among the outputs: there it could be heard much earlier.
+    /// The same unless only the phone's own speaker plays: in headphones it could be heard much earlier.
     let slowFromInHeadphones: DBFS
 
     /// The one to use in headphones, whatever the source is said to be.

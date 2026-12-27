@@ -1646,6 +1646,13 @@ Reviewer: pass, all five criteria met. Auditor: 0 critical, 0 high, 1 medium, 4 
 - Open until the check on the iPhone: whether iOS calls the observers in this order there, and gives all of them the same notice.
 - After the player's audit at 53c2e74 only S4 and docs changed. No new audit of 8a8325e: it is the repair of an audit finding in a throwaway app. The final commit of pull request 45 is reviewed and audited by ws0.
 
+#### Two small changes after the acceptance of 8a (implementer, 2026-12-27)
+- The fast rise only if there are outputs and all of them are `isBuiltIn`. The guard in `open` uses the same rule. Tests: `onlyTheOwnSpeakerRisesFast` (eight cases, also an unknown type and speaker
+  plus car), and `anOutputThatJoinsRightBeforeTheSoundEndsIt`, before for earbuds only, now also for a hands-free headset.
+- The comment about the reading stands above `beginReading()` again.
+
+**Checked:** all audio tests and S4 type-check. Lint, privacy and import checks: clean. **Not run:** any test. The limit of -56 dBFS in the new test lies between two calculated levels, -51.5 and -61.
+
 #### CI at be3f960: `followsTheContract` failed, a fault of the acceptance test (2026-12-27)
 - Everything else that ran passed; app tests and builds were skipped because of it. No call of the player was too slow: three times it was the listening, `playingSignatures`, over the suite's 3 s.
 - Likely cause, from the code: the first listening also makes all nine sounds to compare with, and the three groups that failed are the first that listen, on a machine where other suites hold the processor.

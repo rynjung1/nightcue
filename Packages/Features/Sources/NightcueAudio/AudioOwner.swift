@@ -161,8 +161,8 @@ final class AudioOwner: Sendable {
         let signature: SignatureID
         let level: DBFS
         var rise: SoundRise?
-        /// Whether it rises in a way that fits only outputs without any headphones.
-        var isForSpeakers = false
+        /// Whether it rises in a way that fits only the phone's own speaker.
+        var isForOwnSpeaker = false
         var ticket: Ticket
         /// Whether it waits for headphones, behind a closed gate.
         var isWaiting: Bool
@@ -270,7 +270,6 @@ final class AudioOwner: Sendable {
                 start: start)
         }
 
-        /// Called before the outputs are read, for the number of the reading.
         /// Ends the study sound.
         mutating func cancelStudy() {
             stops += 1
@@ -282,6 +281,7 @@ final class AudioOwner: Sendable {
             claimsOnTheWay += 1
         }
 
+        /// Called before the outputs are read, for the number of the reading.
         mutating func beginReading() -> Int {
             readings += 1
             return readings
@@ -686,12 +686,11 @@ final class AudioOwner: Sendable {
         guard let made else { throw AudioRefusal.unknownSound }
         let rise = state.withLock { state -> SoundRise? in
             guard let rise = state.sound?.rise else { return nil }
-            // The outputs decide, not only the source that was picked: the earbuds may still be in. Unknown ones
-            // count as headphones.
-            let isForSpeakers =
-                !state.outputs.isEmpty && !state.outputs.contains(where: \.isHeadphones)
-            state.sound?.isForSpeakers = isForSpeakers
-            return isForSpeakers ? rise : rise.inHeadphones
+            // The outputs decide, not only the source that was picked: the earbuds may still be in. Everything
+            // but the phone's own speaker counts as headphones, also a type that isn't known, or no answer.
+            let isForOwnSpeaker = Self.areBuiltIn(state.outputs)
+            state.sound?.isForOwnSpeaker = isForOwnSpeaker
+            return isForOwnSpeaker ? rise : rise.inHeadphones
         }
         let gate = SoundGate(
             try SoundRenderer(
@@ -779,7 +778,7 @@ final class AudioOwner: Sendable {
                 state.outputs == outputs, !state.isSoundOver,
                 breaks ?? state.breaks == state.breaks, let gate = state.sound?.gate,
                 state.sound?.needsEngine == false, let end = state.sound?.end, .now < end,
-                state.sound?.isForSpeakers == false || !outputs.contains(where: \.isHeadphones)
+                state.sound?.isForOwnSpeaker == false || Self.areBuiltIn(outputs)
             else { return .refused }
             state.sound?.isWaiting = false
             state.sound?.ticket.losses = state.losses
@@ -841,6 +840,11 @@ final class AudioOwner: Sendable {
 
     private func checkSound() throws {
         if state.withLock({ $0.isSoundOver }) { throw AudioRefusal.cancelled }
+    }
+
+    /// Whether the sound would be heard from the phone itself and nowhere else.
+    private static func areBuiltIn(_ outputs: Set<AudioOutput>) -> Bool {
+        !outputs.isEmpty && outputs.allSatisfy(\.isBuiltIn)
     }
 
     /// Whether the sound would be heard in headphones and nowhere else.

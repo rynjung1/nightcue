@@ -286,13 +286,32 @@ import Testing
         try await study.start(signature: first, mode: .overMusic)
     }
 
-    /// The check was made for the speaker, and would rise too fast in the earbuds.
-    @Test func earbudsThatJoinRightBeforeTheSoundEndIt() async throws {
+    /// Fast to about -45 dBFS only from the phone's own speaker. A hands-free headset or a car isn't on the list of
+    /// headphones, and a new type isn't on any list: they rise as slowly as earbuds do.
+    @Test(arguments: [
+        (["Speaker"], true), (["Receiver"], true), (["BluetoothA2DPOutput"], false),
+        (["BluetoothHFP"], false), (["CarAudio"], false), (["AirPlay"], false),
+        (["Something new"], false), (["Speaker", "CarAudio"], false),
+    ])
+    func onlyTheOwnSpeakerRisesFast(types: [String], isFast: Bool) async throws {
+        hardware.state.withLock {
+            $0.outputs = Set(types.map { AudioOutput(type: $0, id: $0) })
+        }
+        try await check.begin(signature: first, source: .speaker(distanceMeters: 3))
+        // Four times through the loop: about -51 dBFS if it is fast, and -61 if it isn't.
+        _ = hardware.samples(4 * 134_400)
+        let level = try await check.heard().value
+        #expect(isFast ? level > -56 : level < -56, "\(level)")
+    }
+
+    /// The check was made for the speaker, and would rise too fast in anything else.
+    @Test(arguments: ["BluetoothA2DPOutput", "BluetoothHFP"])
+    func anOutputThatJoinsRightBeforeTheSoundEndsIt(type: String) async throws {
         hardware.state.withLock { state in
             state.outputs = [Self.speaker]
             state.duringPlay = { [hardware] in
                 hardware.state.withLock {
-                    $0.outputs.formUnion([AudioOutput(type: "BluetoothA2DPOutput", id: "earbuds")])
+                    $0.outputs.formUnion([AudioOutput(type: type, id: "joins")])
                 }
             }
         }
