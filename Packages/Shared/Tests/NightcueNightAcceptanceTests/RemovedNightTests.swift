@@ -185,3 +185,84 @@ func aSleepWhoseRecordWasDeletedGetsNoMoreCues(_ night: String?) async throws {
     #expect(times.last == 0)
     await bench.coordinator.endNight()
 }
+
+/// Damaged bytes can give a date that looks real but is wrong. What tells that this night's record is gone is that its
+/// sleep is remembered, and no record of it is there. Task 20b.
+@Test(.timeLimit(.minutes(1))) func aRecordDeletedUnderAWrongDateLeavesNoCues() async throws {
+    let times = CueTimes()
+    let bench = try await oneNight(times)
+    try await bench.coordinator.removeNight(try at("2001-01-01T00:00")) {
+        try await bench.nights.deleteAll()
+    }
+    // A new start of the app, which knows only the file.
+    let next = DayBench(try at("2025-06-11T01:00"))
+    times.watch(next)
+    next.setting.withLock { new in new.sleep = bench.setting.withLock { $0.sleep } }
+    try await next.startAfterACheck()
+    #expect(times.last == 0)
+    await next.coordinator.endNight()
+}
+
+/// The start after such a deletion knows that the record is gone, but can't write that down, and iOS closes the app. The
+/// next start of the app finds the old file and a record again: the one that was planned without cues. Task 20c.
+@Test(.timeLimit(.minutes(1))) func aNoteThatIsLostDoesNotBringTheCuesBack() async throws {
+    let times = CueTimes()
+    let bench = try await oneNight(times)
+    try await bench.coordinator.removeNight(try at("2001-01-01T00:00")) {
+        try await bench.nights.deleteAll()
+    }
+    let file = bench.setting.withLock { $0.sleep }
+
+    let second = DayBench(try at("2025-06-11T00:30"))
+    times.watch(second)
+    second.setting.withLock { $0.sleep = file }
+    try await second.coordinator.prepare()
+    try await second.hearIt()
+    second.setting.withLock { $0.memoryFails = true }
+    try await second.start()
+    #expect(times.last == 0)
+    await second.coordinator.endNight()
+    #expect(second.setting.withLock { $0.sleep } == file, "nothing was written down")
+    let records = try await second.nights.nights(last: 9)
+    #expect(records.count == 1)
+
+    let third = DayBench(try at("2025-06-11T01:30"), nights: records)
+    times.watch(third)
+    third.setting.withLock { $0.sleep = file }
+    for _ in 1...2 {
+        try await third.startAfterACheck()
+        #expect(times.last == 0)
+        await third.coordinator.endNight()
+        third.clock.advance(by: 1_800)
+    }
+    // The next evening is another sleep.
+    third.clock.advance(by: 20 * 3_600)
+    try await third.startAfterACheck()
+    #expect(times.last == 1_800)
+    await third.coordinator.endNight()
+}
+
+/// What that costs: who had set the cue time to 0 and raises it gets cues from the next study day on, also after a
+/// new start of the app. Task 20c.
+@Test(.timeLimit(.minutes(1))) func aCueTimeRaisedFromZeroCountsFromTheNextStudyDay() async throws {
+    let times = CueTimes()
+    let bench = DayBench(try at(bedtime))
+    times.watch(bench)
+    bench.setting.withLock { $0.maxCueTime = 0 }
+    try await bench.startAfterACheck()
+    await bench.coordinator.endNight()
+    bench.setting.withLock { $0.maxCueTime = 1_800 }
+    bench.clock.advance(by: 1_800)
+    try await bench.startAfterACheck()
+    #expect(times.last == 0)
+    #expect(await bench.coordinator.isNightRunning)
+    await bench.coordinator.endNight()
+
+    let next = DayBench(
+        try at("2025-06-11T22:00"), nights: try await bench.nights.nights(last: 9))
+    times.watch(next)
+    next.setting.withLock { new in new.sleep = bench.setting.withLock { $0.sleep } }
+    try await next.startAfterACheck()
+    #expect(times.last == 1_800)
+    await next.coordinator.endNight()
+}

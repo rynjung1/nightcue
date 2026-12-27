@@ -230,6 +230,34 @@ import Testing
         try await expectOffAndFreeSoon()
     }
 
+    /// A notice without an answer in time ends a check that is out, but not a `begin`, which looks again.
+    @Test func aBeginLooksAgainAfterADoubt() async throws {
+        let old = Gate()
+        hardware.state.withLock {
+            $0.duringPlay = { [hardware] in
+                hardware.state.withLock { $0.duringLook = { old.hold() } }
+            }
+        }
+        let begin = beginning(first)
+        await old.isReached()
+        let sleep: @Sendable () -> Void = {
+            Thread.sleep(forTimeInterval: AudioOwner.longestDoubt + 0.05)
+        }
+        hardware.state.withLock {
+            $0.duringPlay = nil
+            $0.duringLook = sleep
+        }
+        await CallThread.begin { [hardware] in hardware.send(.outputsMayHaveChanged) }.value
+        old.open()
+        #expect(await begin.value == nil)
+        #expect(hardware.peak() > 0)
+        hardware.state.withLock { $0.duringLook = sleep }
+        await CallThread.begin { [hardware] in hardware.send(.outputsMayHaveChanged) }.value
+        #expect(hardware.peak() == 0)
+        await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+        try await expectOffAndFreeSoon()
+    }
+
     private func expectOffAndFreeSoon() async throws {
         for _ in 0..<200 where !hardware.isOff { try await Task.sleep(for: .milliseconds(5)) }
         try await Task.sleep(for: .milliseconds(300))

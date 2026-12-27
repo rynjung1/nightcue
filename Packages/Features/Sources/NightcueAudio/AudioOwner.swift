@@ -59,6 +59,11 @@ final class AudioOwner: Sendable {
     private static let longestLook = 1.0
     /// The same for a tap: half of it for the outputs, and then the rest. The brief says 1 s.
     static let longestTap = 0.8
+    /// The same after a notice. Without an answer nobody knows where the loop plays: perhaps from the speaker.
+    /// So then it is lost. Shorter if iOS says that an output is gone. The silence comes with the next buffer
+    /// after that, so the 0.05 s of the contract hold only if iOS answers.
+    static let longestDoubt = 0.25
+    static let longestDoubtAfterLoss = 0.04
     /// The same for the question whether the loop plays.
     static let longestAnswer = 0.4
 
@@ -207,8 +212,14 @@ final class AudioOwner: Sendable {
         var interruptions = 0
         /// Grows whenever headphones go.
         var losses = 0
-        /// The outputs as last seen by a start or a notice.
+        /// The outputs as last seen by a start or a notice. Empty while nobody knows them.
         var outputs: Set<AudioOutput> = []
+        /// Those from before a notice that got no answer in time, until a newer reading.
+        var doubted: Set<AudioOutput> = []
+        /// Grows with every such notice.
+        var doubts = 0
+        /// Changes whenever headphones must show anew that they stay.
+        var breaks: Int { losses + doubts }
         /// Grows with every reading of the outputs that begins, and is its number.
         var readings = 0
         /// The reading that `outputs` comes from.
@@ -270,6 +281,23 @@ final class AudioOwner: Sendable {
             sound?.gate?.stop()
         }
 
+        /// iOS didn't tell the outputs in time after a notice. Unless a newer reading has told them since, every
+        /// one that began before counts for nothing, and a sound that is out is lost. A start whose sound isn't
+        /// out yet needs a newer reading. If that finds the same headphones, it goes on, even if they were gone
+        /// for a moment. Returns whether the sound was lost by it.
+        mutating func loseOutputs(reading: Int) -> Bool {
+            guard reading > lastReading else { return false }
+            lastReading = reading
+            doubted.formUnion(outputs)
+            outputs = []
+            doubts += 1
+            // Without a fade, which others might hear. Also if a stop is just fading out.
+            sound?.gate?.close()
+            guard !isSoundOver, sound?.outputs != nil else { return false }
+            loseSound()
+            return true
+        }
+
         /// Takes note of the outputs, whether a notice or a start has read them: iOS moves the sound before
         /// it says so. A reading that began before the last one on record may be outdated, and changes nothing.
         /// Returns whether the sound was lost by it.
@@ -277,8 +305,10 @@ final class AudioOwner: Sendable {
             guard reading > lastReading else { return false }
             lastReading = reading
             let own = isSoundOver ? nil : sound?.outputs
-            if AudioOwner.isLoss(from: outputs.union(own ?? []), to: new) { losses += 1 }
+            let old = outputs.union(doubted).union(own ?? [])
+            if AudioOwner.isLoss(from: old, to: new) { losses += 1 }
             outputs = new
+            doubted = []
             // Without a fade, which others would hear. Also if a stop is just fading out.
             if !AudioOwner.areHeadphones(new), sound?.outputs != new { sound?.gate?.close() }
             // A sound that plays also stops for headphones that join its own.
@@ -290,9 +320,10 @@ final class AudioOwner: Sendable {
 
     private let hardware: any AudioHardware
     private let queue = DispatchQueue(label: "nightcue.audio", qos: .userInitiated)
-    /// For the first look of a start. Side by side, so that one that hangs doesn't hold up a newer start.
+    /// For the first look of a start and the look after a notice. Side by side, so that one that hangs doesn't
+    /// hold up a newer one.
     private let looks = DispatchQueue(
-        label: "nightcue.audio.looks", qos: .userInitiated, attributes: .concurrent)
+        label: "nightcue.audio.looks", qos: .userInteractive, attributes: .concurrent)
     /// Never held during a call to the hardware, which may send a notice from inside it.
     private let state = Mutex(State())
     private let questions: Questions
@@ -501,7 +532,7 @@ final class AudioOwner: Sendable {
         // Before the look, which may take a moment, so that the order is that of the calls.
         let isCancelled = Flag()
         let check = use == .hearingCheck ? endCheck(isCancelled) : nil
-        let (number, stops, interruptions, reading) = state.withLock { state in
+        let (number, stops, interruptions, first) = state.withLock { state in
             let number: Int
             if let check {
                 number = check
@@ -514,28 +545,38 @@ final class AudioOwner: Sendable {
             }
             return (number, state.stops, state.interruptions, state.beginReading())
         }
-        let outputs = outputs(
-            until: min(
-                end, .now + .seconds(use == .hearingCheck ? Self.longestStop : Self.longestLook)))
-        let (ticket, isLost) = state.withLock { state in
-            guard let outputs else {
+        var reading = first
+        let lookEnd = min(
+            end, .now + .seconds(use == .hearingCheck ? Self.longestStop : Self.longestLook))
+        /// Answers that no longer count, because a notice after them got none in time.
+        var outdated: Set<AudioOutput> = []
+        while true {
+            let outputs = outputs(until: lookEnd)
+            let (ticket, isLost) = state.withLock { state -> (Ticket?, Bool) in
+                guard let outputs else {
+                    let ticket = Ticket(
+                        use: use, number: number, stops: stops, interruptions: interruptions,
+                        losses: state.losses, outputs: nil, end: end, isCancelled: isCancelled)
+                    return (ticket, false)
+                }
+                if reading < state.lastReading, state.outputs.isEmpty {
+                    outdated.formUnion(outputs)
+                    reading = state.beginReading()
+                    return (nil, false)
+                }
+                // Counted after the look: what was gone before the call is no loss for this start. But a
+                // newer look may have found already that its headphones are gone.
+                let isLost = state.see(outputs, reading: reading)
+                let isGone = Self.isLoss(from: outputs.union(outdated), to: state.outputs)
                 let ticket = Ticket(
                     use: use, number: number, stops: stops, interruptions: interruptions,
-                    losses: state.losses, outputs: nil, end: end, isCancelled: isCancelled)
-                return (ticket, false)
+                    losses: isGone ? state.losses - 1 : state.losses,
+                    outputs: outputs, end: end, isCancelled: isCancelled)
+                return (ticket, isLost)
             }
-            // Counted after the look: what was gone before the call is no loss for this start. But a newer
-            // look may have found already that its headphones are gone.
-            let isLost = state.see(outputs, reading: reading)
-            let isGone = Self.isLoss(from: outputs, to: state.outputs)
-            let ticket = Ticket(
-                use: use, number: number, stops: stops, interruptions: interruptions,
-                losses: isGone ? state.losses - 1 : state.losses,
-                outputs: outputs, end: end, isCancelled: isCancelled)
-            return (ticket, isLost)
+            if isLost { queue.async { [self] in goOnOrEnd() } }
+            if let ticket { return ticket }
         }
-        if isLost { queue.async { [self] in goOnOrEnd() } }
-        return ticket
     }
 
     /// Nil if iOS doesn't answer in time.
@@ -546,7 +587,10 @@ final class AudioOwner: Sendable {
             answer.isThere.signal()
         }
         // In short pieces: the clock of a semaphore stands still while the phone sleeps.
-        while answer.isThere.wait(timeout: .now() + Self.lookInterval) == .timedOut {
+        while true {
+            let left = ContinuousClock.now.duration(to: end) / .seconds(1)
+            let piece = min(max(left, 0), Self.lookInterval)
+            if answer.isThere.wait(timeout: .now() + piece) == .success { break }
             guard .now < end else { return nil }
         }
         return answer.outputs.withLock { $0 }
@@ -571,7 +615,7 @@ final class AudioOwner: Sendable {
         } else {
             try startEngine(signature, level: level, &made)
             // Activating may have moved the sound.
-            guard open(for: look()) else { throw AudioRefusal.cancelled }
+            try openNow()
         }
         try waitUntilRendered()
     }
@@ -662,8 +706,8 @@ final class AudioOwner: Sendable {
         /// When the first engine started, and the present one.
         var start: ContinuousClock.Instant?
         var engineStart: ContinuousClock.Instant?
-        /// The headphones that are there, since when, and the number of losses then.
-        var seen: (outputs: Set<AudioOutput>, since: ContinuousClock.Instant, losses: Int)?
+        /// The headphones that are there, since when, and the number of breaks then.
+        var seen: (outputs: Set<AudioOutput>, since: ContinuousClock.Instant, breaks: Int)?
         while true {
             if let last = engineStart {
                 let isDue = .now - last >= .seconds(Self.engineInterval)
@@ -680,18 +724,18 @@ final class AudioOwner: Sendable {
             let outputs = look()
             try checkSound()
             let now = ContinuousClock.now
-            let losses = state.withLock { $0.losses }
+            let breaks = state.withLock { $0.breaks }
             if let move, now - move.start >= .seconds(Self.longestMove - Self.openingTime) {
                 throw AudioRefusal.noHeadphones
             }
             if !(move?.leads(to: outputs) ?? Self.areHeadphones(outputs)) {
                 seen = nil
-            } else if seen?.outputs != outputs || seen?.losses != losses {
-                seen = (outputs, now, losses)
+            } else if seen?.outputs != outputs || seen?.breaks != breaks {
+                seen = (outputs, now, breaks)
             }
             if let seen, let engineStart,
                 now - max(seen.since, engineStart) >= .seconds(Self.steadyTime),
-                open(for: seen.outputs, losses: seen.losses)
+                open(for: seen.outputs, breaks: seen.breaks)
             {
                 return
             }
@@ -704,11 +748,11 @@ final class AudioOwner: Sendable {
 
     /// Lets the sound out, if these are headphones, or any outputs for a check, nothing has changed since they
     /// were seen, and it isn't too late. iOS may have frozen the app in between.
-    private func open(for outputs: Set<AudioOutput>, losses: Int? = nil) -> Bool {
+    private func open(for outputs: Set<AudioOutput>, breaks: Int? = nil) -> Bool {
         state.withLock { state in
             guard state.check != nil ? !outputs.isEmpty : Self.areHeadphones(outputs),
                 state.outputs == outputs, !state.isSoundOver,
-                losses ?? state.losses == state.losses, let gate = state.sound?.gate,
+                breaks ?? state.breaks == state.breaks, let gate = state.sound?.gate,
                 state.sound?.needsEngine == false, let end = state.sound?.end, .now < end
             else { return false }
             state.sound?.isWaiting = false
@@ -716,6 +760,18 @@ final class AudioOwner: Sendable {
             state.sound?.outputs = outputs
             gate.open()
             return true
+        }
+    }
+
+    /// Lets the sound out in the outputs of now, or throws. Looks again if a notice got no answer in time
+    /// meanwhile, which says nothing about whether the headphones went.
+    private func openNow() throws {
+        while true {
+            let doubts = state.withLock { $0.doubts }
+            if open(for: look()) { return }
+            guard state.withLock({ $0.doubts != doubts && !$0.isSoundOver }) else {
+                throw AudioRefusal.cancelled
+            }
         }
     }
 
@@ -805,7 +861,7 @@ final class AudioOwner: Sendable {
         do {
             var made: Samples?
             try startEngine(signature, level: level, &made)
-            guard open(for: look()) else { throw AudioRefusal.cancelled }
+            try openNow()
             try waitUntilRendered()
         } catch {
             end()
@@ -938,10 +994,17 @@ final class AudioOwner: Sendable {
                 return true
             }
             guard isLost else { return }
-        case .outputsMayHaveChanged:
+        case .outputsMayHaveChanged, .outputIsGone:
+            let isGone = notice == .outputIsGone
+            let limit = isGone ? Self.longestDoubtAfterLoss : Self.longestDoubt
+            let end = ContinuousClock.now + .seconds(limit)
             let reading = state.withLock { $0.beginReading() }
-            let outputs = hardware.outputs()
-            guard state.withLock({ $0.see(outputs, reading: reading) }) else { return }
+            let outputs = outputs(until: end)
+            let isLost = state.withLock { state in
+                guard let outputs else { return state.loseOutputs(reading: reading) }
+                return state.see(outputs, reading: reading)
+            }
+            guard isLost else { return }
         }
         queue.async { [self] in goOnOrEnd() }
     }

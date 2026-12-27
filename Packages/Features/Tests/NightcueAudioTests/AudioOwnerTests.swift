@@ -152,6 +152,13 @@ final class CallThread: TaskExecutor {
         queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
     }
 
+    /// Makes the call, and doesn't wait for anything.
+    static func begin<Value: Sendable>(
+        _ body: @escaping @Sendable () async -> Value
+    ) -> Task<Value, Never> {
+        Task(executorPreference: CallThread()) { await body() }
+    }
+
     /// Makes the call, and returns once it waits for something.
     static func call<Value: Sendable>(
         _ body: @escaping @Sendable () async -> Value

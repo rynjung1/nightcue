@@ -231,6 +231,25 @@ private final class Bench {
         try #require(sqlite3_changes(connection) == 1)
     }
 
+    /// Runs a statement on the store's file, and returns how many rows it changed or counted.
+    @discardableResult func run(_ sql: String) throws -> Int {
+        let file = try #require(files.first { $0.hasSuffix(".store") })
+        var connection: OpaquePointer?
+        defer { sqlite3_close(connection) }
+        try #require(
+            sqlite3_open_v2(
+                folder.appending(path: file).path, &connection, SQLITE_OPEN_READWRITE, nil)
+                == SQLITE_OK)
+        sqlite3_busy_timeout(connection, 5_000)
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        try #require(sqlite3_prepare_v2(connection, sql, -1, &statement, nil) == SQLITE_OK)
+        let step = sqlite3_step(statement)
+        if step == SQLITE_ROW { return Int(sqlite3_column_int64(statement, 0)) }
+        try #require(step == SQLITE_DONE)
+        return Int(sqlite3_changes(connection))
+    }
+
     /// Nothing is known any more, and nothing is left on the disk.
     func expectNothingLeft() async throws {
         // This opens it, and finishes a deletion that was cut short.
@@ -540,5 +559,119 @@ private final class Bench {
         // Only the user's wish deletes it.
         try await bench.data.deleteEverything()
         try await bench.expectNothingLeft()
+    }
+
+    // MARK: One entry that can't be read. Task 20b.
+
+    /// The night goes on after its record was deleted, but nobody knows how many cues it had: none any more.
+    @Test(.timeLimit(.minutes(1))) func aDamagedNightIsNamedAndGoesWithoutNewCues() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        try await bench.startNight()
+        try await bench.playOneCue()
+        let night = try #require(await bench.data.coordinator().plan?.night)
+        try await bench.data.coordinator().endNight()
+        bench.restart()
+        #expect(try bench.run("UPDATE ZNIGHTRECORD SET ZCONTENT = x'07'") == 1)
+        bench.clock.advance(by: 60 * minute)
+        await #expect(throws: NightCoordinatorError.studyDataUnreadable) {
+            try await bench.data.coordinator().prepare()
+        }
+        let entries = try await bench.data.entriesThatBlockTheNight()
+        #expect(entries.map(\.kind) == [.night])
+        #expect(entries.first?.date == night)
+        // Asking deletes nothing.
+        #expect(try bench.run("SELECT COUNT(*) FROM ZNIGHTRECORD") == 1)
+
+        try await bench.data.delete(try #require(entries.first))
+        #expect(try await bench.data.entriesThatBlockTheNight().isEmpty)
+        try await bench.startNight()
+        #expect(try await bench.data.coordinator().plan?.maxCueTime == 0)
+        #expect(bench.planned?.sessions.count == 1)
+        try await bench.data.coordinator().endNight()
+    }
+
+    /// Two sessions of today and one of last week can't be read. The old one blocks nothing, so it isn't named.
+    @Test(.timeLimit(.minutes(1))) func onlyTheChosenSessionOfTodayGoes() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        bench.clock.advance(by: 7 * 24 * 60 * minute)
+        var starts: [Date] = []
+        for _ in 1...2 {
+            starts.append(bench.clock.now)
+            try await bench.beginSession()
+            try await bench.pass(minutes: 30)
+            try await bench.data.tracker().stop(app: .googleDocs)
+            bench.clock.advance(by: 10 * minute)
+        }
+        bench.restart()
+        #expect(try bench.run("UPDATE ZSESSIONRECORD SET ZCONTENT = x'07'") == 3)
+        // Past midnight, in the same study day.
+        bench.clock.advance(by: 180 * minute)
+
+        var entries = try await bench.data.entriesThatBlockTheNight()
+        #expect(entries.map(\.kind) == [.session, .session])
+        #expect(entries.map(\.date) == starts)
+        try await bench.data.delete(try #require(entries.first))
+        entries = try await bench.data.entriesThatBlockTheNight()
+        #expect(entries.map(\.date) == [starts[1]])
+        await #expect(throws: NightCoordinatorError.studyDataUnreadable) {
+            try await bench.data.coordinator().prepare()
+        }
+        try await bench.data.delete(try #require(entries.first))
+        #expect(try await bench.data.entriesThatBlockTheNight().isEmpty)
+        #expect(try bench.run("SELECT COUNT(*) FROM ZSESSIONRECORD") == 1, "the old one stays")
+        try await bench.startNight()
+        // Nothing of tonight's cue time was lost with a session.
+        #expect(try await bench.data.coordinator().plan?.maxCueTime == 1_800)
+        try await bench.data.coordinator().endNight()
+    }
+
+    /// Nobody can say to which day it belongs, so it blocks every night, and tonight gets no cues in doubt.
+    @Test(.timeLimit(.minutes(1))) func aNightWithoutADateIsNamedToo() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        try await bench.startNight()
+        try await bench.data.coordinator().endNight()
+        bench.restart()
+        try bench.run("UPDATE ZNIGHTRECORD SET ZCONTENT = x'07', ZNIGHT = x'07'")
+        bench.clock.advance(by: 24 * 60 * minute)
+        let entries = try await bench.data.entriesThatBlockTheNight()
+        #expect(entries.map(\.kind) == [.night])
+        #expect(entries.count == 1 && entries.first?.date == nil)
+        try await bench.data.delete(try #require(entries.first))
+        try await bench.startNight()
+        #expect(try await bench.data.coordinator().plan?.maxCueTime == 0)
+        try await bench.data.coordinator().endNight()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func nothingSingleIsDeletedDuringANight() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        try await bench.startNight()
+        try bench.damageTheSessions()
+        let entry = try #require(try await bench.data.entriesThatBlockTheNight().first)
+        await #expect(throws: NightAudioError.alreadyRunning) { try await bench.data.delete(entry) }
+        #expect(try await bench.data.coordinator().isNightRunning)
+        #expect(try bench.run("SELECT COUNT(*) FROM ZSESSIONRECORD") == 1)
+        try await bench.data.coordinator().endNight()
+        try await bench.data.delete(entry)
+        #expect(try bench.run("SELECT COUNT(*) FROM ZSESSIONRECORD") == 0)
+    }
+
+    /// A store that can't be opened isn't one damaged entry. It throws, so that no screen shows "nothing found".
+    @Test(.timeLimit(.minutes(1))) func aStoreThatDoesNotOpenNamesNothing() async throws {
+        let bench = try Bench()
+        try await bench.study()
+        let file = try #require(
+            bench.files.first { $0.hasSuffix(".store") }.map { bench.folder.appending(path: $0) })
+        bench.restart()
+        try await untilClosed(file)
+        let damaged = Data(repeating: 7, count: 5_000)
+        try damaged.write(to: file)
+        await #expect(throws: (any Error).self) {
+            try await bench.data.entriesThatBlockTheNight()
+        }
+        #expect(try Data(contentsOf: file) == damaged)
     }
 }

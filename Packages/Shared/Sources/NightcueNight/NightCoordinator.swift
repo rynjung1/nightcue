@@ -18,6 +18,8 @@ public enum NightCoordinatorError: Error, Equatable, Sendable {
     case studyDataUnreadable
     /// A night's record wasn't deleted, as it couldn't be remembered first that this night gets no more cues.
     case removalNotRemembered
+    /// Deleting one entry takes longer than 30 seconds. It may still happen: look again what is there.
+    case removalNotFinished
     /// The coordinator was closed for good, because everything is being deleted.
     case closed
 }
@@ -31,6 +33,9 @@ public actor NightCoordinator {
     /// After this long a night ends by itself.
     private static let longestNight = Duration.seconds(longestNightInSeconds)
     private static let longestNightInSeconds: TimeInterval = 12 * 3_600
+
+    /// How long a deletion may keep every other call waiting.
+    private static let longestRemoval = Duration.seconds(30)
 
     private enum Phase {
         /// No night, and the study sound is allowed.
@@ -90,6 +95,8 @@ public actor NightCoordinator {
 
     /// How often someone left or ended. A start that sees this change is given up.
     private var dismissals = 0
+    /// The deletion that has the turn.
+    private var removal: Answer<Void>?
     private let turns = Turns()
     private var isClosed = false
 
@@ -103,7 +110,7 @@ public actor NightCoordinator {
     ///   - studyData: What a night is planned from, and where its record is saved.
     ///   - planner: Makes the plan.
     ///   - maxCueTime: The user's setting for the cue time of a night, in seconds. It can only lower the
-    ///     plan's own.
+    ///     plan's own. After a night that was planned with 0, a higher one counts from the next study day on.
     ///   - clock: Tells which day it is.
     ///   - sleepMemory: Where the last sleep is remembered, so that a later start can continue it, and whether
     ///     its night is still open.
@@ -231,7 +238,9 @@ public actor NightCoordinator {
     /// Every start is planned from the study data as it is now. Less than 12 hours after the first start of
     /// the last sleep it continues that sleep, unless that was a nap before 18:00 and it is past 18:00 now. A
     /// sleep belongs to the study day it began in, and all sleeps of a study day share one record and one cue
-    /// time: this night gets what the earlier cues have left, and with none left it starts all the same.
+    /// time: this night gets what the earlier cues have left, and with none left it starts all the same. It gets
+    /// none if the record was deleted or may have been. A record that was planned without cues counts as such,
+    /// also if only the user's setting was 0: raising that counts from the next study day on.
     ///
     /// - Throws ``NightCoordinatorError/closed`` after ``close()``, also if that comes meanwhile and early enough.
     ///   If it comes in the last moment, this returns, but the night is ended all the same.
@@ -383,30 +392,97 @@ public actor NightCoordinator {
     /// - Throws `CancellationError`, and deletes nothing, if the task was cancelled before the deletion.
     /// - Throws ``NightCoordinatorError/removalNotRemembered``, and deletes nothing, if that can't be written
     ///   within 10 seconds.
+    /// - Throws ``NightCoordinatorError/removalNotFinished`` if `delete` takes longer than 30 seconds, and
+    ///   ``NightCoordinatorError/closed`` at once if ``close()`` comes meanwhile. The record may still go then.
     /// - Otherwise throws what `delete` throws.
     ///
-    /// After any of the last three the night may get no more cues, though its record is still there.
+    /// After any of the last four the night may get no more cues, though its record is still there.
     ///
     /// - Parameters:
     ///   - night: The record's `plan.night`; nil if nobody can tell. Without it, or if it lies in the future or
     ///     more than 100 years ago, it counts as the present night.
-    ///   - delete: Deletes that one record. Every other call waits for it, so it must not call the coordinator.
+    ///   - delete: Deletes that one record. Every other call but ``close()`` waits for it, so it must not call
+    ///     the coordinator.
     public func removeNight(
-        _ night: Date?, by delete: @Sendable () async throws -> Void
+        _ night: Date?, by delete: @escaping @Sendable () async throws -> Void
     ) async throws {
         await turns.take()
         defer { turns.pass() }
-        if isClosed { throw NightCoordinatorError.closed }
-        if phase == .running { throw NightAudioError.alreadyRunning }
-        try Task.checkCancellation()
+        try checkRemoval()
         let time = clock.now
         let calendar = calendar()
         let isRemembered = await sleepKeeper.remember(
-            { StudyData.removing(night, from: $0, at: time, calendar: calendar) }, isolation: self)
+            { known, isUnreadable in
+                StudyData.removing(
+                    night, from: known, isUnreadable: isUnreadable, at: time, calendar: calendar)
+            }, isolation: self)
         if isClosed { throw NightCoordinatorError.closed }
         guard isRemembered else { throw NightCoordinatorError.removalNotRemembered }
         try Task.checkCancellation()
-        try await delete()
+        try await run(delete)
+    }
+
+    /// Deletes one study session that can't be read, once the user has confirmed it. Costs no night its cues. Works
+    /// with Start Night open too, which stays open.
+    ///
+    /// Throws ``NightCoordinatorError/closed`` after ``close()``, `NightAudioError.alreadyRunning` while a night
+    /// runs, and `CancellationError` if the task was cancelled before the deletion, and deletes nothing then. Throws
+    /// ``NightCoordinatorError/removalNotFinished`` and otherwise what `delete` throws, as
+    /// ``removeNight(_:by:)`` does.
+    ///
+    /// - Parameter delete: Deletes that one session.
+    public func removeSession(
+        by delete: @escaping @Sendable () async throws -> Void
+    ) async throws {
+        await turns.take()
+        defer { turns.pass() }
+        try checkRemoval()
+        try await run(delete)
+    }
+
+    private func checkRemoval() throws {
+        if isClosed { throw NightCoordinatorError.closed }
+        if phase == .running { throw NightAudioError.alreadyRunning }
+        try Task.checkCancellation()
+    }
+
+    /// Waits for the deletion, but not for ever. In a task of its own, so that no cancellation cuts it short.
+    private func run(_ delete: @escaping @Sendable () async throws -> Void) async throws {
+        let removal = Answer<Void>()
+        self.removal = removal
+        defer { self.removal = nil }
+        Task { await self.finish(removal, delete) }
+        let limit = Task { await self.giveUp(removal) }
+        defer { limit.cancel() }
+        try await removal.wait(isolation: self)
+    }
+
+    private func finish(
+        _ removal: Answer<Void>, _ delete: @Sendable () async throws -> Void
+    ) async {
+        do {
+            try await delete()
+            removal.give(.success(()))
+        } catch {
+            removal.give(.failure(error))
+        }
+    }
+
+    private func giveUp(_ removal: Answer<Void>) async {
+        try? await timer.sleep(for: Self.longestRemoval)
+        removal.give(.failure(NightCoordinatorError.removalNotFinished))
+    }
+
+    /// The study day that a night which started now would be planned from: the sessions that begin in it are read,
+    /// and no others. Changes nothing. If the nights can't be read, it goes by the remembered sleep alone, so ask
+    /// again once they can.
+    public func studyDay() async -> Range<Date> {
+        await sleepKeeper.read(isolation: self)
+        let history = (try? await saver.nights(last: 365, isolation: self)) ?? []
+        let day = StudyData.sleep(
+            at: clock.now, calendar: calendar(), remembered: sleepKeeper.sleep, history: history
+        ).day
+        return day.start..<max(day.start, day.end)
     }
 
     /// Closes the coordinator for good, before everything is deleted. Ends the night without saving it, stops
@@ -416,9 +492,10 @@ public actor NightCoordinator {
     /// that. For a new night the app makes a new coordinator.
     ///
     /// Waits at most 10 seconds for a study sound that doesn't stop, once the calls before this one are done. If it
-    /// begins later, it is silenced.
+    /// begins later, it is silenced. Doesn't wait for a deletion of one entry: that one still holds the store.
     public func close() async {
         isClosed = true
+        removal?.give(.failure(NightCoordinatorError.closed))
         saver.close()
         sleepKeeper.close()
         dismissals += 1
@@ -535,6 +612,7 @@ public actor NightCoordinator {
         // The planner works out from a year of nights whose turn it is to stay uncued.
         let history = try await saver.nights(last: 365, isolation: self)
         return try await studyData.read(
-            at: clock.now, calendar: calendar(), remembered: sleepKeeper.sleep, history: history)
+            at: clock.now, calendar: calendar(), remembered: sleepKeeper.sleep,
+            isUnreadable: sleepKeeper.isUnreadable, history: history)
     }
 }

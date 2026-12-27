@@ -87,7 +87,7 @@ import Testing
                 [
                     AVAudioSessionRouteChangeReasonKey:
                         AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
-                ]) == [.outputsMayHaveChanged])
+                ]) == [.outputIsGone])
         #expect(post(AVAudioSession.mediaServicesWereLostNotification, [:]) == [.servicesReset])
         #expect(post(AVAudioSession.mediaServicesWereResetNotification, [:]) == [.servicesReset])
     }

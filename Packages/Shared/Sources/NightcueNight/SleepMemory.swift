@@ -14,7 +14,9 @@ public struct SleepStart: Codable, Equatable, Sendable {
     /// night, a new start of the app knows from this that someone may be asleep.
     public var openNight: Date?
     /// The `plan.night` of the latest record that was deleted because nobody could read it. How much cue time
-    /// that night had used is lost with it, so it gets no more. Every later sleep keeps this date.
+    /// that night had used is lost with it, so it gets no more. Every later sleep keeps this date. Also set at a
+    /// start whose record may have been deleted without this: a sleep that this memory knows has no record, the
+    /// record was planned without cues, or there is none and this memory couldn't be read.
     public var removedNight: Date?
 
     /// Creates a sleep from its parts.

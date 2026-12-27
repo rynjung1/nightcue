@@ -29,6 +29,11 @@ private actor Hold {
         for waiter in waiting { waiter.resume() }
         waiting = []
     }
+    /// Lets go those that wait, and holds the calls after them.
+    func rearm() {
+        for waiter in waiting { waiter.resume() }
+        waiting = []
+    }
     /// Lets later calls pass, and goes on holding those that wait.
     func holdOnlyThese() { isArmed = false }
 }
@@ -37,17 +42,19 @@ private final class App: Sendable {
     let clock = FakeClock(now: ten)
     let sleep: Mutex<SleepStart?>
     let isUnreadable = Mutex(false)
+    let isFull = Mutex(false)
     let loading = Hold()
     let saving = Hold()
     /// Every wait of the coordinator: the 12 hours of a night, and the 10 seconds of a note.
     let waits = Hold()
     let zone = Mutex(TimeZone.gmt)
     let deletions = Mutex(0)
-    let nights = FakeNightLogStore()
+    let nights: FakeNightLogStore
     let coordinator: NightCoordinator
 
-    init(_ sleep: SleepStart? = nil) {
+    init(_ sleep: SleepStart? = nil, nights: FakeNightLogStore = FakeNightLogStore()) {
         self.sleep = Mutex(sleep)
+        self.nights = nights
         let box = Box()
         let engine = FakeNightAudioEngine()
         let waits = waits
@@ -90,6 +97,7 @@ private final class App: Sendable {
     }
     private func save(_ new: SleepStart) async throws {
         await saving.pass()
+        if isFull.withLock({ $0 }) { throw CocoaError(.fileWriteOutOfSpace) }
         // As the file does, so what can't be written throws here too.
         let data = try JSONEncoder().encode(new)
         let read = try JSONDecoder().decode(SleepStart.self, from: data)
@@ -318,6 +326,224 @@ private func waitUntil(_ isTrue: () async -> Bool) async throws {
         let sleep = try #require(app.sleep.withLock { $0 })
         #expect(sleep.removedNight == tonight && sleep.start == ten)
         #expect(try await app.night(1.5) == 0)
+    }
+
+    /// The note is made again, but the phone is full by then.
+    @Test func aSecondNoteThatFailsDeletesNothing() async throws {
+        let app = App(SleepStart(night: tonight, start: ten, openNight: ten))
+        await app.loading.arm()
+        let opening = Task { await app.coordinator.appWasOpened() }
+        try await waitUntil { await app.loading.count == 1 }
+        await app.loading.holdOnlyThese()
+        app.isUnreadable.withLock { $0 = true }
+        await app.saving.arm()
+        await app.waits.arm()
+        let removing = Task { try await app.coordinator.removeNight(tonight) { Issue.record() } }
+        try await waitUntil { await app.saving.count == 1 }
+        app.isUnreadable.withLock { $0 = false }
+        await app.loading.open()
+        for _ in 0..<1_000 { await Task.yield() }
+        // Only the first one gets through.
+        await app.saving.rearm()
+        try await waitUntil { await app.saving.count == 1 }
+        app.isFull.withLock { $0 = true }
+        await app.saving.open()
+        await #expect(throws: NightCoordinatorError.removalNotRemembered) {
+            try await removing.value
+        }
+        await opening.value
+        app.isFull.withLock { $0 = false }
+        try await app.remove(tonight, at: 1)
+        #expect(app.deletions.withLock { $0 } == 1)
+        #expect(try await app.night(1.5) == 0)
+    }
+
+    /// The record of tonight was deleted, and then the file that says so was damaged. Another start of the app, also
+    /// after the night went on without cues, and with a record of that.
+    @Test(arguments: [false, true]) func anUnreadableFileDoesNotBringTheCuesBack(_ wentOn: Bool)
+        async throws
+    {
+        let app = App()
+        #expect(try await app.night(0) == 1_800)
+        try await app.remove(tonight, at: 1)
+        if wentOn { #expect(try await app.night(1.5) == 0) }
+        #expect(try await app.nights.nights(last: 9).count == (wentOn ? 1 : 0))
+
+        let next = App(app.sleep.withLock { $0 }, nights: app.nights)
+        next.isUnreadable.withLock { $0 = true }
+        #expect(try await next.night(2) == 0)
+        #expect(try await next.night(2.5) == 0, "the file can be read again, and says so")
+        #expect(try await next.night(24) == 1_800)
+    }
+
+    /// A readable record tells what was used. No file at all means that nothing is known, and costs nothing.
+    @Test func onlyAnUnreadableFileWithoutARecordCostsTheCues() async throws {
+        let app = App()
+        #expect(try await app.night(0) == 1_800)
+        let next = App(nights: app.nights)
+        next.isUnreadable.withLock { $0 = true }
+        #expect(try await next.night(1) == 1_800)
+        #expect(try await App().night(1) == 1_800)
+    }
+
+    /// The record went under a wrong date in Toronto, and the start after it could write no note. In London the same
+    /// sleep still gets nothing. The next evening there is normal, also after a new start of the app.
+    @Test(arguments: [false, true]) func aLostNoteAndAFlightCostOneNight(_ isNewStart: Bool)
+        async throws
+    {
+        let toronto = try #require(TimeZone(identifier: "America/Toronto"))
+        let london = try #require(TimeZone(identifier: "Europe/London"))
+        let first = App()
+        first.zone.withLock { $0 = toronto }
+        #expect(try await first.night(4) == 1_800)
+        try await first.remove(tonight - 1_000 * hour, at: 5)
+        let file = first.sleep.withLock { $0 }
+
+        let second = App(file, nights: first.nights)
+        second.zone.withLock { $0 = toronto }
+        second.isFull.withLock { $0 = true }
+        #expect(try await second.night(5.5) == 0)
+        #expect(second.sleep.withLock { $0 } == file, "nothing was written down")
+
+        let third = App(file, nights: first.nights)
+        third.zone.withLock { $0 = london }
+        #expect(try await third.night(13) == 0)
+        #expect(third.sleep.withLock { $0?.removedNight } == ten, "18:00 in Toronto")
+
+        let next = isNewStart ? App(third.sleep.withLock { $0 }, nights: first.nights) : third
+        next.zone.withLock { $0 = london }
+        #expect(try await next.night(23) == 1_800)
+    }
+
+    /// A record whose planned cue time makes no sense tells nothing about what was used.
+    @Test(arguments: [TimeInterval.nan, -1, 0]) func aCueTimeThatIsNoneCountsAsLost(
+        _ planned: TimeInterval
+    ) async throws {
+        let app = App()
+        var plan = DatedPlanner().plan(
+            night: tonight, sessions: [], subjects: [], history: [], ceiling: ceiling)
+        plan.maxCueTime = planned
+        try await app.nights.save(
+            NightSummary(
+                plan: plan, lightsOut: ten, sleepOnset: nil, cues: [], stops: [], healthStages: []))
+        #expect(try await app.night(1) == 0)
+        #expect(app.sleep.withLock { $0?.removedNight } == tonight)
+        #expect(try await app.night(24) == 1_800)
+    }
+
+    /// Deleting an older record replaces the unreadable file, which may have named tonight.
+    @Test(arguments: [1, 7]) func anOlderNightDoesNotHideWhatCouldNotBeRead(_ hours: Double)
+        async throws
+    {
+        let app = App()
+        app.isUnreadable.withLock { $0 = true }
+        try await app.remove(tonight - 72 * hour, at: hours)
+        #expect(try await app.night(hours + 0.5) == 0)
+    }
+
+    /// The record of a nap or of the evening went under a wrong date. Also the second start after it gets nothing, though
+    /// it finds a record again. The next evening does.
+    @Test(arguments: [-9.0, 0]) func aMissingRecordCostsTheWholeStudyDay(_ first: Double)
+        async throws
+    {
+        let app = App()
+        #expect(try await app.night(first) == 1_800)
+        try await app.remove(tonight - 1_000 * hour, at: 0.5)
+        #expect(try await app.night(1) == 0)
+        #expect(try await app.night(1.5) == 0)
+        #expect(try await app.night(24) == 1_800)
+    }
+
+    /// The nap was in Toronto, whose date is 23:00 in London, so the night there gets another date.
+    @Test func aMissingNapCountsAfterAFlightToo() async throws {
+        let app = App()
+        let toronto = try #require(TimeZone(identifier: "America/Toronto"))
+        let london = try #require(TimeZone(identifier: "Europe/London"))
+        app.zone.withLock { $0 = toronto }
+        #expect(try await app.night(-7) == 1_800)
+        app.zone.withLock { $0 = london }
+        try await app.remove(tonight - 1_000 * hour, at: -1)
+        #expect(try await app.night(0.5) == 0)
+        #expect(app.sleep.withLock { $0?.night } != ten)
+    }
+
+    /// In Toronto the study day of 8 March 2025 has 23 hours, and that of 1 November 25. The sleep isn't remembered, so
+    /// a start up to 16:00 of the next day may still belong to it.
+    @Test(arguments: [(1_741_478_400.0, 8.0), (1_762_038_000, 10)])
+    func theDayMayHave23Or25Hours(_ seven: Double, _ untilFour: Double) async throws {
+        let from = Date(timeIntervalSince1970: seven).timeIntervalSince(ten) / hour
+        for (time, expected) in [
+            (untilFour + 0.1, 0.0), (untilFour + 11.9, 0), (untilFour + 12.1, 1_800),
+        ] {
+            let app = App()
+            app.zone.withLock { $0 = TimeZone(identifier: "America/Toronto") ?? .gmt }
+            // Its date is 18:00.
+            try await app.remove(ten + (from - 1) * hour, at: from + 1)
+            #expect(try await app.night(from + time) == expected, "\(time)")
+        }
+    }
+
+    /// It holds up neither the end of everything nor, for ever, the next Start Night.
+    @Test(arguments: [false, true]) func aDeletionThatHangsHoldsUpNothing(_ isNight: Bool)
+        async throws
+    {
+        let app = App()
+        let hold = Hold()
+        await hold.arm()
+        await app.waits.arm()
+        @Sendable func remove() async throws {
+            if isNight {
+                try await app.coordinator.removeNight(tonight) { await hold.pass() }
+            } else {
+                try await app.coordinator.removeSession { await hold.pass() }
+            }
+        }
+        let first = Task { try await remove() }
+        try await waitUntil { await hold.count == 1 }
+        // The limit of the note may wait too.
+        try await waitUntil { await app.waits.count >= 1 }
+        for _ in 0..<100 { await Task.yield() }
+        await app.waits.open()
+        await #expect(throws: NightCoordinatorError.removalNotFinished) { try await first.value }
+        #expect(try await app.night(1) == (isNight ? 0 : 1_800))
+
+        await app.waits.arm()
+        let second = Task { try await remove() }
+        try await waitUntil { await hold.count == 2 }
+        await app.coordinator.close()
+        await #expect(throws: NightCoordinatorError.closed) { try await second.value }
+        await hold.open()
+    }
+
+    @Test func aSessionGoesOnlyWithoutANight() async throws {
+        let app = App()
+        try await app.openStartNight(0)
+        try await app.coordinator.startNight(noiseLevel: DBFS(value: -50))
+        await #expect(throws: NightAudioError.alreadyRunning) {
+            try await app.coordinator.removeSession { Issue.record() }
+        }
+        await app.coordinator.endNight()
+        try await app.coordinator.removeSession { app.deletions.withLock { $0 += 1 } }
+        #expect(app.deletions.withLock { $0 } == 1)
+        #expect(try await app.night(1) == 1_800, "it costs no cues")
+        await app.coordinator.close()
+        await #expect(throws: NightCoordinatorError.closed) {
+            try await app.coordinator.removeSession { Issue.record() }
+        }
+    }
+
+    /// The same day that a start reads: after 04:00 still that of the sleep which goes on.
+    @Test func theStudyDayIsThatOfAStartNow() async throws {
+        let app = App()
+        app.clock.set(ten)
+        let day = (tonight - 14 * hour)..<(tonight + 10 * hour)
+        #expect(await app.coordinator.studyDay() == day)
+        #expect(app.sleep.withLock { $0 } == nil, "asking changes nothing")
+        _ = try await app.night(0)
+        app.clock.set(ten + 7 * hour)
+        #expect(await app.coordinator.studyDay() == day)
+        app.clock.set(ten + 13 * hour)
+        #expect(await app.coordinator.studyDay().lowerBound == day.upperBound)
     }
 
     /// Everything is being deleted: the note isn't written, or if it is, the record stays for that deletion.

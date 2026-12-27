@@ -38,9 +38,11 @@ struct S4StudyAudioApp: App {
         record: { record.add($0, $1, phone: phoneState) })
 
     static func prepare() {
+        // Before `probe` makes the player, whose observers then come second.
+        let moments = NoticeMoments()
         let probe = probe
-        // After PhoneAudio's own observers.
-        PhoneNotices.observe(outputs) { probe.note($0) }
+        // And these come last.
+        PhoneNotices.observe(outputs, moments) { probe.note($0) }
         let center = NotificationCenter.default
         _ = center.addObserver(
             forName: UIApplication.didFinishLaunchingNotification, object: nil, queue: nil

@@ -24,7 +24,8 @@ iPhone is used only overnight (D1).
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
-| 7f | The study player never waits without a limit; then its pull request to main (45) | code passed review and audit at abc9132; open: CI, S4 in a build turn |
+| 7f | The study player never waits without a limit; then its pull request to main (45) | code passed review and audit at 53c2e74 |
+| 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
 | 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | handed out 2026-12-24 |
 | 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices`; device test | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
@@ -1398,16 +1399,172 @@ Pull request 45 is a draft; its CI builds with Xcode for the first time. Reviewe
 **Not run:** Xcode and the simulator, so also not the tests on the real engine, S4's tests and its Release build. Tools/replay not repeated.
 **Known limits:** as in the first report. New: if iOS needs more than 0.4 s to tell the outputs, `isPlaying` says false though the loop plays.
 
-#### Review of task 7f at abc9132, round 1 (2026-12-26): review and audit passed
-Not accepted yet: CI on the final commit, S4's tests and S4's Release build are missing. Manager's run on the Mac without `PhoneAudio`: 161 of 161. CI on e9d8a98: compiled with
+#### Review of task 7f at abc9132, round 1 (2026-12-26): ACCEPTED, once CI is green on the final commit
+After the audited abc9132 only acceptance tests and this log changed. At 21a541e, on NC-ws2: S4's tests 23 of 23, and S4 builds as a Release build (unsigned). Manager's run on the Mac without `PhoneAudio`: 161 of 161. CI on e9d8a98: compiled with
 Xcode; `followsTheContract` failed, because the pretend iPhone was too slow there (faster since 1953b53). Reviewer: pass, no unmet criterion. Auditor: 0 critical, 0 high, 1 medium, 1 low.
 
 | Finding | Decision |
 | --- | --- |
-| Auditor, medium: `isPlaying` is false when iOS is slow to tell the outputs, and during a move of up to 2 s. A single false costs a session of Docs or Quizlet its confirmed end, or, when Ryan corrects the subject, the sound | Owner: ws1, told 2026-12-26: ask again after a little more than 2 s before relying on a false. **The player isn't connected to the app before that is settled.** Rejected: only a second look in this module, which doesn't cover a move |
+| Auditor, medium: `isPlaying` is false when iOS is slow to tell the outputs, and during a move of up to 2 s. A single false costs a session of Docs or Quizlet its confirmed end, or, when Ryan corrects the subject, the sound | Owner: ws1, told 2026-12-26: ask again after a little more than 2 s before relying on a false. **The player isn't connected to the app before that is settled.** It is ws1's task 6h, after 6g, which is a condition too (ws0). The check on the iPhone is the third. Rejected: only a second look in this module, which doesn't cover a move |
 | Reviewer, low: if the audio thread ends a late sound in the instant in which it is confirmed, `isPlaying` says true for a silent loop | Logged. Owner: implementer, with task 8a, which changes the same gate. Microseconds wide, and it is silent, not loud |
 | Reviewer: no test of a start that is heard already when a newer one is called | `anOvertakenStartThatIsHeardFallsSilent`, added by the manager |
+| Second reviewer, on that test (21a541e): it missed a sound that is silenced only after the new start has looked for the outputs, and could fail by chance on a slow machine | Both fixed by the manager. It fails with each of two planted faults: silenced after the look, never silenced |
 | Auditor, low: S4's 10-minute stop trusts `isPlaying` | Logged. S4 is thrown away after the check on the iPhone, and deleted that evening |
+
+#### ws0's review of pull request 45 at 45208a3: CHANGES REQUESTED, round 2 (2026-12-26)
+0 critical, 0 high, 1 medium, 1 low. Main is merged since.
+1. *Medium: a loop can go on from the speaker while iOS hangs* (ws0's reviewer and auditor). At a notice that the outputs may have changed, the owner asks iOS for them without a limit, and
+   silences the loop only after the answer. Confirmed on the pretend iPhone: it plays on for more than 3 s. **Wanted:**
+   - If iOS doesn't tell the outputs in time after such a notice, the loop is lost, as if its headphones were gone: silent at once and for good, except under CCR-13. An answer that comes later changes
+     nothing about that.
+   - In time means 40 ms for a notice with the reason `oldDeviceUnavailable`, in Apple's words "The old device became unavailable (e.g. headphones have been unplugged)"
+     (AVAudioSessionTypes.h), and 250 ms for all others, also for a reason that can't be read. So the reason only shortens the limit and is never the only guard.
+   - `PhoneAudio` reads the reason and sends `AudioNotice.outputIsGone` for it, with a test of its own.
+   - A notice without a real change ends nothing if iOS answers in time.
+   - Tests: `aLoopFallsSilentIfItsOutputsStayUnknown` (fails now), `aNoticeWithoutAChangeEndsNothing` (passes and must stay so).
+2. *Low: `anOvertakenStartThatIsHeardFallsSilent` depended on a fixed 300 ms.* Fixed by the manager: a thread of its own, and the time of the last sound instead of a pause.
+
+| Question | Decision | Rejected |
+| --- | --- | --- |
+| Silence first at `oldDeviceUnavailable`, and ask then | No: 40 ms come close to the contract's 50 ms (not within them with the buffer, see round 3: open) and need no way to let the sound out again | Silencing first: a device that isn't the loop's own could go too, and the loop would have to come back by itself |
+| 40 ms for every reason | No | A harmless notice, as for a new device, would end the loop whenever iOS is a little slow |
+
+Open, for the check on the iPhone: how long iOS takes to tell the outputs at a real loss. S4 gets this repair before block 2 of the check.
+
+#### Report for task 7f, round 2 fixes (implementer, 2026-12-26)
+- *Outputs that iOS doesn't tell:* after a notice the owner waits 250 ms for them, or 40 ms after `outputIsGone`. Without an answer the loop is lost: silent without a fade, as it may be
+  the speaker that plays it. From there on it is a loss like any other, so others may get it back under CCR-13, and the same headphones may not.
+- A late answer is thrown away. If a newer look has told the outputs meanwhile, that one counts, and nothing is lost.
+- A start whose sound isn't out yet isn't ended by this: it looks at the outputs itself before it lets anything out.
+- *`PhoneAudio`* sends `outputIsGone` only for the reason `oldDeviceUnavailable`. Any other reason, an unreadable one or none is `outputsMayHaveChanged`.
+
+**Checked on the Mac, without `PhoneAudio`** (code as in the commit of this report)
+- All audio tests: 167 of 167, once. Before I put a limit on two waits in my tests: once each normally, next to 8 busy loops, and with `-O`, all passed.
+- 5 planted faults: all caught. Two of them first made my own test wait forever, hence that limit.
+- S4 and the tests of `PhoneAudio` type-checked. Lint, privacy and import checks: clean.
+
+**Not run:** Xcode and the simulator, so also not `theReasonOfARouteChangeIsRead`, my test for the part in `PhoneAudio`. Shared and Tools/replay not repeated.
+**For the manager:** `noticesArriveAtOnce` in `PhoneAudioTests` still expects `outputsMayHaveChanged` for `oldDeviceUnavailable`. That contradicts this round, and will fail in CI.
+**Known limits:** the 40 ms include the way to another thread and back. On a very busy iPhone a harmless `oldDeviceUnavailable`, for a device that isn't the loop's own, could end the loop.
+
+#### Review of task 7f at 9df96e5: CHANGES REQUESTED, round 3, the last (2026-12-26)
+ws0's two points are met for a loop that is out. Auditor: 0 critical, 0 high, 0 medium, 4 low. The reviewer found the auditor's first point too, and calls it a narrow medium.
+1. *An answer from before the notice lets the sound out to the speaker.* A start's look has read "earbuds" and comes back late. Meanwhile they drop, and the notice gets no answer in
+   time. That leaves no trace, because no sound is out yet. Then the old answer opens the gate, and if iOS hangs once more, the sound goes on up to the limit of the start. New with round 2, which drops
+   the late answer. **Wanted:** a notice without an answer in time makes every reading that began before it count for nothing, whether a sound is out or not, also in a wait for headphones and in a move.
+   Test: `anAnswerFromBeforeTheNoticeLetsNothingOut`, fails now. The implementer's own test: the same in a move.
+2. *S4 measures what the pretend iPhone can't:* its record says for each output notice how many ms a reading of the outputs takes, started on another thread while the handler waits for it, at most 1 s.
+
+| Finding | Decision |
+| --- | --- |
+| Reviewer and auditor: perhaps iOS holds a lock while it reports a change. Then no other thread gets an answer before the handler returns, and each harmless notice ends the loop | No evidence for it. Point 2 measures it, and the check on the iPhone gets a step with a harmless notice. **The player isn't connected before that.** If it is so: read on the thread of the notice, and let another one watch the time |
+| Auditor: 40 ms and one buffer are more than 50 ms, and other reasons have 250 ms | **Open, not allowed by the contract** (ws0, 2026-12-27). It doesn't hold up pull request 45, but is settled before the player is connected (ws0's task 14c). S4 measures on the iPhone, also locked, how long iOS needs to tell the outputs, and how long its buffers are. After `oldDeviceUnavailable`, the limit and the longest buffer must then fit into 50 ms. If they can't, or if 250 ms stay for the other reasons: a change request, which only Ryan can approve. The manager sends ws0 the numbers and a proposal |
+| Reviewer: a start that waits for its turn doesn't notice a loss without an answer, if the same earbuds are back by then | Solved with point 1, or the comment at `startStudy` says so. It plays in the earbuds, not from the speaker |
+| Both: `aNoticeWithoutAChangeEndsNothing` can fail by chance | Fixed by the manager: once instead of 20 times for `outputIsGone` |
+
+#### Report for task 7f, round 3 (implementer, 2026-12-27)
+- *Outdated answers:* a notice without an answer in time now makes every reading that began before it count for nothing, whether a sound is out or not. The outputs are unknown until a newer
+  reading, and nothing is let out before that. In a wait for headphones and in a move, the headphones must then stay for the whole 0.5 s again.
+- *Losses:* the outputs from before the notice are kept for one purpose, to compare them with the next reading. Without that, a start on its way could go on in other headphones than it was
+  called for.
+- *A start on its way* looks again. With the same headphones it goes on, even if they were gone for a moment (the comment at `loseOutputs` says so). With others it is cancelled.
+- *S4:* each row of an output notice ends with "outputs read elsewhere in 3.1 ms", or "outputs not read elsewhere within 1000 ms". The reading comes first in S4's handler, so the time of the row
+  is later by that much. `PhoneAudio`'s own handler has run before it.
+- The comment at `longestDoubt` no longer promises 50 ms. `StudyLimitUnitTests` wait for free threads.
+
+**Checked on the Mac, without `PhoneAudio`** (code as in the commit of this report)
+- All audio tests: 171 of 171, once each normally, next to 8 busy loops, and with `-O`.
+- 5 planted faults: all caught. The first version of my move test passed without the repair, so I rewrote it, and added one for the 0.5 s.
+- S4 and all audio tests type-checked. S4's timing function ran by itself on the Mac: 57.5 ms for a reading of 50 ms, and no answer when a lock was held.
+- Lint, privacy and import checks: clean.
+
+**Not run:** Xcode and the simulator, so also not S4's tests, with two new ones: `theReadingInANoticeIsTimed`, `eachOutputNoticeSaysHowLongTheReadingTook`. Shared and Tools/replay not repeated.
+**Known limits**
+- A start whose own first look began before such a notice is cancelled, even if its headphones never went.
+- If iOS holds a lock while it reports, S4's handler holds up the notices after it by up to 1 s each. That is S4 only.
+
+#### Review of task 7f at 53c2e74: the player passed review and audit (2026-12-27)
+Reviewer: pass; no way left for sound to come from the speaker, and `doubted` can't stay set. Auditor: 0 critical, 0 high, 1 medium, 2 low, none in the player.
+
+| Finding | Decision |
+| --- | --- |
+| Auditor, medium, and reviewer: S4's clock starts only after the player has waited for the same outputs, so iOS looks faster than it is | Task 7g, before the check on the iPhone |
+| Auditor, low: S4 can stand still if iOS hangs, on the notice's thread and the main thread | The first in 7g. For the second a line in the session sheet: close S4 |
+| Auditor, low: the sheet allowed the harmless notice with an older S4 | Fixed: the whole check needs S4 of task 7g |
+| Reviewer, low to medium: a notice without an answer in time, during the first look of a start, counts as a loss although nothing went. The start is refused, and a loop that played ends too | Logged. Owner: implementer, with task 8a. It fails silently and the next start works; it takes a slow iOS and a notice at the same moment. If 7g shows that iOS is often that slow: before the player is connected |
+| Reviewer, low: the same in the last look of a direct start | The same |
+
+### Task 7g: S4 measures from the notice on (handed out 2026-12-27)
+On `ws2-audio-player`, S4 only. **Goal.** The record shows whether 40 ms and 250 ms are enough on a real iPhone, and whether a lock in iOS makes the player's reading wait.
+
+**Acceptance criteria**
+1. An observer that is registered before the player exists notes the moment of each output notice, and does nothing else: it never waits and asks iOS nothing.
+2. The row of that notice gives two times: from that moment until S4's own reading begins (the share of `PhoneAudio` and the player), and S4's own reading, as now.
+   Two notices close together don't mix up their times. If the moment is missing, the row says so.
+3. If S4's reading gets no answer within 1 s, a row with both times is written before anything else asks iOS.
+4. No comment claims that nothing has read the outputs before. S4 still writes no names, ids or clock times.
+5. The player and its tests don't change.
+
+**Tests.** The implementer's, without a real notice: two notices close together; a missing moment; a reading that hangs, whose row is there while it still hangs.
+**Out of scope.** Time limits on S4's main thread. **Main risk.** iOS might call the observers in another order; then the first time is near 0 although the player was slow. The check compares it
+with whether the loop stopped.
+**Rejected:** S4's waiting observer in front of the player's, which would delay the silence by up to 1 s.
+
+#### Report for task 7g (implementer, 2026-12-27)
+- *The moment:* `NoticeMoments` is made in `S4.prepare` before the player. It only notes the time of each output notice. It never waits, and asks iOS nothing.
+- *The row* ends with "<n> ms after the notice, outputs read elsewhere in <n> ms". The first number runs until S4's own reading begins. If the moment is missing: "moment of the notice missing".
+- *Two notices close together* are told apart by the notice object itself, which every observer gets from the notification center. If the observers are called in the wrong order, the row says
+  that the moment is missing.
+- *No answer within 1 s:* the row says "outputs not read elsewhere within 1000 ms". That handler asks iOS nothing more, so this row has the reason and both times, but not the outputs.
+- The comment that nothing had read the outputs before is gone. The player and its tests are unchanged.
+
+**Checked**
+- On the Mac, before the new rule about build copies, with a stand-in for `AVAudioSession`: 26 of 26 of S4's tests, three times. All but `theAppUsesThePlayerOfTheModule`, which needs the module.
+- After that I rewrote `twoNoticesKeepTheirTimes`, because its first version could hardly notice swapped times. **The new version has only been type-checked, never run.**
+- 4 planted faults, before that rewrite. Two were noticed: asking iOS again before the row of a hang (the test then hung), and counting the reading in the first time. For the two that swap
+  the times I have no clear result.
+- S4 and its tests type-check. Lint, privacy and import checks: clean.
+
+**Not run:** Xcode, the simulator and the Release build. So it isn't shown yet that iOS hands every observer the same notice object, as the Mac does; if not, every row would say that the moment
+is missing, and `aRowHasTheShareOfThePlayerAndTheReading` fails on the simulator.
+
+#### Review of task 7g at be3f960: CHANGES REQUESTED, round 1 (2026-12-27)
+Reviewer: pass, all five criteria met. Auditor: 0 critical, 0 high, 1 medium, 4 low; no privacy finding.
+1. *After a successful reading S4 asks iOS for the outputs once more, without a limit* (auditor, low). If that hangs, the player hears of the next loss late. Let the timed reading give the outputs
+   for the row too, so that the handler asks iOS only once.
+2. *Test:* the row of a reading that hangs must hold no outputs (reviewer): today the test would pass if S4 asked iOS again before writing it.
+
+| Finding | Decision |
+| --- | --- |
+| Auditor, medium: no sure step measures a real loss on a locked iPhone | Fixed in the session sheet: block 2 unlocked and locked |
+| Auditor and reviewer, low: how to read the two times, S4 holding up the next notice, a check at the beginning that the measurement works, the buffer is only the reported one | Fixed in the session sheet |
+| Reviewer, low: time limits in tests may fail on a busy machine; two comments say more than Apple promises | Logged, not changed: throwaway app, and the rows show a missing moment |
+
+#### Report for task 7g, round 1 (implementer, 2026-12-27)
+- *One question to iOS per output notice:* the timed reading now returns the outputs, and the row uses them. `text(for:)` asks iOS nothing any more.
+- `aReadingThatHangsHasItsRowMeanwhile` now checks that the row has only the reason and the two times, and no outputs.
+- `aRowHasTheShareOfThePlayerAndTheReading` also checks that the outputs in the row are those of the timed reading, and that there was only one such reading.
+
+**Checked:** S4 and its tests type-check, also with the optimiser. Lint, privacy and import checks: clean.
+**Not run:** all of S4's tests in this state. No planted faults this time.
+
+#### Task 7g at 8a8325e: ACCEPTED (2026-12-27)
+- Both points are done; the manager read the difference. S4 asks iOS once per output notice.
+- S4's tests on NC-ws2: 27 of 27. Two planted faults that mix up the moments of two notices (the newest, the oldest) were both caught by `twoNoticesKeepTheirTimes`, in the cases expected.
+- Signed Release build: succeeded, signature valid. Not on the iPhone yet: that needs Ryan's OK.
+- Open until the check on the iPhone: whether iOS calls the observers in this order there, and gives all of them the same notice.
+- After the player's audit at 53c2e74 only S4 and docs changed. No new audit of 8a8325e: it is the repair of an audit finding in a throwaway app. The final commit of pull request 45 is reviewed and audited by ws0.
+
+#### CI at be3f960: `followsTheContract` failed, a fault of the acceptance test (2026-12-27)
+- Everything else that ran passed; app tests and builds were skipped because of it. No call of the player was too slow: three times it was the listening, `playingSignatures`, over the suite's 3 s.
+- Likely cause, from the code: the first listening also makes all nine sounds to compare with, and the three groups that failed are the first that listen, on a machine where other suites hold the processor.
+- Repair (manager): the sounds are made before, and the test waits for free threads like `StudyLimitTests`. The suite's 3 s stay. Type-checked and linted; whether it was the cause, the next CI run shows.
+
+#### CI at 9502984: `followsTheContract` passes, one stop took 1.11 s (2026-12-27)
+- `aStopEndsInTime(.deactivate)`: the player gives up after 0.8 s, and the test went on 0.31 s later. `StudySoundTests` ran at the same time in the same process. Read from the code and the times in CI's log, not measured.
+- Repair (manager): both suites are now in `StudyPlayerSuites` and run one after the other. For the rules of 1 s and 5 s, a timer beside the call measures how late the machine wakes; only that is allowed on top, up to 1 s.
+- **Rejected:** a longer limit in the test, which would also let a slower player pass; repeating a failed test, which hides the same.
+- Still without that allowance: the limits after a notice (150 and 500 ms) and the one answer within 40 ms. If one of them fails on CI, the machine is the first suspect, but it has to be shown.
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 

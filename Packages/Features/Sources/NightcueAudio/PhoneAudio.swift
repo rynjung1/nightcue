@@ -62,7 +62,12 @@ final class PhoneAudio: AudioHardware {
         self.notifications = notifications
         self.connect = connect
         // Without a queue, a notice runs on the thread that posts it, before the post returns.
-        observe(AVAudioSession.routeChangeNotification) { _, _ in .outputsMayHaveChanged }
+        observe(AVAudioSession.routeChangeNotification) { _, notification in
+            let reason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            // One that can't be read is no reason to hurry, but still a change.
+            return reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+                ? .outputIsGone : .outputsMayHaveChanged
+        }
         observe(AVAudioSession.mediaServicesWereLostNotification) { _, _ in .servicesReset }
         observe(AVAudioSession.mediaServicesWereResetNotification) { _, _ in .servicesReset }
         observe(AVAudioSession.interruptionNotification) { _, notification in

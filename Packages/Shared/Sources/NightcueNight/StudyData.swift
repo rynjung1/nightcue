@@ -39,20 +39,64 @@ public struct StudyData: Sendable {
         var history: [NightSummary]
         /// The record of this night so far, of this sleep or an earlier one in the same study day.
         var record: NightSummary?
-        /// The record of this night was deleted, so nobody knows how much cue time is left.
+        /// The record of this night was deleted, or may have been, so nobody knows how much cue time is left. Also
+        /// true if its record was planned without cues.
         var isCueTimeLost: Bool
     }
 
     /// Reads all of it, or throws: a part that can't be read is never taken for an empty one.
     ///
-    /// - Parameter history: The earlier nights, oldest first. They can tell which sleep this is.
+    /// - Parameters:
+    ///   - isUnreadable: Whether the sleep memory is there but can't be read. Then a night without a record may
+    ///     have had one that was deleted.
+    ///   - history: The earlier nights, oldest first. They can tell which sleep this is.
     func read(
-        at time: Date, calendar: Calendar, remembered: SleepStart?, history: [NightSummary]
+        at time: Date, calendar: Calendar, remembered: SleepStart?, isUnreadable: Bool,
+        history: [NightSummary]
     ) async throws -> Reading {
+        var (sleep, day) = Self.sleep(
+            at: time, calendar: calendar, remembered: remembered, history: history)
+        let record = history.last { $0.plan.night == sleep.night }
+        func isCueTimeLost() -> Bool {
+            guard let removed = sleep.removedNight else { return false }
+            let hasBegun = StudyDay(ofNight: removed, calendar: calendar).start <= time
+            // A later one than this sleep's: the memory missed a sleep, and this may be that one.
+            return day.contains(removed) || removed == sleep.night
+                || (hasBegun && removed > sleep.night)
+        }
+        // Every night saves its record when it starts. If that of a remembered sleep isn't there, it was deleted
+        // under a wrong date, or never got saved. Either way nobody knows what was used.
+        let isRecordGone =
+            remembered.map { last in
+                (last.night == sleep.night || day.contains(last.night))
+                    && !history.contains { $0.plan.night == last.night }
+            } ?? false
+        // A record that was planned without cues can be the one after a deletion, whose note was lost. It looks the
+        // same if the user had set the cue time to 0. Then raising it counts from the next study day on. `>` is
+        // false for a value that is no number.
+        let mayBeGone = record.map { !($0.plan.maxCueTime > 0) } ?? isUnreadable
+        if isRecordGone || mayBeGone, !isCueTimeLost() {
+            // Also for the later starts, which find the memory and a record again.
+            sleep.removedNight = sleep.night
+        }
+        let sessions = try await usableSessions(day.start, day.end)
+        return Reading(
+            time: time, sleep: sleep,
+            sessions: sessions.filter {
+                $0.end != nil && $0.endConfirmed && day.contains($0.start)
+            },
+            subjects: try await subjects.all(), history: history, record: record,
+            isCueTimeLost: isCueTimeLost())
+    }
+
+    /// The sleep that a start at `time` belongs to, and the study day that it is planned from.
+    static func sleep(
+        at time: Date, calendar: Calendar, remembered: SleepStart?, history: [NightSummary]
+    ) -> (sleep: SleepStart, day: StudyDay) {
         let today = StudyDay(containing: time, calendar: calendar)
         let day: StudyDay
         var sleep: SleepStart
-        if let last = Self.sleepThatGoesOn(
+        if let last = sleepThatGoesOn(
             at: time, today: today, remembered: remembered, history: history, calendar: calendar)
         {
             sleep = last
@@ -69,27 +113,18 @@ public struct StudyData: Sendable {
         sleep.removedNight = remembered?.removedNight
         sleep.dayStart = day.start
         sleep.dayEnd = day.end
-        let sessions = try await usableSessions(day.start, day.end)
-        return Reading(
-            time: time, sleep: sleep,
-            sessions: sessions.filter {
-                $0.end != nil && $0.endConfirmed && day.contains($0.start)
-            },
-            subjects: try await subjects.all(), history: history,
-            record: history.last { $0.plan.night == sleep.night },
-            isCueTimeLost: sleep.removedNight.map {
-                let hasBegun = StudyDay(ofNight: $0, calendar: calendar).start <= time
-                // A later one than this sleep's: the memory missed a sleep, and this may be that one.
-                return day.contains($0) || $0 == sleep.night || (hasBegun && $0 > sleep.night)
-            } ?? false)
+        return (sleep, day)
     }
 
     /// What has to be remembered before the record of `night` is deleted.
     ///
-    /// - Parameter night: The record's `plan.night`. Nil, and a date in the future or more than 100 years ago, count as the
+    /// - Parameters:
+    ///   - isUnreadable: Whether the memory is there but can't be read.
+    ///   - night: The record's `plan.night`. Nil, and a date in the future or more than 100 years ago, count as the
     ///   present night.
     static func removing(
-        _ night: Date?, from remembered: SleepStart?, at time: Date, calendar: Calendar
+        _ night: Date?, from remembered: SleepStart?, isUnreadable: Bool, at time: Date,
+        calendar: Calendar
     ) -> SleepStart {
         func hasBegun(_ night: Date) -> Bool {
             // It comes from a damaged record. No calendar has to cope with one that is absurd or no number.
@@ -107,6 +142,13 @@ public struct StudyData: Sendable {
         // Without a sleep to go with it, one so long ago that nothing goes on with it.
         var sleep = remembered ?? SleepStart(night: removed, start: .distantPast)
         sleep.removedNight = removed
+        // What can't be read may name tonight, and is replaced now. So tonight has to go without cues in any case.
+        if isUnreadable, !today.contains(removed),
+            sleepThatGoesOn(
+                at: time, today: today, remembered: sleep, history: [], calendar: calendar) == nil
+        {
+            sleep.removedNight = today.night
+        }
         return sleep
     }
 

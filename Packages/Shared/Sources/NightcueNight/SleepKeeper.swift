@@ -1,7 +1,8 @@
 import Foundation
 
 /// Knows the last sleep, and writes it to the memory, one write at a time. It belongs to one actor and is only
-/// used there. Only ``finish(isolation:)`` and ``read(isolation:)`` make their caller wait for the memory.
+/// used there. Only ``finish(isolation:)``, ``read(isolation:)`` and ``remember(_:isolation:)`` make their caller wait for
+/// the memory.
 ///
 /// An end in a new start of the app has to read first which sleep it ends. Reading may hang, so it holds up no write,
 /// and a night that begins gives it up.
@@ -21,26 +22,13 @@ final class SleepKeeper {
         }
     }
 
-    /// Something to remember, and who waits to hear whether it was written.
-    private final class Note {
-        let edit: @Sendable (SleepStart?) -> SleepStart
-        private(set) var isWritten: Bool?
-        private var waiting: CheckedContinuation<Void, Never>?
+    /// Makes what has to be remembered from what is known, and whether the memory is there but can't be read.
+    typealias Edit = @Sendable (_ known: SleepStart?, _ isUnreadable: Bool) -> SleepStart
 
-        init(_ edit: @escaping @Sendable (SleepStart?) -> SleepStart) { self.edit = edit }
-
-        /// Only the first answer counts.
-        func answer(_ isWritten: Bool) {
-            guard self.isWritten == nil else { return }
-            self.isWritten = isWritten
-            waiting?.resume()
-            waiting = nil
-        }
-
-        func wait(isolation: isolated any Actor) async -> Bool {
-            if isWritten == nil { await withCheckedContinuation { waiting = $0 } }
-            return isWritten ?? false
-        }
+    /// Something to remember. The answer says whether it was written.
+    private struct Note {
+        let edit: Edit
+        let isWritten = Answer<Bool>()
     }
 
     /// How long ``finish(isolation:)`` waits for a reading. A small file takes far less.
@@ -54,6 +42,9 @@ final class SleepKeeper {
     /// The last sleep that a night was started for, as far as it is known here. Its open night is only cleared
     /// once that is written, so that another end tries again.
     private(set) var sleep: SleepStart?
+    private var didReadingFail = false
+    /// The memory is there but can't be read, so it isn't known what it holds.
+    var isUnreadable: Bool { sleep == nil && didReadingFail }
     /// What has to be written next. A newer change takes the place of an older one: a start says everything, and an
     /// end writes the whole ``sleep`` too.
     private var next: Change?
@@ -71,9 +62,14 @@ final class SleepKeeper {
     /// Reads the last sleep, unless it is known already. If it can't be read, it stays unknown.
     func read(isolation: isolated any Actor) async {
         guard sleep == nil else { return }
-        let read = try? await memory.load()
-        // A night may have begun meanwhile.
-        if sleep == nil { sleep = read }
+        do {
+            let read = try await memory.load()
+            didReadingFail = false
+            // A night may have begun meanwhile.
+            if sleep == nil { sleep = read }
+        } catch {
+            didReadingFail = true
+        }
     }
 
     /// Remembers that a night of this sleep has begun and is open.
@@ -95,26 +91,26 @@ final class SleepKeeper {
 
     /// Changes what is remembered, and returns whether that is written. After 10 seconds it gives up. A write
     /// that is on its way then may still land. One call at a time.
-    func remember(
-        _ edit: @escaping @Sendable (SleepStart?) -> SleepStart, isolation: isolated any Actor
-    ) async -> Bool {
-        let note = Note(edit)
+    func remember(_ edit: @escaping Edit, isolation: isolated any Actor) async -> Bool {
+        let note = Note(edit: edit)
         let limit = Task { await self.giveUp(note, isolation: isolation) }
         // Its own task, as the reading may hang.
         Task { await self.write(note, isolation: isolation) }
-        let isWritten = await note.wait(isolation: isolation)
-        limit.cancel()
-        return isWritten
+        defer { limit.cancel() }
+        // It is never an error.
+        return (try? await note.isWritten.wait(isolation: isolation)) ?? false
     }
 
     private func giveUp(_ note: Note, isolation: isolated any Actor) async {
         try? await timer.sleep(for: Self.longestNote)
-        note.answer(false)
+        note.isWritten.give(.success(false))
     }
 
     private func write(_ note: Note, isolation: isolated any Actor) async {
         await read(isolation: isolation)
-        guard !isClosed, note.isWritten == nil else { return note.answer(false) }
+        guard !isClosed, !note.isWritten.isGiven else {
+            return note.isWritten.give(.success(false))
+        }
         self.note = note
         writeIfNeeded(isolation: isolation)
     }
@@ -124,7 +120,7 @@ final class SleepKeeper {
     func close() {
         isClosed = true
         next = nil
-        note?.answer(false)
+        note?.isWritten.give(.success(false))
         note = nil
         giveUpReading()
     }
@@ -190,13 +186,15 @@ final class SleepKeeper {
 
     private func write(noted note: Note, isolation: isolated any Actor) async {
         // Until it was given up, also while it waited.
-        while note.isWritten == nil {
+        while !note.isWritten.isGiven {
             let before = sleep
-            let noted = note.edit(before)
-            guard (try? await memory.save(noted)) != nil else { return note.answer(false) }
+            let noted = note.edit(before, isUnreadable)
+            guard (try? await memory.save(noted)) != nil else {
+                return note.isWritten.give(.success(false))
+            }
             if sleep == before {
                 sleep = noted
-                return note.answer(true)
+                return note.isWritten.give(.success(true))
             }
             // A slow reading has answered meanwhile. Without the note in what is known now, the next write would
             // take it out of the file again.
