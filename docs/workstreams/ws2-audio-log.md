@@ -25,7 +25,7 @@ iPhone is used only overnight (D1).
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
 | 7f | The study player never waits without a limit; then its pull request to main (45) | code passed review and audit at 53c2e74 |
-| 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | handed out 2026-12-27 |
+| 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | changes requested, round 1 |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1478,6 +1478,18 @@ with whether the loop stopped.
 
 **Not run:** Xcode, the simulator and the Release build. So it isn't shown yet that iOS hands every observer the same notice object, as the Mac does; if not, every row would say that the moment
 is missing, and `aRowHasTheShareOfThePlayerAndTheReading` fails on the simulator.
+
+#### Review of task 7g at be3f960: CHANGES REQUESTED, round 1 (2026-12-27)
+Reviewer: pass, all five criteria met. Auditor: 0 critical, 0 high, 1 medium, 4 low; no privacy finding.
+1. *After a successful reading S4 asks iOS for the outputs once more, without a limit* (auditor, low). If that hangs, the player hears of the next loss late. Let the timed reading give the outputs
+   for the row too, so that the handler asks iOS only once.
+2. *Test:* the row of a reading that hangs must hold no outputs (reviewer): today the test would pass if S4 asked iOS again before writing it.
+
+| Finding | Decision |
+| --- | --- |
+| Auditor, medium: no sure step measures a real loss on a locked iPhone | Fixed in the session sheet: block 2 unlocked and locked |
+| Auditor and reviewer, low: how to read the two times, S4 holding up the next notice, a check at the beginning that the measurement works, the buffer is only the reported one | Fixed in the session sheet |
+| Reviewer, low: time limits in tests may fail on a busy machine; two comments say more than Apple promises | Logged, not changed: throwaway app, and the rows show a missing moment |
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
