@@ -1,6 +1,7 @@
 import Accelerate
 import Foundation
 import NightcueCore
+import NightcueTestSupport
 import Synchronization
 
 @testable import NightcueAudio
@@ -32,6 +33,8 @@ final class FakeAudioHardware: AudioHardware {
         let engine: Int
         let render: Render
         let frames = Mutex(0)
+        /// The last second of it.
+        let recent = Mutex<[Float]>([])
         /// The frame at which it was first more than digital silence.
         let firstSound = Mutex<Int?>(nil)
         init(_ engine: Int, _ render: @escaping Render) {
@@ -49,6 +52,7 @@ final class FakeAudioHardware: AudioHardware {
         /// The number of the engine that was started last.
         var engine = 0
         var isStalled = false
+        var isOtherAudioPlaying = false
         /// Whether anything but digital silence was rendered.
         var hasSounded = false
         var enginesHeard: Set<Int> = []
@@ -70,9 +74,29 @@ final class FakeAudioHardware: AudioHardware {
     /// One at a time, as on the audio thread.
     private let rendering = Mutex(())
 
-    init() {
+    /// By how many seconds one that plays in real time has fallen behind in all, at most. Its sound then rises
+    /// more slowly than the module makes it rise.
+    static let longestDelay = Mutex(0.0)
+
+    /// Renders about twice as fast as a real one, unless a test needs the real time. Then never faster, also
+    /// after a delay.
+    init(inRealTime: Bool = false) {
         let audioThread = Thread { [weak self] in
-            while self?.renderByItself() != nil { Thread.sleep(forTimeInterval: 0.005) }
+            var next = Date.now
+            var behind = 0.0
+            while self?.renderByItself() != nil {
+                next += 0.01
+                if inRealTime, next < .now {
+                    behind += Date.now.timeIntervalSince(next)
+                    Self.longestDelay.withLock { $0 = max($0, behind) }
+                }
+                next = max(next, .now)
+                if inRealTime {
+                    Thread.sleep(until: next)
+                } else {
+                    Thread.sleep(forTimeInterval: 0.005)
+                }
+            }
         }
         audioThread.qualityOfService = .userInteractive
         audioThread.start()
@@ -102,6 +126,8 @@ final class FakeAudioHardware: AudioHardware {
         }
         return answer
     }
+
+    func isOtherAudioPlaying() -> Bool { state.withLock { $0.isOtherAudioPlaying } }
 
     func activate(_ use: AudioUse) throws -> Double {
         note(.activate(use))
@@ -202,6 +228,9 @@ final class FakeAudioHardware: AudioHardware {
         rendering.withLock { _ in state.withLock { $0.hasSounded = false } }
     }
 
+    /// Another app starts or stops playing, and nobody says so.
+    func playOtherAudio(_ plays: Bool) { state.withLock { $0.isOtherAudioPlaying = plays } }
+
     /// The engine stops asking for sound, and nobody says so.
     func stall() {
         state.withLock { $0.isStalled = true }
@@ -289,6 +318,11 @@ final class FakeAudioHardware: AudioHardware {
                     return count
                 }
                 let output = Self.samples(of: sound.render, frames)
+                sound.recent.withLock {
+                    $0 += output
+                    // Not every time: moving a second of sound every 10 ms is too much for a slow machine.
+                    if $0.count > 2 * Int(Self.rate) { $0 = Array($0.suffix(Int(Self.rate))) }
+                }
                 let firstSound = sound.firstSound.withLock { known in
                     known = known ?? output.firstIndex { $0 != 0 }.map { first + $0 }
                     return known
@@ -314,6 +348,47 @@ final class FakeAudioHardware: AudioHardware {
             output += buffer
         }
         return output
+    }
+
+    /// What was rendered last, up to a second, of a sound that began at the beginning of a signature. Frame `n`
+    /// of `output` is sample `start + n` of the loop. Nil if nothing plays. Waits until there is enough to
+    /// recognise. Unlike `heard` it renders nothing, so a slow rise goes on in its own time.
+    func recent() async -> (id: SignatureID, samples: [Float], start: Int, output: [Float])? {
+        for _ in 0..<200 {
+            guard let sound = state.withLock({ $0.sounds.last }) else { return nil }
+            let (output, end, firstSound) = rendering.withLock { _ in
+                (
+                    Array(sound.recent.withLock { $0 }.suffix(Int(Self.rate))),
+                    sound.frames.withLock { $0 },
+                    sound.firstSound.withLock { $0 }
+                )
+            }
+            if let firstSound, end - firstSound >= 9_600,
+                let found = Heard.begun(output, firstSound: firstSound - (end - output.count))
+            {
+                return (found.id, found.samples, found.start, output)
+            }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        return (SignatureID(rawValue: "unknown"), [], 0, [])
+    }
+
+    /// The sound of now with the gain it has reached, or nil if nothing sounds.
+    func soundingNow() async -> SoundingSound? {
+        guard let (id, samples, start, output) = await recent() else { return nil }
+        // The last 10 ms in which the signature itself isn't silent.
+        for piece in stride(from: output.count - 480, through: 0, by: -480) {
+            let isClear = (0..<480).contains {
+                abs(samples[(start + piece + $0) % samples.count]) > 0.01
+            }
+            guard isClear else { continue }
+            // It has ended, and only its engine still runs for a moment.
+            if output[piece..<piece + 480].allSatisfy({ $0 == 0 }) { return nil }
+            let gain = Heard.gain(of: output[piece..<piece + 480], samples, at: start + piece)
+            return SoundingSound(
+                signature: id, level: DBFS(value: gain > 0 ? 20 * log10(gain) : -160))
+        }
+        return SoundingSound(signature: id, level: DBFS(value: -160))
     }
 
     /// What is heard now, in half a second: each signature with its gain.
@@ -409,6 +484,35 @@ struct Heard {
         let last = fit(end, best.samples, at: start + end.startIndex)
         let gain = last.error < 0.01 ? last.gain : fit(piece, best.samples, at: best.position).gain
         return Heard(signature: best.id, gain: gain, isSteady: false)
+    }
+
+    /// The signature that began at the frame `firstSound` of the output, which may be negative, and the place in
+    /// its loop where the output begins. Nil if none fits.
+    static func begun(
+        _ output: [Float], firstSound: Int
+    ) -> (id: SignatureID, samples: [Float], start: Int)? {
+        let length = min(4_800, output.count)
+        let loudest = stride(from: 0, through: output.count - length, by: 480).max {
+            energy(output[$0..<$0 + length]) < energy(output[$1..<$1 + length])
+        }
+        guard let loudest, length > 0 else { return nil }
+        let piece = output[loudest..<loudest + length]
+        var best: (error: Double, id: SignatureID, samples: [Float], start: Int)?
+        for (id, samples) in sounds {
+            let silent = samples.firstIndex { $0 != 0 } ?? 0
+            // The first samples may be too quiet to come through.
+            for shift in -4...4 {
+                let start = silent + shift - firstSound + samples.count
+                let error = fit(piece, samples, at: start + loudest).error
+                if error < best?.error ?? 0.01 { best = (error, id, samples, start) }
+            }
+        }
+        return best.map { ($0.id, $0.samples, $0.start) }
+    }
+
+    /// The gain of a piece whose place in the loop is known.
+    static func gain(of output: ArraySlice<Float>, _ samples: [Float], at position: Int) -> Double {
+        fit(output, samples, at: position).gain
     }
 
     private static func energy(_ piece: ArraySlice<Float>) -> Double {

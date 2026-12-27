@@ -11,11 +11,12 @@ import Synchronization
 /// `render` belongs to the audio thread: it doesn't allocate, lock, or call anything that may wait.
 final class SoundGate: Sendable {
     private let renderer: SoundRenderer
+    private static let isOver: UInt64 = 1
     /// A sound that wasn't asked for in so many seconds was interrupted, and doesn't come back for a fade.
     private static let longestBreak = 0.1
 
     private let isOpen = Atomic(false)
-    /// From here on only silence comes. 0 once the sound may stay.
+    /// From here on only silence comes. 0 once the sound may stay, and `isOver` once it came too late.
     private let latest: Atomic<UInt64>
     /// When the engine last asked for the open sound. 0 if it never did.
     private let lastRequest = Atomic<UInt64>(0)
@@ -32,14 +33,28 @@ final class SoundGate: Sendable {
         latest = Atomic(left.map { now + UInt64($0 * 1e9) } ?? 0)
     }
 
-    /// The sound has begun in time, and no longer depends on the clock.
-    func keep() { latest.store(0, ordering: .releasing) }
+    /// The sound has begun, and no longer depends on the clock. Returns false if it was too late: either this
+    /// or the end of the sound comes first, never both.
+    func keep() -> Bool {
+        let latest = latest.load(ordering: .acquiring)
+        guard latest > 0 else { return true }
+        guard latest != Self.isOver, Self.now() < latest else { return false }
+        return self.latest.compareExchange(
+            expected: latest, desired: 0, ordering: .acquiringAndReleasing
+        ).exchanged
+    }
 
     /// Lets the sound out from now on. After `stop` nothing comes.
     func open() { isOpen.store(true, ordering: .releasing) }
 
     /// Digital silence from the next piece on, without a fade.
     func close() { isOpen.store(false, ordering: .releasing) }
+
+    /// The gain that was rendered last, before any stop.
+    var lastGain: Double { renderer.lastGain }
+
+    /// Whether a sound that rises has ended by itself.
+    var hasRunOut: Bool { renderer.hasRunOut }
 
     /// Fades the sound out for good.
     func stop() { renderer.stop() }
@@ -67,7 +82,14 @@ final class SoundGate: Sendable {
     func render(into output: UnsafeMutableBufferPointer<Float>) {
         let now = Self.now()
         let latest = latest.load(ordering: .acquiring)
-        let isLate = latest > 0 && now >= latest
+        var isLate = latest > 0 && now >= latest
+        if isLate, latest != Self.isOver {
+            // Unless `keep` was quicker.
+            isLate =
+                self.latest.compareExchange(
+                    expected: latest, desired: Self.isOver, ordering: .acquiringAndReleasing
+                ).exchanged
+        }
         let last = lastRequest.load(ordering: .relaxed)
         let mayFade =
             hasSounded.load(ordering: .relaxed)

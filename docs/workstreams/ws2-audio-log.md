@@ -24,9 +24,10 @@ iPhone is used only overnight (D1).
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
-| 7f | The study player never waits without a limit; then its pull request to main (45) | code passed review and audit at 53c2e74 |
+| 7f | The study player never waits without a limit; then its pull request to main (45) | **merged into main at 4d89fc3**, not connected to the app yet |
 | 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
-| 8 | HearingCheck, with the speed guess for each sound source | to do |
+| 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | **accepted at 37bf0bd**; two small changes before the merge |
+| 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices`; device test | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
 | 11 | Device checklist, edge-case table, final audit, pull request to main | to do |
@@ -1257,6 +1258,152 @@ Reviewer: all six points met; its changes are only for the session sheet, and ar
 
 **Next:** the check on the iPhone, at a time that Ryan chooses. Until then nothing connects the study sound to the app shell or to Shortcuts.
 
+### Task 8a: the hearing check, its rules on the pretend iPhone (handed out 2026-12-24)
+Task 8 is split. 8a: the rules, on pretend hardware. 8b: the real session with the microphone's settings, the permission function, `AudioServices`.
+
+**Goal.** Ryan taps when the sound is first heard, and gets a level that is not too high for the night.
+
+**Acceptance criteria**
+1. *Contract.* `HearingFade`, made with an `AudioOwner`, passes `HearingCheckConformance` on the pretend iPhone.
+2. *One owner.* It holds the claim for the hearing check from `begin` until it ends in any way, and then engine, session and claim are gone. It ends a study
+   sound that plays. A study `start` during it is refused, and a study `stop` changes nothing. It uses the owner's queue, numbers and gate, not a second set of rules.
+3. *The rise.* It begins at the beginning of the sound, at -80 dBFS. It rises only while the sound itself is loud: while the RMS of the 100 ms around a
+   moment is at most 10 dB below the loudest 100 ms of the loop. In between it holds its level. Without jumps, at most 5 dB per second.
+4. *Two speeds.* 5 dB per second at first, and 1.5 dB per second from a level at which somebody could hear it: -65 dBFS in earbuds; on a speaker -55 dBFS at 1 m, 6 dB
+   more for each doubling of the distance and 6 dB less for each halving, within -65 and -35. A distance that makes no sense counts as the lowest. Named constants.
+5. *The end by itself.* 5 s of rendered sound after it has reached -20 dBFS.
+6. *`heard()`* returns the gain that was really rendered last, before the fade. It throws `.notRunning` if the outputs, read again, have changed, or if
+   the engine hasn't asked for sound for 0.5 s.
+7. *Other ends,* at once and for good: any change of the outputs, an interruption, a halted engine, a services reset, and another app that begins to play,
+   found by asking at least twice a second.
+8. *No start,* and nothing heard: while another app plays, or while an interruption is going on. Both throw `.interrupted`. If iOS never reports the end of an
+   interruption, `begin` finds out by activating the session: if that works, the interruption is over.
+9. *No call hangs.* After `cancel()`, a `begin` or `heard()` on its way returns within 1 s, apart from a call to iOS that is running. The same for a cancelled task.
+10. *For the night:* `AudioOwner.lastCheckedOutputs`, the outputs of the last check that was answered. Nil before. Any other end leaves it as it is.
+11. `AudioHardware` gets `isOtherAudioPlaying()`, and nothing else unless it is needed. `PhoneAudio` answers with `AVAudioSession.isOtherAudioPlaying`, and still
+    refuses `.hearingCheck`. The study sound's behaviour doesn't change; all its tests pass.
+
+**Acceptance tests.** `HearingCheckTests` (manager). Tried on the Mac against a throwaway check: the suite and the rise pass for all nine sounds, and a rise that
+goes on in the rests fails for sig-01 to sig-08. The control's rests are too short to show it.
+**Your own tests:** 1 s of silence after each kind of end is the manager's; yours are the races: two `begin`, `begin` against `cancel`, a notice during `begin`.
+**Out of scope.** The real session, the volume buttons (CCR-10), the night (it will end a running check; task 9), a screen.
+**Main risk.** A level that is too high, and Ryan is woken. Most likely by a rise that outruns the tap: 1.5 dB per second and a tap one second late are 1.5 dB,
+plus up to 0.5 dB for Bluetooth's delay. ws4 has to stay below the check by more than that: to tell ws4 when 8a is accepted.
+
+**Decided**
+
+| Question | Decision | Rejected |
+| --- | --- | --- |
+| Sounds with rests (audit of task 5) | Hold the level in a rest. Measured: at 10 dB below the loudest, the longest rests last from 0.2 to 1.4 s | A constant slow rise: still overshoots by up to 2 dB in a rest. Returning the level of the last loud moment while the gain is higher: the contract wants the level that sounds |
+| Error while another app plays | `.interrupted`, the nearest case | A new case now: a contract change. It joins the known gap for CCR-10, and the screen says "another app is playing, or a call is on" |
+| Finding out that another app plays | Asking, as the notification only tells of apps that don't mix and may miss Control Center (researcher) | The notification alone |
+| Numbers in criterion 4 | A first guess. They change only the speed, never the start or the ceiling. Checked with Ryan in 8b | Asking Ryan for a guess |
+
+**What the researcher found, for 8b** (2026-12-24; Apple's documentation unless marked)
+- The check has to use exactly the session of the night: `.playAndRecord`, mode `.default`, the same options and the same input. `.measurement` lowers the
+  output. Whether `.playAndRecord` is quieter than `.playback`, and by how much, is documented nowhere: **device test**.
+- Bluetooth stays on A2DP with `.allowBluetoothA2DP` and without `.allowBluetoothHFP`; then prefer the built-in microphone (reports). `.defaultToSpeaker` may send
+  the sound to the speaker although Bluetooth headphones are connected: S2 uses both together, so check there first.
+- `isOtherAudioPlaying` also counts apps that mix. What it says while our own session is active is not documented: **device test**.
+
+#### Report for task 8a (implementer, 2026-12-27)
+**One acceptance test fails in the project: `followsTheContract`, because of the pretend iPhone.** Measured: the check rises for about 69.5 s, reaches -20 dBFS and ends by itself. Its engine is
+halted up to 0.25 s later (`checkInterval`), because the audio thread can't do that. In that gap only digital silence comes. `soundingNow()` calls that "a sound at -160" instead of "no sound",
+and `watchRise` takes it for a check that has stopped rising. "After about 3 s" was wrong: that is only the earliest moment at which `watchRise` minds.
+With these two lines in a temporary copy, after `guard isClear else { continue }`, the whole contract passes:
+`// Digital silence where the signature isn't silent: it has ended, and only the engine still runs.`
+`if output[piece..<piece + 480].allSatisfy({ $0 == 0 }) { return nil }`
+
+**What it does**
+- *The check* (`HearingFade`, `SoundRise`) uses the owner's queue, engine numbers, gate and clean-up, with a kind of ticket of its own. The rise is computed in `SoundRenderer`, sample by sample.
+- *Limits, as in 7f:* `begin` gives up after 4.5 s, `cancel` returns after 0.8 s at the latest and `heard()` after 0.8 s. A `begin` that is cancelled returns at once, also while iOS hangs.
+  What was given up stays silent, and is cleaned up when iOS answers.
+- *`heard()`* silences the check first and asks iOS then. No level if iOS doesn't answer, if the outputs differ, if another app plays, or if the check has just ended by itself.
+- *`keep()`* says whether it came in time. Either it or the end of the sound wins, never both.
+- *A notice without an answer during a look:* a start or a `begin` looks again, within its limit. The same headphones: it goes on. Others: it ends. A check that is already out ends.
+- *The 2 s of a move* count from the arrival of the notice, or of the earliest one still waiting for an answer.
+- The comment at `AudioHardware` says that `outputs` may block too.
+
+**Checked on the Mac, without `PhoneAudio`**
+- With the acceptance tests as in the project: 206 of 207, only `followsTheContract` failed. After that I added two tests; the code of the module stayed the same.
+- With the two lines above in a temporary copy: 209 of 209, once each normally, next to 8 busy loops, and with `-O`. That includes `aStartLooksAgainAfterANoticeWithoutAnAnswer`, all cases.
+- 12 planted faults. 10 were caught at once. The other two led to new tests that catch them: `anotherAppThatBeginsEndsIt`, `aTapJustAfterTheEndIsRefused`.
+- Shared: 527 of 527. All audio tests and S4 type-check. Lint, privacy and import checks: clean.
+
+**Not run:** Xcode and the simulator, so also not the tests of `PhoneAudio`. Tools/replay.
+**Known gaps**
+- Another app that begins to play is noticed within 0.25 s, plus the time that iOS takes to answer.
+- For 8b: activating the real session for the microphone may itself change the outputs, which would end `begin`. And whether `isOtherAudioPlaying` is right for an app that mixes needs a device test.
+
+#### Review of task 8a at b4c88e4: CHANGES REQUESTED, round 1 (2026-12-27)
+Auditor: 0 critical, 0 high, 1 medium, 4 low, no privacy finding. Reviewer: all criteria met but for points 2 and 3. No way was found for a sound to come back or a claim to stay taken.
+1. *Goal, criterion 4.* The speed follows only the source that was picked. With "speaker at 3 m" and earbuds still in, it rises fast up to about -45 dBFS in the ears, and a tap one second late gives about 5 dB
+   too much. With any headphones among the outputs, it rises slowly from the lower of the two levels. Test: `headphonesThatAreInSlowItDown`.
+2. *Criteria 2 and 11.* A `begin` that was cancelled during its first look still announces its claim, and ends a study loop that was started after the cancel. Decide in one lock whether it is still wanted. Test:
+   `aCancelledBeginLeavesALaterLoopAlone`.
+3. *Nothing out before a reading that began after the notice* (ws0's condition). While a notice still waits for its answer, an older answer lets the sound out, up to 0.25 s on the speaker. Test:
+   `anOlderAnswerLetsNothingOutWhileANoticeWaits`. The last look of a wait or a move has the same gap.
+4. *Criterion 6.* `heard()` counts the clean-up in its 0.8 s, so a slow deactivation throws away a good tap. The level first, then the clean-up; a slow clean-up doesn't cost the level. With a test.
+5. `SoundRise`: the `guard` for the sample rate before its first use; NaN crashes.
+
+| Finding | Decision |
+| --- | --- |
+| Auditor, low: a check also plays over AirPlay, HDMI or in a car, where the sound comes late | Task 8b (manager's criterion): a check only in headphones and the iPhone's own speaker, or a reason why not |
+| Auditor, low: every error that isn't ours becomes `.interrupted`, also a missing microphone permission | Task 8b, with the permission |
+| Auditor: a tap while the rise is still fast means that the guess in criterion 4 was too high | Task 8b: count it, or repeat the check with a lower level |
+| Reviewer: a cancelled `start` waits at most 0.8 s for its clean-up instead of until its own limit | Accepted: the sound has stopped by then |
+
+**CI at b4c88e4:** everything that ran passed but `HearingCheckTests/followsTheContract`: "expected it to keep rising, but it stayed at or below -43.8 dBFS for 3 s". On the Mac the same commit passed 209 of 209.
+Likely cause, not shown: the pretend iPhone moved a second of sound every 10 ms, fell behind on CI's machine and never catches up, so the sound rose more slowly than the suite's clock allows,
+most of all in the rests. Repair (manager): it moves the sound once a second, the suite runs in turn with the other two, and a failure now says how far the pretend iPhone was behind. If it fails
+again without a delay, the fault is in the module.
+
+#### Report for task 8a, round 1 (implementer, 2026-12-27)
+1. *Speed:* it is chosen when the sound is made, from the outputs of that moment. With any headphones among them, or with unknown outputs, it rises slowly from the lower of the two levels.
+   If headphones join between that and the opening, `begin` throws `.interrupted`, and nothing is heard.
+2. *A cancelled `begin`:* "still wanted" and the claim are one step under one lock. That holds for `cancel`, a newer `begin` and a cancelled task.
+3. *Older answers:* nothing comes out while a notice waits whose reading is newer than the outputs on record. A direct start and a `begin` look again within their limit; a wait and a move go
+   on waiting.
+4. *`heard()`:* the outputs, then the question for another app, then the clean-up, and it waits for that only within its 0.8 s. The check's own watcher leaves the clean-up to it.
+5. *Sample rate:* one rule for renderer and rise. With a rate that makes no sense the sound is silent.
+
+**Own tests:** `earbudsThatJoinRightBeforeTheSoundEndIt`, `headphonesNeverMakeItFaster`, `aCancelledTaskLeavesALaterLoopAlone`, `anOlderAnswerLetsNothingOutWhileANoticeWaits` (a wait and a move),
+`aSlowCleanUpDoesNotCostTheLevel`, `aRateThatMakesNoSenseIsSilence`.
+
+**Checked on the Mac, without `PhoneAudio`,** with the pretend iPhone of f002930
+- All audio tests: 218 of 218, once each normally, next to 8 busy loops, and with `-O`. The manager's three new tests pass.
+- 7 planted faults: all caught.
+- All audio tests and S4 type-check. Lint, privacy and import checks: clean.
+
+**One failure that I can't explain:** in the first run of the check and limit tests, with the pretend iPhone before f002930, `aStopDuringAStartThatHangs(in: .activate)` failed: the start hadn't
+called `activate` after 2 s. It hasn't come back: 4 runs alone, 7 with the same neighbours (5 of them under load), and the 3 complete runs. The study start's code up to `activate` is the same as at
+b4c88e4. A guess, not shown: a start gives up after 1 s if its first look gets no thread, and other suites ran at the same time.
+
+**Not run:** Xcode and the simulator, so also not the tests of `PhoneAudio`. Shared and Tools/replay not repeated.
+**Known gaps:** as in the report before. `heard()` still gives no level if iOS takes longer than 0.4 s for the outputs or 0.8 s in all for both answers.
+
+#### Task 8a, round 1, at 37bf0bd: ACCEPTED (2026-12-27)
+Reviewer: pass on all five points. Auditor: 0 critical, 0 high, 0 medium, 2 low, no privacy finding. CI green in all jobs at 347ad83, the same code; the implementer's run on the Mac: 218 of 218.
+
+| Finding | Decision |
+| --- | --- |
+| Auditor, low: an output of a type that isn't on the headphone list counts as a speaker and gets the fast rise | Before the merge (implementer): the fast rise only if all outputs are built in; the same at the opening |
+| Both, low: the comment of `beginReading` stands above `cancelStudy` | Before the merge (implementer) |
+| Reviewer: no test that a harmless notice during the last look ends no start | `aNoticeWithoutAChangeDuringTheLastLookEndsNoStart` (manager) |
+| Reviewer, low: between announcing the claim and its turn, a cancelled `begin` can still make a new study start fail | Logged. Tiny window, silent, was there before; the next start works |
+| Reviewer: a `begin` that fails because earbuds went during its first look no longer ends the study loop for good; it may move within 2 s | Accepted: no check ran, so the study rules apply |
+| Auditor: a tap at just the wrong moment can still lose its level to a slow clean-up | Accepted: `heard()` throws, never a level that is too high |
+
+**Watched:** `aStopDuringAStartThatHangs(in: .activate)` failed once in the implementer's first run and not again. Not explained. If it comes back: its output to the implementer.
+**ws4 is to be told** how far a tap can be late: 1.5 dB per second, plus Bluetooth's delay. With 8b, after the check with Ryan.
+
+#### Two small changes after the acceptance of 8a (implementer, 2026-12-27)
+- The fast rise only if there are outputs and all of them are `isBuiltIn`. The guard in `open` uses the same rule. Tests: `onlyTheOwnSpeakerRisesFast` (eight cases, also an unknown type and speaker
+  plus car), and `anOutputThatJoinsRightBeforeTheSoundEndsIt`, before for earbuds only, now also for a hands-free headset.
+- The comment about the reading stands above `beginReading()` again.
+
+**Checked:** all audio tests and S4 type-check. Lint, privacy and import checks: clean. **Not run:** any test. The limit of -56 dBFS in the new test lies between two calculated levels, -51.5 and -61.
+
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
 because the app waits for it (ws0). Task 8a stays on `worktree-ws2-audio` and goes on afterwards, on top of this.
@@ -1516,6 +1663,19 @@ Reviewer: pass, all five criteria met. Auditor: 0 critical, 0 high, 1 medium, 4 
 - Repair (manager): both suites are now in `StudyPlayerSuites` and run one after the other. For the rules of 1 s and 5 s, a timer beside the call measures how late the machine wakes; only that is allowed on top, up to 1 s.
 - **Rejected:** a longer limit in the test, which would also let a slower player pass; repeating a failed test, which hides the same.
 - Still without that allowance: the limits after a notice (150 and 500 ms) and the one answer within 40 ms. If one of them fails on CI, the machine is the first suspect, but it has to be shown.
+
+#### Pull request 45 merged into main (2026-12-27)
+CI green in all jobs at eaaaf8f. ws0: review passed, audit 0 critical, 0 high, 0 medium, 2 low, on eaaaf8f. Main at 4d89fc3 has the same content, so that audit is also the one after the merge.
+
+| ws0's point, all low | Decision |
+| --- | --- |
+| The timer for the machine's delay runs on Swift's threads, which a faulty player could block | Fixed (manager): a thread of its own |
+| `AudioHardware` says that `outputs` can't block | Implementer, with 8a: correct the comment before anything else calls it |
+| No test for a notice without an answer during a start's first look | Manager's test, with 8a. Expected then: the start looks again. The same headphones: it plays. Others, or no answer: it throws, nothing is heard, `isPlaying` is false. Until 8a it always throws. "Fails silently" in the review of 53c2e74 means just that: it throws, and nothing is heard |
+| After a notice without an answer, the 2 s of invariant 8 count from the end of the limit, so up to 2.25 s after the change | Implementer: count from the arrival of the notice. **Before the player is connected**, together with the 50 ms |
+| No allowance for a slow machine in the limits after a notice | Known, see above |
+
+**Before the player is connected, all of these:** the check on the iPhone, ws1's 6g and 6h, the 50 ms, the 2 s from the arrival of the notice.
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
