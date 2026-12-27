@@ -316,6 +316,65 @@ import Testing
         try await expectOffAndFree()
     }
 
+    enum Meanwhile: CaseIterable { case nothing, call, servicesReset, silentChange, toldChange }
+
+    private func happen(_ event: Meanwhile) {
+        switch event {
+        case .nothing: break
+        case .call: hardware.send(.interruptionBegan)
+        case .servicesReset: hardware.send(.servicesReset)
+        case .silentChange, .toldChange:
+            hardware.state.withLock { $0.outputs = [Self.speaker] }
+            if event == .toldChange { hardware.send(.outputsMayHaveChanged) }
+        }
+    }
+
+    /// No output at all is an output that doesn't fit, unless a call or a reset took it.
+    @Test(arguments: [Meanwhile.nothing, .call, .servicesReset])
+    func anActivationWithoutAnOutputIsToldApart(event: Meanwhile) async throws {
+        hardware.state.withLock {
+            $0.duringActivation = { self.happen(event) }
+            $0.activationError = PhoneAudioError.noOutput
+        }
+        let error = await beginning(first).value
+        if event == .nothing {
+            #expect(error as? HearingCheckRefusal == .unsuitableOutput)
+        } else {
+            #expect(error as? HearingCheckError == .interrupted)
+        }
+        #expect(hardware.state.withLock { $0.plays } == 0)
+        hardware.state.withLock {
+            $0.duringActivation = nil
+            $0.activationError = nil
+        }
+        try await expectOffAndFree()
+    }
+
+    /// The engine's start fails: because of other outputs, a call, a missing output, or iOS just refuses.
+    @Test(arguments: Meanwhile.allCases, [true, false])
+    func aFailedEngineTellsWhy(event: Meanwhile, hasNoOutput: Bool) async throws {
+        hardware.state.withLock {
+            $0.duringPlay = { self.happen(event) }
+            $0.playError =
+                hasNoOutput ? PhoneAudioError.noOutput : CocoaError(.featureUnsupported)
+        }
+        let error = await beginning(first).value
+        switch event {
+        case .nothing where hasNoOutput:
+            #expect(error as? HearingCheckRefusal == .unsuitableOutput)
+        case .nothing, .call, .servicesReset:
+            #expect(error as? HearingCheckError == .interrupted)
+        case .silentChange, .toldChange:
+            #expect(error as? HearingCheckRefusal == .outputsChanged)
+        }
+        #expect(hardware.loudest == 0)
+        hardware.state.withLock {
+            $0.duringPlay = nil
+            $0.playError = nil
+        }
+        try await expectOffAndFree()
+    }
+
     // MARK: Our own activation
 
     private static let earbuds = AudioOutput(type: "BluetoothA2DPOutput", id: "earbuds")

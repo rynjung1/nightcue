@@ -163,6 +163,8 @@ final class AudioOwner: Sendable {
         var rise: SoundRise?
         /// Of a check: the outputs right after our own activation. Only in these it may come out.
         var settledOutputs: Set<AudioOutput>?
+        /// Of a check: whether our own activation runs, and changed outputs are no loss.
+        var isActivating: Bool { ticket.isCheck && ticket.losses == .max }
         var ticket: Ticket
         /// Whether it waits for headphones, behind a closed gate.
         var isWaiting: Bool
@@ -948,10 +950,23 @@ final class AudioOwner: Sendable {
             try openNow()
             try waitUntilRendered()
         } catch {
+            let cause = cause(of: error)
             end()
-            throw error
+            throw cause
         }
         watchCheck(ticket)
+    }
+
+    /// What iOS refuses may only follow from something that has ended the check already, or from outputs that have
+    /// changed since our own activation, perhaps without a notice so far. Only on `queue`.
+    private func cause(of error: any Error) -> any Error {
+        if error is HearingCheckRefusal || error as? AudioRefusal == .cancelled { return error }
+        let settled = state.withLock { $0.sound?.settledOutputs }
+        if settled != nil { _ = look() }
+        let isOver = state.withLock {
+            $0.isSoundOver || (settled != nil && $0.outputs != settled)
+        }
+        return isOver ? AudioRefusal.cancelled : error
     }
 
     private func checkIsWanted(_ ticket: Ticket) throws {
@@ -977,6 +992,8 @@ final class AudioOwner: Sendable {
             return isInterrupted
                 ? HearingCheckError.interrupted : HearingCheckRefusal.outputsChanged
         case .some: return error
+        case nil where error as? PhoneAudioError == .noOutput:
+            return HearingCheckRefusal.unsuitableOutput
         // iOS refuses the audio during a call, also one that it hasn't reported.
         case nil: return HearingCheckError.interrupted
         }
@@ -1095,6 +1112,8 @@ final class AudioOwner: Sendable {
             let reading = state.withLock { state in
                 let reading = state.beginReading()
                 state.openNotices.append((arrival, reading))
+                // iOS says this of a device that went, not of a new category. Perhaps the earbuds were taken out.
+                if isGone, state.sound?.isActivating == true { state.loseSound() }
                 return reading
             }
             let outputs = outputs(until: arrival + .seconds(limit))

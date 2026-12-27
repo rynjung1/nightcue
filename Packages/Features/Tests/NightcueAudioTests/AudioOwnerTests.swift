@@ -31,6 +31,8 @@ final class BenchHardware: AudioHardware {
         var failingActivations = 0
         /// What every activation throws.
         var activationError: (any Error)?
+        /// What every start of an engine throws, after `duringPlay`.
+        var playError: (any Error)?
         /// Whether an engine was started over another.
         var hadTwoEngines = false
         /// What the next looks at the outputs find, before `outputs`.
@@ -111,6 +113,7 @@ final class BenchHardware: AudioHardware {
             $0.render = render
         }
         state.withLock { $0.duringPlay }?()
+        if let error = state.withLock({ $0.playError }) { throw error }
     }
     func halt() {
         let during = state.withLock { state in

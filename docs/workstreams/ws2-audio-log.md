@@ -1497,6 +1497,21 @@ Tests of yours for 1 and 2, on the pretend iPhone.
 | Auditor, low: S4 has no text for the microphone question, so asking would end the app | 8c, first step |
 | Reviewer: no test for the preferred microphone; `microphonePermission` has no limit | 8c looks at the input in use and times the question. ws0 is told not to read it on the main thread before that |
 
+#### Report for task 8b, round 1 (implementer, 2026-12-27)
+**No test has run on this state.** There was no build turn, so it is only type-checked.
+1. *`noOutput`* becomes `unsuitableOutput`. After a call or a services reset it is `.interrupted`.
+2. *A failure in iOS after changed outputs* becomes `outputsChanged`. Before the clean-up the owner reads the outputs once more, so this also holds if no notice has come. Changed outputs go before `noOutput`,
+   and a call goes before both.
+3. *`.outputIsGone` during our own activation* ends `begin` at the arrival of the notice, without waiting for the outputs.
+
+**Tests of mine:** `anActivationWithoutAnOutputIsToldApart` (nothing else, a call, a reset) and `aFailedEngineTellsWhy` (nothing else, a call, a reset, a change with and without a notice; each with `noOutput` and with
+another error).
+
+**Checked:** type-check of the module with all audio tests, and of S4; lint; privacy (139 files) and imports (70 files): clean.
+
+**Known gap:** if iOS sends `.outputIsGone` only after the owner has read the settled outputs, and they already are the phone's speaker, the check goes on there. The decision covers only our own activation, and the
+contract says that a notice without a change has no effect.
+
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
 because the app waits for it (ws0). Task 8a stays on `worktree-ws2-audio` and goes on afterwards, on top of this.
