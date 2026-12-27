@@ -185,3 +185,20 @@ func aSleepWhoseRecordWasDeletedGetsNoMoreCues(_ night: String?) async throws {
     #expect(times.last == 0)
     await bench.coordinator.endNight()
 }
+
+/// Damaged bytes can give a date that looks real but is wrong. What tells that this night's record is gone is that its
+/// sleep is remembered, and no record of it is there. Task 20b.
+@Test(.timeLimit(.minutes(1))) func aRecordDeletedUnderAWrongDateLeavesNoCues() async throws {
+    let times = CueTimes()
+    let bench = try await oneNight(times)
+    try await bench.coordinator.removeNight(try at("2001-01-01T00:00")) {
+        try await bench.nights.deleteAll()
+    }
+    // A new start of the app, which knows only the file.
+    let next = DayBench(try at("2025-06-11T01:00"))
+    times.watch(next)
+    next.setting.withLock { new in new.sleep = bench.setting.withLock { $0.sleep } }
+    try await next.startAfterACheck()
+    #expect(times.last == 0)
+    await next.coordinator.endNight()
+}
