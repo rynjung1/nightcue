@@ -14,7 +14,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
 | 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318 and audited |
 | 3c | Store: no date and no id in the system log, also when an insert is refused | accepted at c99608c and audited |
-| 2d | Store: name the nights and sessions that can't be read, and delete exactly one | changes requested, round 1 |
+| 2d | Store: name the nights and sessions that can't be read, and delete exactly one | accepted at 4ae26f5 and audited |
 | 2b | Store, part 2: StudySessionStore | accepted at da891e5 and audited |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
@@ -2263,6 +2263,17 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 *Known gap:* between that look and the first line of the player there is still a moment, only much shorter. The others of the first report stay.
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
+
+### Task 2d: ACCEPTED at 4ae26f5, round 2 (2026-12-26)
+Verified at d26aa8e, which is 4ae26f5 with main (7f83da5) merged in: Shared 512, Features-Package 336, Nightcue 47 and 3 that need an iPhone, 116 tests of the store 20 times with the Mac busy: all passed. Lint, privacy and imports pass, no compiler warnings. The manager read the repairs: the three points are done, with unit tests. No report of round 2 by the implementer, whose session was waiting.
+Final audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. It also looked at the work together with ws0's `removeNight`: fits.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | A night whose date field is damaged but still gives a date is saved a second time. If that date is later, a second restart in one sleep could count its cue time from the old row and pass `maxCueTime`. The ceiling holds | **owner ws1, with the next task on the store:** if no row matches by the field, compare the date in the content of every row that decodes. Together with the damaged id of a session (below). Needs bytes that happen to be a date, and two restarts in one sleep |
+
+- Known gap 1 of the implementer's report is closed by repair 1. Gaps 2 and 3 stay.
+- Most likely way it is still wrong: how long `damagedEntries()` and a night's first save take after a year of long nights. Not measured; each decodes all of them.
 
 ### Task 2d: CHANGES REQUESTED at ae94e2d, round 1 (2026-12-25)
 Reviewer: the seven criteria pass, no way found in which a healthy entry is named or deleted. The verifier runs on the repaired state. Paths: only ws1's. **To repair:**
