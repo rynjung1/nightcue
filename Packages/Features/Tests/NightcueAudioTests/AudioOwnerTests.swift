@@ -7,7 +7,7 @@ import Testing
 
 /// Hardware with earbuds in, whose calls a test can hold up or change something in. It renders by itself, like
 /// the iPhone.
-private final class BenchHardware: AudioHardware {
+final class BenchHardware: AudioHardware {
     struct State {
         var outputs: Set<AudioOutput> = [AudioOutput(type: "BluetoothA2DPOutput", id: "earbuds")]
         var handler: (@Sendable (AudioNotice) -> Void)?
@@ -142,7 +142,7 @@ private final class BenchHardware: AudioHardware {
 }
 
 /// Runs a call on a thread of its own, so that a busy Mac can't delay it. As in the acceptance tests.
-private final class CallThread: TaskExecutor {
+final class CallThread: TaskExecutor {
     private let queue = DispatchQueue(label: "test.call-thread")
 
     func enqueue(_ job: consuming ExecutorJob) {
@@ -162,7 +162,7 @@ private final class CallThread: TaskExecutor {
 }
 
 /// Holds a call to the hardware until the test lets it go.
-private final class Gate: Sendable {
+final class Gate: Sendable {
     private let entered = DispatchSemaphore(value: 0)
     private let opened = DispatchSemaphore(value: 0)
 

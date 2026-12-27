@@ -1287,6 +1287,34 @@ should (a start took 8 s and then played), those for 4 (overtaken), 5 and 6 pass
 | Where the limit sits | At `start` and `stop`: they stop waiting, silence the sound at once and leave the clean-up in the queue | A second queue or a new engine beside the one that hangs: two owners of the session at the same time |
 | The order of tasks | 7f before 8a, on its own branch | 8a first: the app would wait longer for the player. 7f on top of the unfinished 8a: the pull request would contain half a hearing check |
 
+#### Report for task 7f (implementer, 2026-12-26)
+**How it works**
+- All calls that can change something stay on the one queue. Only the callers stop waiting: a start 4.5 s after its call, a stop after 0.8 s, on
+  `ContinuousClock`. The block of a start that gave up cleans up after itself when iOS answers, before a later start has its turn.
+- *Giving up* is remembered as the number of the start. It and all older ones are over for good; the sound that plays is silenced unless its start is newer.
+  The start throws once the fade is over (0.1 s at most).
+- *The first look* at the outputs runs on a thread of its own and has 1 s. Then the start gives up with `.tooSlow`. It is still made at the moment of the
+  call, so what is lost afterwards still counts.
+- *The clock before any sound:* `open` looks at it, and the gate looks at it for every piece until the start is confirmed. After that the loop no longer
+  depends on it. A move has its own 2 s. The gate's clock goes on during sleep (man page of `clock_gettime`).
+
+**Checked on the Mac, without `PhoneAudio`** (code as in the commit of this report)
+- All audio tests: 157 of 157 twice, once of these next to 8 busy loops. Both suites for the limits are among them.
+- The first complete run failed in 2 of my older tests, rightly: a look that hung held up the look of a newer start. Fixed, looks now run side by side.
+- 9 planted faults: 8 caught, 3 of them only after I had fixed one thing and added tests. The ninth, `open` without the clock, changes nothing by itself,
+  because the gate looks too.
+- Optimised (`-O`): 156 of 157, once. `aLateNoticeFromAnOldEngineChangesNothing` fails, as it listens during the fade. That is the test that the manager
+  corrected in f28d5eb, on the branch of 8a only.
+- Shared 489 and Tools/replay 7 pass. S4 type-checked with this module. Lint, privacy and import checks: clean.
+
+**Not run:** Xcode, the simulator (so also not the tests on the real engine), a Release build, the iPhone. A frozen app is only shown on the gate, with a
+time that has passed.
+**Known limits**
+- An iOS that needs between 1 and 4.5 s to tell the outputs makes a start fail that could still have worked. The look blocks the thread of the call
+  meanwhile. Each look that hangs keeps one thread until iOS answers.
+- If a start is stopped while iOS hangs, the stop comes back within 1 s, but the start itself only throws at its limit.
+- `claim` still waits without a limit (tasks 8 to 10).
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
