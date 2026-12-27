@@ -1034,7 +1034,10 @@ final class AudioOwner: Sendable {
         // The check from before, or what the claim has silenced. Not a newer check.
         endIfOver()
         try checkIsWanted(ticket)
-        guard state.withLock({ $0.claim == nil }) else { throw AudioRefusal.inUse }
+        // Also for a night that was asked for before and hasn't had its turn yet.
+        guard state.withLock({ $0.claim == nil && $0.tonight == nil }) else {
+            throw AudioRefusal.inUse
+        }
         end()
         try checkKnown(signature)
         // Before our own session is active: what iOS says after that isn't documented.
@@ -1347,6 +1350,8 @@ final class AudioOwner: Sendable {
                 if !isOpen { gate.open() }
                 isOpen = true
                 guard gate.isTaken else { return false }
+                // After `isTaken`: the piece that it counted may be the one that came too late.
+                guard !gate.isCutOff else { throw AudioRefusal.silentEngine }
                 guard gate.keep() else { throw AudioRefusal.tooSlow }
                 state.tonight?.hasStarted = true
                 return true
@@ -1435,25 +1440,27 @@ final class AudioOwner: Sendable {
         }
     }
 
-    /// Hands the cue over if the outputs are still those of the night. Nil while a notice waits for its answer: then they
-    /// have to be read again.
+    /// Hands the cue over if the outputs are still those of the night. Nil while a notice waits for its answer, and if the
+    /// look is too old: then they have to be read again.
     private func handOver(
         _ renderer: SoundRenderer, turn: Int, to gate: NightGate, of night: Night,
         until end: ContinuousClock.Instant
     ) async throws -> NightSound.Cue? {
         // iOS moves the sound before it says so, or never says it.
         let reading = state.withLock { $0.beginReading() }
-        let limit = min(end, .now + .seconds(Self.longestLook))
+        let start = ContinuousClock.now
+        let limit = min(end, start + .seconds(Self.longestLook))
         let outputs = await questions.outputs(until: limit)
         // One step: a disturbance or the end of the night comes before it or finds the cue. The turn belongs to this gate.
         return try state.withLock { state in
             if let outputs { _ = state.see(outputs, reading: reading) }
-            let now = try state.cueNight()
-            guard now.tonight.night === night, !Task.isCancelled else {
+            guard try state.cueNight().tonight.night === night, !Task.isCancelled else {
                 throw AudioRefusal.cancelled
             }
-            // iOS may also have frozen the app meanwhile.
-            guard outputs != nil, .now < end else { throw AudioRefusal.tooSlow }
+            // iOS may also have frozen the app since the answer.
+            let now = ContinuousClock.now
+            guard outputs != nil, now < end else { throw AudioRefusal.tooSlow }
+            guard now - start < .seconds(Self.longestLook) else { return nil }
             // Also one whose reading is older than ours: it may prove a change.
             guard state.openNotices.isEmpty else { return nil }
             guard let cue = gate.sound.start(renderer, turn: turn) else {
@@ -1527,7 +1534,10 @@ final class AudioOwner: Sendable {
                 defer { state.openNotices.removeAll { $0.reading == reading } }
                 guard let outputs else {
                     state.loseTrack()
-                    if isGone, reading > state.lastReading { state.isGoneWithoutAnswer = true }
+                    // Without outputs, a newer notice has given up before this one, and nobody knows them either.
+                    if isGone, reading > state.lastReading || state.outputs.isEmpty {
+                        state.isGoneWithoutAnswer = true
+                    }
                     return state.loseOutputs(reading: reading)
                 }
                 return state.see(outputs, reading: reading)

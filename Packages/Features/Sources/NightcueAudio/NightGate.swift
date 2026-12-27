@@ -23,6 +23,8 @@ final class NightGate: Sendable {
     /// How many pieces it has got since the gate was opened.
     private let pieces = Atomic(0)
     private let isStopped = Atomic(false)
+    /// Never cleared.
+    private let stoodStill = Atomic(false)
     private let framesAfterStop = Atomic(0)
 
     init(
@@ -59,6 +61,9 @@ final class NightGate: Sendable {
     /// Whether the engine has taken a piece and come back for the next one.
     var isTaken: Bool { pieces.load(ordering: .acquiring) > 1 }
 
+    /// Whether the engine came back after too long, and the noise is over for good. Known before `isTaken` counts that piece.
+    var isCutOff: Bool { stoodStill.load(ordering: .acquiring) }
+
     /// Whether a stopped sound may still be on its way out, so that a halt would click.
     var isFading: Bool {
         isOpen.load(ordering: .acquiring)
@@ -74,6 +79,7 @@ final class NightGate: Sendable {
         lastRequest.store(now, ordering: .releasing)
         if last > 0, !SoundGate.isRecent(last, at: now, within: longestStandstill) {
             sound.cutOff()
+            stoodStill.store(true, ordering: .releasing)
         }
         let latest = latest.load(ordering: .acquiring)
         guard isOpen.load(ordering: .acquiring), latest == 0 || now < latest else {

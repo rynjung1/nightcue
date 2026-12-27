@@ -1914,6 +1914,15 @@ caught. "A cue doesn't wait for an open notice" was not, because the cue's own l
 Accepted (ws0): a check can be refused although nothing changed for it; a second tap works. Accepted (manager): an `endNight` during the clean-up of a failed `beginNight` returns at once; nothing is heard, and the next night waits for the
 clean-up.
 
+#### Report for task 9b, round 2 (implementer, 2026-12-27)
+**No test has run on this state,** only type-checks. All four repairs are done.
+1. *Old look:* `handOver` looks again if its look began 1 s ago or more. **By reading only:** the pretend iPhone can delay an answer, but not the time between the answer and the locked step.
+2. *Check:* `playCheck` refuses if a night is on record.
+3. *Standstill during the begin:* `beginNight` throws `.silentEngine`. Test: `aStandstillDuringTheBeginRefusesTheNight`.
+4. *Lost output:* the flag is also set if `outputs` is empty. **By reading only:** the older notice has to give up after the newer one although its time ends first. Only a delayed thread does that.
+
+**Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
 

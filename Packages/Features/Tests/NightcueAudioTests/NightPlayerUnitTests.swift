@@ -112,6 +112,27 @@ import Testing
         try await begin()
     }
 
+    /// The engine asks, stands still, and comes back while iOS is still starting it. The noise is over by then.
+    @Test func aStandstillDuringTheBeginRefusesTheNight() async throws {
+        try await answerACheck()
+        hardware.state.withLock {
+            $0.duringPlay = { [hardware] in
+                while hardware.state.withLock({ $0.frames }) < 960 {
+                    Thread.sleep(forTimeInterval: 0.001)
+                }
+                hardware.state.withLock { $0.isStalled = true }
+                Thread.sleep(forTimeInterval: AudioOwner.longestStall + 0.2)
+                hardware.state.withLock { $0.isStalled = false }
+            }
+        }
+        await #expect(throws: AudioRefusal.silentEngine) { try await begin(noise: -40) }
+        #expect(hardware.isOff)
+        await #expect(throws: NightAudioError.notRunning) { try await play() }
+        hardware.state.withLock { $0.duringPlay = nil }
+        try await begin(noise: -40)
+        #expect(hardware.peak() > 0)
+    }
+
     /// Its `begin` hangs in iOS, and hears at once that it is over.
     @Test func aNightEndsACheckOnItsWay() async throws {
         try await answerACheck()
