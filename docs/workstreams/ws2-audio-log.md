@@ -31,7 +31,7 @@ iPhone is used only overnight (D1).
 | 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | S4 accepted, app code of 2af5dd9; the check with Ryan is open |
 | 8d | A check that stood still never goes on | **accepted at e812d75** |
 | 9a | The night's sound: pink noise and one cue at a time, ceiling, fades. Only the calculation, no session and no microphone | accepted 2026-12-27, code of 722d9f5 |
-| 9b | The night on the pretend iPhone: begin and end, cues, refusals, silence at every disturbance | handed out 2026-12-27 |
+| 9b | The night on the pretend iPhone: begin and end, cues, refusals, silence at every disturbance | changes requested, round 1 |
 | 9b2 | Microphone levels and both streams on the pretend iPhone; the type becomes the `NightAudioEngine` | to do |
 | 9c | The same on the real iPhone: session, microphone, permission | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1814,7 +1814,7 @@ final class NightPlayer: Sendable {
 ```
 **Acceptance criteria**
 1. *Begin.* Ends the study sound, activates `.night`, and returns once the noise is being rendered. Refuses in this order: `.alreadyRunning` (also while another `beginNight` is still on its way; nothing about that night changes),
-   `.hearingCheckNeeded`, `.invalidLevel`. While a hearing check runs it throws and leaves the check alone. If it throws, nothing plays, the audio is given back and no night is in progress. It gives up after 4.5 s, also if iOS hangs,
+   `.hearingCheckNeeded`, `.invalidLevel`. It ends a hearing check that runs, as the brief says. *(Corrected in round 1. Before: it throws and leaves the check alone.)* If it throws, nothing plays, the audio is given back and no night is in progress. It gives up after 4.5 s, also if iOS hangs,
    and nothing of it is heard later. The noise is at most at -30, the ceiling at most at -20, the highest level a check can return.
 2. *`.hearingCheckNeeded`:* if no check was answered since the app started; if the outputs have changed since the last answer, with or without a night, also if they are back by now; after `.outputIsGone`, whatever the readings say; after a
    notice that iOS didn't answer in time; and if the outputs after our own activation aren't those of the check. Speaker and receiver count as one device while nothing of ours is active, because our own session switches between
@@ -1853,6 +1853,27 @@ Holding the ceiling to the level of the last answer: the contract lets the calle
 **Tests of mine:** `NightPlayerUnitTests`, and two in `NightSoundUnitTests` for the cue's one step and for dropped cues.
 **Not known:** whether iOS names other outputs while no session of ours is active, apart from speaker and receiver. Then every check would be void at once. For the iPhone (9c).
 **Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
+#### Review of task 9b at bce02b5: CHANGES REQUESTED, round 1 (2026-12-27)
+Reviewer: not passed, one medium gap, two gaps in the tests. Auditor: 0 critical, 0 high, 2 medium, 3 low. Mac, without `PhoneAudio`: 304 of 305; the thread sanitizer reports no race in the 67 tests of the night. Seven planted faults, all caught:
+no block, no silence at a disturbance, "output gone" ignored, no limit at -20, speaker and receiver as two, a late cue not cancelled, a standstill ignored.
+1. **A change is a change, also if it is known late or not reported (criteria 2 and 5).** (a) In `compare`, an old answer that proves a change voids the check but doesn't disturb the night that has begun meanwhile. (b) `play` hands a cue over
+   while a notice still waits for its answer: it waits for that, within its 1.8 s. (c) `play` also reads the outputs itself, with a limit, before the hand-over: iOS moves the sound before it says so. A change found there disturbs the night, and
+   `play` throws `.cuesBlocked`.
+2. **The reason of a refusal gets lost (criterion 2).** `playNight` calls `silence`, which sets `isOver`, and so the waiting `beginNight` throws `.cancelled` before the real reason arrives. Caught by `ourOwnActivationMustNotMoveTheSound`.
+3. **A night ends a hearing check that runs (criterion 1, corrected).** Criterion and brief contradicted each other, a mistake of the manager's. If an earlier check is still valid, the night begins; otherwise `.hearingCheckNeeded`, and the check is over
+   too.
+4. **After a standstill the noise stays off too (criterion 6),** until task 10 brings it back: iOS may have frozen the app while the earbuds were taken out. Cues may go on, because `play` looks at the outputs itself.
+
+New acceptance tests: `aLateAnswerDisturbsTheNight`, `noCueBeginsWhileANoticeWaits`, `aNoticeWithoutAChangeOnlyDelaysACue`, `aCueFindsAChangeThatNobodyReported`, `aNightEndsACheckThatRuns`, `aCheckThatNobodyAnsweredEndsWithARefusal`,
+`theNoiseStaysOffAfterAStandstill`, `anEngineThatHaltsDuringItsStartIsNoticed`, `lateNewsOfAnOldEngineDoesNothing`, `noCallKeepsTheMainThread` (the pretend iPhone now also counts looks at the outputs).
+Confirmed: `.outputIsGone` always disturbs the night; a refused `beginNight` also ends the study sound; a notice without an answer in time disturbs the night and needs a new check.
+
+**Logged, with owner:**
+- A call or an alarm that was reported *before* `beginNight` (auditor, medium): if iOS lets our session activate, the night would play over it. Task 10 (implementer) remembers an open interruption and begins blocked and without noise, as the
+  contract says, with a way out if its end is never reported. **Until then the night isn't connected to the app.**
+- Our own deactivation after the tap may bring a notice that iOS answers late, or other outputs, and void every check. To the safe side, but then no night could begin. Device check in 9c (manager).
+- An app that only mixes with ours isn't looked for at night: device check in 9c (manager).
 
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
