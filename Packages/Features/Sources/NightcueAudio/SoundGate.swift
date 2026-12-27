@@ -5,11 +5,15 @@ import Synchronization
 /// asked for sound.
 ///
 /// A sound may have to begin by a certain time. If iOS froze the app in between, nothing of it is heard on
-/// waking: until `keep` is called, every piece looks at the clock.
+/// waking: until `keep` is called, every piece looks at the clock. A sound that is being heard when its time
+/// is over fades out.
 ///
 /// `render` belongs to the audio thread: it doesn't allocate, lock, or call anything that may wait.
 final class SoundGate: Sendable {
     private let renderer: SoundRenderer
+    /// A sound that wasn't asked for in so many seconds was interrupted, and doesn't come back for a fade.
+    private static let longestBreak = 0.1
+
     private let isOpen = Atomic(false)
     /// From here on only silence comes. 0 once the sound may stay.
     private let latest: Atomic<UInt64>
@@ -63,10 +67,16 @@ final class SoundGate: Sendable {
     func render(into output: UnsafeMutableBufferPointer<Float>) {
         let now = Self.now()
         let latest = latest.load(ordering: .acquiring)
-        guard isOpen.load(ordering: .acquiring), latest == 0 || now < latest else {
+        let isLate = latest > 0 && now >= latest
+        let last = lastRequest.load(ordering: .relaxed)
+        let mayFade =
+            hasSounded.load(ordering: .relaxed)
+            && Self.isRecent(last, at: now, within: Self.longestBreak)
+        guard isOpen.load(ordering: .acquiring), !isLate || mayFade else {
             output.update(repeating: 0)
             return
         }
+        if isLate { renderer.stop() }
         lastRequest.store(now, ordering: .releasing)
         let hadSounded = hasSounded.load(ordering: .relaxed)
         if hadSounded { wasTaken.store(true, ordering: .releasing) }

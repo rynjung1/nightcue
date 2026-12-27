@@ -54,6 +54,8 @@ final class AudioOwner: Sendable {
     static let longestStop = 0.8
     /// The same for the first look at the outputs. It blocks the thread of the call.
     private static let longestLook = 1.0
+    /// The same for the question whether the loop plays.
+    static let longestAnswer = 0.4
 
     /// How long a start waits for headphones, in seconds.
     static let headphoneWait = 3.0
@@ -173,13 +175,17 @@ final class AudioOwner: Sendable {
         var lastReading = 0
 
         /// `hasSounded` is false until the gate opens. Such a start gives way to a claim, whichever was
-        /// called first: a check or a night must not wait behind it.
-        func isOver(_ ticket: Ticket, isWaiting: Bool, hasSounded: Bool) -> Bool {
+        /// called first: a check or a night must not wait behind it. `hasStarted` is false until the start
+        /// is done. Until then a newer start ends it, even if that one fails.
+        func isOver(
+            _ ticket: Ticket, isWaiting: Bool, hasSounded: Bool, hasStarted: Bool
+        ) -> Bool {
             if ticket.isCancelled.isSet || ticket.stops < stops || ticket.number <= givenUp {
                 return true
             }
             if claimsOnTheWay > 0, !hasSounded { return true }
-            return isWaiting ? ticket.number < starts : ticket.losses < losses
+            if !hasStarted, ticket.number < starts { return true }
+            return !isWaiting && ticket.losses < losses
         }
 
         /// Whether the sound was silenced for good, and only waits to be cleaned up.
@@ -187,13 +193,14 @@ final class AudioOwner: Sendable {
             guard let sound else { return false }
             return sound.isLost
                 || isOver(
-                    sound.ticket, isWaiting: sound.isWaiting, hasSounded: sound.outputs != nil)
+                    sound.ticket, isWaiting: sound.isWaiting, hasSounded: sound.outputs != nil,
+                    hasStarted: sound.hasStarted)
         }
 
         /// The way of a lost loop to other headphones, unless something has ended it since.
         var move: Move? {
             guard let sound, let start = sound.lostAt, let old = sound.outputs,
-                !isOver(sound.ticket, isWaiting: true, hasSounded: false)
+                !isOver(sound.ticket, isWaiting: true, hasSounded: false, hasStarted: false)
             else { return nil }
             return Move(
                 ticket: sound.ticket, signature: sound.signature, level: sound.level, old: old,
@@ -239,9 +246,11 @@ final class AudioOwner: Sendable {
         label: "nightcue.audio.looks", qos: .userInitiated, attributes: .concurrent)
     /// Never held during a call to the hardware, which may send a notice from inside it.
     private let state = Mutex(State())
+    private let questions: Questions
 
     init(hardware: any AudioHardware) {
         self.hardware = hardware
+        questions = Questions(hardware: hardware)
         hardware.observe { [weak self] in self?.handle($0) }
     }
 
@@ -378,7 +387,9 @@ final class AudioOwner: Sendable {
             }
             guard self.state.withLock({ $0.claim == nil }) else { throw AudioRefusal.inUse }
             let isOver = self.state.withLock {
-                isOvertaken || $0.isOver(ticket, isWaiting: ticket.mustWait, hasSounded: false)
+                isOvertaken
+                    || $0.isOver(
+                        ticket, isWaiting: ticket.mustWait, hasSounded: false, hasStarted: false)
             }
             guard !isOver else {
                 // A loop that was started later may play by now. It stays. An older one doesn't.
@@ -404,9 +415,12 @@ final class AudioOwner: Sendable {
         try? await run(until: end) { self.endIfOver() }
     }
 
-    /// Whether the loop of the latest start is being rendered in its headphones. Changes nothing.
-    var isStudyPlaying: Bool {
-        let outputs = hardware.outputs()
+    /// Whether the loop of the latest start is being rendered in its headphones. Changes nothing. False if iOS
+    /// doesn't tell the outputs within `longestAnswer`.
+    func isStudyPlaying() async -> Bool {
+        let end = ContinuousClock.now + .seconds(Self.longestAnswer)
+        guard state.withLock({ $0.sound != nil }), let outputs = await questions.outputs(until: end)
+        else { return false }
         return state.withLock { state in
             guard let sound = state.sound, sound.hasStarted, !state.isSoundOver,
                 sound.ticket.number == state.starts, sound.outputs == outputs
@@ -428,9 +442,10 @@ final class AudioOwner: Sendable {
         // Before the look, which may take a moment, so that the order is that of the calls.
         let (number, stops, reading) = state.withLock { state in
             state.starts += 1
+            if state.sound?.hasStarted == false { state.sound?.gate?.stop() }
             return (state.starts, state.stops, state.beginReading())
         }
-        let outputs = outputsInTime()
+        let outputs = outputs(until: min(end, .now + .seconds(Self.longestLook)))
         let (ticket, isLost) = state.withLock { state in
             guard let outputs else {
                 let ticket = Ticket(
@@ -451,14 +466,15 @@ final class AudioOwner: Sendable {
     }
 
     /// Nil if iOS doesn't answer in time.
-    private func outputsInTime() -> Set<AudioOutput>? {
+    private func outputs(until end: ContinuousClock.Instant) -> Set<AudioOutput>? {
         let answer = Answer()
         looks.async { [hardware] in
             answer.outputs.withLock { $0 = hardware.outputs() }
             answer.isThere.signal()
         }
-        guard answer.isThere.wait(timeout: .now() + Self.longestLook) == .success else {
-            return nil
+        // In short pieces: the clock of a semaphore stands still while the phone sleeps.
+        while answer.isThere.wait(timeout: .now() + Self.lookInterval) == .timedOut {
+            guard .now < end else { return nil }
         }
         return answer.outputs.withLock { $0 }
     }
@@ -735,35 +751,84 @@ final class AudioOwner: Sendable {
         until end: ContinuousClock.Instant? = nil, _ work: @escaping @Sendable () throws -> Value
     ) async throws -> Value {
         try await withCheckedThrowingContinuation { continuation in
-            let waiting = Waiting(continuation)
-            // Not a dispatch timer: its clock stands still while the phone sleeps.
-            let limit = end.map { end in
-                Task.detached(priority: .high) {
-                    try await Task.sleep(until: end, clock: .continuous)
-                    waiting.resume(with: .failure(AudioRefusal.tooSlow))
-                }
-            }
-            queue.async {
-                let result = Result { try work() }
-                limit?.cancel()
-                waiting.resume(with: result)
-            }
+            let waiting = Waiting(continuation, until: end)
+            queue.async { waiting.resume(with: Result { try work() }) }
         }
     }
 
-    /// A call that waits for its block or for its limit, whichever comes first.
+    /// A call that waits for its result or for its limit, whichever comes first. Then it throws `.tooSlow`.
     private final class Waiting<Value: Sendable>: Sendable {
         private let continuation: Mutex<CheckedContinuation<Value, any Error>?>
+        private let limit = Mutex<Task<Void, any Error>?>(nil)
 
-        init(_ continuation: CheckedContinuation<Value, any Error>) {
+        init(
+            _ continuation: CheckedContinuation<Value, any Error>,
+            until end: ContinuousClock.Instant?
+        ) {
             self.continuation = Mutex(continuation)
+            guard let end else { return }
+            // Not a dispatch timer: its clock stands still while the phone sleeps.
+            let task = Task.detached(priority: .high) { [self] in
+                try await Task.sleep(until: end, clock: .continuous)
+                resume(with: .failure(AudioRefusal.tooSlow))
+            }
+            limit.withLock { $0 = task }
         }
+
+        var isDone: Bool { continuation.withLock { $0 == nil } }
 
         func resume(with result: Result<Value, any Error>) {
             continuation.withLock { continuation in
                 defer { continuation = nil }
                 return continuation
             }?.resume(with: result)
+            limit.withLock { limit in
+                limit?.cancel()
+                limit = nil
+            }
+        }
+    }
+
+    /// Looks at the outputs for whoever only asks. One look at a time serves all who asked before it began, so
+    /// that a hanging iOS costs one thread, however often somebody asks.
+    private final class Questions: Sendable {
+        private struct State {
+            /// Those who asked since the last look began.
+            var waiting: [Waiting<Set<AudioOutput>>] = []
+            var isLooking = false
+        }
+        private let hardware: any AudioHardware
+        private let queue = DispatchQueue(label: "nightcue.audio.questions", qos: .userInitiated)
+        private let state = Mutex(State())
+
+        init(hardware: any AudioHardware) { self.hardware = hardware }
+
+        /// Nil if iOS doesn't answer in time.
+        func outputs(until end: ContinuousClock.Instant) async -> Set<AudioOutput>? {
+            try? await withCheckedThrowingContinuation { continuation in
+                let question = Waiting(continuation, until: end)
+                let isFirst = state.withLock { state in
+                    // Without those that have given up, or they would pile up.
+                    state.waiting.removeAll(where: \.isDone)
+                    state.waiting.append(question)
+                    defer { state.isLooking = true }
+                    return !state.isLooking
+                }
+                if isFirst { queue.async { self.look() } }
+            }
+        }
+
+        private func look() {
+            while true {
+                let asked = state.withLock { state in
+                    defer { state.waiting = [] }
+                    state.isLooking = !state.waiting.isEmpty
+                    return state.waiting
+                }
+                if asked.isEmpty { return }
+                let outputs = hardware.outputs()
+                for question in asked { question.resume(with: .success(outputs)) }
+            }
         }
     }
 }

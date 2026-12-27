@@ -1331,6 +1331,24 @@ Pull request 45 is a draft; its CI builds with Xcode for the first time. Reviewe
 | Auditor, low: the table and the runs in the log are behind | Fixed here. The runs come with the result of CI |
 | S4's tests and its Release build aren't part of CI | They need a build turn, before the merge |
 
+#### Report for task 7f, round 1 fixes (implementer, 2026-12-26)
+1. *Overtaken starts:* a start is over as soon as a newer one is called, until it has returned. Before, that only held while it waited for headphones. If its
+   sound is out already, it fades at once.
+2. *`isPlaying`* gives up after 0.4 s with false. All questions share one look at a time and block no thread while they wait. Whoever asks while a look is
+   out gets the next one, as the first may have begun before a change. Without a sound on record it answers false without asking iOS.
+3. *The first look* is limited to 1 s on `ContinuousClock`, and never goes past the end of the start.
+4. *`outputs()` hanging after the gate has opened:* own test. The start throws in time, and nothing comes back once iOS answers. A sound that is being heard at its limit
+   fades. If more than 0.1 s passed since the last piece, as after a freeze, nothing comes, not even the fade.
+
+**Checked on the Mac, without `PhoneAudio`** (code as in the commit of this report)
+- With 1953b53: all 161 audio tests, once. Before that commit was there or while it came in: once each normally, next to 8 busy loops, and with `-O`, all passed.
+- 7 planted faults: 6 caught. The seventh (a question starts its look although one is out) changes nothing that can be seen, because these looks run on a
+  serial queue: there is still one at a time, only more blocks that wait.
+- Shared: 512. S4 type-checked with this module. Lint, privacy and import checks: clean.
+
+**Not run:** Xcode and the simulator, so also not the tests on the real engine, S4's tests and its Release build. Tools/replay not repeated.
+**Known limits:** as in the first report. New: if iOS needs more than 0.4 s to tell the outputs, `isPlaying` says false though the loop plays.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:

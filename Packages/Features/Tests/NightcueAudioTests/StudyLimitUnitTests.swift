@@ -53,6 +53,23 @@ import Testing
         #expect(peak(of: gate) == 0)
     }
 
+    /// Without a break there is time for a fade, and then nothing more.
+    @Test func aSoundThatIsHeardAtItsTimeFades() throws {
+        let gate = try openGate(until: .now + .milliseconds(100))
+        let end = ContinuousClock.now + .milliseconds(300)
+        var peaks: [Float] = []
+        while .now < end {
+            peaks.append(peak(of: gate))
+            Thread.sleep(forTimeInterval: 0.002)
+        }
+        var buffer = [Float](repeating: 0.7, count: 480)
+        buffer.withUnsafeMutableBufferPointer { gate.render(into: $0) }
+        #expect(buffer.allSatisfy { $0 == 0 } && peaks.last == 0)
+        #expect(peaks.contains(0.5))
+        // Ends on its own, so an owner that halts now makes no click.
+        #expect(!gate.isFading)
+    }
+
     @Test func aSoundThatIsKeptGoesOn() throws {
         let gate = try openGate(until: .now + .milliseconds(200))
         #expect(peak(of: gate) > 0)
@@ -92,6 +109,47 @@ import Testing
         look.open()
         try await Task.sleep(for: .milliseconds(200))
         #expect(hardware.isOff)
+    }
+
+    /// The sound is out already, but the start isn't done.
+    @Test func aStartThatHangsAfterItWasHeardEndsInTime() async throws {
+        let gate = Gate()
+        hardware.state.withLock {
+            $0.duringPlay = { [hardware] in
+                // The next look opens the gate, and the one after that hangs.
+                hardware.state.withLock {
+                    $0.duringLook = { hardware.state.withLock { $0.duringLook = { gate.hold() } } }
+                }
+            }
+        }
+        let begin = ContinuousClock.now
+        await #expect(throws: AudioRefusal.tooSlow) {
+            try await player.start(signature: sound, mode: .overMusic)
+        }
+        #expect(ContinuousClock.now - begin < .seconds(5))
+        #expect(hardware.loudest > 0)
+        hardware.forgetSounds()
+        hardware.state.withLock { $0.duringPlay = nil }
+        gate.open()
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(hardware.loudest == 0 && hardware.isOff)
+        try await player.start(signature: sound, mode: .overMusic)
+        #expect(await player.isPlaying)
+    }
+
+    /// A question after a change must not get the answer of a look that began before it.
+    @Test func aQuestionIsNotAnsweredWithAnOldLook() async throws {
+        try await player.start(signature: sound, mode: .overMusic)
+        let gate = Gate()
+        hardware.state.withLock { $0.duringLook = { gate.hold() } }
+        let early = CallThread.call { [player] in await player.isPlaying }
+        await gate.isReached()
+        // iOS has moved the sound, and hasn't said so.
+        hardware.state.withLock { $0.outputs = [AudioOutput(type: "Speaker", id: "speaker")] }
+        let late = CallThread.call { [player] in await player.isPlaying }
+        gate.open()
+        _ = await early.value
+        #expect(await !late.value)
     }
 
     @Test func aClaimDuringAStartThatHangsEnds() async throws {
