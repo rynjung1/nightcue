@@ -30,6 +30,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 6d | Repairs from the audits of 6c: more time for slow headphones, a late stop holds no tracker and ends no newer session | accepted at 71533ef and audited |
 | 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | accepted at 9601440; sources audited at 4824bbd |
 | 6f | The stops become `AudioPlaybackIntent`, before the first install on Ryan's iPhone; small repairs of 6e | accepted at 711b99e; sources audited at 8a23da8 |
+| 6g | A start or stop that was held up acts on nothing newer than itself | handed out 2026-12-26; before ws2's player is connected |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | put off to task 7 (D17) |
 | 7a | Trial app: where a start and a stop run from a widget, a control and an automation | app accepted at c4619dd and audited; the trials wait for Ryan's OK |
 | 7 | Widget and Control Center control, without subject names | proposed; waits for the trials of 7a |
@@ -37,7 +38,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; 6d and 6e together are merged (37, as ee68434, identical to the audited commit); 6f and 7a's trial app too (40, as f05e978); the last waits for 5d to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; 6d and 6e together are merged (37, as ee68434, identical to the audited commit); 6f and 7a's trial app too (40, as f05e978); 2d is in pull request 43; the last waits for 5d to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -1532,6 +1533,26 @@ the iPhone. The extension never registers an access that gives a tracker.
 - **Not verified:** an iPhone, so also a stop from a real automation or on a locked phone. `swift test` of `Packages/Shared` and `Tools/replay` not run, as nothing there changed in this task.
 - **Known gap:** the 1 s for "the same moment", as in the plan.
 - **Repair of `theTimeIsReadBeforeTheLine`, 2026-12-25:** it waits up to 2 minutes, counts in one step, runs its cases one after the other, and blocks only threads of its own. Both planted faults are still found. `TrackerAccessTests` 50 times with 24 `yes`: 1050 of 1050. `Features-Package`: 173, 132 and 1 passed.
+
+### Task 6g: which came first (handed out 2026-12-26)
+**Goal.** iOS can hold up a start or stop between the look at the clock and its place in the line. Then the later one is done first, and today a loop can go on with the study app closed, or a session that was just begun ends in silence. From ws0's review of pull request 40, points 1 to 3; it has to be on main before ws2's player is connected.
+
+**Criteria** (tests: `OrderOfTapsAcceptanceTests`, tried on a rough solution)
+1. A start that was asked for 1 s or more before a stop that already has its place is refused with `tooLate`, if the stop was for the same app or for any. No sound, no session. A stop of another app refuses nothing.
+2. A start that was asked for 1 s or more before another start that already has its place is refused too, also if that one failed.
+3. A stop, in time or late, ends no session that was asked for 1 s or more after it.
+4. Less than 1 s apart, the places decide, for starts and stops, as since 6f.
+5. The documentation of `TrackerAccess` says all this, and only this.
+
+**A hint, not a must:** compare the stop with the time of the session that is running, in the tracker, and not with the last start in the line. Then the adjusted time of 6f isn't needed any more, nor whether the stop is late.
+
+**Unit tests, by the implementer:** exactly 1 s, and just below; a refused start leaves the times as they were for the next; a late stop whose tracker comes late (`stopLate`) with both orders; a sleep of the phone between the look and the place.
+
+**Rejected:** sorting the line by time, as one would have to wait for calls that may never come. Recording a refused start as a session: it lasted less than 30 s, and sessions under 5 minutes don't count.
+
+**Out of scope:** the direct calls of `SessionTracker` by the screens, whose time is read on its actor; the store.
+
+**Main risk:** a start that should play is refused: Docs is closed and opened again quickly, and the times get mixed up. A start with a later time than the stop must always go on.
 
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
