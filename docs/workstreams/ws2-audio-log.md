@@ -1531,6 +1531,25 @@ All other tests passed. No fault in the module found: the old `begin` was held b
 - Six tests with a window of 0.1 to 0.2 s notice that they missed it and begin anew, at most five times. Then they fail.
 - Left: a check whose engine stands still for more than 1 s is over, by design. A machine that stops for so long can still fail tests of a running check.
 
+#### Looser time limits in the tests, 6cfb7ed and ba03c0b (2026-12-27)
+The module is unchanged. Mac, without `PhoneAudio`: 237 of 238 at 6cfb7ed; the one that failed also failed on CI and was a mistake in its new version (`isPlaying` asked at the first audible sample). With ba03c0b the suites
+of the owner and the limits pass, 86 of 86, and that test five more times. Eleven planted faults, all caught:
+
+| Limit in the tests | Before | Now | Planted fault in the module | Caught by |
+| --- | --- | --- | --- | --- |
+| Level at a tap right after `begin` | below -79 dBFS | what 5 dB/s allow for the sound rendered so far, plus 0.1 dB, after a check that has risen | a new check starts 6 dB higher | `theLatestBeginWins` |
+| Stop and cancel | 1 s | 1 s, plus the machine's measured lateness, at most 1 s | `longestStop` 2.2 s | four tests, such as `aCancelEndsABeginThatHangs` |
+| Start and `begin` | 5 s | 5 s, plus the same | `longestStart` 6.2 s | four tests, such as `aBeginThatHangsGivesUp` |
+| Tap | 1 s | 1 s, plus the same | `longestTap` 2.2 s | `aSlowCleanUpDoesNotCostTheLevel`, `aTapDuringAHangIsRefusedInTime` |
+| First look at the outputs | 2 s | 2 s, plus the same | `longestLook` 3.2 s | `anOlderStartIsOverOnceANewerOneGaveUp` |
+| A gate's end | 0.1 to 0.3 s | 1 s | it ends 0.15 s late | four tests, such as `aGateThatIsTooLateGivesNotOneFrame` |
+| A gate's standstill | 0.3 s | 1 s | 1.5 times as long | `aGateThatStoodStillIsOverForGood` and one more |
+| Wait for steady headphones | fixed sleeps | begins anew if the machine missed the window, at most five times, then fails | 0.3 s and 0.2 s in place of 0.5 s | `anOlderAnswerLetsNothingOutWhileANoticeWaits`, `anOutdatedAnswerLetsNoMoveOut`, `aMoveBeginsItsWaitAnewAfterADoubt` |
+| A notice that is still waiting | the same | the same | it is ignored | `anOlderAnswerLetsNothingOutWhileANoticeWaits` |
+| A slow answer after a notice | the same | the same | 0.06 s in place of 0.25 s | `aSlowAnswerToAHarmlessNoticeEndsNothing` |
+
+What these tests no longer notice: a clean-up that takes up to 5 s in place of 0.2 to 0.6 s. No rule sets a limit for that; the calls themselves have theirs.
+
 ### Task 8c: the hearing check in S4, for the iPhone (handed out 2026-12-27)
 S4 only. A part of its own on S4's screen; the study part and its record stay as they are.
 
