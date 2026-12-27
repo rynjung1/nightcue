@@ -4,8 +4,8 @@ import Synchronization
 /// for sound.
 ///
 /// The noise has to begin by a certain time. If iOS froze the app in between, nothing is heard on waking: until `keep` is
-/// called, every piece looks at the clock. A cue never goes on after the engine stood still for too long, nor does one
-/// begin then that was handed over before.
+/// called, every piece looks at the clock. If the engine stood still for too long, nobody knows where the sound would come
+/// out by now: the noise is over for good, and so is every cue that was handed over before. Later cues may sound.
 ///
 /// `render` belongs to the audio thread: it doesn't allocate, free memory, lock, or call anything that may wait.
 final class NightGate: Sendable {
@@ -73,7 +73,7 @@ final class NightGate: Sendable {
         let last = lastRequest.load(ordering: .relaxed)
         lastRequest.store(now, ordering: .releasing)
         if last > 0, !SoundGate.isRecent(last, at: now, within: longestStandstill) {
-            sound.dropCues()
+            sound.cutOff()
         }
         let latest = latest.load(ordering: .acquiring)
         guard isOpen.load(ordering: .acquiring), latest == 0 || now < latest else {

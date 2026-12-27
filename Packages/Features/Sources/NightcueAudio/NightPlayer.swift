@@ -9,8 +9,8 @@ final class NightPlayer: Sendable {
 
     init(owner: AudioOwner) { self.owner = owner }
 
-    /// Ends the study sound, and returns once the noise is being rendered. Throws after 4.5 s at the latest. If it
-    /// throws, nothing plays, except what has the audio already: a night or a hearing check.
+    /// Ends the study sound and a hearing check, and returns once the noise is being rendered. Throws after 4.5 s at the
+    /// latest. If it throws, nothing plays, except a night that was in progress already.
     func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws {
         try await owner.startNight(noiseLevel: noiseLevel, ceiling: ceiling)
     }

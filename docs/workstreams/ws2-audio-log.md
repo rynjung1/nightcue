@@ -1892,6 +1892,17 @@ Confirmed: `.outputIsGone` always disturbs the night; a refused `beginNight` als
 - Our own deactivation after the tap may bring a notice that iOS answers late, or other outputs, and void every check. To the safe side, but then no night could begin. Device check in 9c (manager).
 - An app that only mixes with ours isn't looked for at night: device check in 9c (manager).
 
+#### Report for task 9b, round 1 (implementer, 2026-12-27)
+**No test has run on this state,** only type-checks. PR 49's repairs are merged in a commit of their own (155da86), both changes in `handle` kept.
+1. *Changes:* an old answer that proves a change disturbs the night too. `play` reads the outputs before the hand-over, and reads them again as long as any notice waits for its answer. If iOS doesn't tell them within 1 s, it throws and the
+   night goes on.
+2. *Reason:* a night that fails is taken off the record without `isOver`, so the caller hears the real reason. `isOver` is set only by the end of the night, a cancelled task and a call that has thrown.
+3. *Hearing check:* a night ends one that runs or is on its way, also if it is refused then. `.alreadyRunning` changes nothing.
+4. *Standstill:* the audio thread cuts off the noise for good, together with the cues. Later cues sound.
+
+**Tests of mine:** a cue without an answer about the outputs, a cue after a standstill, the reason of iOS twenty times, a night that ends a check on its way.
+**Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
 

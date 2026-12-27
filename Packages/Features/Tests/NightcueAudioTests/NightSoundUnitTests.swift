@@ -156,14 +156,14 @@ import Testing
     }
 
     /// Without a fade, and nothing of them stays in memory.
-    @Test func droppedCuesAreOverAtOnce() throws {
-        let sound = try night()
+    @Test func whatIsCutOffIsOverAtOnce() throws {
+        let sound = try night(noise: Self.steady)
         try sound.play(Self.steady, level: DBFS(value: -40))
         _ = rendered(sound)
         let waiting = try #require(
             sound.start(
                 sound.renderer(of: Self.steady, level: DBFS(value: -40)), turn: sound.newTurn()))
-        sound.dropCues()
+        sound.cutOff()
         #expect(rendered(sound).allSatisfy { $0 == 0 })
         #expect(waiting.isCancelled && !sound.isCueSounding)
         sound.stopCues()

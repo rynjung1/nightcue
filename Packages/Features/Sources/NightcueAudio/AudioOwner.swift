@@ -350,14 +350,14 @@ final class AudioOwner: Sendable {
 
         /// Compares a reading with what is known. Also one that comes late: the outputs may have been others for a while.
         private mutating func compare(_ new: Set<AudioOutput>, reading: Int) {
-            if reading > min(lastReading, checkedReading),
-                AudioOwner.asOnePhone(new) != AudioOwner.asOnePhone(outputs)
-            {
-                changes += 1
+            let isChange =
+                reading > min(lastReading, checkedReading)
+                && AudioOwner.asOnePhone(new) != AudioOwner.asOnePhone(outputs)
+            let isElsewhere = tonight.map { tonight in
+                reading > tonight.reading && tonight.outputs.map { $0 != new } == true
             }
-            if let tonight, let own = tonight.outputs, reading > tonight.reading, own != new {
-                loseTrack()
-            }
+            // Also for a night that began before the answer came.
+            if isChange || isElsewhere == true { loseTrack() }
         }
 
         /// The night if it has begun, or else throws.
@@ -1187,18 +1187,18 @@ final class AudioOwner: Sendable {
     // MARK: The night
 
     /// Ends the study sound, and plays the noise in the outputs of the last answered check. Returns once it is being
-    /// rendered. If it throws, no night is in progress and nothing of this one is heard later, except for `.alreadyRunning`
-    /// and for a hearing check that runs, which both stay as they are. It throws after `longestStart` at the latest.
+    /// rendered. Also ends a hearing check that runs. If it throws, no night is in progress and nothing of this one is heard
+    /// later, except for `.alreadyRunning`, which changes nothing. It throws after `longestStart` at the latest.
     func startNight(noiseLevel: DBFS, ceiling: DBFS) async throws {
         try Task.checkCancellation()
         let night = Night()
         try state.withLock { state in
             guard state.tonight == nil else { throw NightAudioError.alreadyRunning }
-            // One that is over only has to be cleaned up, before our turn.
-            if state.check != nil, !state.isSoundOver { throw AudioRefusal.inUse }
             state.tonight = Tonight(night: night)
             state.announceClaim()
         }
+        // Our turn cleans up after it.
+        endCheck()
         let refusal = await refusal(until: night.end, noiseLevel, ceiling)
         do {
             try await withTaskCancellationHandler {
@@ -1290,7 +1290,8 @@ final class AudioOwner: Sendable {
             try hardware.play(engine) { gate.render(into: $0) }
             try waitForNoise(night, gate)
         } catch {
-            _ = silence(night)
+            // Without `isOver`, or the call would hear of that first and not of the reason.
+            _ = remove(night)
             giveBack(night)
             // What has ended it may be a change of the outputs.
             let isValid = state.withLock { $0.isCheckValid }
@@ -1356,19 +1357,23 @@ final class AudioOwner: Sendable {
         }
     }
 
-    /// From here on this night isn't in progress, and nothing more of it is heard than a fade. Returns what fades.
+    /// The same as `remove`, and a `beginNight` that still waits for this night throws at once.
     private func silence(_ night: Night) -> NightGate? {
-        let gate = state.withLock { state -> NightGate? in
+        defer { night.isOver.set() }
+        return remove(night)
+    }
+
+    /// From here on this night isn't in progress, and nothing more of it is heard than a fade. Returns what fades.
+    private func remove(_ night: Night) -> NightGate? {
+        state.withLock { state -> NightGate? in
             guard let tonight = state.tonight, tonight.night === night else { return nil }
             tonight.gate?.stop()
             state.tonight = nil
             return tonight.gate
         }
-        night.isOver.set()
-        return gate
     }
 
-    /// Halts the engine and gives the audio back, once. Only on `queue`, and after `silence`.
+    /// Halts the engine and gives the audio back, once. Only on `queue`, and after `remove`.
     private func giveBack(_ night: Night) {
         // Held until the engine has halted, so that the audio thread never has the last reference.
         let (isTaken, gate) = night.audio.withLock { audio in
@@ -1412,19 +1417,12 @@ final class AudioOwner: Sendable {
             throw AudioRefusal.unknownSound
         }
         let renderer = try gate.sound.renderer(of: samples, level: level)
-        // One step: a disturbance or the end of the night comes before it or finds the cue. The turn belongs to this gate.
-        let cue = try state.withLock { state in
-            let now = try state.cueNight()
-            guard now.tonight.night === night, !Task.isCancelled else {
-                throw AudioRefusal.cancelled
-            }
-            // iOS may have frozen the app meanwhile.
-            guard .now < end else { throw AudioRefusal.tooSlow }
-            guard let cue = gate.sound.start(renderer, turn: turn) else {
-                throw AudioRefusal.cancelled
-            }
-            return cue
+        var accepted: NightSound.Cue?
+        while accepted == nil {
+            accepted = try await handOver(renderer, turn: turn, to: gate, of: night, until: end)
+            if accepted == nil { try? await Task.sleep(for: .milliseconds(5)) }
         }
+        guard let cue = accepted else { return }
         while !cue.hasBegun {
             let isLate = .now >= end
             // False if it has begun just now.
@@ -1434,6 +1432,34 @@ final class AudioOwner: Sendable {
                 throw isLate ? AudioRefusal.tooSlow : .cancelled
             }
             try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    /// Hands the cue over if the outputs are still those of the night. Nil while a notice waits for its answer: then they
+    /// have to be read again.
+    private func handOver(
+        _ renderer: SoundRenderer, turn: Int, to gate: NightGate, of night: Night,
+        until end: ContinuousClock.Instant
+    ) async throws -> NightSound.Cue? {
+        // iOS moves the sound before it says so, or never says it.
+        let reading = state.withLock { $0.beginReading() }
+        let limit = min(end, .now + .seconds(Self.longestLook))
+        let outputs = await questions.outputs(until: limit)
+        // One step: a disturbance or the end of the night comes before it or finds the cue. The turn belongs to this gate.
+        return try state.withLock { state in
+            if let outputs { _ = state.see(outputs, reading: reading) }
+            let now = try state.cueNight()
+            guard now.tonight.night === night, !Task.isCancelled else {
+                throw AudioRefusal.cancelled
+            }
+            // iOS may also have frozen the app meanwhile.
+            guard outputs != nil, .now < end else { throw AudioRefusal.tooSlow }
+            // Also one whose reading is older than ours: it may prove a change.
+            guard state.openNotices.isEmpty else { return nil }
+            guard let cue = gate.sound.start(renderer, turn: turn) else {
+                throw AudioRefusal.cancelled
+            }
+            return cue
         }
     }
 

@@ -80,6 +80,7 @@ final class NightSound: @unchecked Sendable {
 
     /// The cue that sounds, and its number.
     private var present: (cue: Unmanaged<Cue>, number: Int)?
+    private var isNoiseCutOff = false
     /// Room for 10 ms of a cue.
     private let room: UnsafeMutableBufferPointer<Float>
 
@@ -189,8 +190,10 @@ final class NightSound: @unchecked Sendable {
 
     // MARK: The audio thread
 
-    /// Ends every cue without a fade, also one that hasn't begun. For after a time in which nothing was heard.
-    func dropCues() {
+    /// Ends the noise and every cue for good without a fade, also a cue that hasn't begun. For after a time in which nothing
+    /// was heard.
+    func cutOff() {
+        isNoiseCutOff = true
         if let (cue, number) = present {
             present = nil
             Self.cancel(cue)
@@ -220,7 +223,11 @@ final class NightSound: @unchecked Sendable {
 
     /// Returns whether a cue was in it.
     private func renderPart(_ output: UnsafeMutableBufferPointer<Float>) -> Bool {
-        if let noise { noise.render(into: output) } else { output.update(repeating: 0) }
+        if let noise, !isNoiseCutOff {
+            noise.render(into: output)
+        } else {
+            output.update(repeating: 0)
+        }
         if present == nil, let cue = next.exchange(nil, ordering: .acquiringAndReleasing) {
             present = (cue, Self.number(of: cue))
         }

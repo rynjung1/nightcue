@@ -101,6 +101,37 @@ import Testing
         #expect(await study.isPlaying)
     }
 
+    /// The caller hears why, and not that the night was ended.
+    @Test func theReasonOfIOSIsPassedOn() async throws {
+        try await answerACheck()
+        for _ in 0..<20 {
+            hardware.state.withLock { $0.activationError = CocoaError(.featureUnsupported) }
+            await #expect(throws: CocoaError.self) { try await begin() }
+        }
+        hardware.state.withLock { $0.activationError = nil }
+        try await begin()
+    }
+
+    /// Its `begin` hangs in iOS, and hears at once that it is over.
+    @Test func aNightEndsACheckOnItsWay() async throws {
+        try await answerACheck()
+        let gate = Gate()
+        hardware.state.withLock { $0.duringActivation = { gate.hold() } }
+        let late = CallThread.call { [check, first] in
+            do {
+                try await check.begin(signature: first, source: .earbuds)
+                return false
+            } catch { return error as? HearingCheckError == .notRunning }
+        }
+        await gate.isReached()
+        let next = beginning()
+        #expect(await late.value)
+        hardware.state.withLock { $0.duringActivation = nil }
+        gate.open()
+        #expect(await next.value)
+        #expect(hardware.state.withLock { !$0.hadTwoEngines })
+    }
+
     @Test func aBeginWithoutOutputsGivesUp() async throws {
         try await answerACheck()
         let look = Gate()
@@ -147,15 +178,32 @@ import Testing
 
     // MARK: Cues
 
-    /// Only the cue is over. The noise goes on, and the next cue sounds.
-    @Test func aStandstillEndsOnlyTheCue() async throws {
+    /// Nothing goes on, but the next cue looks at the outputs itself and sounds.
+    @Test func aCueSoundsAfterAStandstill() async throws {
         try await answerACheck()
         try await begin(noise: -40)
         try await play()
         hardware.state.withLock { $0.isStalled = true }
         try await Task.sleep(for: .seconds(AudioOwner.longestStall + 0.2))
         hardware.state.withLock { $0.isStalled = false }
+        #expect(hardware.peak() == 0)
+        hardware.forgetSounds()
+        try await play()
         #expect(hardware.peak() > 0)
+    }
+
+    /// Nobody knows where it would sound. That says nothing against the next one.
+    @Test func aCueWithoutOutputsIsGivenUp() async throws {
+        try await answerACheck()
+        try await begin()
+        hardware.forgetSounds()
+        let look = Gate()
+        hardware.state.withLock { $0.duringLook = { look.hold() } }
+        await expectEnd(within: 2) {
+            await #expect(throws: AudioRefusal.tooSlow) { try await play() }
+        }
+        look.open()
+        #expect(hardware.peak() == 0 && hardware.loudest == 0)
         try await play()
     }
 
