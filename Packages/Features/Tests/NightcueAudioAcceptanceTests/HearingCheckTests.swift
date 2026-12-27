@@ -210,6 +210,65 @@ extension StudyPlayerSuites {
             #expect(isOff)
         }
 
+        /// Ryan may have put the phone away by then. A check that stood still is over, also if nobody has said so.
+        @Test(arguments: [3.0, 6.0]) func aCheckThatStoodStillNeverGoesOn(seconds: Double)
+            async throws
+        {
+            try await check.begin(signature: first, source: .earbuds)
+            hardware.stall()
+            try await Task.sleep(for: .seconds(seconds))
+            hardware.forgetSounds()
+            hardware.goOnAfterStall()
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(!hardware.hasSounded, "not for a moment either")
+            await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+            #expect(isOff)
+        }
+
+        /// If iOS freezes the whole app, nobody can end the check meanwhile. Only the sound's own way out is left.
+        @Test func aFrozenCheckIsSilentBeforeAnybodyLooks() async throws {
+            try await check.begin(signature: first, source: .earbuds)
+            hardware.hang(in: .otherAudio)
+            let end = ContinuousClock.now + .seconds(3)
+            while !hardware.isHanging, .now < end { try await Task.sleep(for: .milliseconds(5)) }
+            try #require(hardware.isHanging, "the watcher stands still")
+            hardware.stall()
+            try await Task.sleep(for: .milliseconds(1500))
+            hardware.forgetSounds()
+            hardware.goOnAfterStall()
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!hardware.hasSounded)
+            hardware.goOn()
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(isOff)
+        }
+
+        /// The last look of `begin` has read "earbuds" and answers late. They are gone by then, and iOS still has time
+        /// to say so.
+        @Test func anOlderAnswerLetsNoCheckOutWhileANoticeWaits() async throws {
+            hardware.whilePlayRuns { [hardware] in hardware.holdNextAnswer() }
+            let begin = OwnThread.begin { [check, first] in
+                (try? await check.begin(signature: first, source: .earbuds)) != nil
+            }
+            let end = ContinuousClock.now + .seconds(3)
+            while !hardware.isHoldingAnswer, .now < end {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            try #require(hardware.isHoldingAnswer)
+            hardware.whilePlayRuns(nil)
+            hardware.hang(in: .outputs)
+            hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+            let telling = OwnThread.begin { [hardware] in hardware.send(.outputsMayHaveChanged) }
+            while !hardware.isHanging, .now < end { try await Task.sleep(for: .milliseconds(5)) }
+            hardware.releaseAnswer()
+            #expect(await !begin.value)
+            await telling.value
+            hardware.goOn()
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!hardware.hasSounded)
+            #expect(isOff)
+        }
+
         /// iOS moves the sound before it says so.
         @Test func aTapAfterAnUnreportedChangeIsRefused() async throws {
             try await check.begin(signature: first, source: .earbuds)
@@ -220,6 +279,75 @@ extension StudyPlayerSuites {
         }
 
         // MARK: Its start
+
+        /// Over AirPlay or in a car the sound comes late, so the level would be too high. Task 8b.
+        @Test(arguments: [
+            ["AirPlay"], ["CarAudio"], ["HDMIOutput"], ["BluetoothHFP"], ["SomethingNew"],
+            ["Speaker", "BluetoothA2DPOutput"], [],
+        ])
+        func itPlaysOnlyWhereTheLevelCounts(types: [String]) async throws {
+            hardware.changeWithoutNotice(to: Set(types.map { AudioOutput(type: $0, id: $0) }))
+            await #expect(throws: HearingCheckRefusal.unsuitableOutput) {
+                try await check.begin(signature: first, source: .earbuds)
+            }
+            #expect(!hardware.hasSounded)
+            #expect(isOff)
+            hardware.changeWithoutNotice(to: FakeAudioHardware.earbuds)
+            try await study.start(signature: first, mode: .overMusic)
+            #expect(hardware.heard().map(\.signature) == [first])
+        }
+
+        /// The night's session may send the sound elsewhere. That is no reason to give up, but every later change is.
+        @Test func itsOwnActivationMayMoveTheSound() async throws {
+            hardware.onceDuringActivation { [hardware] in
+                hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+                _ = OwnThread.begin { hardware.send(.outputsMayHaveChanged) }
+            }
+            try await check.begin(signature: first, source: .earbuds)
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(hardware.hasSounded)
+            #expect(hardware.soundCount == 1)
+            hardware.change(to: FakeAudioHardware.earbuds)
+            await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+            hardware.forgetSounds()
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!hardware.hasSounded)
+        }
+
+        enum Told: CaseIterable { case call, servicesReset, earbudsGone }
+
+        /// While our own activation moves the sound, something else happens too. That still counts. Earbuds that are
+        /// taken out have a notice of their own.
+        @Test(arguments: Told.allCases)
+        func whatElseHappensDuringTheActivationEndsIt(told: Told) async throws {
+            let notice: AudioNotice =
+                switch told {
+                case .call: .interruptionBegan
+                case .servicesReset: .servicesReset
+                case .earbudsGone: .outputIsGone
+                }
+            hardware.onceDuringActivation { [hardware] in
+                hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+                hardware.send(notice)
+            }
+            do {
+                try await check.begin(signature: first, source: .earbuds)
+                Issue.record("it began")
+            } catch {
+                if told == .earbudsGone {
+                    #expect(error as? HearingCheckRefusal == .outputsChanged)
+                } else {
+                    #expect(error as? HearingCheckError == .interrupted)
+                }
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!hardware.hasSounded)
+            #expect(isOff)
+            // The audio is free again.
+            hardware.changeWithoutNotice(to: FakeAudioHardware.earbuds)
+            try await study.start(signature: first, mode: .overMusic)
+            #expect(hardware.heard().map(\.signature) == [first])
+        }
 
         @Test func itDoesNotStartWhileAnotherAppPlays() async throws {
             hardware.playOtherAudio(true)

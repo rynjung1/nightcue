@@ -129,8 +129,42 @@ import Testing
         phone.deactivate()
     }
 
-    /// Their sessions come with tasks 8 and 9.
-    @Test(arguments: [AudioUse.hearingCheck, .night]) func otherUsesAreRefused(use: AudioUse) {
-        #expect(throws: (any Error).self) { try phone.activate(use) }
+    /// Its session comes with task 9.
+    @Test func theNightIsRefused() {
+        #expect(throws: (any Error).self) { try phone.activate(.night) }
+    }
+
+    /// Task 8b. The level of a check only counts at night if both have the same session. It is the one that was
+    /// tried out in S2.
+    @Test func aCheckHasTheSessionOfTheNight() throws {
+        let phone = PhoneAudio(notifications: center, permission: { .granted })
+        let rate = try phone.activate(.hearingCheck)
+        #expect(session.category == .playAndRecord)
+        #expect(session.mode == .default, "others change the loudness")
+        #expect(
+            session.categoryOptions == [.mixWithOthers, .allowBluetoothA2DP, .defaultToSpeaker])
+        #expect(session.preferredIOBufferDuration == 0.01)
+        #expect(rate == session.sampleRate)
+        phone.deactivate()
+        // The study sound afterwards has its own again.
+        _ = try phone.activate(.study)
+        defer { phone.deactivate() }
+        #expect(session.category == .playback)
+        #expect(session.categoryOptions == .mixWithOthers)
+    }
+
+    /// It is allowed to listen, but doesn't.
+    @Test func aCheckOpensNoInput() async throws {
+        let phone = PhoneAudio(notifications: center, permission: { .granted })
+        _ = try phone.activate(.hearingCheck)
+        defer {
+            phone.halt()
+            phone.deactivate()
+        }
+        let silence = Silence()
+        try phone.play(1) { silence.render($0) }
+        try await waitForCalls(silence)
+        let nodes = try #require(phone.engine).attachedNodes
+        #expect(!nodes.contains { $0 is AVAudioInputNode })
     }
 }

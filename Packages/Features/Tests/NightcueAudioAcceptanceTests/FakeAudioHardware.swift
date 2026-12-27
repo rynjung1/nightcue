@@ -16,7 +16,7 @@ final class FakeAudioHardware: AudioHardware {
 
     enum Call: Equatable { case activate(AudioUse), play, halt, deactivate }
     struct Refused: Error {}
-    enum HangingCall { case activate, play, halt, deactivate, outputs }
+    enum HangingCall { case activate, play, halt, deactivate, outputs, otherAudio }
     private struct Hanging {
         let call: HangingCall
         let end: ContinuousClock.Instant
@@ -127,7 +127,10 @@ final class FakeAudioHardware: AudioHardware {
         return answer
     }
 
-    func isOtherAudioPlaying() -> Bool { state.withLock { $0.isOtherAudioPlaying } }
+    func isOtherAudioPlaying() -> Bool {
+        waitIfHanging(.otherAudio)
+        return state.withLock { $0.isOtherAudioPlaying }
+    }
 
     func activate(_ use: AudioUse) throws -> Double {
         note(.activate(use))
@@ -230,6 +233,9 @@ final class FakeAudioHardware: AudioHardware {
 
     /// Another app starts or stops playing, and nobody says so.
     func playOtherAudio(_ plays: Bool) { state.withLock { $0.isOtherAudioPlaying = plays } }
+
+    /// It asks again, as if nothing had been.
+    func goOnAfterStall() { state.withLock { $0.isStalled = false } }
 
     /// The engine stops asking for sound, and nobody says so.
     func stall() {

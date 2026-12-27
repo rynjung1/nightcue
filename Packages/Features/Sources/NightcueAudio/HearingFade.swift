@@ -1,6 +1,17 @@
 import Foundation
 import NightcueCore
 
+/// Why a hearing check didn't begin, apart from what `HearingCheckError` says.
+public enum HearingCheckRefusal: Error, Equatable, Sendable {
+    /// The night couldn't listen either, and without the permission iOS may play in another way than at night.
+    case microphoneNotAllowed
+    /// Neither only headphones nor only the phone's own speaker: a car, AirPlay, HDMI, a hands-free headset, both at
+    /// once, or something unknown. The sound may come late there, and then the level would be too high.
+    case unsuitableOutput
+    /// The outputs changed while the check was beginning.
+    case outputsChanged
+}
+
 /// Finds the quietest level that is heard, by letting a signature rise very slowly until somebody answers.
 ///
 /// What it returns becomes the night's ceiling. So whenever there is doubt, it ends without a level.
@@ -21,7 +32,8 @@ final class HearingFade: HearingCheck {
     init(owner: AudioOwner) { self.owner = owner }
 
     /// Returns once the sound is being rendered. Throws `.interrupted` while another app plays or iOS refuses
-    /// the audio, and `.notRunning` if `cancel` or another `begin` was called meanwhile.
+    /// the audio, `.notRunning` if `cancel` or another `begin` was called meanwhile, and `HearingCheckRefusal`. It
+    /// never asks for the microphone.
     func begin(signature: SignatureID, source: SoundSource) async throws {
         let rise = SoundRise(
             top: Self.top, slowFrom: DBFS(value: Self.audibleLevel(of: source)),

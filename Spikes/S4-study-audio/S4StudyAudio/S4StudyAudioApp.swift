@@ -37,12 +37,29 @@ struct S4StudyAudioApp: App {
         outputs: { outputs.describeCurrent() },
         record: { record.add($0, $1, phone: phoneState) })
 
+    static let check = CheckProbe(
+        check: AudioServices.shared.hearingCheck, probe: probe,
+        phone: .init(
+            outputs: { outputs.describeCurrent() },
+            outputTypes: { OutputMemory.readCurrent().map(\.type) },
+            inputs: { ComparisonPhone.describeInputs() },
+            isOtherAudioPlaying: { AVAudioSession.sharedInstance().isOtherAudioPlaying },
+            permission: { "\(AudioServices.shared.microphonePermission)" }),
+        now: clock())
+
+    static let comparison = Comparison(
+        hardware: ComparisonPhone {
+            AudioServices.shared.microphonePermission == .granted
+        },
+        describe: { outputs.describe($0) }, now: clock(), add: { probe.add($0) })
+
     static func prepare() {
         // Before `probe` makes the player, whose observers then come second.
         let moments = NoticeMoments()
         let probe = probe
         // And these come last.
         PhoneNotices.observe(outputs, moments) { probe.note($0) }
+        OneAtATime.connect(probe, check, comparison)
         let center = NotificationCenter.default
         _ = center.addObserver(
             forName: UIApplication.didFinishLaunchingNotification, object: nil, queue: nil
@@ -61,9 +78,22 @@ struct S4StudyAudioApp: App {
         ) { _ in
             probe.note("iPhone unlocked")
         }
+        // The module ends its own sounds.
+        for name in [
+            AVAudioSession.interruptionNotification,
+            AVAudioSession.mediaServicesWereLostNotification,
+            AVAudioSession.mediaServicesWereResetNotification,
+        ] {
+            _ = center.addObserver(forName: name, object: nil, queue: nil) { notice in
+                let type = notice.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                guard type != AVAudioSession.InterruptionType.ended.rawValue else { return }
+                Task { @MainActor in await comparison.stop(because: "a call or iOS") }
+            }
+        }
         Task {
             while true {
                 await probe.look()
+                await check.look()
                 try? await Task.sleep(for: .seconds(Probe.lookInterval))
             }
         }
@@ -95,6 +125,27 @@ struct S4StudyAudioApp: App {
 
     static func start(from origin: String) async throws {
         try await probe.start(choice.sound, choice.mode, from: origin)
+    }
+
+    // MARK: The hearing check
+
+    static func askForMicrophone() async {
+        // The first question is to be timed before anything else asks iOS.
+        await check.notePermission()
+        _ = await AudioServices.shared.askForMicrophone()
+        await check.notePermission()
+    }
+
+    static func beginCheck(_ source: CheckSource, call: CallState) async {
+        await check.begin(choice.sound, source, call: call)
+    }
+
+    static func compare(_ kind: ComparisonKind) async {
+        await comparison.start(kind, choice.sound)
+    }
+
+    static func stopAll() async {
+        await OneAtATime.stop(probe, check, comparison)
     }
 
     static func startLater() {

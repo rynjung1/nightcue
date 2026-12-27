@@ -29,6 +29,10 @@ final class BenchHardware: AudioHardware {
         var duringLook: (@Sendable () -> Void)?
         var failingPlays = 0
         var failingActivations = 0
+        /// What every activation throws.
+        var activationError: (any Error)?
+        /// What every start of an engine throws, after `duringPlay`.
+        var playError: (any Error)?
         /// Whether an engine was started over another.
         var hadTwoEngines = false
         /// What the next looks at the outputs find, before `outputs`.
@@ -36,6 +40,8 @@ final class BenchHardware: AudioHardware {
         /// Whether the engine doesn't ask for sound.
         var isStalled = false
         var isOtherAudioPlaying = false
+        /// How much was asked for since the last engine was started. A sound can't have risen for longer.
+        var frames = 0
         /// The loudest sample that was ever rendered.
         var loudest: Float = 0
     }
@@ -59,13 +65,30 @@ final class BenchHardware: AudioHardware {
     /// The next frames of the sound that plays.
     func samples(_ frames: Int) -> [Float] {
         rendering.withLock { _ in
-            guard let render = state.withLock({ $0.render }) else { return [] }
+            let next = state.withLock { state in
+                if state.render != nil { state.frames += frames }
+                return state.render
+            }
+            guard let render = next else { return [] }
             var buffer = [Float](repeating: 0.7, count: frames)
             buffer.withUnsafeMutableBufferPointer { render($0) }
             let peak = buffer.map(abs).max() ?? 0
             state.withLock { $0.loudest = max($0.loudest, peak) }
             return buffer
         }
+    }
+
+    /// Lets the sound go on by so many frames. In pieces, so that a slow machine is no standstill for the gate.
+    /// Meanwhile the audio thread adds nothing.
+    func goOn(frames: Int) {
+        state.withLock { $0.isStalled = true }
+        for _ in 0..<frames / 4_800 { _ = render(4_800) }
+        state.withLock { $0.isStalled = false }
+    }
+
+    /// Waits until everything is off, for as long as a slow machine may need.
+    func waitUntilOff() async throws {
+        for _ in 0..<1_000 where !isOff { try await Task.sleep(for: .milliseconds(5)) }
     }
 
     func observe(_ handler: @escaping @Sendable (AudioNotice) -> Void) {
@@ -85,6 +108,7 @@ final class BenchHardware: AudioHardware {
     func activate(_ use: AudioUse) throws -> Double {
         state.withLock { $0.duringActivation }?()
         return try state.withLock {
+            if let error = $0.activationError { throw error }
             if $0.failingActivations > 0 {
                 $0.failingActivations -= 1
                 throw AudioRefusal.silentEngine
@@ -106,8 +130,10 @@ final class BenchHardware: AudioHardware {
             }
             if $0.render != nil { $0.hadTwoEngines = true }
             $0.render = render
+            $0.frames = 0
         }
         state.withLock { $0.duringPlay }?()
+        if let error = state.withLock({ $0.playError }) { throw error }
     }
     func halt() {
         let during = state.withLock { state in
@@ -170,6 +196,29 @@ final class CallThread: TaskExecutor {
     }
 }
 
+/// The call ends within `rule` seconds. A busy machine may wake everybody late: a timer beside the call shows by how
+/// much, and only that is allowed on top, up to 1 s. As in the acceptance tests.
+func expectEnd(
+    within rule: Double, sourceLocation: SourceLocation = #_sourceLocation,
+    _ call: () async throws -> Void
+) async rethrows {
+    let start = ContinuousClock.now
+    // About when the module itself gives up.
+    let due = start + .seconds(rule - 0.2)
+    let timer = CallThread.begin {
+        try? await Task.sleep(until: due, clock: .continuous)
+        return ContinuousClock.now - due
+    }
+    defer { timer.cancel() }
+    try await call()
+    let time = ContinuousClock.now - start
+    guard time >= .seconds(rule) else { return }
+    let late = min(await timer.value, .seconds(1))
+    #expect(
+        time < .seconds(rule) + late, "the machine was late by \(late)",
+        sourceLocation: sourceLocation)
+}
+
 /// Holds a call to the hardware until the test lets it go.
 final class Gate: Sendable {
     private let entered = DispatchSemaphore(value: 0)
@@ -192,6 +241,16 @@ final class Gate: Sendable {
     }
 
     func open() { opened.signal() }
+
+    /// Returns once `open` was called. For a gate that holds nothing.
+    func isOpened() async {
+        await withCheckedContinuation { done in
+            DispatchQueue.global().async {
+                _ = self.opened.wait(timeout: .now() + 60)
+                done.resume()
+            }
+        }
+    }
 }
 
 /// What the owner promises beyond the acceptance tests. One at a time, because many of them measure times.
