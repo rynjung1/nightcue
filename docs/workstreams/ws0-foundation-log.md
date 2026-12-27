@@ -61,6 +61,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 16b | Last corrections of 16a's runbook, and the comparison with ws1's changed stops | accepted at ac6d069 (round 1); the sitting waits for 7a's and Ryan's yes |
 | 20a | A night's record that is deleted because it can't be read leaves no fresh cue time for its sleep | accepted at eff9e4a and audited |
 | 20b | The app names what can't be read and blocks Start Night, and deletes one entry after Ryan confirmed it | accepted at b96349f and audited |
+| 20c | The cues stay lost also if the start after such a deletion can't write that down | handed out 2026-12-27 |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2493,6 +2494,18 @@ ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log chan
 - A night whose date field has wrong bytes that still give a date is saved a second time; a second restart could then count its cue time from the old row (low): already ws1's, with its next task on the store.
 - A damaged entry whose date field gives a believable wrong date is named with it: accepted under 20a.
 - No test shows that a damaged page of the file makes `damagedEntries()` throw instead of naming healthy entries (low): ws1, next task on the store. **No build in which entries can be deleted goes on the iPhone before that**, nor before a device test of the same on a phone locked since its restart.
+
+#### Task 20c: a lost note doesn't bring the cues back (handed out 2026-12-27)
+Closes the reviewer's low finding of 20b: a record is deleted under a wrong date; the next start sees that it is gone and gives no cues, but can't write that into the sleep file; iOS closes the app. The third start finds the old file and a record again, and gives the whole cue time.
+**Criteria**
+1. A record of the present sleep that was planned without cues counts as one after a deletion, also when the sleep file is readable: that start gets no cues, and notes it for the later ones.
+2. A first start of a study day, with no record and a readable file or none, keeps its whole cue time. A record that was planned with cue time and has some left gives what is left, as before.
+3. The next study day is normal again, also after a new start of the app and after a flight.
+4. The comments of `StudyData`, `SleepStart.removedNight` and `startNight` say what is true now, with the price below.
+**Price, decided by ws0:** someone who set the cue time to 0, started a night and raises it again gets no cues until the next study day. Nobody can set it yet: the app uses 30 minutes, and the planner always plans the same. Silence is the safe side. ws5 will have to say it beside the setting.
+**Rejected.** Saving no record while the note isn't written: it would lose the night's log, and a later save would need the same check. A mark in the record that it follows a deletion: `NightSummary` is frozen, and this needs no contract change.
+**Tests.** Two new ones in `RemovedNightTests`, both red now; with a rough solution all 525 of Shared pass. Unit tests of your own: criterion 3 after a flight, and a record whose cue time is no number.
+**Out of scope.** The app, the screens, ws1's store.
 
 #### Task 20b: the app shell (handed out 2026-12-26)
 **Interface**, on `AppData`: `entriesThatBlockTheNight() async throws -> [DamagedEntry]` and `delete(_ entry: DamagedEntry) async throws`. What the coordinator has to tell for it (the study day that a start now is planned from) is the implementer's choice, in NightcueNight.
