@@ -337,7 +337,8 @@ private final class PretendClock: Sendable {
         if isLater {
             probe.startLater(sound, .alone, from: "a test")
             clock.pass(15)
-            try await wait { study.starts.withLock { $0 } == 1 }
+            // Until then, the check below would rightly give this start up.
+            try await wait { rows.all.contains { $0.contains("start returned") } }
         } else {
             try await probe.start(sound, .alone, from: "a test")
         }
@@ -346,7 +347,8 @@ private final class PretendClock: Sendable {
         rows.all = []
         clock.pass(100)
         probe.add("row")
-        #expect(rows.all == ["100.00 row"])
+        // From the press, 15 s before the sound.
+        #expect(rows.all == [isLater ? "115.00 row" : "100.00 row"])
         // A check that begins and fails doesn't make it longer.
         module.state.withLock { $0.failure = HearingCheckError.interrupted }
         await check.begin(sound, .earbuds, call: .none)
