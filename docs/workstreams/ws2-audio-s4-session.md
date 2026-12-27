@@ -36,6 +36,8 @@ Sound sig-01, "over music", unless named. After each step: Stop. **Locked** mean
 | 5 Other headphones, if at hand | D1 | It plays: change to the other pair. Once unlocked, once locked | Goes on within about 2 s? Anything from the speaker? |
 | 5 | D2 | Bluetooth speaker connected too, AirPods into the case | Does it move to the speaker? |
 
+**For ws0, from the record:** the longest time iOS took to tell the outputs, for each reason, and the longest buffer. Both unlocked and locked. They decide about the 50 ms (task 7f, round 3).
+
 **Times at a notice:** the first is the share of the player, the second S4's own reading. A loop that stopped, with a first time of about 40 or 250 ms or more: iOS was too slow. A second time of
 about 1 s at every notice: a lock in iOS, see task 7f, round 3. If S4 stands still, close it in the app switcher.
 

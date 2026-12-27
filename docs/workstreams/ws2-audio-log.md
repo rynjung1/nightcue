@@ -1377,7 +1377,7 @@ Xcode; `followsTheContract` failed, because the pretend iPhone was too slow ther
 
 | Question | Decision | Rejected |
 | --- | --- | --- |
-| Silence first at `oldDeviceUnavailable`, and ask then | No: 40 ms keep the contract's 50 ms and need no way to let the sound out again | Silencing first: a device that isn't the loop's own could go too, and the loop would have to come back by itself |
+| Silence first at `oldDeviceUnavailable`, and ask then | No: 40 ms come close to the contract's 50 ms (not within them with the buffer, see round 3: open) and need no way to let the sound out again | Silencing first: a device that isn't the loop's own could go too, and the loop would have to come back by itself |
 | 40 ms for every reason | No | A harmless notice, as for a new device, would end the loop whenever iOS is a little slow |
 
 Open, for the check on the iPhone: how long iOS takes to tell the outputs at a real loss. S4 gets this repair before block 2 of the check.
@@ -1409,7 +1409,7 @@ ws0's two points are met for a loop that is out. Auditor: 0 critical, 0 high, 0 
 | Finding | Decision |
 | --- | --- |
 | Reviewer and auditor: perhaps iOS holds a lock while it reports a change. Then no other thread gets an answer before the handler returns, and each harmless notice ends the loop | No evidence for it. Point 2 measures it, and the check on the iPhone gets a step with a harmless notice. **The player isn't connected before that.** If it is so: read on the thread of the notice, and let another one watch the time |
-| Auditor: 40 ms and one buffer are more than 50 ms, and other reasons have 250 ms | Only if iOS doesn't answer. Logged. Owner: manager, after the measurement with S4. The comment at `longestDoubt` must not promise 50 ms: point 1's commit changes it |
+| Auditor: 40 ms and one buffer are more than 50 ms, and other reasons have 250 ms | **Open, not allowed by the contract** (ws0, 2026-12-27). It doesn't hold up pull request 45, but is settled before the player is connected (ws0's task 14c). S4 measures on the iPhone, also locked, how long iOS needs to tell the outputs, and how long its buffers are. After `oldDeviceUnavailable`, the limit and the longest buffer must then fit into 50 ms. If they can't, or if 250 ms stay for the other reasons: a change request, which only Ryan can approve. The manager sends ws0 the numbers and a proposal |
 | Reviewer: a start that waits for its turn doesn't notice a loss without an answer, if the same earbuds are back by then | Solved with point 1, or the comment at `startStudy` says so. It plays in the earbuds, not from the speaker |
 | Both: `aNoticeWithoutAChangeEndsNothing` can fail by chance | Fixed by the manager: once instead of 20 times for `outputIsGone` |
 
