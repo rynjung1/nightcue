@@ -12,10 +12,13 @@ import Synchronization
 /// later call. `held` keeps every cue in memory until the audio thread has said, with `done`, that it is through with
 /// it. So the memory is always freed by a later call, or together with this object.
 ///
+/// Only for one run of the engine. After a halt it isn't used again: a cue that was cut off there would go on when
+/// `render` is called again. The next run gets a new one, with the ceiling of this one.
+///
 /// `@unchecked Sendable`: the variables are used by `render` alone.
 final class NightSound: @unchecked Sendable {
     private final class Cue: Sendable {
-        /// Counts up with each `play`.
+        /// Its turn. Each cue has a higher one than all before it.
         let number: Int
         let renderer: SoundRenderer
 
@@ -26,7 +29,9 @@ final class NightSound: @unchecked Sendable {
     }
     private struct Control {
         var ceiling: Ceiling
-        var plays = 0
+        /// The latest turn that was taken, and the latest one that may no longer sound, because it was used or stopped.
+        var turns = 0
+        var overTurns = 0
         var held: [Cue] = []
     }
 
@@ -41,6 +46,8 @@ final class NightSound: @unchecked Sendable {
     /// The audio thread never touches the cues up to this number again.
     private let done = Atomic(0)
     private let cueSounds = Atomic(false)
+    /// 0 before the first.
+    private let started = Atomic(0)
 
     /// The cue that sounds, and its number.
     private var present: (cue: Unmanaged<Cue>, number: Int)?
@@ -66,19 +73,34 @@ final class NightSound: @unchecked Sendable {
 
     deinit { room.deallocate() }
 
-    /// Plays it once, for at most 5 s. Replaces a cue that sounds: that one fades out first. Throws `.invalidLevel` for
-    /// a bad level, and then changes nothing.
-    func play(_ samples: [Float], level: DBFS) throws {
+    /// For a `play` that follows. Take it when the cue is asked for: from then on a stop or a newer turn ends it, however
+    /// long its sound takes to make. Doesn't touch a cue that sounds.
+    func newTurn() -> Int {
+        control.withLock { control in
+            control.turns += 1
+            return control.turns
+        }
+    }
+
+    /// Plays it once, for at most 5 s. Replaces a cue that sounds: that one fades out first. Returns the cue's number,
+    /// which is its turn, or nil if there was a stop or a newer turn since, or the turn was used already. Then it changes
+    /// nothing. Without a `turn` it takes one now. Throws `.invalidLevel` for a bad level, and then changes nothing.
+    @discardableResult func play(_ samples: [Float], level: DBFS, turn: Int? = nil) throws -> Int? {
+        // A bad level takes no turn, which would end a cue that is on its way.
+        let level = try Levels.checked(level)
+        let turn = turn ?? newTurn()
         // Before the lock, because it copies the sound.
         let renderer = try SoundRenderer(
             samples: samples, sampleRate: sampleRate, level: level, loops: false)
-        control.withLock { control in
+        return control.withLock { control in
+            guard turn == control.turns, turn > control.overTurns else { return nil }
+            control.overTurns = turn
             stopHeld(&control)
-            control.plays += 1
-            let cue = Cue(number: control.plays, renderer: renderer)
+            let cue = Cue(number: turn, renderer: renderer)
             control.held.append(cue)
             // Empty since `stopHeld`: only calls that have the lock put something in.
             next.store(Unmanaged.passUnretained(cue), ordering: .releasing)
+            return turn
         }
     }
 
@@ -94,8 +116,13 @@ final class NightSound: @unchecked Sendable {
         }
     }
 
-    /// Ends every cue that was played so far, for good.
-    func stopCues() { control.withLock { stopHeld(&$0) } }
+    /// Ends every cue that was asked for so far, for good, also one that is on its way.
+    func stopCues() {
+        control.withLock { control in
+            control.overTurns = control.turns
+            stopHeld(&control)
+        }
+    }
 
     /// For the rest of this object's life.
     func stopNoise() { noise?.stop() }
@@ -115,6 +142,13 @@ final class NightSound: @unchecked Sendable {
 
     /// Whether the last piece had a cue in it that wasn't over, also a cue at -160 dBFS.
     var isCueSounding: Bool { cueSounds.load(ordering: .acquiring) }
+
+    /// The number of the cue that has begun to sound last. A new cue counts only once the old one has faded out, and one
+    /// that was stopped before, or that has no samples, never does.
+    var latestStartedCue: Int? {
+        let number = started.load(ordering: .acquiring)
+        return number > 0 ? number : nil
+    }
 
     // MARK: The audio thread
 
@@ -144,6 +178,7 @@ final class NightSound: @unchecked Sendable {
         let limit = Float(bitPattern: highestGain.load(ordering: .acquiring))
         let (hadSound, isOver) = Self.render(cue, into: part, atMost: limit)
         for index in output.indices { output[index] = min(max(output[index] + part[index], -1), 1) }
+        if hadSound { started.store(number, ordering: .releasing) }
         if isOver {
             present = nil
             // From here on another thread may free it.
@@ -159,13 +194,13 @@ final class NightSound: @unchecked Sendable {
         cue.takeUnretainedValue().number
     }
 
-    /// Whether the cue wasn't over before, and whether it is now.
+    /// Whether the cue wasn't over before and wasn't stopped before it began, and whether it is over now.
     @inline(never) private static func render(
         _ cue: Unmanaged<Cue>, into part: UnsafeMutableBufferPointer<Float>, atMost limit: Float
     ) -> (hadSound: Bool, isOver: Bool) {
         let renderer = cue.takeUnretainedValue().renderer
-        let hadSound = !renderer.isFinished
+        let wasOver = renderer.isFinished
         renderer.render(into: part, atMost: limit)
-        return (hadSound, renderer.isFinished)
+        return (!wasOver && renderer.hasBegun, renderer.isFinished)
     }
 }

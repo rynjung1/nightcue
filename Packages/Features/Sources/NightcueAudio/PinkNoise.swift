@@ -34,22 +34,27 @@ enum PinkNoise {
         return loop.map { Float(max(-limit, min($0 * scale, limit))) }
     }
 
-    /// `noise` itself, or turned down if it is louder than `highest` anywhere. Also makes it finite.
+    /// `noise` itself, or turned down if any second of it is louder than `highest`. Moments that are louder than the
+    /// loudest in a `loop` at that level are cut off there. Also makes it finite.
     static func limited(_ noise: [Float], sampleRate: Double) -> [Float] {
-        let clean = noise.map { $0.isFinite ? min(max($0, -1), 1) : 0 }
+        let gain = Double(Levels.gain(of: DBFS(value: highest)))
+        let limit = Float(gain * highestCrest)
+        let clean = noise.map { $0.isFinite ? min(max($0, -limit), limit) : 0 }
         guard SoundRenderer.isUsable(sampleRate) else { return [] }
         let loudest = loudestSecond(of: clean.map(Double.init), sampleRate: sampleRate)
-        let gain = Double(Levels.gain(of: DBFS(value: highest)))
         guard loudest > gain else { return clean }
         let scale = Float(gain * 0.9988 / loudest)
         return clean.map { $0 * scale }
     }
 
-    /// The highest RMS of any second of a loop, also across its end. Of a shorter loop, that of all of it.
+    /// The highest RMS of any second of a loop, also across its end. A shorter loop comes more than once in it.
     private static func loudestSecond(of loop: [Double], sampleRate: Double) -> Double {
-        let length = min(loop.count, Int(sampleRate))
-        guard length > 0 else { return 0 }
+        guard !loop.isEmpty else { return 0 }
+        let second = Int(sampleRate)
+        // Whole passes, and a window of what is left.
+        let (passes, length) = second.quotientAndRemainder(dividingBy: loop.count)
         var sum = 0.0
+        for sample in loop { sum += Double(passes) * sample * sample }
         for sample in loop[0..<length] { sum += sample * sample }
         var highest = sum
         for start in loop.indices {
@@ -57,7 +62,7 @@ enum PinkNoise {
             sum += entering * entering - loop[start] * loop[start]
             highest = max(highest, sum)
         }
-        return (highest / Double(length)).squareRoot()
+        return (highest / Double(second)).squareRoot()
     }
 
     /// White noise through Paul Kellet's pink filter, then a 20 Hz high-pass. The same each time.

@@ -1775,6 +1775,16 @@ Logged: that `render` never allocates, locks or frees is by reading (reviewer, a
 interruption or a change. No `play` while no engine renders; a cue that hasn't started in time is stopped before `play` throws. `cuePlaying` covers the whole 100 ms window, and is false after a halt. Decide whether the engine holds
 the ceiling to -20 itself. **For 9c:** one path to the output, without a mixer; noise and sounds for the real rate, again after a change; the last reference is let go off the audio thread; a stop within 50 ms includes iOS's buffer.
 
+#### Report for task 9a, round 1 (implementer, 2026-12-27)
+**No test has run on this state,** only type-checks.
+1. *Turns:* `newTurn`, `play(_:level:turn:)` and `latestStartedCue` as in the review. Two things that the review doesn't say: a turn is good for one cue only, because the number also tells which cue's memory may be freed; and a
+   `play` without a turn that throws for its level takes none, so it doesn't end a cue that is on its way. A cue that was stopped before it began, or without samples, never counts as started or as sounding.
+2. *Noise:* single moments are cut off at the highest level times `highestCrest`. The RMS counts over a real second, with the repetitions of a shorter loop.
+3. *After a halt:* the comment says why a `NightSound` isn't used again.
+
+**Tests of mine:** a turn used twice and wrong turns; a bad level that takes no turn; a new turn that leaves the present cue alone; a cue that was stopped first; a loop of 0.6 s.
+**Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
 

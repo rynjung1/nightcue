@@ -70,7 +70,7 @@ import Testing
                         switch number {
                         case 0: sound.stopCues()
                         case 1: _ = try? sound.lowerCeiling(byDecibels: 0.01)
-                        default: try? sound.play(Self.steady, level: DBFS(value: 0))
+                        default: _ = try? sound.play(Self.steady, level: DBFS(value: 0))
                         }
                     }
                 }
@@ -91,6 +91,65 @@ import Testing
         _ = rendered(sound)
         #expect(rendered(sound).allSatisfy { $0 == 0 })
         #expect(!sound.isCueSounding)
+    }
+
+    // MARK: Turns
+
+    /// A second cue with the same number could be freed while the audio thread still has it.
+    @Test func aTurnIsGoodForOneCue() throws {
+        let sound = try night()
+        let turn = sound.newTurn()
+        #expect(try sound.play(Self.steady, level: DBFS(value: -40), turn: turn) == turn)
+        #expect(try sound.play(Self.steady, level: DBFS(value: -30), turn: turn) == nil)
+        for wrong in [0, -1, turn + 1, .max] {
+            #expect(try sound.play(Self.steady, level: DBFS(value: -30), turn: wrong) == nil)
+        }
+        #expect(rendered(sound, 960).last == gain(-40))
+        #expect(sound.latestStartedCue == turn)
+    }
+
+    /// Nor does it end the cue that sounds, or one that is on its way.
+    @Test func aBadLevelTakesNoTurn() throws {
+        let sound = try night()
+        let turn = sound.newTurn()
+        #expect(throws: NightAudioError.invalidLevel) {
+            try sound.play(Self.steady, level: DBFS(value: .nan))
+        }
+        #expect(try sound.play(Self.steady, level: DBFS(value: -40), turn: turn) == turn)
+    }
+
+    /// It may be long until its `play`, and perhaps that never comes.
+    @Test func aNewTurnLeavesTheCueThatSounds() throws {
+        let sound = try night()
+        try sound.play(Self.steady, level: DBFS(value: -40))
+        _ = rendered(sound)
+        _ = sound.newTurn()
+        #expect(rendered(sound).allSatisfy { $0 == gain(-40) })
+        #expect(sound.isCueSounding)
+    }
+
+    /// Also at a level that can't be heard, where the samples don't tell.
+    @Test func aStoppedCueNeverCountsAsStarted() throws {
+        let sound = try night()
+        #expect(sound.latestStartedCue == nil)
+        try sound.play(Self.steady, level: DBFS(value: -40))
+        sound.stopCues()
+        _ = rendered(sound)
+        #expect(sound.latestStartedCue == nil && !sound.isCueSounding)
+        let next = try sound.play(Self.steady, level: DBFS(value: -160))
+        #expect(sound.latestStartedCue == nil)
+        _ = rendered(sound)
+        #expect(sound.latestStartedCue == next && next != nil)
+    }
+
+    // The same if the stop comes just after the audio thread took the cue.
+    @Test func aRendererThatWasStoppedFirstHasNotBegun() throws {
+        let renderer = try SoundRenderer(
+            samples: Self.steady, sampleRate: Self.rate, level: DBFS(value: -20), loops: false)
+        renderer.stop()
+        var output = [Float](repeating: 0.7, count: 480)
+        output.withUnsafeMutableBufferPointer { renderer.render(into: $0) }
+        #expect(!renderer.hasBegun && renderer.isFinished && output.allSatisfy { $0 == 0 })
     }
 
     // MARK: Long pieces
@@ -147,6 +206,15 @@ import Testing
         let second = rendered(sound, 48_000)
         let square = second.reduce(0.0) { $0 + Double($1) * Double($1) } / 48_000
         #expect(square.squareRoot() <= pow(10, -30.0 / 20) && square > 0)
+    }
+
+    /// The loud part of a short loop comes more often in a second than its average tells.
+    @Test func aShortLoopCountsOverAWholeSecond() throws {
+        // 0.6 s with 0.4 s of sound. The loudest second has 0.8 s of it.
+        let loop = (0..<28_800).map { $0 < 19_200 ? ($0 % 2 == 0 ? Float(0.2) : -0.2) : 0 }
+        let limited = PinkNoise.limited(loop, sampleRate: Self.rate)
+        let peak = Double(try #require(limited.max()))
+        #expect(abs(20 * log10(peak * 0.8.squareRoot()) + 30.01) < 0.01)
     }
 
     /// Noise that is quiet enough stays as it is.
