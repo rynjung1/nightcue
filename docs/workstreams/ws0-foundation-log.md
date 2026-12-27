@@ -2524,6 +2524,7 @@ Manager's run: Shared 527/527, replay 7/7, strict lint, check-imports and check-
 - ARCHITECTURE.md didn't name the third reason for lost cues (audit, low): corrected with this commit.
 - The known gap is wider than reported (review, low): also through `removeNight`, if the first start's sleep file wasn't saved, iOS closed the app, and the record carries a wrong date that looks real. The night then gets its cue time again, within the setting and under the ceiling. Three faults at once: accepted, ws0, nothing planned. ws1's 2e makes it rarer, as dates outside 2020 to 2100 count as damaged.
 - A unit test for a setting that goes to 0 for a second start and up again for a third (review, optional): ws0, with the next task there. Right by reading.
+- Pull request 46 merged as a21c471 (2026-12-27), CI passed, with the app's tests. Main's code equals f6970c6, which was audited.
 - With this, ws0's point before a build that can delete entries goes on the iPhone is settled. ws1's 2e, the test on an iPhone locked since its restart, and ws5's screen remain.
 
 #### Task 20b: the app shell (handed out 2026-12-26)
