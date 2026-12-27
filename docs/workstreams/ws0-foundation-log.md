@@ -2471,6 +2471,8 @@ Manager's run: Shared 512/512, Tools/replay 7/7, strict lint, check-imports and 
 - The comment at the top of `SleepKeeper` doesn't name `remember`, which makes its caller wait for up to 10 seconds (audit, low): ws0, with 20b. Only a comment, so not worth another round.
 - No test for a slow reading followed by a second save that fails, nor for a removed night on a day of 23 or 25 hours (review, audit): ws0, unit tests with 20b. Right by reading.
 - For 20b: a night is deleted only through `removeNight`, never by calling ws1's `delete` alone; a test has to show it. A damaged record whose date field gives a wrong but believable older date would leave tonight its cue time: needs both fields damaged at once, accepted.
+- From the review of ws1's 2d, for 20b: an older build takes contents that it doesn't know for damaged, so once entries can be deleted, an older build is never installed over a newer one. 20b writes this into the runbook. A `DamagedEntry` is never logged or printed, as its description shows the date.
+- Pull request 42 merged as 7f83da5 (2026-12-26), CI passed. Main equals eff9e4a, which was audited, except for this log.
 
 #### Task 20b: the app shell (written in outline)
 `AppData` gives the entries that block Start Night (sessions of the study day in question, nights among the last 365, and those without a date), and deletes one: a night through `removeNight`, a session in turn with the tracker, never while a night runs. An older damaged session blocks nothing and isn't offered. Tests by the manager once ws1's names are on main.
