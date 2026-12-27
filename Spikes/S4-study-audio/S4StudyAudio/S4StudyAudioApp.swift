@@ -1,0 +1,120 @@
+import AVFoundation
+import NightcueAudio
+import NightcueCore
+import SwiftUI
+
+@main
+struct S4StudyAudioApp: App {
+    var body: some Scene {
+        WindowGroup { ProbeScreen() }
+    }
+
+    /// Also runs when Shortcuts launches the app in the background. Starts nothing.
+    init() { S4.prepare() }
+}
+
+/// The parts, put together once.
+@MainActor enum S4 {
+    /// The one that the app will use, as it is.
+    static let player = AudioServices.shared.studySound
+    static let sounds = SignatureCatalog.subjects + [SignatureCatalog.control]
+    static let soundKey = "sound"
+    static let modeKey = "mode"
+
+    static let record = Record(
+        file: .applicationSupportDirectory.appending(path: "S4/record.txt"))
+
+    private static let outputs = OutputMemory()
+
+    static let probe = Probe(
+        player: player, now: clock(),
+        grants: {
+            let session = AVAudioSession.sharedInstance()
+            let buffer = (session.ioBufferDuration * 1000).formatted(
+                .number.precision(.fractionLength(1)))
+            return ", buffer \(buffer) ms, \(Int(session.sampleRate)) Hz"
+        },
+        outputs: { outputs.describeCurrent() },
+        record: { record.add($0, $1, phone: phoneState) })
+
+    static func prepare() {
+        // Before `probe` makes the player, whose observers then come second.
+        let moments = NoticeMoments()
+        let probe = probe
+        // And these come last.
+        PhoneNotices.observe(outputs, moments) { probe.note($0) }
+        let center = NotificationCenter.default
+        _ = center.addObserver(
+            forName: UIApplication.didFinishLaunchingNotification, object: nil, queue: nil
+        ) { _ in
+            MainActor.assumeIsolated { probe.hasLaunched() }
+        }
+        _ = center.addObserver(
+            forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil,
+            queue: nil
+        ) { _ in
+            probe.noteLock()
+        }
+        _ = center.addObserver(
+            forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil,
+            queue: nil
+        ) { _ in
+            probe.note("iPhone unlocked")
+        }
+        Task {
+            while true {
+                await probe.look()
+                try? await Task.sleep(for: .seconds(Probe.lookInterval))
+            }
+        }
+    }
+
+    /// By whether protected files can be read. Not checked: how soon after the lock iOS says so, and that
+    /// it does without a passcode.
+    private static var phoneState: String {
+        let app = UIApplication.shared
+        return (app.isProtectedDataAvailable ? "unlocked" : "locked")
+            + (app.applicationState == .active ? ", app open" : "")
+    }
+
+    /// Goes on while the phone sleeps.
+    private nonisolated static func clock() -> @Sendable () -> Double {
+        var base = mach_timebase_info()
+        mach_timebase_info(&base)
+        let seconds = Double(base.numer) / Double(base.denom) / 1e9
+        return { Double(mach_continuous_time()) * seconds }
+    }
+
+    /// What is chosen on the screen, also for Shortcuts.
+    private static var choice: (sound: SignatureID, mode: ListeningMode) {
+        let defaults = UserDefaults.standard
+        let sound = sounds.first { $0.rawValue == defaults.string(forKey: soundKey) } ?? sounds[0]
+        let mode = defaults.string(forKey: modeKey).flatMap(ListeningMode.init) ?? .overMusic
+        return (sound, mode)
+    }
+
+    static func start(from origin: String) async throws {
+        try await probe.start(choice.sound, choice.mode, from: origin)
+    }
+
+    static func startLater() {
+        keepAwake()
+        probe.startLater(choice.sound, choice.mode, from: "the button, 15 s later")
+    }
+
+    /// Until the start in 15 s has had its 3 s for headphones. Nothing plays until then, so iOS would suspend
+    /// the app once the phone is locked.
+    private static func keepAwake() {
+        let app = UIApplication.shared
+        var task = UIBackgroundTaskIdentifier.invalid
+        let finish: @MainActor @Sendable () -> Void = {
+            app.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = app.beginBackgroundTask { finish() }
+        Task {
+            try? await Task.sleep(for: .seconds(Probe.delay + 5))
+            finish()
+        }
+    }
+}
