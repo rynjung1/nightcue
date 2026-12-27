@@ -1662,6 +1662,9 @@ Logged, not repaired, owner manager (S4 is deleted after the sitting):
 - The signed Release build is from 23841db, whose code is that of 2af5dd9. Not installed: that needs Ryan's yes.
 - Open: the sitting itself, steps in ws2-audio-s4-session.md. The task ends with its results.
 
+**Audit at 955c13c (2026-12-27):** 0 critical, 0 high, 2 medium, 3 low. Both repairs of round 3 are closed, S4's code stays. All five were about the steps of the sitting and are corrected there: automations deleted right after
+their block, and S4 on the first evening if there are two; a check during a call is cancelled before hanging up; which rules hold only for blocks 1 to 5; the source for the speaker; what "frozen" and a lock when face down mean.
+
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
 
