@@ -110,7 +110,8 @@ public actor NightCoordinator {
     ///   - studyData: What a night is planned from, and where its record is saved.
     ///   - planner: Makes the plan.
     ///   - maxCueTime: The user's setting for the cue time of a night, in seconds. It can only lower the
-    ///     plan's own. After a night that was planned with 0, a higher one counts from the next study day on.
+    ///     plan's own. If the first night of a study day was planned with 0, a higher one counts from the next
+    ///     study day on. A sleep that goes on past 04:00 still belongs to the day before.
     ///   - clock: Tells which day it is.
     ///   - sleepMemory: Where the last sleep is remembered, so that a later start can continue it, and whether
     ///     its night is still open.

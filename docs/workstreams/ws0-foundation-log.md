@@ -62,6 +62,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 20a | A night's record that is deleted because it can't be read leaves no fresh cue time for its sleep | accepted at eff9e4a and audited |
 | 20b | The app names what can't be read and blocks Start Night, and deletes one entry after Ryan confirmed it | accepted at b96349f and audited |
 | 20c | The cues stay lost also if the start after such a deletion can't write that down | accepted at f6970c6 and audited |
+| 30 | Engine suite: an output that changes and changes back still needs a new hearing check | accepted at beb598c |
+| 30b | The same if both changes come during a call | handed out 2026-12-27 |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2493,11 +2495,64 @@ Manager's run: Shared 523/523, the app's data tests on the Mac 39/39, replay 7/7
   Decided: this doesn't hold up the merge, as nothing in the app uses the player. **Before the player is connected (task 14c)** S4 measures both times on the iPhone, also locked. After `oldDeviceUnavailable` the limit plus the longest measured buffer must then fit into 50 ms. If that can't be done, or if 250 ms stay for the others, the contract has to say so: a change request for Ryan, with the measured numbers. ws0 and ws2 don't read the exception into it themselves.
   Rejected: fixing the numbers now without a measurement, as too short a limit ends a loop at a harmless notice; asking Ryan now, as the numbers that decide it are missing.
 
+- **Pull request 45 at eaaaf8f: PASS (2026-12-27).** Reviewer, on the difference to 45208a3: 4 low. Auditor: 0 critical, 0 high, 0 medium, 2 low; privacy of 32 commits clean. CI passed on that commit, and it holds main (a21c471). The medium of 45208a3 is repaired: without an answer from iOS the loop falls silent at a limit, and no older answer lets it out. A start that iOS refuses to answer throws, so the contract is kept.
+  Merged as 4d89fc3; main equals eaaaf8f, which was audited. The conditions before the player is connected still stand.
+
+  | Point (all low) | Owner |
+  |---|---|
+  | The timer for a late machine shares Swift's threads with the player, so a block of up to 1 s could pass as lateness (review and audit) | ws2, next audio task: a timer on a thread of its own, or the fixed limit in `askingWhetherItPlaysHoldsUpNoStop` |
+  | The comment at `AudioHardware.swift:48` says that `outputs` can't block (audit) | ws2, before the hearing check or the night engine calls it |
+  | No test for a notice without an answer during a start's first look (review) | ws2, task 8a |
+  | After such a notice the 2 s for other headphones count from the limit, so up to 2.25 s (review) | ws2, together with the 50 ms: count from the notice. Before the player is connected |
+  | The limits after a notice have no allowance for a slow machine, and can fail by chance (review) | ws2, already logged there |
+
+- **A fourth condition before the study player is connected (task 14c): ws2's task 8a on main** (reported by ws2, 2026-12-27). While a notice still waits for its answer, an answer from before it can let a starting sound out, up to 0.25 s on the phone's speaker. Main's player (4d89fc3) has this gap, and our review and audit of pull request 45 didn't find it. Nothing in the app uses the player. 8a repairs it; its review here checks exactly this case, with its test. Owner ws2, then ws0.
+
+- **Conditions for the hearing check and the first real night (reported by ws2 with its task 8b, 2026-12-27).** All wait for ws2's check on the iPhone (task 8c):
+  1. The app shell doesn't connect `AudioServices.shared.hearingCheck` before 8c has shown what iOS does when a check is started during a call. Owner ws0.
+  2. No real night with cues before 8c has shown that check and night are equally loud, on speaker and earbuds, as the ceiling comes from the check. It stands beside CCR-10. Owner ws0, task 16.
+  3. The shell doesn't read `microphonePermission` on the main thread before 8c has timed it. It asks iOS without a time limit. Owner ws0, with the connection.
+
+- **Pull request 47 (ws2, task 8a: the hearing check's rules, and a safer study player) at 343d50e: PASS (2026-12-27).** Reviewer: 4 low. Auditor (4d89fc3..343d50e): 0 critical, 0 high, 0 medium, 1 low; privacy of 17 commits clean. CI passed on that commit, and it holds main. The gap of the fourth condition above is closed for a start, a wait, a move and a check, and its test would fail without the repair. Nothing in the app reaches the hearing check.
+  Merged as c508ace; main equals 343d50e, which was audited.
+
+  | Point (all low) | Owner |
+  |---|---|
+  | An engine that stands still without a notice and then goes on lets an old check rise further, up to its top level (review). Whether iOS does that isn't known | ws2: the gate ends a check for good once its sound wasn't asked for during a set time. **Before the hearing check is connected** |
+  | Outputs that change and change back leave no trace, but `beginNight` has to refuse after any change since the check (audit) | ws2, task 9; and ws0: a case with there and back in the night engine's suite, before ws2's engine is accepted |
+  | No test for the check that nothing gets out while a notice waits (review) | ws2, with the first point |
+  | `aStopDuringAStartThatHangs(in: .activate)` failed once: probably a busy Mac, as the start gave up before the stop was called (review) | ws2: the test records the start's error, so that the next time tells |
+  | The tests of 84cc64e weren't run on the Mac when it was logged (review) | settled: CI ran them on 343d50e |
+
 #### Pull request 43 (ws1, task 2d) reviewed at 506a384 and merged (2026-12-26)
 ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log changed after it. ws0's reviewer: PASS, 3 low. CI passed, main equals 506a384, so no new audit of main.
 - A night whose date field has wrong bytes that still give a date is saved a second time; a second restart could then count its cue time from the old row (low): already ws1's, with its next task on the store.
 - A damaged entry whose date field gives a believable wrong date is named with it: accepted under 20a.
 - No test shows that a damaged page of the file makes `damagedEntries()` throw instead of naming healthy entries (low): ws1, next task on the store. **No build in which entries can be deleted goes on the iPhone before that**, nor before a device test of the same on a phone locked since its restart.
+
+#### Task 30: ACCEPTED at beb598c (2026-12-27, round 1)
+Manager's run: Shared 528/528, strict lint, check-imports and check-privacy clean. Reviewer: PASS, 1 low: task 30b. No audit of its own, as only a suite, tests and a comment changed; the next pull request's audit covers it. Accepted: only the comment tells a rig that its second call goes back. ws0 looks at ws2's rig when the engine is reviewed.
+
+#### Task 30b: there and back during a call (handed out 2026-12-27)
+**Criterion.** `NightAudioEngineConformance` has one more case under `engine.hearingCheckNeeded`: a completed check, an interruption begins, the output changes and changes back, the interruption ends. `beginNight` is refused, and works after a completed check. The planted fault `forgetsAnUndoneChangeDuringACall` is found, the fakes pass.
+**Accepted without a case.** A change during a night that is undone after it: an engine would have to forget it in a third way of its own, and the review of ws2's engine reads that part.
+**Plan (implementer, 2026-12-27).** First I ran `engineSuiteCatches` on the old suite: only the new fault goes unreported. One more group in `AudioConformance.swift`, on a rig of its own, in the order of the criterion.
+**Report (implementer, 2026-12-27).** Done, only in `AudioConformance.swift`. Shared 528 of 528, with the planted fault found and the fakes passing; lint, `check-imports`, `check-privacy` clean. Not run: Tools/replay (nothing it uses changed), `Features-Package`, the scheme `Nightcue`, an iPhone. Only the fakes and the planted faults have met the case, as no real night engine exists yet.
+
+#### Task 30: there and back still needs a new hearing check (handed out 2026-12-27)
+From the audit of pull request 47. The contract: `beginNight` throws `.hearingCheckNeeded` after any change of output since the last completed check. An engine that only compares the output now with that of the check would miss earbuds, speaker, earbuds. Every case of the suite changes the output only once, so it wouldn't catch that.
+**Criteria**
+1. `NightAudioEngineConformance` has the case "changed, and changed back" under the rule `engine.hearingCheckNeeded`: once before any night, once during a night for the next one. `beginNight` is refused both times, and works after a completed check. Both planted faults in `engineSuiteCatches` are found; the fakes pass.
+2. The comment of `AudioConformanceRig.changeOutputDevice()` says that the device is another one after each call, and that a second call goes back to the one before. ws2's rig already does that. No new member in the protocol.
+3. The two points left from 20c, in `NightCoordinator`: the comment of the init's `maxCueTime` says it exactly (a study day whose first night was planned with 0; a sleep that goes on past 04:00 belongs to the day before), and a unit test in which the setting goes to 0 for a second start and up again for a third, also in a new start of the app: the third gets what is left, and `removedNight` stays nil.
+**Rejected.** A new rig member for the way back: every rig would have to change, ws2's too, for something that a second call already does.
+**Out of scope.** The contracts, ws2's files, the hearing check's own suite.
+**Plan (implementer, 2026-12-27).** First I ran `engineSuiteCatches` on the old suite: exactly the two new faults go unreported. Two groups under `engine.hearingCheckNeeded`, each on a rig of its own, so that a change of the first can't hide the second. Then the comment of the rig, the comment of `maxCueTime`, and the unit test with a record that has used some cue time. *What could go wrong:* a rig whose second call goes to a third device would pass without testing the way back; only the comment guards that.
+**Report (implementer, 2026-12-27).** All three criteria are done. Changed: `AudioConformance.swift` (two groups, the rig's comment), the comment in `NightCoordinator`, one unit test and a setting in its helper.
+- *Runs:* Shared 528 of 528, with both planted faults found and the fakes passing; lint, `check-imports`, `check-privacy` clean.
+- *Unit test:* the third start gets 1,770 of 1,800 s after three cues, in the same app and in a new start of it. A fault planted for it (a later start writes its plan into the record at once) is found, also by two older tests.
+- *Known gaps of the suite:* a change during a night that is undone only after it, and one there and back during an interruption, have no case. Nothing checks that a rig's second call really goes back.
+- *Not run:* Tools/replay (nothing it uses changed), `Features-Package`, the scheme `Nightcue` (no build turn), an iPhone. No real night engine exists yet, so only the fakes and the planted faults have met the new cases.
 
 #### Task 20c: a lost note doesn't bring the cues back (handed out 2026-12-27)
 Closes the reviewer's low finding of 20b: a record is deleted under a wrong date; the next start sees that it is gone and gives no cues, but can't write that into the sleep file; iOS closes the app. The third start finds the old file and a record again, and gives the whole cue time.
@@ -2524,6 +2579,7 @@ Manager's run: Shared 527/527, replay 7/7, strict lint, check-imports and check-
 - ARCHITECTURE.md didn't name the third reason for lost cues (audit, low): corrected with this commit.
 - The known gap is wider than reported (review, low): also through `removeNight`, if the first start's sleep file wasn't saved, iOS closed the app, and the record carries a wrong date that looks real. The night then gets its cue time again, within the setting and under the ceiling. Three faults at once: accepted, ws0, nothing planned. ws1's 2e makes it rarer, as dates outside 2020 to 2100 count as damaged.
 - A unit test for a setting that goes to 0 for a second start and up again for a third (review, optional): ws0, with the next task there. Right by reading.
+- Pull request 46 merged as a21c471 (2026-12-27), CI passed, with the app's tests. Main's code equals f6970c6, which was audited.
 - With this, ws0's point before a build that can delete entries goes on the iPhone is settled. ws1's 2e, the test on an iPhone locked since its restart, and ws5's screen remain.
 
 #### Task 20b: the app shell (handed out 2026-12-26)

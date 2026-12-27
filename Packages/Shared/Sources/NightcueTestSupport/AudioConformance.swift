@@ -82,7 +82,8 @@ public protocol AudioConformanceRig: Sendable {
     func soundingHearingCheck() async -> SoundingSound?
 
     /// Changes the output device, as when earbuds disconnect. Must be a real change as far as the
-    /// engine can tell.
+    /// engine can tell: after each call the device is another one than before it. A second call goes back
+    /// to the one before the first, as when the earbuds connect again.
     func changeOutputDevice() async
 
     /// Sends the engine and the check a route notification that comes without a change of output
@@ -264,7 +265,10 @@ public enum NightAudioEngineConformance {
         ("engine.interruptionBlocks", anEarlierInterruptionBlocksCuesToo),
         ("engine.hearingCheckNeeded", aStaleCheckIsRefused),
         ("engine.hearingCheckNeeded", aChangeDuringANightCountsForTheNext),
+        ("engine.hearingCheckNeeded", aChangeThatIsUndoneCounts),
+        ("engine.hearingCheckNeeded", aChangeUndoneDuringANightCountsForTheNext),
         ("engine.hearingCheckNeeded", aChangeDuringACallWithoutANightCounts),
+        ("engine.hearingCheckNeeded", aChangeUndoneDuringACallCounts),
         ("engine.hearingCheckNeeded", anInterruptionNeedsNoNewCheck),
         ("engine.ignoresRouteNotifications", aNotificationWithoutAChangeDoesNothing),
         ("engine.streamsFinish", streamsFinishAtEndNight),
@@ -785,6 +789,31 @@ public enum NightAudioEngineConformance {
         try await bench.begin(rule, ceiling: -40)
     }
 
+    /// The output is the same as at the check again, so an engine that only compares the two would start.
+    private static func aChangeThatIsUndoneCounts(_ bench: Bench) async throws {
+        let rule = "engine.hearingCheckNeeded"
+        try await bench.completeCheck(rule)
+        for _ in 1...2 { try await bench.changeOutputDevice(rule) }
+        try await bench.refuseBegin(
+            rule, "beginNight after the output changed and changed back", -50, -40,
+            .hearingCheckNeeded)
+        try await bench.completeCheck(rule)
+        try await bench.begin(rule, ceiling: -40)
+    }
+
+    private static func aChangeUndoneDuringANightCountsForTheNext(_ bench: Bench) async throws {
+        let rule = "engine.hearingCheckNeeded"
+        try await bench.completeCheck(rule)
+        try await bench.begin(rule, ceiling: -40)
+        for _ in 1...2 { try await bench.changeOutputDevice(rule) }
+        try await bench.end(rule)
+        try await bench.refuseBegin(
+            rule, "beginNight after the output changed and changed back during the last night", -50,
+            -40, .hearingCheckNeeded)
+        try await bench.completeCheck(rule)
+        try await bench.begin(rule, ceiling: -40)
+    }
+
     private static func aChangeDuringACallWithoutANightCounts(_ bench: Bench) async throws {
         let rule = "engine.hearingCheckNeeded"
         try await bench.completeCheck(rule)
@@ -799,6 +828,20 @@ public enum NightAudioEngineConformance {
         // The change is dealt with, so it may not block this night's cues.
         try await bench.play(rule, sigA, -45)
         try await bench.expectSounding(rule, "a cue after that change and a new check", -45)
+    }
+
+    /// An engine that only looks at the output once the interruption has ended would miss both changes.
+    private static func aChangeUndoneDuringACallCounts(_ bench: Bench) async throws {
+        let rule = "engine.hearingCheckNeeded"
+        try await bench.completeCheck(rule)
+        try await bench.beginInterruption(rule)
+        for _ in 1...2 { try await bench.changeOutputDevice(rule) }
+        try await bench.endInterruption(rule)
+        try await bench.refuseBegin(
+            rule, "beginNight after the output changed and changed back during an interruption",
+            -50, -40, .hearingCheckNeeded)
+        try await bench.completeCheck(rule)
+        try await bench.begin(rule, ceiling: -40)
     }
 
     private static func anInterruptionNeedsNoNewCheck(_ bench: Bench) async throws {
