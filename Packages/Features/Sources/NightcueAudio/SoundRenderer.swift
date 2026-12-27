@@ -113,14 +113,16 @@ final class SoundRenderer: @unchecked Sendable {
     /// the fade is rendered.
     var isFinished: Bool { finished.load(ordering: .acquiring) }
 
-    /// Overwrites `output` with the next frames.
-    func render(into output: UnsafeMutableBufferPointer<Float>) {
+    /// Overwrites `output` with the next frames. The gain goes no higher than `limit`, and falls to a lower one like
+    /// to any other level.
+    func render(into output: UnsafeMutableBufferPointer<Float>, atMost limit: Float = 1) {
         guard !finished.load(ordering: .relaxed) else {
             output.update(repeating: 0)
             return
         }
         let isStopped = stopped.load(ordering: .acquiring)
-        aim(at: isStopped ? 0 : Double(Float(bitPattern: wanted.load(ordering: .acquiring))))
+        let wanted = Float(bitPattern: wanted.load(ordering: .acquiring))
+        aim(at: isStopped ? 0 : Double(min(wanted, limit)))
 
         // Local copies, because each use of a variable of the class costs a check.
         var (position, gain, lift, topFrames) = (position, gain, lift, topFrames)

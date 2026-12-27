@@ -1746,6 +1746,19 @@ final class NightSound: Sendable {
 **Rejected.** An `AVAudioPlayerNode` for each sound with the mixer's volume: its level changes can't be tested sample by sample, and two nodes could sound together. A ceiling that is only applied in `play`: a cue that sounds
 wouldn't follow it.
 
+#### Report for task 9a (implementer, 2026-12-27)
+**No test has run.** There was no build turn, so it is only type-checked. The interface is the one of the spec.
+- *Handover:* `play` puts the cue into an atomic slot, and whoever swaps it out has it: the audio thread, or a later call. All cues stay in a list under a lock that the audio thread never takes. It only notes the number of the
+  cue it is through with, and a later `play` or `stopCues` frees that one. So a cue that is over stays in memory until then, or until the end of the night's sound.
+- *Ceiling:* `SoundRenderer.render` has a new limit for the gain, 1 for all others. `NightSound` works in parts of 10 ms and reads the ceiling for each part, not once for a whole piece: iOS may ask for more than 10 ms at once.
+  A new cue doesn't wait for the next piece either.
+- *Noise:* `PinkNoise` is that of S2 with one channel and the module's levels. `NightSound` also turns down noise that is above -30 dBFS, so "as it is to sound" has this one exception.
+
+**Tests of mine:** when a cue is let go; many calls at once while a thread renders; a replacement within one long piece; the limit in the renderer; a cue at -160; noise that is too loud, and quiet noise that stays as it is; bad rates.
+
+**Not shown:** that `render` never allocates or frees is by reading only. The channels aren't decided here: the level is that of one, and two that iOS adds up would be louder (9b).
+**Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
 
