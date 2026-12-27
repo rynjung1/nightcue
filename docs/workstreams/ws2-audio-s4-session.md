@@ -83,6 +83,7 @@ about missing rows. Only conclusions go into the log.
 
 ## At the end, the same evening
 1. Stop. Delete the automations, if there are any, and then S4. The manager checks the app list.
-2. Results into the log. What they decide: whether the study sound may be connected to the app shell and Shortcuts, whether a start during a call has to be
+2. Set auto-lock back to what it was (Settings, Display & Brightness). If the sitting is split over two days, on both evenings.
+3. Results into the log. What they decide: whether the study sound may be connected to the app shell and Shortcuts, whether a start during a call has to be
    refused, whether 3 s are enough, and whether `isPlaying` can be trusted. For the hearing check: whether it may be connected, and whether its level holds for the night.
-3. Build files deleted, the turn handed back, ws0 and ws1 told that the iPhone is free.
+4. Build files deleted, the turn handed back, ws0 and ws1 told that the iPhone is free.
