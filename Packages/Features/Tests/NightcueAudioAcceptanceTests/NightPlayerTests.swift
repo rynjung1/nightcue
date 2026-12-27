@@ -172,6 +172,24 @@ extension StudyPlayerSuites {
             try await untilOff()
         }
 
+        /// The night was asked for first.
+        @Test func aCheckDuringABeginIsRefused() async throws {
+            try await answerACheck()
+            hardware.hang(in: .outputs, once: true)
+            let beginning = OwnThread.begin { [night] in
+                (try? await night.beginNight(
+                    source: .earbuds, noiseLevel: DBFS(value: Self.silence),
+                    ceiling: DBFS(value: -40))) != nil
+            }
+            try await until { hardware.isHanging }
+            await #expect(throws: (any Error).self) {
+                try await check.begin(signature: first, source: .earbuds)
+            }
+            hardware.goOn()
+            #expect(await beginning.value)
+            try await play()
+        }
+
         /// Its number must be known by then.
         @Test func anEngineThatHaltsDuringItsStartIsNoticed() async throws {
             try await answerACheck()
@@ -313,6 +331,24 @@ extension StudyPlayerSuites {
             try await begin()
             hardware.forgetSounds()
             let telling = try await holdAChange(to: FakeAudioHardware.speaker)
+            let cue = OwnThread.begin { [night, first] in
+                (try? await night.play(signature: first, level: DBFS(value: -40))) != nil
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            hardware.releaseAnswer()
+            await telling.value
+            #expect(await !cue.value)
+            #expect(!hardware.hasSounded)
+        }
+
+        /// The outputs are the old ones again when the cue looks. Only the answer that is still on its way tells that they
+        /// were others for a moment.
+        @Test func aCueWaitsForAnOlderAnswer() async throws {
+            try await answerACheck()
+            try await begin()
+            hardware.forgetSounds()
+            let telling = try await holdAChange(to: FakeAudioHardware.otherEarbuds)
+            hardware.changeWithoutNotice(to: FakeAudioHardware.earbuds)
             let cue = OwnThread.begin { [night, first] in
                 (try? await night.play(signature: first, level: DBFS(value: -40))) != nil
             }

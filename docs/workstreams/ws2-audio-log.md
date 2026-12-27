@@ -31,7 +31,7 @@ iPhone is used only overnight (D1).
 | 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | S4 accepted, app code of 2af5dd9; the check with Ryan is open |
 | 8d | A check that stood still never goes on | **accepted at e812d75** |
 | 9a | The night's sound: pink noise and one cue at a time, ceiling, fades. Only the calculation, no session and no microphone | accepted 2026-12-27, code of 722d9f5 |
-| 9b | The night on the pretend iPhone: begin and end, cues, refusals, silence at every disturbance | changes requested, round 1 |
+| 9b | The night on the pretend iPhone: begin and end, cues, refusals, silence at every disturbance | changes requested, round 2 |
 | 9b2 | Microphone levels and both streams on the pretend iPhone; the type becomes the `NightAudioEngine` | to do |
 | 9c | The same on the real iPhone: session, microphone, permission | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1565,10 +1565,10 @@ Audit: 0 critical, 0 high, 1 medium (a call that began before `begin`: known, op
 `checkInterval` 2.5 s, an open notice ignored, an unanswered one ignored.
 The signed S4 stays as it is for the sitting: point 2 is a window of about 40 ms, and the sitting doesn't measure it.
 
-**Report (implementer, 2026-12-27).** Points 1, 2 and 4 are done. **No test has run,** only type-checks.
+**Report (implementer, 2026-12-27), written before the results above.** Points 1, 2 and 4 are done. At that time no test had run, only type-checks.
 - *Point 2:* `begin` is refused with `.outputsChanged` if an `.outputIsGone` is open when our activation begins. The same if iOS didn't answer it in time and no reading has come since: then it isn't open any more, but the loss
   would be hidden in the same way. Test: `earbudsThatGoBeforeOurActivationEndTheBegin`, for both.
-- *Point 1:* the row is in the table above. The result of the planted fault is still missing there.
+- *Point 1:* the row is in the table above. Its result was missing then, and is there now.
 
 ### Task 8c: the hearing check in S4, for the iPhone (handed out 2026-12-27)
 S4 only. A part of its own on S4's screen; the study part and its record stay as they are.
@@ -1902,6 +1902,17 @@ Confirmed: `.outputIsGone` always disturbs the night; a refused `beginNight` als
 
 **Tests of mine:** a cue without an answer about the outputs, a cue after a standstill, the reason of iOS twenty times, a night that ends a check on its way.
 **Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
+#### Review of task 9b at 97711bf: round 2, small repairs (2026-12-27)
+All four points of round 1 are closed (auditor, and the manager by reading). Auditor: 0 critical, 0 high, 0 medium, 3 low. Mac, without `PhoneAudio`: 318 of 318; thread sanitizer: no race in the 79 tests of the night. Six planted faults: five
+caught. "A cue doesn't wait for an open notice" was not, because the cue's own look covered it: new test `aCueWaitsForAnOlderAnswer`. Confirmed: if iOS doesn't tell the outputs within 1 s, `play` throws `.tooSlow` and the night goes on.
+1. **No hand-over on an old look (criterion 5).** iOS may freeze the app between the answer and the hand-over. In the locked step: look again if the look began 1 s ago or more. Test by the implementer, or by reading if it can't be brought about.
+2. **No check while a night is on its way (criterion 8).** `playCheck` refuses if a night is on record. New test: `aCheckDuringABeginIsRefused`.
+3. **No begin without its noise (criterion 1).** If the gate was cut off by a standstill before the begin is done, `beginNight` throws.
+4. From ws0's review of pull request 49: an unanswered `.outputIsGone` is forgotten if a newer notice gave up first, because `lastReading` is higher by then. Set the flag also if `outputs` is empty.
+
+Accepted (ws0): a check can be refused although nothing changed for it; a second tap works. Accepted (manager): an `endNight` during the clean-up of a failed `beginNight` returns at once; nothing is heard, and the next night waits for the
+clean-up.
 
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
