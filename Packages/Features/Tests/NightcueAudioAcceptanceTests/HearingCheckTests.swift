@@ -225,6 +225,24 @@ extension StudyPlayerSuites {
             #expect(isOff)
         }
 
+        /// If iOS freezes the whole app, nobody can end the check meanwhile. Only the sound's own way out is left.
+        @Test func aFrozenCheckIsSilentBeforeAnybodyLooks() async throws {
+            try await check.begin(signature: first, source: .earbuds)
+            hardware.hang(in: .otherAudio)
+            let end = ContinuousClock.now + .seconds(3)
+            while !hardware.isHanging, .now < end { try await Task.sleep(for: .milliseconds(5)) }
+            try #require(hardware.isHanging, "the watcher stands still")
+            hardware.stall()
+            try await Task.sleep(for: .milliseconds(1500))
+            hardware.forgetSounds()
+            hardware.goOnAfterStall()
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!hardware.hasSounded)
+            hardware.goOn()
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(isOff)
+        }
+
         /// The last look of `begin` has read "earbuds" and answers late. They are gone by then, and iOS still has time
         /// to say so.
         @Test func anOlderAnswerLetsNoCheckOutWhileANoticeWaits() async throws {

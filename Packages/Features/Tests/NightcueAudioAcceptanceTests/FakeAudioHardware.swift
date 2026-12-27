@@ -16,7 +16,7 @@ final class FakeAudioHardware: AudioHardware {
 
     enum Call: Equatable { case activate(AudioUse), play, halt, deactivate }
     struct Refused: Error {}
-    enum HangingCall { case activate, play, halt, deactivate, outputs }
+    enum HangingCall { case activate, play, halt, deactivate, outputs, otherAudio }
     private struct Hanging {
         let call: HangingCall
         let end: ContinuousClock.Instant
@@ -127,7 +127,10 @@ final class FakeAudioHardware: AudioHardware {
         return answer
     }
 
-    func isOtherAudioPlaying() -> Bool { state.withLock { $0.isOtherAudioPlaying } }
+    func isOtherAudioPlaying() -> Bool {
+        waitIfHanging(.otherAudio)
+        return state.withLock { $0.isOtherAudioPlaying }
+    }
 
     func activate(_ use: AudioUse) throws -> Double {
         note(.activate(use))

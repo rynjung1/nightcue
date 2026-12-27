@@ -28,8 +28,8 @@ iPhone is used only overnight (D1).
 | 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
 | 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | **accepted at 37bf0bd**; two small changes before the merge |
 | 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | **accepted at 790f8ec**, not connected before 8c |
-| 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | changes requested, round 1 |
-| 8d | A check that stood still never goes on | to do, after 8c round 1 and before S4 is built for the iPhone |
+| 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | changes requested, round 2 |
+| 8d | A check that stood still never goes on | review and audit passed at e812d75, tests still to run |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
 | 11 | Device checklist, edge-case table, final audit, pull request to main | to do |
@@ -1604,6 +1604,20 @@ Compare, a silent input before and during a part, other audio, the level among 1
 
 **Checked:** type-check of S4 and its tests, normal and `-O`, and of the module with all audio tests; lint; privacy (145 files) and imports (70 files): clean.
 
+#### Review of task 8c at d395347: CHANGES REQUESTED, round 2 (2026-12-27)
+By reading only; no test has run. Reviewer: changes needed (one medium, one low). Auditor: 0 critical, 0 high, 1 medium, 4 low. The points 1, 4 and 5 of round 1 are closed.
+1. **The record of a check with a level holds no times at all (criterion 2).** The looks tell by their absence whether the tap came before 5 s, and a start after 15 s pressed during a check gives the tap's time away. New rule,
+   in place of the one from round 1:
+   - A check that ends with a level leaves no looks behind. Only one that ends without a level (cancelled, thrown, ended by S4) writes them. So Ryan cancels one check on purpose for each output.
+   - Rows during a check say "during the check" in place of a time, always.
+   - Both study starts end a check at once when pressed, before the 15 s begin to count.
+   - The part stays as one coarse fact: in the first row of a kind, never for the phone's own speaker, and no longer dependent on the looks.
+   - Test: early and late tap leave the same rows, but for that part and the dB; the case "start in 15 s, all looks, tap, end of the countdown".
+2. **A cancel that overtakes the start (criterion 3).** If `begin` returns and is no longer the latest, S4 cancels again, unless a newer check runs. The same for the study start and `player.stop()`. Test: a pretend module where
+   the cancel comes first.
+3. **Stop counts first (criterion 3).** `stopAll` drops the countdown and raises the counters before its first `await`.
+4. **A frozen comparison (criterion 3).** More than 1 s between two looks during a part ends it.
+
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
 
@@ -1618,6 +1632,9 @@ From ws0's audit of pull request 47 (low), and a condition of ws0 before the hea
 **Acceptance tests.** `aCheckThatStoodStillNeverGoesOn(seconds:)` with 3 s and 6 s; `anOlderAnswerLetsNoCheckOutWhileANoticeWaits`, which should pass already. **Out of scope.** The night's cues: task 9 decides for them.
 **Main risk.** A short halt when iOS changes the output ends a check that was fine. Then Ryan starts it again; that is the safe side.
 **Rejected:** a shorter interval for `watchCheck`: a piece can still be rendered before it looks.
+
+**Review and audit at e812d75 (2026-12-27):** reviewer PASS, auditor: the gate is right. One low finding, about the manager's test: the watcher also ends a check after 1 s now, so a check without the gate's limit would have
+passed it. Repaired with `aFrozenCheckIsSilentBeforeAnybodyLooks`, where the watcher stands still too. Planted fault for the next run: a check's gate without its limit.
 
 **Logged from the same audit:** `beginNight` must refuse after any change of the outputs since the last completed check, also there and back (task 9, manager). `aStopDuringAStartThatHangs` now reports why a start
 failed (acceptance test, this commit).
