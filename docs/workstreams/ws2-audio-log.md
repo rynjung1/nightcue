@@ -1618,6 +1618,22 @@ By reading only; no test has run. Reviewer: changes needed (one medium, one low)
 3. **Stop counts first (criterion 3).** `stopAll` drops the countdown and raises the counters before its first `await`.
 4. **A frozen comparison (criterion 3).** More than 1 s between two looks during a part ends it.
 
+#### Report for task 8c, round 2 (implementer, 2026-12-27)
+**No test has run on this state.** There was no build turn, so it is only type-checked. The module is unchanged.
+1. *The record:* rows during a check say "during the check" and have no time. The looks are kept back, and written only if the check ends without a level, each with its real time after `begin`. Both study starts end a check
+   when pressed, before the 15 s count. The part stands in the first row of a kind, not for the phone's own speaker, whatever the looks say.
+2. *A cancel that overtakes:* a `begin` that returns after its cancel is cancelled again, unless a newer check is on. If the newest `begin` throws, the module is told to cancel too, as an older one may have come to it later. The
+   study start does the same with `player.stop()`.
+3. *Stop counts first:* the new `OneAtATime.stop` gives up the countdown, every start, the check and the comparison before its first wait. The connections between the three parts are in the same file now, so that tests reach them.
+4. *A frozen part:* more than 1 s between two looks ends the comparison with `frozen`.
+
+**Tests of mine:** an early and a late tap leave the same rows, but for the part and one row that says the app wasn't looking "for a while"; the start after 15 s pressed during a check; looks after a cancel and after a tap
+without a level; a cancel, a tap and a stop that overtake the start, each also with a newer one; all nine pairs of study sound, check and comparison right after each other; Stop while iOS hangs in the cancel; a frozen part.
+
+**Known:** the notices during a check have no time either, so how soon after `begin` iOS reports something can only be told from the looks of a cancelled check. If the app wasn't looking for more than 2 s, the record says so without a number.
+
+**Checked:** type-check of S4 and its tests, normal and `-O`; lint; privacy and imports: clean.
+
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
 

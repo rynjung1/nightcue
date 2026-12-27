@@ -17,8 +17,17 @@ import Observation
 
     /// Seconds since the start of the run. Never a clock time.
     func add(_ time: Double, _ text: String, phone: String) {
-        let seconds = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), time)
-        let row = "\(seconds) s  \(text)  [\(phone)]"
+        add(.seconds(time), text, phone: phone)
+    }
+
+    func add(_ moment: Probe.Moment, _ text: String, phone: String) {
+        let time =
+            switch moment {
+            case .seconds(let time):
+                String(format: "%.2f s", locale: Locale(identifier: "en_US_POSIX"), time)
+            case .duringCheck: moment.description
+            }
+        let row = "\(time)  \(text)  [\(phone)]"
         rows.append(row)
         do { try write(Data((row + "\n").utf8)) } catch { hasTrouble = true }
     }

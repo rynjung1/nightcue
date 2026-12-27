@@ -288,6 +288,18 @@ private struct PretendRandom: RandomNumberGenerator {
             ])
     }
 
+    /// The app stood still, and so nobody knows what was heard.
+    @Test func aFrozenPartEndsIt() async throws {
+        hardware.duringPlay = { [clock] part in
+            guard part == 2 else { return }
+            Task { clock.pass(1.5) }
+        }
+        await comparison.start(.input, sound)
+        try await finish()
+        #expect(hardware.plays.count == 2 && !hardware.isSounding)
+        #expect(rows.all.last == "comparison failed: frozen")
+    }
+
     @Test func anEngineThatStopsEndsIt() async throws {
         hardware.duringPlay = { [hardware] _ in hardware.isSounding = false }
         await comparison.start(.input, sound)

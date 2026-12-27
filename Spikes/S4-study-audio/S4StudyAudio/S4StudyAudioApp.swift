@@ -59,17 +59,7 @@ struct S4StudyAudioApp: App {
         let probe = probe
         // And these come last.
         PhoneNotices.observe(outputs, moments) { probe.note($0) }
-        probe.beforePlay = {
-            await comparison.stop(because: "the study sound")
-            await check.cancel()
-        }
-        comparison.beforeStart = {
-            await probe.stop()
-            await check.cancel()
-            probe.beginRun()
-            // Before the comparison itself reads it.
-            await check.notePermission()
-        }
+        OneAtATime.connect(probe, check, comparison)
         let center = NotificationCenter.default
         _ = center.addObserver(
             forName: UIApplication.didFinishLaunchingNotification, object: nil, queue: nil
@@ -147,7 +137,6 @@ struct S4StudyAudioApp: App {
     }
 
     static func beginCheck(_ source: CheckSource, call: CallState) async {
-        await comparison.stop(because: "a check")
         await check.begin(choice.sound, source, call: call)
     }
 
@@ -156,10 +145,7 @@ struct S4StudyAudioApp: App {
     }
 
     static func stopAll() async {
-        // First, as it doesn't wait for iOS.
-        await comparison.stop(because: "the button")
-        await check.cancel()
-        await probe.stop()
+        await OneAtATime.stop(probe, check, comparison)
     }
 
     static func startLater() {

@@ -77,12 +77,14 @@ enum Impression: String, CaseIterable {
     /// Between all parts, also where nothing changes. Longer if iOS needs longer.
     static let shortestSilence = 0.3
     static let lookInterval = 0.1
+    /// From one look to the next during a part. After a longer one nobody knows what was heard.
+    static let longestGap = 1.0
     /// In dBFS. Well below the limit of -20.
     static let levelInHeadphones = -50.0
     static let levelOnSpeaker = -35.0
 
     enum Failure: Error {
-        case microphoneNotAllowed, otherAudio, outputsChanged, engineStopped, inputSilent
+        case microphoneNotAllowed, otherAudio, outputsChanged, engineStopped, inputSilent, frozen
     }
 
     /// 1 to 6 while it plays.
@@ -133,13 +135,16 @@ enum Impression: String, CaseIterable {
     func start(_ kind: ComparisonKind, _ sound: SignatureID) async {
         calls += 1
         let call = calls
-        await finish(because: "another start")
+        endNow(because: "another start")
+        await task?.value
         guard call == calls else { return }
         save()
         (isRunning, message, reasonToStop, played, rows) = (true, "", nil, [], [])
         let order = order(kind)
         task = Task {
             do {
+                // Given up before its first turn: what was asked for since then stays.
+                try Task.checkCancellation()
                 await beforeStart?()
                 try Task.checkCancellation()
                 try await run(kind, sound, order)
@@ -161,16 +166,21 @@ enum Impression: String, CaseIterable {
 
     /// Silent at once. Returns when nothing of it is left.
     func stop(because reason: String) async {
-        calls += 1
-        await finish(because: reason)
+        giveUp(because: reason)
+        await task?.value
     }
 
-    private func finish(because reason: String) async {
+    /// At once: no start that was asked for so far may be heard later.
+    func giveUp(because reason: String) {
+        calls += 1
+        endNow(because: reason)
+    }
+
+    private func endNow(because reason: String) {
         guard isRunning, let task else { return }
         if reasonToStop == nil { reasonToStop = reason }
         task.cancel()
         hardware.end()
-        await task.value
     }
 
     /// Writes the order and what Ryan has heard into the record.
@@ -234,7 +244,9 @@ enum Impression: String, CaseIterable {
             let end = now() + Self.partLength
             var hasOtherAudio = false
             while now() < end {
-                try await wait(until: min(end, now() + Self.lookInterval))
+                let last = now()
+                try await wait(until: min(end, last + Self.lookInterval))
+                guard now() - last <= Self.longestGap else { throw Failure.frozen }
                 try check(outputs)
                 hasOtherAudio = hasOtherAudio || hardware.isOtherAudioPlaying
             }

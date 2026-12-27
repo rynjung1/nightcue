@@ -18,15 +18,26 @@ import Observation
     /// From the lock to the row with the buffer, which iOS may have made longer by then.
     static let lockDelay = 10.0
 
-    /// During a hearing check no row shows a later time than this since its begin: how long the sound rose until
-    /// the tap would tell how loud it was.
-    static let longestCheckTime = 6.0
-
     #if DEBUG
     static let build = "Debug"
     #else
     static let build = "Release"
     #endif
+
+    /// When a row came.
+    enum Moment: CustomStringConvertible {
+        /// Since the count began.
+        case seconds(Double)
+        /// Without a time: how long the sound rose until the tap would tell how loud it was.
+        case duringCheck
+
+        var description: String {
+            switch self {
+            case .seconds(let seconds): "\(seconds)"
+            case .duringCheck: "during the check"
+            }
+        }
+    }
 
     /// As last read.
     private(set) var isPlaying = false
@@ -37,10 +48,14 @@ import Observation
 
     /// Whether a hearing check rises.
     private(set) var isInCheck = false
+    /// Ends a hearing check at once, also if the start is to come in 15 s: its time would tell when the tap came.
+    var whenPressed: (() -> Void)?
     /// Ends the hearing check and the comparison, right before the study sound is called.
     var beforePlay: (() async -> Void)?
     /// Grows with every call of the player and every stop. Only the latest call goes on after `beforePlay`.
     private var calls = 0
+    /// Whether the latest of them is a call of the player.
+    private var isStartLatest = false
     /// The last press of a start. The 10 minutes count from here, whatever the rows count from.
     private var limitStart: Double
 
@@ -54,8 +69,7 @@ import Observation
     private let grants: () -> String
     /// The current outputs, without a name.
     private let outputs: () -> String
-    /// Seconds since the start of the run, and what happened.
-    private let record: (Double, String) -> Void
+    private let record: (Moment, String) -> Void
     /// The app's launch, or the last press of a start.
     private var runStart: Double
     private var starts = 0
@@ -70,7 +84,7 @@ import Observation
         sleep: (@Sendable (Double) async throws -> Void)? = nil,
         grants: @escaping () -> String = { "" },
         outputs: @escaping () -> String = { "no output" },
-        record: @escaping (Double, String) -> Void
+        record: @escaping (Moment, String) -> Void
     ) {
         self.player = player
         self.now = now
@@ -90,6 +104,7 @@ import Observation
     // MARK: Buttons and actions
 
     func start(_ sound: SignatureID, _ mode: ListeningMode, from origin: String) async throws {
+        whenPressed?()
         dropCountdown()
         beginRun()
         limitStart = now()
@@ -97,6 +112,7 @@ import Observation
     }
 
     func startLater(_ sound: SignatureID, _ mode: ListeningMode, from origin: String) {
+        whenPressed?()
         dropCountdown()
         beginRun()
         limitStart = now()
@@ -118,16 +134,22 @@ import Observation
         }
     }
 
-    func stop() async {
+    /// At once: no start that was asked for so far may be heard later.
+    func giveUpStarts() {
         dropCountdown()
         calls += 1
+        isStartLatest = false
+    }
+
+    func stop() async {
+        giveUpStarts()
         add("stop called")
         let begin = now()
         await player.stop()
         add("stop returned after \(seconds(since: begin))")
     }
 
-    func dropCountdown() {
+    private func dropCountdown() {
         guard let countdown else { return }
         countdown.cancel()
         self.countdown = nil
@@ -160,6 +182,7 @@ import Observation
     {
         calls += 1
         let call = calls
+        isStartLatest = true
         await beforePlay?()
         guard call == calls else {
             add("the start is dropped")
@@ -184,6 +207,11 @@ import Observation
             if number == starts { self.error = text }
             throw error
         }
+        // The stop may have come to the player before this start did.
+        if call != calls, !isStartLatest {
+            await player.stop()
+            add("the start had been given up: stopped again")
+        }
     }
 
     // MARK: What it sees
@@ -193,7 +221,7 @@ import Observation
         let isPlaying = await player.isPlaying
         let time = now()
         if let lastLook, time - lastLook > Self.longestGap {
-            // During a check, a length of time would tell about the level.
+            // During a check no row has a length of time.
             let gap = isInCheck ? "a while" : seconds(since: lastLook)
             add("no look for \(gap): the app slept or was held up")
         }
@@ -243,9 +271,7 @@ import Observation
 
     func add(_ text: String, at time: Double? = nil) {
         // A notice from just before the start of the run may get here after it.
-        let time = max(0, (time ?? now()) - runStart)
-        guard isInCheck, time > Self.longestCheckTime else { return record(time, text) }
-        record(Self.longestCheckTime, "later in the check: \(text)")
+        record(isInCheck ? .duringCheck : .seconds(max(0, (time ?? now()) - runStart)), text)
     }
 
     private func seconds(since begin: Double) -> String {
