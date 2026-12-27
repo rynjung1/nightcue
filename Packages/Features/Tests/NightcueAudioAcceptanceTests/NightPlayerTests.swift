@@ -154,12 +154,53 @@ extension StudyPlayerSuites {
             await #expect(throws: NightAudioError.notRunning) { try await play() }
         }
 
-        @Test func aCheckThatRunsIsLeftAlone() async throws {
+        /// The one before was answered, so the night may begin.
+        @Test func aNightEndsACheckThatRuns() async throws {
             try await answerACheck()
             try await check.begin(signature: first, source: .earbuds)
-            await #expect(throws: (any Error).self) { try await begin() }
-            _ = try await check.heard()
             try await begin()
+            await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+            #expect(hardware.soundCount == 1)
+            try await play()
+            #expect(try loudestGain(first) > -45)
+        }
+
+        @Test func aCheckThatNobodyAnsweredEndsWithARefusal() async throws {
+            try await check.begin(signature: first, source: .earbuds)
+            await #expect(throws: NightAudioError.hearingCheckNeeded) { try await begin() }
+            await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+            try await untilOff()
+        }
+
+        /// Its number must be known by then.
+        @Test func anEngineThatHaltsDuringItsStartIsNoticed() async throws {
+            try await answerACheck()
+            hardware.whilePlayRuns { [hardware] in hardware.reportHalt() }
+            await #expect(throws: (any Error).self) { try await begin(noise: -40) }
+            hardware.whilePlayRuns(nil)
+            try await untilOff()
+        }
+
+        @Test func lateNewsOfAnOldEngineDoesNothing() async throws {
+            try await answerACheck()
+            try await begin()
+            let old = hardware.engine
+            await night.endNight()
+            try await begin()
+            hardware.send(.engineHalted(old))
+            try await play()
+        }
+
+        /// The app calls from there.
+        @MainActor @Test func noCallKeepsTheMainThread() async throws {
+            try await answerACheck()
+            try await begin()
+            try await play()
+            _ = try await night.lowerCeiling(byDecibels: 1)
+            await night.stopCues()
+            hardware.send(.outputsMayHaveChanged)
+            await night.endNight()
+            #expect(hardware.mainThreadCalls == 0)
         }
 
         // MARK: A new check
@@ -240,7 +281,70 @@ extension StudyPlayerSuites {
             try await play()
         }
 
+        /// Another output for a moment, just before the night. The look that saw it answers only once the night has begun.
+        @Test func aLateAnswerDisturbsTheNight() async throws {
+            _ = try PinkNoise.loop(level: DBFS(value: -40), sampleRate: FakeAudioHardware.rate)
+            try await answerACheck()
+            let telling = try await holdAChange(to: FakeAudioHardware.otherEarbuds)
+            hardware.changeWithoutNotice(to: FakeAudioHardware.earbuds)
+            try? await begin(noise: -40)
+            hardware.releaseAnswer()
+            await telling.value
+            try await expectSilence()
+            await #expect(throws: NightAudioError.self) { try await play() }
+            await night.endNight()
+            await #expect(throws: NightAudioError.hearingCheckNeeded) { try await begin() }
+        }
+
+        /// iOS has said that something changed. What it is now, is read already but not told yet.
+        private func holdAChange(to output: AudioOutput) async throws -> Task<Void, Never> {
+            hardware.changeWithoutNotice(to: output)
+            hardware.holdNextAnswer()
+            let telling = OwnThread.begin { [hardware] in hardware.send(.outputsMayHaveChanged) }
+            try await until { hardware.isHoldingAnswer }
+            return telling
+        }
+
         // MARK: Cues
+
+        /// Meanwhile a cue would sound in the new output, at a level for the old one.
+        @Test func noCueBeginsWhileANoticeWaits() async throws {
+            try await answerACheck()
+            try await begin()
+            hardware.forgetSounds()
+            let telling = try await holdAChange(to: FakeAudioHardware.speaker)
+            let cue = OwnThread.begin { [night, first] in
+                (try? await night.play(signature: first, level: DBFS(value: -40))) != nil
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            hardware.releaseAnswer()
+            await telling.value
+            #expect(await !cue.value)
+            #expect(!hardware.hasSounded)
+        }
+
+        @Test func aNoticeWithoutAChangeOnlyDelaysACue() async throws {
+            try await answerACheck()
+            try await begin()
+            let telling = try await holdAChange(to: FakeAudioHardware.earbuds)
+            let cue = OwnThread.begin { [night, first] in
+                (try? await night.play(signature: first, level: DBFS(value: -40))) != nil
+            }
+            try await Task.sleep(for: .milliseconds(50))
+            hardware.releaseAnswer()
+            await telling.value
+            #expect(await cue.value)
+        }
+
+        /// iOS moves the sound before it says so, or never says it.
+        @Test func aCueFindsAChangeThatNobodyReported() async throws {
+            try await answerACheck()
+            try await begin()
+            hardware.forgetSounds()
+            hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+            await #expect(throws: NightAudioError.cuesBlocked) { try await play() }
+            #expect(!hardware.hasSounded)
+        }
 
         @Test func cuesSoundAtTheirLevelAndNeverAboveTheCeiling() async throws {
             try await answerACheck()
@@ -341,6 +445,18 @@ extension StudyPlayerSuites {
             hardware.goOnAfterStall()
             _ = hardware.render(seconds: 0.5)
             #expect(!hardware.hasSounded, "not for a moment either")
+        }
+
+        /// iOS froze the app, and nobody knows where the sound would come out by now.
+        @Test func theNoiseStaysOffAfterAStandstill() async throws {
+            try await answerACheck()
+            try await begin(noise: -40)
+            hardware.stall()
+            try await Task.sleep(for: .milliseconds(1_500))
+            hardware.forgetSounds()
+            hardware.goOnAfterStall()
+            _ = hardware.render(seconds: 0.5)
+            #expect(!hardware.hasSounded)
         }
 
         // MARK: Disturbances

@@ -113,6 +113,7 @@ final class FakeAudioHardware: AudioHardware {
     }
 
     func outputs() -> Set<AudioOutput> {
+        noteTheThread()
         waitIfHanging(.outputs)
         let answer = state.withLock { $0.outputs }
         let isHeld = held.withLock { held in
@@ -128,6 +129,7 @@ final class FakeAudioHardware: AudioHardware {
     }
 
     func isOtherAudioPlaying() -> Bool {
+        noteTheThread()
         waitIfHanging(.otherAudio)
         return state.withLock { $0.isOtherAudioPlaying }
     }
@@ -201,11 +203,12 @@ final class FakeAudioHardware: AudioHardware {
     }
 
     private func note(_ call: Call) {
-        let isMain = Thread.isMainThread
-        state.withLock {
-            $0.calls.append(call)
-            if isMain { $0.mainThreadCalls += 1 }
-        }
+        noteTheThread()
+        state.withLock { $0.calls.append(call) }
+    }
+
+    private func noteTheThread() {
+        if Thread.isMainThread { state.withLock { $0.mainThreadCalls += 1 } }
     }
 
     // MARK: For the tests
