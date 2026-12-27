@@ -2524,6 +2524,16 @@ Manager's run: Shared 523/523, the app's data tests on the Mac 39/39, replay 7/7
   | `aStopDuringAStartThatHangs(in: .activate)` failed once: probably a busy Mac, as the start gave up before the stop was called (review) | ws2: the test records the start's error, so that the next time tells |
   | The tests of 84cc64e weren't run on the Mac when it was logged (review) | settled: CI ran them on 343d50e |
 
+- **Pull request 49 (ws2, tasks 8b and 8d and S4: the hearing check in the night's session) at d7b6155: CHANGES REQUESTED (2026-12-27).** Reviewer: 1 medium, 1 low, 1 nit. Auditor (3131237..d7b6155): 0 critical, 0 high, 1 medium, 1 low; privacy of 25 commits clean; the module opens no input, and no level or name is stored.
+  | Point | Owner |
+  |---|---|
+  | Medium: the test that another app ends a check waits 5 s now, though the rule is half a second. The code keeps the rule (0.25 s), nothing guards it (review) | ws2, before the merge |
+  | Low: earbuds that come out just before the activation, with the notice still waiting, let a check begin on the speaker, from -80 dBFS (review) | ws2, before the merge |
+  | Low: the steps for S4's evening don't end with auto-lock set back (audit) | ws2, before the sitting |
+  | Medium, known: a check that begins during a call isn't refused by the module itself, only by iOS (audit). Needs the iPhone | ws2, 8c. The check isn't connected before that: condition 1 above |
+
+  Rejected: merging and logging the first point, as a loosened test is what the merge rule's review is there to stop, and the repair is one test.
+
 #### Pull request 43 (ws1, task 2d) reviewed at 506a384 and merged (2026-12-26)
 ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log changed after it. ws0's reviewer: PASS, 3 low. CI passed, main equals 506a384, so no new audit of main.
 - A night whose date field has wrong bytes that still give a date is saved a second time; a second restart could then count its cue time from the old row (low): already ws1's, with its next task on the store.
