@@ -1,5 +1,6 @@
 import Foundation
 import NightcueCore
+import Synchronization
 import Testing
 
 @testable import NightcueAudio
@@ -13,6 +14,7 @@ extension StudyPlayerSuites {
     @Suite(.serialized) struct StudyLimitTests {
         private let hardware = FakeAudioHardware()
         private let player: StudyLoop
+        private let failures = Failures()
         private let first = SignatureID(rawValue: "sig-01")
         private let second = SignatureID(rawValue: "sig-02")
 
@@ -41,15 +43,28 @@ extension StudyPlayerSuites {
 
         /// On its way at once, on a thread of its own.
         private func starting(_ signature: SignatureID) -> Task<Bool, Never> {
-            OwnThread.call { [player] in
-                (try? await player.start(signature: signature, mode: .overMusic)) != nil
+            OwnThread.call { [player, failures] in
+                do {
+                    try await player.start(signature: signature, mode: .overMusic)
+                    return true
+                } catch {
+                    failures.add(error)
+                    return false
+                }
             }
         }
 
         private func wait(for condition: () -> Bool) async throws {
             let end = ContinuousClock.now + .seconds(2)
             while !condition(), .now < end { try await Task.sleep(for: .milliseconds(5)) }
-            #expect(condition())
+            #expect(condition(), "starts have failed with: \(failures.all)")
+        }
+
+        /// Why starts have thrown. A start that gives up too early is often only a busy machine.
+        private final class Failures: Sendable {
+            private let texts = Mutex<[String]>([])
+            var all: [String] { texts.withLock { $0 } }
+            func add(_ error: any Error) { texts.withLock { $0.append("\(error)") } }
         }
 
         /// The call ends within `rule` seconds. A busy machine may wake everybody late: a timer beside the call shows

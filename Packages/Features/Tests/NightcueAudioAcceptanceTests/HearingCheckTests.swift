@@ -210,6 +210,47 @@ extension StudyPlayerSuites {
             #expect(isOff)
         }
 
+        /// Ryan may have put the phone away by then. A check that stood still is over, also if nobody has said so.
+        @Test(arguments: [3.0, 6.0]) func aCheckThatStoodStillNeverGoesOn(seconds: Double)
+            async throws
+        {
+            try await check.begin(signature: first, source: .earbuds)
+            hardware.stall()
+            try await Task.sleep(for: .seconds(seconds))
+            hardware.forgetSounds()
+            hardware.goOnAfterStall()
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(!hardware.hasSounded, "not for a moment either")
+            await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+            #expect(isOff)
+        }
+
+        /// The last look of `begin` has read "earbuds" and answers late. They are gone by then, and iOS still has time
+        /// to say so.
+        @Test func anOlderAnswerLetsNoCheckOutWhileANoticeWaits() async throws {
+            hardware.whilePlayRuns { [hardware] in hardware.holdNextAnswer() }
+            let begin = OwnThread.begin { [check, first] in
+                (try? await check.begin(signature: first, source: .earbuds)) != nil
+            }
+            let end = ContinuousClock.now + .seconds(3)
+            while !hardware.isHoldingAnswer, .now < end {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            try #require(hardware.isHoldingAnswer)
+            hardware.whilePlayRuns(nil)
+            hardware.hang(in: .outputs)
+            hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+            let telling = OwnThread.begin { [hardware] in hardware.send(.outputsMayHaveChanged) }
+            while !hardware.isHanging, .now < end { try await Task.sleep(for: .milliseconds(5)) }
+            hardware.releaseAnswer()
+            #expect(await !begin.value)
+            await telling.value
+            hardware.goOn()
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!hardware.hasSounded)
+            #expect(isOff)
+        }
+
         /// iOS moves the sound before it says so.
         @Test func aTapAfterAnUnreportedChangeIsRefused() async throws {
             try await check.begin(signature: first, source: .earbuds)

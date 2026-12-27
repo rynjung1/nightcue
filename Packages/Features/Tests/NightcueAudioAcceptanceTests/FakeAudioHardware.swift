@@ -231,6 +231,9 @@ final class FakeAudioHardware: AudioHardware {
     /// Another app starts or stops playing, and nobody says so.
     func playOtherAudio(_ plays: Bool) { state.withLock { $0.isOtherAudioPlaying = plays } }
 
+    /// It asks again, as if nothing had been.
+    func goOnAfterStall() { state.withLock { $0.isStalled = false } }
+
     /// The engine stops asking for sound, and nobody says so.
     func stall() {
         state.withLock { $0.isStalled = true }

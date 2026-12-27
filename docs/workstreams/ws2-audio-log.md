@@ -28,7 +28,8 @@ iPhone is used only overnight (D1).
 | 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
 | 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | **accepted at 37bf0bd**; two small changes before the merge |
 | 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | **accepted at 790f8ec**, not connected before 8c |
-| 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | handed out 2026-12-27 |
+| 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | changes requested, round 1 |
+| 8d | A check that stood still never goes on | to do, after 8c round 1 and before S4 is built for the iPhone |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
 | 11 | Device checklist, edge-case table, final audit, pull request to main | to do |
@@ -1567,6 +1568,40 @@ signature files are compiled by reference. Inside S4 its own `SignatureCatalog` 
 - If S4 is ended before Ryan has saved the answer, that comparison isn't in the record.
 
 **Checked:** type-check of S4 and its tests, normal and `-O`; `plutil -lint` of the project; lint; privacy (145 files) and imports (70 files): clean.
+
+#### Review of task 8c at 8b39530: CHANGES REQUESTED, round 1 (2026-12-27)
+Verified: S4's 56 tests pass on NC-ws2 (iOS simulator), and four planted faults were caught. Reviewer: changes needed. Auditor: 0 critical, 0 high, 4 medium, 4 low, all in S4, nothing in the module repair 790f8ec.
+1. **Limits and the study record (criteria 1 and 3).** S4 isn't told when a check ends by itself. A study sound started after that gets false times in its rows and can play for almost 20 minutes. Both study starts first end the
+   check's state and the comparison, also the start after 15 s, right before it plays. Test: a check that ended unnoticed, then a study sound with true times that stops 10 minutes after its own start.
+2. **Stop and a tap at the wrong moment (criterion 3).** Compare followed at once by Stop or a call still starts the comparison. "I hear it" before `begin` has returned leaves a rising check that S4 has forgotten.
+   Neither may happen; one test each.
+3. **The level can be calculated from the record (criterion 2).** The part (fast or slow) stands only in the row of the first check of a kind, and only if all five looks were written; with the phone's own speaker it isn't
+   written at all, because the limits of three distances together narrow the level down. No row during a check holds a length of time ("no look for ..."), and a lock row that is due is dropped at the tap. The test
+   refuses all of these.
+4. **What the comparison really played (goal, part 3).** An "open" part needs an input that runs and has delivered new samples right before the part and during it; otherwise the comparison fails. S4's sound takes the
+   module's way to the output: no mixer, the level divided among the channels. The record holds channel count and sample rate for each setting. Other audio that begins during a part ends the comparison, if
+   `isOtherAudioPlaying` stays false for S4's own engines; if that can't be known without the iPhone, only record it.
+5. **The first question for the permission (part 2)** is timed before anything else in S4 reads it, off the main thread. And `end()` deactivates the session also if `prepare` failed after activating it.
+
+Accepted: the first change from closed to open can have a longer silence than the parts before it. The trials set the length, so it should be rare, and the record shows every silence.
+
+### Task 8d: a check that stood still never goes on (2026-12-27)
+From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
+
+**Goal.** If the engine or the whole app stands still during a check and then goes on, nothing sounds again: Ryan may have put the phone away.
+
+**Acceptance criteria**
+1. Once a check's sound was let out and the engine then didn't ask for it for more than 1 s, the gate itself ends it for good, in the next piece already and without waiting for `watchCheck`. No piece after the gap sounds.
+2. `heard()` then throws `.notRunning`, and the audio is off as after every check that ended.
+3. The study sound behaves as before.
+4. `PhoneAudioError` moves to `AudioHardware.swift`.
+
+**Acceptance tests.** `aCheckThatStoodStillNeverGoesOn(seconds:)` with 3 s and 6 s; `anOlderAnswerLetsNoCheckOutWhileANoticeWaits`, which should pass already. **Out of scope.** The night's cues: task 9 decides for them.
+**Main risk.** A short halt when iOS changes the output ends a check that was fine. Then Ryan starts it again; that is the safe side.
+**Rejected:** a shorter interval for `watchCheck`: a piece can still be rendered before it looks.
+
+**Logged from the same audit:** `beginNight` must refuse after any change of the outputs since the last completed check, also there and back (task 9, manager). `aStopDuringAStartThatHangs` now reports why a start
+failed (acceptance test, this commit).
 
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
