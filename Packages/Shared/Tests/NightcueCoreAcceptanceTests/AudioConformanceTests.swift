@@ -228,7 +228,8 @@ private actor BrokenEngineRig: AudioConformanceRig {
     var takesTheOldOutputForUnchanged: Bool {
         switch fault {
         case .forgetsAChangeThatIsUndone:
-            changesInANight == 0 && changesBeforeANight.isMultiple(of: 2)
+            changesInANight == 0 && changesInACall == 0
+                && changesBeforeANight.isMultiple(of: 2)
         case .forgetsAnUndoneChangeOfTheLastNight:
             changesBeforeANight == 0 && changesInANight.isMultiple(of: 2)
         case .forgetsAnUndoneChangeDuringACall:
