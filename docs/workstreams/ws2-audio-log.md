@@ -1412,6 +1412,27 @@ ws0's two points are met for a loop that is out. Auditor: 0 critical, 0 high, 0 
 | Reviewer: a start that waits for its turn doesn't notice a loss without an answer, if the same earbuds are back by then | Solved with point 1, or the comment at `startStudy` says so. It plays in the earbuds, not from the speaker |
 | Both: `aNoticeWithoutAChangeEndsNothing` can fail by chance | Fixed by the manager: once instead of 20 times for `outputIsGone` |
 
+#### Report for task 7f, round 3 (implementer, 2026-12-27)
+- *Outdated answers:* a notice without an answer in time now makes every reading that began before it count for nothing, whether a sound is out or not. The outputs are unknown until a newer
+  reading, and nothing is let out before that. In a wait for headphones and in a move, the headphones must then stay for the whole 0.5 s again.
+- *Losses:* the outputs from before the notice are kept for one purpose, to compare them with the next reading. Without that, a start on its way could go on in other headphones than it was
+  called for.
+- *A start on its way* looks again. With the same headphones it goes on, even if they were gone for a moment (the comment at `loseOutputs` says so). With others it is cancelled.
+- *S4:* each row of an output notice ends with "outputs read elsewhere in 3.1 ms", or "outputs not read elsewhere within 1000 ms". The reading comes first in S4's handler, so the time of the row
+  is later by that much. `PhoneAudio`'s own handler has run before it.
+- The comment at `longestDoubt` no longer promises 50 ms. `StudyLimitUnitTests` wait for free threads.
+
+**Checked on the Mac, without `PhoneAudio`** (code as in the commit of this report)
+- All audio tests: 171 of 171, once each normally, next to 8 busy loops, and with `-O`.
+- 5 planted faults: all caught. The first version of my move test passed without the repair, so I rewrote it, and added one for the 0.5 s.
+- S4 and all audio tests type-checked. S4's timing function ran by itself on the Mac: 57.5 ms for a reading of 50 ms, and no answer when a lock was held.
+- Lint, privacy and import checks: clean.
+
+**Not run:** Xcode and the simulator, so also not S4's tests, with two new ones: `theReadingInANoticeIsTimed`, `eachOutputNoticeSaysHowLongTheReadingTook`. Shared and Tools/replay not repeated.
+**Known limits**
+- A start whose own first look began before such a notice is cancelled, even if its headphones never went.
+- If iOS holds a lock while it reports, S4's handler holds up the notices after it by up to 1 s each. That is S4 only.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:

@@ -46,9 +46,35 @@ enum PhoneNotices {
         ] {
             // Stays for as long as the app runs.
             _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) {
-                note(text(for: $0, memory))
+                // First, as nothing else has touched the outputs here since the notice. The time of the row
+                // is later by this.
+                let isRoute = $0.name == AVAudioSession.routeChangeNotification
+                let reading = isRoute ? ", " + describeReading() : ""
+                note(text(for: $0, memory) + reading)
             }
         }
+    }
+
+    /// How long the outputs take to read on another thread while this one waits, as the player does it in a
+    /// notice. If iOS holds a lock until the notice returns, there is no answer.
+    static func describeReading(
+        limit: Double = 1,
+        _ read: @escaping @Sendable () -> Void = {
+            _ = AVAudioSession.sharedInstance().currentRoute.outputs
+        }
+    ) -> String {
+        let isDone = DispatchSemaphore(value: 0)
+        let begin = ContinuousClock.now
+        DispatchQueue.global(qos: .userInteractive).async {
+            read()
+            isDone.signal()
+        }
+        guard isDone.wait(timeout: .now() + limit) == .success else {
+            return "outputs not read elsewhere within \(Int(limit * 1000)) ms"
+        }
+        let time = (ContinuousClock.now - begin) / .milliseconds(1)
+        let text = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), time)
+        return "outputs read elsewhere in \(text) ms"
     }
 
     static func text(for notification: Notification, _ memory: OutputMemory) -> String {

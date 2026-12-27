@@ -354,6 +354,40 @@ struct PhoneNoticesTests {
                 == "NOTICE interruption ended, should not resume")
         #expect(text(.AVAudioEngineConfigurationChange, [:]).contains("engine configuration"))
     }
+
+    @Test func theReadingInANoticeIsTimed() throws {
+        let text = PhoneNotices.describeReading { Thread.sleep(forTimeInterval: 0.05) }
+        let parts = text.split(separator: " ")
+        #expect(text.hasPrefix("outputs read elsewhere in ") && text.hasSuffix(" ms"))
+        #expect(try #require(Double(parts[parts.count - 2])) >= 50)
+        // As if iOS held a lock until the notice returns.
+        let lock = NSLock()
+        let blocked = lock.withLock {
+            PhoneNotices.describeReading(limit: 0.1) { lock.withLock {} }
+        }
+        #expect(blocked == "outputs not read elsewhere within 100 ms")
+    }
+
+    /// Only the notices about the outputs, each once.
+    @Test func eachOutputNoticeSaysHowLongTheReadingTook() {
+        let rows = Mutex<[String]>([])
+        PhoneNotices.observe(OutputMemory()) { row in rows.withLock { $0.append(row) } }
+        let center = NotificationCenter.default
+        // Marked by the reason, as iOS may send some of its own.
+        center.post(
+            name: AVAudioSession.routeChangeNotification, object: nil,
+            userInfo: [
+                AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.wakeFromSleep
+                    .rawValue
+            ])
+        center.post(name: .AVAudioEngineConfigurationChange, object: nil)
+        let all = rows.withLock { $0 }
+        let routes = all.filter { $0.hasPrefix("NOTICE route, wake, ") }
+        #expect(routes.count == 1)
+        #expect(routes.first?.contains(", outputs ") == true)
+        #expect(routes.first?.hasSuffix(" ms") == true)
+        #expect(all.contains("NOTICE engine configuration changed"))
+    }
 }
 
 @MainActor struct RecordTests {

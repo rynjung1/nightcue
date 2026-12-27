@@ -55,7 +55,8 @@ final class AudioOwner: Sendable {
     /// The same for the first look at the outputs. It blocks the thread of the call.
     private static let longestLook = 1.0
     /// The same after a notice. Without an answer nobody knows where the loop plays: perhaps from the speaker.
-    /// So then it is lost. Shorter if iOS says that an output is gone: the contract wants silence within 0.05 s.
+    /// So then it is lost. Shorter if iOS says that an output is gone. The silence comes with the next buffer
+    /// after that, so the 0.05 s of the contract hold only if iOS answers.
     static let longestDoubt = 0.25
     static let longestDoubtAfterLoss = 0.04
     /// The same for the question whether the loop plays.
@@ -171,8 +172,14 @@ final class AudioOwner: Sendable {
         var stops = 0
         /// Grows whenever headphones go.
         var losses = 0
-        /// The outputs as last seen by a start or a notice.
+        /// The outputs as last seen by a start or a notice. Empty while nobody knows them.
         var outputs: Set<AudioOutput> = []
+        /// Those from before a notice that got no answer in time, until a newer reading.
+        var doubted: Set<AudioOutput> = []
+        /// Grows with every such notice.
+        var doubts = 0
+        /// Changes whenever headphones must show anew that they stay.
+        var breaks: Int { losses + doubts }
         /// Grows with every reading of the outputs that begins, and is its number.
         var readings = 0
         /// The reading that `outputs` comes from.
@@ -225,13 +232,19 @@ final class AudioOwner: Sendable {
             sound?.gate?.stop()
         }
 
-        /// iOS didn't tell the outputs in time. Whatever is out counts as lost, unless a newer reading has told
-        /// them since. A start whose sound isn't out yet looks again by itself. Returns whether the sound was
-        /// lost by it.
+        /// iOS didn't tell the outputs in time after a notice. Unless a newer reading has told them since, every
+        /// one that began before counts for nothing, and a sound that is out is lost. A start whose sound isn't
+        /// out yet needs a newer reading. If that finds the same headphones, it goes on, even if they were gone
+        /// for a moment. Returns whether the sound was lost by it.
         mutating func loseOutputs(reading: Int) -> Bool {
-            guard reading > lastReading, !isSoundOver, sound?.outputs != nil else { return false }
-            // Without a fade, which others might hear.
+            guard reading > lastReading else { return false }
+            lastReading = reading
+            doubted.formUnion(outputs)
+            outputs = []
+            doubts += 1
+            // Without a fade, which others might hear. Also if a stop is just fading out.
             sound?.gate?.close()
+            guard !isSoundOver, sound?.outputs != nil else { return false }
             loseSound()
             return true
         }
@@ -243,8 +256,10 @@ final class AudioOwner: Sendable {
             guard reading > lastReading else { return false }
             lastReading = reading
             let own = isSoundOver ? nil : sound?.outputs
-            if AudioOwner.isLoss(from: outputs.union(own ?? []), to: new) { losses += 1 }
+            let old = outputs.union(doubted).union(own ?? [])
+            if AudioOwner.isLoss(from: old, to: new) { losses += 1 }
             outputs = new
+            doubted = []
             // Without a fade, which others would hear. Also if a stop is just fading out.
             if !AudioOwner.areHeadphones(new) { sound?.gate?.close() }
             // A sound that plays also stops for headphones that join its own.
@@ -602,8 +617,8 @@ final class AudioOwner: Sendable {
         /// When the first engine started, and the present one.
         var start: ContinuousClock.Instant?
         var engineStart: ContinuousClock.Instant?
-        /// The headphones that are there, since when, and the number of losses then.
-        var seen: (outputs: Set<AudioOutput>, since: ContinuousClock.Instant, losses: Int)?
+        /// The headphones that are there, since when, and the number of breaks then.
+        var seen: (outputs: Set<AudioOutput>, since: ContinuousClock.Instant, breaks: Int)?
         while true {
             if let last = engineStart {
                 let isDue = .now - last >= .seconds(Self.engineInterval)
@@ -620,18 +635,18 @@ final class AudioOwner: Sendable {
             let outputs = look()
             try checkSound()
             let now = ContinuousClock.now
-            let losses = state.withLock { $0.losses }
+            let breaks = state.withLock { $0.breaks }
             if let move, now - move.start >= .seconds(Self.longestMove - Self.openingTime) {
                 throw AudioRefusal.noHeadphones
             }
             if !(move?.leads(to: outputs) ?? Self.areHeadphones(outputs)) {
                 seen = nil
-            } else if seen?.outputs != outputs || seen?.losses != losses {
-                seen = (outputs, now, losses)
+            } else if seen?.outputs != outputs || seen?.breaks != breaks {
+                seen = (outputs, now, breaks)
             }
             if let seen, let engineStart,
                 now - max(seen.since, engineStart) >= .seconds(Self.steadyTime),
-                open(for: seen.outputs, losses: seen.losses)
+                open(for: seen.outputs, breaks: seen.breaks)
             {
                 return
             }
@@ -644,10 +659,10 @@ final class AudioOwner: Sendable {
 
     /// Lets the sound out, if these are headphones, nothing has changed since they were seen, and it isn't too
     /// late. iOS may have frozen the app in between.
-    private func open(for outputs: Set<AudioOutput>, losses: Int? = nil) -> Bool {
+    private func open(for outputs: Set<AudioOutput>, breaks: Int? = nil) -> Bool {
         state.withLock { state in
             guard Self.areHeadphones(outputs), state.outputs == outputs, !state.isSoundOver,
-                losses ?? state.losses == state.losses, let gate = state.sound?.gate,
+                breaks ?? state.breaks == state.breaks, let gate = state.sound?.gate,
                 state.sound?.needsEngine == false, let end = state.sound?.end, .now < end
             else { return false }
             state.sound?.isWaiting = false

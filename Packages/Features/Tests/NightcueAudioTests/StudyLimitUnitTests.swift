@@ -11,9 +11,24 @@ import Testing
     private let player: StudyLoop
     private let sound = SignatureID(rawValue: "sig-01")
 
-    init() {
+    init() async throws {
         owner = AudioOwner(hardware: hardware)
         player = StudyLoop(owner: owner)
+        try await Self.waitForFreeThreads()
+    }
+
+    /// Other suites start at the same time and can take all of Swift's threads for a minute on a slow machine.
+    /// Nothing `async` returns in time then. Waits until new tasks begin at once for 0.5 s.
+    private static func waitForFreeThreads() async throws {
+        var free = 0
+        let end = ContinuousClock.now + .seconds(180)
+        while free < 10, .now < end {
+            let start = ContinuousClock.now
+            await Task.detached {}.value
+            try await Task.sleep(for: .milliseconds(50))
+            free = ContinuousClock.now - start < .milliseconds(150) ? free + 1 : 0
+        }
+        try #require(free == 10, "Swift's threads were never free, so no time can be measured")
     }
 
     private func starting() -> Task<Bool, Never> {
@@ -252,6 +267,93 @@ import Testing
         #expect(await player.isPlaying == (late == .others))
         #expect((hardware.peak() > 0) == (late == .others))
         #expect(hardware.isOff == (late == .same))
+    }
+
+    /// The loop has lost its earbuds, and goes on in the cable headphones after 0.1 s more.
+    private func almostMove() async throws {
+        try await player.start(signature: sound, mode: .overMusic)
+        let plays = hardware.state.withLock { state in
+            state.outputs = [AudioOutput(type: "Headphones", id: "cable")]
+            return state.plays
+        }
+        hardware.send(.outputsMayHaveChanged)
+        for _ in 0..<1_000 where hardware.state.withLock({ $0.plays }) == plays {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(hardware.state.withLock { $0.plays } > plays)
+        try await Task.sleep(for: .seconds(AudioOwner.steadyTime - 0.1))
+        hardware.forgetSounds()
+    }
+
+    /// Sends a notice that gets no answer in time. The look after that one is held by the gate that is returned.
+    private func sendWithoutAnswer(_ notice: AudioNotice) async -> Gate {
+        let next = Gate()
+        hardware.state.withLock {
+            $0.duringLook = { [hardware] in
+                hardware.state.withLock { $0.duringLook = { next.hold() } }
+                Thread.sleep(forTimeInterval: AudioOwner.longestDoubt + 0.05)
+            }
+        }
+        await CallThread.begin { [hardware] in hardware.send(notice) }.value
+        return next
+    }
+
+    /// The cable goes too, while the look that would let the loop out is still on its way with the old answer.
+    /// The look after it hangs, so that nothing else would end the loop.
+    @Test(arguments: [AudioNotice.outputIsGone, .outputsMayHaveChanged])
+    func anOutdatedAnswerLetsNoMoveOut(notice: AudioNotice) async throws {
+        try await almostMove()
+        let old = Gate()
+        hardware.state.withLock { $0.duringLook = { old.hold() } }
+        await old.isReached()
+        hardware.state.withLock { $0.outputs = [AudioOutput(type: "Speaker", id: "speaker")] }
+        // Long enough to have the loop let out by the answer that is held.
+        try await Task.sleep(for: .milliseconds(150))
+        let next = await sendWithoutAnswer(notice)
+        old.open()
+        await next.isReached()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(hardware.loudest == 0)
+        next.open()
+        try await Task.sleep(for: .seconds(AudioOwner.longestMove))
+        #expect(hardware.loudest == 0)
+        #expect(await !player.isPlaying)
+        #expect(hardware.isOff)
+    }
+
+    /// Nobody knows whether the cable was there all the time. So it has to stay for the whole time again.
+    @Test func aMoveBeginsItsWaitAnewAfterADoubt() async throws {
+        try await almostMove()
+        let next = await sendWithoutAnswer(.outputsMayHaveChanged)
+        next.open()
+        try await Task.sleep(for: .seconds(AudioOwner.steadyTime - 0.2))
+        #expect(hardware.loudest == 0)
+        try await Task.sleep(for: .seconds(0.5))
+        #expect(hardware.loudest > 0)
+        #expect(await player.isPlaying)
+    }
+
+    /// The start is still on its way. A newer look finds its earbuds, so it goes on. Other headphones are no
+    /// reason to play there: they could be a loudspeaker in the room.
+    @Test(arguments: Late.allCases) func aStartLooksAgainAfterADoubt(late: Late) async throws {
+        let gate = Gate()
+        hardware.state.withLock { $0.duringActivation = { gate.hold() } }
+        let start = Task { [player, sound] in
+            (try? await player.start(signature: sound, mode: .overMusic)) != nil
+        }
+        await gate.isReached()
+        hardware.state.withLock {
+            $0.duringActivation = nil
+            if late == .others { $0.outputs = [AudioOutput(type: "Headphones", id: "cable")] }
+            $0.duringLook = { Thread.sleep(forTimeInterval: AudioOwner.longestDoubt + 0.05) }
+        }
+        await CallThread.begin { [hardware] in hardware.send(.outputsMayHaveChanged) }.value
+        gate.open()
+        #expect(await start.value == (late == .same))
+        #expect((hardware.loudest > 0) == (late == .same))
+        // And the next one plays in what is there.
+        try await player.start(signature: sound, mode: .overMusic)
+        #expect(await player.isPlaying)
     }
 
     /// As when a microphone is plugged in while iOS is a little slow.
