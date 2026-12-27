@@ -1,10 +1,10 @@
-# S4 on the iPhone, with Ryan: the finished study sound (task 7e)
+# S4 on the iPhone, with Ryan: the finished study sound (tasks 7e to 7g)
 
 Replaces the first session (night of 2026-12-23 to 24, with the old S4). What each case is for: ws2-audio-log.md, task 7e, "The check on the iPhone after
 it". About 35 to 40 minutes. Nobody relies on the ear alone: the manager reads S4's record by cable after each block.
 
 ## Before
-1. Task 7e is accepted. ws2 has the build turn, more than 15,728,640 KB are free, and ws1 doesn't need the iPhone.
+1. Task 7g is accepted, and S4 is built from it: also for block 1. ws2 has the build turn, more than 15,728,640 KB are free, and ws1 doesn't need the iPhone.
 2. The old S4 is deleted, with its automations. No night is running in S2. If S1 is installed (ws1's lock test, about 10 minutes,
    perhaps in the same sitting), Ryan switches off its automation first, so that its sound doesn't mix with ours.
 3. Signed Release build of the accepted commit, installed by cable. No team in any file, working tree unchanged afterwards.
@@ -36,7 +36,8 @@ Sound sig-01, "over music", unless named. After each step: Stop. **Locked** mean
 | 5 Other headphones, if at hand | D1 | It plays: change to the other pair. Once unlocked, once locked | Goes on within about 2 s? Anything from the speaker? |
 | 5 | D2 | Bluetooth speaker connected too, AirPods into the case | Does it move to the speaker? |
 
-**Before block 2:** S4 with task 7f. Its record gives the ms that iOS took to tell the outputs at each notice. About 1 s at every notice means a lock in iOS: see task 7f, round 3.
+**Times at a notice:** the first is the share of the player, the second S4's own reading. A loop that stopped, with a first time of about 40 or 250 ms or more: iOS was too slow. A second time of
+about 1 s at every notice: a lock in iOS, see task 7f, round 3. If S4 stands still, close it in the app switcher.
 
 **Reading the record:** `noHeadphones` with headphones in the same row means that iOS refused the sound. In a call AirPods may appear as `BluetoothHFP`,
 which the module refuses. "10 s after the lock" is only valid without a row "no look for ..." before it. A new number doesn't prove other headphones,

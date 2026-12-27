@@ -24,7 +24,8 @@ iPhone is used only overnight (D1).
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
-| 7f | The study player never waits without a limit; then its pull request to main (45) | changes requested, round 3, the last |
+| 7f | The study player never waits without a limit; then its pull request to main (45) | code passed review and audit at 53c2e74 |
+| 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | handed out 2026-12-27 |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1432,6 +1433,33 @@ ws0's two points are met for a loop that is out. Auditor: 0 critical, 0 high, 0 
 **Known limits**
 - A start whose own first look began before such a notice is cancelled, even if its headphones never went.
 - If iOS holds a lock while it reports, S4's handler holds up the notices after it by up to 1 s each. That is S4 only.
+
+#### Review of task 7f at 53c2e74: the player passed review and audit (2026-12-27)
+Reviewer: pass; no way left for sound to come from the speaker, and `doubted` can't stay set. Auditor: 0 critical, 0 high, 1 medium, 2 low, none in the player.
+
+| Finding | Decision |
+| --- | --- |
+| Auditor, medium, and reviewer: S4's clock starts only after the player has waited for the same outputs, so iOS looks faster than it is | Task 7g, before the check on the iPhone |
+| Auditor, low: S4 can stand still if iOS hangs, on the notice's thread and the main thread | The first in 7g. For the second a line in the session sheet: close S4 |
+| Auditor, low: the sheet allowed the harmless notice with an older S4 | Fixed: the whole check needs S4 of task 7g |
+| Reviewer, low to medium: a notice without an answer in time, during the first look of a start, counts as a loss although nothing went. The start is refused, and a loop that played ends too | Logged. Owner: implementer, with task 8a. It fails silently and the next start works; it takes a slow iOS and a notice at the same moment. If 7g shows that iOS is often that slow: before the player is connected |
+| Reviewer, low: the same in the last look of a direct start | The same |
+
+### Task 7g: S4 measures from the notice on (handed out 2026-12-27)
+On `ws2-audio-player`, S4 only. **Goal.** The record shows whether 40 ms and 250 ms are enough on a real iPhone, and whether a lock in iOS makes the player's reading wait.
+
+**Acceptance criteria**
+1. An observer that is registered before the player exists notes the moment of each output notice, and does nothing else: it never waits and asks iOS nothing.
+2. The row of that notice gives two times: from that moment until S4's own reading begins (the share of `PhoneAudio` and the player), and S4's own reading, as now.
+   Two notices close together don't mix up their times. If the moment is missing, the row says so.
+3. If S4's reading gets no answer within 1 s, a row with both times is written before anything else asks iOS.
+4. No comment claims that nothing has read the outputs before. S4 still writes no names, ids or clock times.
+5. The player and its tests don't change.
+
+**Tests.** The implementer's, without a real notice: two notices close together; a missing moment; a reading that hangs, whose row is there while it still hangs.
+**Out of scope.** Time limits on S4's main thread. **Main risk.** iOS might call the observers in another order; then the first time is near 0 although the player was slow. The check compares it
+with whether the loop stopped.
+**Rejected:** S4's waiting observer in front of the player's, which would delay the silence by up to 1 s.
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
