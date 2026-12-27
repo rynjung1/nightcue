@@ -62,7 +62,8 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 20a | A night's record that is deleted because it can't be read leaves no fresh cue time for its sleep | accepted at eff9e4a and audited |
 | 20b | The app names what can't be read and blocks Start Night, and deletes one entry after Ryan confirmed it | accepted at b96349f and audited |
 | 20c | The cues stay lost also if the start after such a deletion can't write that down | accepted at f6970c6 and audited |
-| 30 | Engine suite: an output that changes and changes back still needs a new hearing check | handed out 2026-12-27 |
+| 30 | Engine suite: an output that changes and changes back still needs a new hearing check | accepted at beb598c |
+| 30b | The same if both changes come during a call | handed out 2026-12-27 |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2528,6 +2529,13 @@ ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log chan
 - A night whose date field has wrong bytes that still give a date is saved a second time; a second restart could then count its cue time from the old row (low): already ws1's, with its next task on the store.
 - A damaged entry whose date field gives a believable wrong date is named with it: accepted under 20a.
 - No test shows that a damaged page of the file makes `damagedEntries()` throw instead of naming healthy entries (low): ws1, next task on the store. **No build in which entries can be deleted goes on the iPhone before that**, nor before a device test of the same on a phone locked since its restart.
+
+#### Task 30: ACCEPTED at beb598c (2026-12-27, round 1)
+Manager's run: Shared 528/528, strict lint, check-imports and check-privacy clean. Reviewer: PASS, 1 low: task 30b. No audit of its own, as only a suite, tests and a comment changed; the next pull request's audit covers it. Accepted: only the comment tells a rig that its second call goes back. ws0 looks at ws2's rig when the engine is reviewed.
+
+#### Task 30b: there and back during a call (handed out 2026-12-27)
+**Criterion.** `NightAudioEngineConformance` has one more case under `engine.hearingCheckNeeded`: a completed check, an interruption begins, the output changes and changes back, the interruption ends. `beginNight` is refused, and works after a completed check. The planted fault `forgetsAnUndoneChangeDuringACall` is found, the fakes pass.
+**Accepted without a case.** A change during a night that is undone after it: an engine would have to forget it in a third way of its own, and the review of ws2's engine reads that part.
 
 #### Task 30: there and back still needs a new hearing check (handed out 2026-12-27)
 From the audit of pull request 47. The contract: `beginNight` throws `.hearingCheckNeeded` after any change of output since the last completed check. An engine that only compares the output now with that of the check would miss earbuds, speaker, earbuds. Every case of the suite changes the output only once, so it wouldn't catch that.

@@ -40,6 +40,7 @@ private enum EngineFault: CaseIterable {
     case missesAChangeDuringACallBeforeTheNight, microphoneStaysOffAfterAChangeDuringACall
     case remembersAChangeFromBeforeTheCheck
     case forgetsAChangeThatIsUndone, forgetsAnUndoneChangeOfTheLastNight
+    case forgetsAnUndoneChangeDuringACall
 
     var rule: String {
         switch self {
@@ -78,7 +79,7 @@ private enum EngineFault: CaseIterable {
         case .playsDuringInterruption, .resumesAfterAnInterruption: "engine.interruptionBlocks"
         case .startsWithAStaleCheck, .missesAChangeDuringACallBeforeTheNight,
             .remembersAChangeFromBeforeTheCheck, .forgetsAChangeThatIsUndone,
-            .forgetsAnUndoneChangeOfTheLastNight:
+            .forgetsAnUndoneChangeOfTheLastNight, .forgetsAnUndoneChangeDuringACall:
             "engine.hearingCheckNeeded"
         case .sharesOneStream: "engine.independentStreams"
         case .neverFinishesStreams: "engine.streamsFinish"
@@ -222,6 +223,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
     private var cueAge = 0.0
     private var changesBeforeANight = 0
     private var changesInANight = 0
+    private var changesInACall = 0
     /// Only compares the output with that of the check. Every second change goes back to it.
     var takesTheOldOutputForUnchanged: Bool {
         switch fault {
@@ -229,6 +231,9 @@ private actor BrokenEngineRig: AudioConformanceRig {
             changesInANight == 0 && changesBeforeANight.isMultiple(of: 2)
         case .forgetsAnUndoneChangeOfTheLastNight:
             changesBeforeANight == 0 && changesInANight.isMultiple(of: 2)
+        case .forgetsAnUndoneChangeDuringACall:
+            changesInANight == 0 && changesBeforeANight == changesInACall
+                && changesInACall.isMultiple(of: 2)
         default: false
         }
     }
@@ -288,6 +293,7 @@ private actor BrokenEngineRig: AudioConformanceRig {
 
     func changeOutputDevice() async {
         if base.ceiling == nil { changesBeforeANight += 1 } else { changesInANight += 1 }
+        if isInterrupted { changesInACall += 1 }
         if fault == .missesARouteChangeDuringACall, isInterrupted { return }
         if fault == .missesAChangeDuringACallBeforeTheNight, isInterrupted, base.ceiling == nil {
             return
