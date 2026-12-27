@@ -26,7 +26,7 @@ iPhone is used only overnight (D1).
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
 | 7f | The study player never waits without a limit; then its pull request to main (45) | **merged into main at 4d89fc3**, not connected to the app yet |
 | 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
-| 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | changes requested, round 1 |
+| 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | **accepted at 37bf0bd**; two small changes before the merge |
 | 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices`; device test | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1381,6 +1381,21 @@ b4c88e4. A guess, not shown: a start gives up after 1 s if its first look gets n
 
 **Not run:** Xcode and the simulator, so also not the tests of `PhoneAudio`. Shared and Tools/replay not repeated.
 **Known gaps:** as in the report before. `heard()` still gives no level if iOS takes longer than 0.4 s for the outputs or 0.8 s in all for both answers.
+
+#### Task 8a, round 1, at 37bf0bd: ACCEPTED (2026-12-27)
+Reviewer: pass on all five points. Auditor: 0 critical, 0 high, 0 medium, 2 low, no privacy finding. CI green in all jobs at 347ad83, the same code; the implementer's run on the Mac: 218 of 218.
+
+| Finding | Decision |
+| --- | --- |
+| Auditor, low: an output of a type that isn't on the headphone list counts as a speaker and gets the fast rise | Before the merge (implementer): the fast rise only if all outputs are built in; the same at the opening |
+| Both, low: the comment of `beginReading` stands above `cancelStudy` | Before the merge (implementer) |
+| Reviewer: no test that a harmless notice during the last look ends no start | `aNoticeWithoutAChangeDuringTheLastLookEndsNoStart` (manager) |
+| Reviewer, low: between announcing the claim and its turn, a cancelled `begin` can still make a new study start fail | Logged. Tiny window, silent, was there before; the next start works |
+| Reviewer: a `begin` that fails because earbuds went during its first look no longer ends the study loop for good; it may move within 2 s | Accepted: no check ran, so the study rules apply |
+| Auditor: a tap at just the wrong moment can still lose its level to a slow clean-up | Accepted: `heard()` throws, never a level that is too high |
+
+**Watched:** `aStopDuringAStartThatHangs(in: .activate)` failed once in the implementer's first run and not again. Not explained. If it comes back: its output to the implementer.
+**ws4 is to be told** how far a tap can be late: 1.5 dB per second, plus Bluetooth's delay. With 8b, after the check with Ryan.
 
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,

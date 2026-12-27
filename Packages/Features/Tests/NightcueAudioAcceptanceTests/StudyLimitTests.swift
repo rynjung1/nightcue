@@ -289,6 +289,26 @@ extension StudyPlayerSuites {
             try await expectNothingLeftOnceItGoesOn()
         }
 
+        /// The harmless side of the same rule: the notice is answered soon, and nothing has changed. The start goes
+        /// on with a newer look.
+        @Test func aNoticeWithoutAChangeDuringTheLastLookEndsNoStart() async throws {
+            hardware.whilePlayRuns { [hardware] in hardware.holdNextAnswer() }
+            let start = starting(first)
+            try await wait { hardware.isHoldingAnswer }
+            hardware.whilePlayRuns(nil)
+            // Only the look of the notice hangs.
+            hardware.hang(in: .outputs, once: true)
+            let telling = OwnThread.begin { [hardware] in hardware.send(.outputsMayHaveChanged) }
+            try await wait { hardware.isHanging }
+            hardware.releaseAnswer()
+            try await Task.sleep(for: .milliseconds(50))
+            hardware.goOn()
+            await telling.value
+            #expect(await start.value)
+            #expect(hardware.heard().map(\.signature) == [first])
+            #expect(await player.isPlaying)
+        }
+
         enum NextLook: CaseIterable { case sameEarbuds, otherEarbuds, speaker, noAnswer }
 
         /// A new subject while a loop plays. During the first look of the new start iOS says that an output is
