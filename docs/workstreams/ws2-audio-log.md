@@ -25,7 +25,7 @@ iPhone is used only overnight (D1).
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
 | 7f | The study player never waits without a limit; then its pull request to main (45) | code passed review and audit at 53c2e74 |
-| 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | changes requested, round 1 |
+| 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1498,6 +1498,13 @@ Reviewer: pass, all five criteria met. Auditor: 0 critical, 0 high, 1 medium, 4 
 
 **Checked:** S4 and its tests type-check, also with the optimiser. Lint, privacy and import checks: clean.
 **Not run:** all of S4's tests in this state. No planted faults this time.
+
+#### Task 7g at 8a8325e: ACCEPTED (2026-12-27)
+- Both points are done; the manager read the difference. S4 asks iOS once per output notice.
+- S4's tests on NC-ws2: 27 of 27. Two planted faults that mix up the moments of two notices (the newest, the oldest) were both caught by `twoNoticesKeepTheirTimes`, in the cases expected.
+- Signed Release build: succeeded, signature valid. Not on the iPhone yet: that needs Ryan's OK.
+- Open until the check on the iPhone: whether iOS calls the observers in this order there, and gives all of them the same notice.
+- After the player's audit at 53c2e74 only S4 and docs changed. No new audit of 8a8325e: it is the repair of an audit finding in a throwaway app. The final commit of pull request 45 is reviewed and audited by ws0.
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
