@@ -12,7 +12,24 @@ import Testing
     private let first = SignatureID(rawValue: "sig-01")
     private let second = SignatureID(rawValue: "sig-02")
 
-    init() { player = StudyLoop(owner: AudioOwner(hardware: hardware)) }
+    init() async throws {
+        player = StudyLoop(owner: AudioOwner(hardware: hardware))
+        try await Self.waitForFreeThreads()
+    }
+
+    /// Other suites start at the same time and can take all of Swift's threads for a minute on a slow machine.
+    /// Nothing `async` returns in time then, whoever wrote it. Waits until new tasks begin at once for 0.5 s.
+    private static func waitForFreeThreads() async throws {
+        var free = 0
+        let end = ContinuousClock.now + .seconds(180)
+        while free < 10, .now < end {
+            let start = ContinuousClock.now
+            await Task.detached {}.value
+            try await Task.sleep(for: .milliseconds(50))
+            free = ContinuousClock.now - start < .milliseconds(150) ? free + 1 : 0
+        }
+        try #require(free == 10, "Swift's threads were never free, so no time can be measured")
+    }
 
     private var isSilent: Bool { hardware.render(seconds: 0.5).allSatisfy { $0 == 0 } }
 
