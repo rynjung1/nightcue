@@ -51,7 +51,10 @@ enum RiseRule {
 /// Passes the buttons on to the module's hearing check, and records what iOS does.
 ///
 /// The level that was heard is only shown. The time from `begin` to the tap would give it away too, because the rise is
-/// known. So the count of the record starts anew when a check ends, and `Probe` hides later times during one.
+/// known. So the count of the record starts anew when a check ends, and `Probe` hides later times during one. The looks
+/// at the outputs are recorded together, or not at all if the tap comes before the last one. The part of the rise is
+/// recorded only once for each kind of check, and never for the phone's own speaker, where its limit depends on the
+/// distance: several limits and the differences together would narrow the level down.
 @MainActor @Observable final class CheckProbe {
     /// When the outputs are read after `begin` has returned, in seconds.
     static let looks = [0, 0.1, 0.5, 2, 5]
@@ -77,6 +80,7 @@ enum RiseRule {
         let sound: SignatureID
         let source: SoundSource
         let outputs: String
+        let isOwnSpeaker: Bool
     }
 
     private let check: any HearingCheck
@@ -92,6 +96,11 @@ enum RiseRule {
     private var begun = 0.0
     private var permissionQuestions = 0
     private var looking: Task<Void, Never>?
+    /// What the looks have found that isn't in the record yet.
+    private var looks: [(time: Double, text: String)] = []
+    private var hasAllLooks = false
+    /// Whether `begin` of the module has returned.
+    private var hasBegun = false
 
     init(
         check: any HearingCheck, probe: Probe, phone: Phone, now: @escaping @Sendable () -> Double,
@@ -121,6 +130,8 @@ enum RiseRule {
 
     func begin(_ sound: SignatureID, _ source: CheckSource, call: CallState) async {
         end()
+        // Its sound would end the check.
+        probe.dropCountdown()
         probe.beginRun()
         begins += 1
         let number = begins
@@ -147,15 +158,19 @@ enum RiseRule {
         probe.add("begin returned after \(seconds(since: start)), \(call.rawValue)")
         guard number == begins else { return }
         // From here on the count is that of the rise.
-        probe.beginRun()
-        probe.isInCheck = true
+        probe.beginCheck()
+        hasBegun = true
         message = "The sound rises"
-        kind = Kind(sound: sound, source: source.source, outputs: phone.outputs())
-        slowFrom = RiseRule.slowFrom(source.source, outputs: phone.outputTypes())
+        let types = phone.outputTypes()
+        kind = Kind(
+            sound: sound, source: source.source, outputs: phone.outputs(),
+            isOwnSpeaker: RiseRule.isOwnSpeaker(types))
+        slowFrom = RiseRule.slowFrom(source.source, outputs: types)
         look(from: now())
     }
 
     private func look(from begin: Double) {
+        (looks, hasAllLooks) = ([], false)
         looking = Task {
             for time in Self.looks {
                 let left = begin + time - now()
@@ -167,22 +182,36 @@ enum RiseRule {
                     }
                 }
                 guard !Task.isCancelled else { return }
-                probe.add(
-                    "\(Self.number(time, digits: 1)) s after begin: \(phone.outputs()), input \(phone.inputs())"
-                )
+                let what = "\(phone.outputs()), input \(phone.inputs())"
+                looks.append((now(), "\(Self.number(time, digits: 1)) s after begin: \(what)"))
             }
+            hasAllLooks = true
+            recordLooks()
         }
+    }
+
+    private func recordLooks() {
+        for look in looks { probe.add(look.text, at: look.time) }
+        looks = []
     }
 
     /// "I hear it".
     func heard() async {
-        let (kind, slowFrom) = (kind, slowFrom)
+        guard hasBegun else {
+            // The module has nothing to answer yet, and would let the sound rise.
+            guard isRunning else { return }
+            probe.add("tapped before begin returned")
+            return await cancel()
+        }
+        let (kind, slowFrom, hasAllLooks) = (kind, slowFrom, hasAllLooks)
+        // An incomplete series would tell how early the tap was.
+        looks = []
         end()
         begins += 1
         let number = begins
         do {
             let level = try await check.heard().value
-            probe.add(rowOfTap(level, kind, slowFrom: slowFrom))
+            probe.add(rowOfTap(level, kind, slowFrom: hasAllLooks ? slowFrom : nil))
             guard number == begins else { return }
             (self.level, message) = (level, "Heard")
         } catch {
@@ -193,18 +222,22 @@ enum RiseRule {
         }
     }
 
-    /// Not the level itself: which part of the rise it was in, and how far it is from the first check like this.
-    private func rowOfTap(_ level: Double, _ kind: Kind?, slowFrom: Double) -> String {
-        let part = level < slowFrom ? "fast" : "slow"
-        guard let kind else { return "heard in the \(part) part" }
+    /// Not the level itself: how far it is from the first check like this, and of the first, which part of the rise it
+    /// was in. No part without `slowFrom`.
+    private func rowOfTap(_ level: Double, _ kind: Kind?, slowFrom: Double?) -> String {
+        guard let kind else { return "heard" }
         guard let old = first[kind] else {
             first[kind] = level
+            guard let slowFrom, !kind.isOwnSpeaker else {
+                return "heard, the first check like this"
+            }
+            let part = level < slowFrom ? "fast" : "slow"
             return "heard in the \(part) part, the first check like this"
         }
         let change = level - old
         let sign = change < 0 ? "" : "+"
         return
-            "heard in the \(part) part, \(sign)\(Self.number(change, digits: 1)) dB from the first check like this"
+            "heard, \(sign)\(Self.number(change, digits: 1)) dB from the first check like this"
     }
 
     func cancel() async {
@@ -222,11 +255,13 @@ enum RiseRule {
     private func end() {
         looking?.cancel()
         looking = nil
+        // Without a level there is nothing to tell.
+        recordLooks()
         kind = nil
-        probe.isInCheck = false
-        // Not the count of the study sound.
-        if isRunning { probe.beginRun() }
+        hasBegun = false
         isRunning = false
+        // Does nothing to the count of the study sound.
+        probe.endCheck()
     }
 
     /// The app calls it four times a second.

@@ -36,7 +36,13 @@ import Observation
     var isCountingDown: Bool { countdown != nil }
 
     /// Whether a hearing check rises.
-    var isInCheck = false
+    private(set) var isInCheck = false
+    /// Ends the hearing check and the comparison, right before the study sound is called.
+    var beforePlay: (() async -> Void)?
+    /// Grows with every call of the player and every stop. Only the latest call goes on after `beforePlay`.
+    private var calls = 0
+    /// The last press of a start. The 10 minutes count from here, whatever the rows count from.
+    private var limitStart: Double
 
     private var countdown: Task<Void, Never>?
     private let player: any StudySoundPlayer
@@ -74,6 +80,7 @@ import Observation
         self.record = record
         let start = now()
         runStart = start
+        limitStart = start
         lastSign = start
     }
 
@@ -85,12 +92,14 @@ import Observation
     func start(_ sound: SignatureID, _ mode: ListeningMode, from origin: String) async throws {
         dropCountdown()
         beginRun()
+        limitStart = now()
         try await play(sound, mode, from: origin)
     }
 
     func startLater(_ sound: SignatureID, _ mode: ListeningMode, from origin: String) {
         dropCountdown()
         beginRun()
+        limitStart = now()
         add("start in \(Int(Self.delay)) s asked for")
         let due = now() + Self.delay
         countdown = Task {
@@ -111,17 +120,34 @@ import Observation
 
     func stop() async {
         dropCountdown()
+        calls += 1
         add("stop called")
         let begin = now()
         await player.stop()
         add("stop returned after \(seconds(since: begin))")
     }
 
-    private func dropCountdown() {
+    func dropCountdown() {
         guard let countdown else { return }
         countdown.cancel()
         self.countdown = nil
         add("the start in \(Int(Self.delay)) s is dropped")
+    }
+
+    /// From the moment at which a check's sound rises.
+    func beginCheck() {
+        beginRun()
+        isInCheck = true
+        lockRowDue = nil
+    }
+
+    /// Nothing that comes later refers to a moment in the check.
+    func endCheck() {
+        guard isInCheck else { return }
+        isInCheck = false
+        lastLook = nil
+        lockRowDue = nil
+        beginRun()
     }
 
     /// The count of the rows starts at 0 again.
@@ -132,6 +158,13 @@ import Observation
 
     private func play(_ sound: SignatureID, _ mode: ListeningMode, from origin: String) async throws
     {
+        calls += 1
+        let call = calls
+        await beforePlay?()
+        guard call == calls else {
+            add("the start is dropped")
+            throw CancellationError()
+        }
         starts += 1
         let number = starts
         let name = mode == .overMusic ? "over music" : "alone"
@@ -160,7 +193,9 @@ import Observation
         let isPlaying = await player.isPlaying
         let time = now()
         if let lastLook, time - lastLook > Self.longestGap {
-            add("no look for \(seconds(since: lastLook)): the app slept or was held up")
+            // During a check, a length of time would tell about the level.
+            let gap = isInCheck ? "a while" : seconds(since: lastLook)
+            add("no look for \(gap): the app slept or was held up")
         }
         lastLook = time
         if isPlaying != self.isPlaying {
@@ -174,12 +209,12 @@ import Observation
                 add("still running, isPlaying \(isPlaying)" + (isPlaying ? grants() : ""))
             }
         }
-        if let due = lockRowDue, time >= due {
+        if !isInCheck, let due = lockRowDue, time >= due {
             lockRowDue = nil
             add("\(Int(Self.lockDelay)) s after the lock, isPlaying \(isPlaying)\(grants())")
         }
         // Whatever plays by then, also after a stop that came too early for it.
-        if isPlaying, time - runStart >= Self.longestRun {
+        if isPlaying, time - limitStart >= Self.longestRun {
             add("\(Int(Self.longestRun / 60)) minutes are over: S4 stops by itself")
             await stop()
         }
@@ -198,7 +233,11 @@ import Observation
         let time = now()
         note("iPhone locked")
         DispatchQueue.main.async {
-            MainActor.assumeIsolated { self.lockRowDue = time + Self.lockDelay }
+            MainActor.assumeIsolated {
+                // Not for a lock during a check, or from before the count began.
+                guard !self.isInCheck, time >= self.runStart else { return }
+                self.lockRowDue = time + Self.lockDelay
+            }
         }
     }
 

@@ -54,6 +54,10 @@ enum Impression: String, CaseIterable {
     var isOtherAudioPlaying: Bool { get }
     /// Whether the engine still runs.
     var isSounding: Bool { get }
+    /// Whether an open input has delivered samples just now, or it is closed.
+    var isInputAsWanted: Bool { get }
+    /// The channels and the sample rate of the output.
+    var format: String { get }
     var outputs: [OutputMemory.Output] { get }
     /// Port types only.
     var inputs: String { get }
@@ -78,7 +82,7 @@ enum Impression: String, CaseIterable {
     static let levelOnSpeaker = -35.0
 
     enum Failure: Error {
-        case microphoneNotAllowed, otherAudio, outputsChanged, engineStopped
+        case microphoneNotAllowed, otherAudio, outputsChanged, engineStopped, inputSilent
     }
 
     /// 1 to 6 while it plays.
@@ -102,6 +106,10 @@ enum Impression: String, CaseIterable {
     private var rows: [String] = []
     private var played: [Setting] = []
     private var reasonToStop: String?
+    /// Grows with every start and every stop from outside. Only the latest start goes on.
+    private var calls = 0
+    /// Ends the study sound and a check, once a start is on its way.
+    var beforeStart: (() async -> Void)?
 
     init(
         hardware: any ComparisonHardware, describe: @escaping ([OutputMemory.Output]) -> String,
@@ -121,15 +129,19 @@ enum Impression: String, CaseIterable {
         self.add = add
     }
 
-    /// The study sound and a check must be off.
+    /// From this call on a stop ends it, also while the other sounds are still being ended.
     func start(_ kind: ComparisonKind, _ sound: SignatureID) async {
-        // Again if another start was quicker.
-        while isRunning { await stop(because: "another start") }
+        calls += 1
+        let call = calls
+        await finish(because: "another start")
+        guard call == calls else { return }
         save()
         (isRunning, message, reasonToStop, played, rows) = (true, "", nil, [], [])
         let order = order(kind)
         task = Task {
             do {
+                await beforeStart?()
+                try Task.checkCancellation()
                 try await run(kind, sound, order)
                 hardware.end()
                 rows.append("comparison done")
@@ -149,6 +161,11 @@ enum Impression: String, CaseIterable {
 
     /// Silent at once. Returns when nothing of it is left.
     func stop(because reason: String) async {
+        calls += 1
+        await finish(because: reason)
+    }
+
+    private func finish(because reason: String) async {
         guard isRunning, let task else { return }
         if reasonToStop == nil { reasonToStop = reason }
         task.cancel()
@@ -189,7 +206,9 @@ enum Impression: String, CaseIterable {
             try Task.checkCancellation()
             silence = max(silence, now() - begin)
             let new = hardware.outputs
-            rows.append("\(setting.text): \(describe(new)), input in use \(hardware.inputs)")
+            rows.append(
+                "\(setting.text): \(describe(new)), input in use \(hardware.inputs), "
+                    + hardware.format)
             guard !new.isEmpty, outputs.isEmpty || new == outputs else {
                 throw Failure.outputsChanged
             }
@@ -204,7 +223,7 @@ enum Impression: String, CaseIterable {
             try await hardware.prepare(setting, sound, level: level)
             try await wait(until: begin + silence)
             silence = max(silence, now() - begin)
-            guard hardware.outputs == outputs else { throw Failure.outputsChanged }
+            try check(outputs)
             let time = CheckProbe.number(now() - begin, digits: 2)
             part = index + 1
             played.append(setting)
@@ -213,14 +232,23 @@ enum Impression: String, CaseIterable {
             )
             hardware.play()
             let end = now() + Self.partLength
+            var hasOtherAudio = false
             while now() < end {
                 try await wait(until: min(end, now() + Self.lookInterval))
-                guard hardware.outputs == outputs else { throw Failure.outputsChanged }
-                guard hardware.isSounding else { throw Failure.engineStopped }
+                try check(outputs)
+                hasOtherAudio = hasOtherAudio || hardware.isOtherAudioPlaying
             }
+            // Only recorded: nobody knows yet whether iOS counts S4's own engines too.
+            if hasOtherAudio { rows.append("part \(index + 1): iOS says that other audio plays") }
             await hardware.fadeOut()
             try Task.checkCancellation()
         }
+    }
+
+    private func check(_ outputs: [OutputMemory.Output]) throws {
+        guard hardware.outputs == outputs else { throw Failure.outputsChanged }
+        guard hardware.isSounding else { throw Failure.engineStopped }
+        guard hardware.isInputAsWanted else { throw Failure.inputSilent }
     }
 
     private func wait(until time: Double) async throws {

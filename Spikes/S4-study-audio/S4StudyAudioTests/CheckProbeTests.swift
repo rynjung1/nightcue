@@ -14,10 +14,12 @@ private final class PretendCheck: HearingCheck {
         var failure: (any Error)?
         /// What a tap returns. Without a level it throws.
         var level: Double?
+        var duringBegin: (@Sendable () async -> Void)?
     }
     let state = Mutex(State())
 
     func begin(signature: SignatureID, source: SoundSource) async throws {
+        await state.withLock { $0.duringBegin }?()
         try state.withLock {
             $0.begins.append((signature, source))
             if let failure = $0.failure { throw failure }
@@ -30,10 +32,15 @@ private final class PretendCheck: HearingCheck {
     func cancel() async { state.withLock { $0.cancels += 1 } }
 }
 
-private final class NoStudySound: StudySoundPlayer {
-    func start(signature: SignatureID, mode: ListeningMode) async throws {}
-    func stop() async {}
-    var isPlaying: Bool { get async { false } }
+private final class PretendStudySound: StudySoundPlayer {
+    let plays = Mutex(false)
+    let starts = Mutex(0)
+    func start(signature: SignatureID, mode: ListeningMode) async throws {
+        plays.withLock { $0 = true }
+        starts.withLock { $0 += 1 }
+    }
+    func stop() async { plays.withLock { $0 = false } }
+    var isPlaying: Bool { get async { plays.withLock { $0 } } }
 }
 
 private final class PretendClock: Sendable {
@@ -53,6 +60,7 @@ private final class PretendClock: Sendable {
 
 @MainActor struct CheckProbeTests {
     private let module = PretendCheck()
+    private let study = PretendStudySound()
     private let clock = PretendClock()
     private let rows = Rows()
     private let probe: Probe
@@ -61,7 +69,8 @@ private final class PretendClock: Sendable {
 
     init() {
         let probe = Probe(
-            player: NoStudySound(), now: { [clock] in clock.now },
+            player: study, now: { [clock] in clock.now },
+            sleep: { [clock] in try await clock.sleep($0) },
             record: { [rows] in rows.all.append("\(CheckProbe.number($0, digits: 2)) \($1)") })
         self.probe = probe
         check = CheckProbe(
@@ -76,6 +85,13 @@ private final class PretendClock: Sendable {
     private func wait(until isTrue: () -> Bool) async throws {
         for _ in 0..<1_000 where !isTrue() { try await Task.sleep(for: .milliseconds(5)) }
         #expect(isTrue())
+    }
+
+    /// All five have been made and recorded.
+    private func passTheLooks() async throws {
+        let count = rows.all.count
+        clock.pass(5)
+        try await wait { rows.all.count >= count + 5 }
     }
 
     @Test func aBeginIsPassedOnAndRecorded() async throws {
@@ -94,10 +110,13 @@ private final class PretendClock: Sendable {
     @Test func theOutputsAreReadFiveTimes() async throws {
         await check.begin(sound, .earbuds, call: .none)
         rows.all = []
-        for (count, step) in [0, 0.1, 0.4, 1.5, 3].enumerated() {
+        for step in [0, 0.1, 0.4, 1.5] {
             clock.pass(step)
-            try await wait { rows.all.count > count }
+            try await Task.sleep(for: .milliseconds(100))
         }
+        #expect(rows.all.isEmpty, "all together, once the last one is done")
+        clock.pass(3)
+        try await wait { rows.all.count == 5 }
         #expect(
             rows.all == [
                 "0.00 0.0 s after begin: Headphones, input none",
@@ -119,9 +138,13 @@ private final class PretendClock: Sendable {
     /// Neither the level nor how long the sound rose, which would tell it.
     @Test func theLevelIsNeverRecorded() async throws {
         module.state.withLock { $0.level = -47.3 }
+        await probe.look()
         await check.begin(sound, .earbuds, call: .none)
-        clock.pass(23.7)
+        try await passTheLooks()
+        clock.pass(18.7)
         probe.add("NOTICE something")
+        probe.noteLock()
+        try await wait { rows.all.contains { $0.contains("iPhone locked") } }
         // The app looks four times a second, and has a row of its own every minute.
         await probe.look()
         clock.pass(50)
@@ -130,12 +153,22 @@ private final class PretendClock: Sendable {
         await check.heard()
         clock.pass(1)
         probe.add("NOTICE afterwards")
+        await probe.look()
+        for _ in 0..<60 {
+            clock.pass(0.25)
+            await probe.look()
+        }
         #expect(check.level == -47.3, "the screen shows it")
         #expect(rows.all.contains("6.00 later in the check: NOTICE something"))
         #expect(rows.all.contains("6.00 later in the check: NOTICE another"))
         #expect(rows.all.contains("0.00 heard in the slow part, the first check like this"))
         #expect(rows.all.contains("1.00 NOTICE afterwards"))
-        #expect(!rows.all.contains { $0.contains("still running") })
+        #expect(rows.all.contains("6.00 later in the check: iPhone locked"))
+        for text in ["still running", "after the lock"] {
+            #expect(!rows.all.contains { $0.contains(text) })
+        }
+        #expect(
+            rows.all.filter { $0.contains("no look for") }.allSatisfy { $0.contains("a while") })
         for row in rows.all {
             #expect(!row.contains("47") && !row.contains("73.7") && !row.contains("23.7"), "\(row)")
             let time = row.split(separator: " ").first.flatMap { Double($0) }
@@ -155,23 +188,131 @@ private final class PretendClock: Sendable {
     }
 
     @Test func repeatedChecksAreCompared() async throws {
-        for (level, source) in [(-47, CheckSource.earbuds), (-48.5, .earbuds), (-46, .earbuds)] {
+        let checks = [(-47, CheckSource.earbuds), (-48.5, .earbuds), (-46, .earbuds)]
+        for (level, source) in checks {
             module.state.withLock { $0.level = level }
             await check.begin(sound, source, call: .none)
+            try await passTheLooks()
             await check.heard()
         }
         // Another output is another kind of check.
         rows.outputs = ["Speaker"]
         module.state.withLock { $0.level = -70 }
         await check.begin(sound, .one, call: .none)
+        try await passTheLooks()
         await check.heard()
+        // Only the first says the part, and the speaker's never: with the differences it would tell more.
         #expect(
             rows.all.filter { $0.contains("heard") } == [
                 "0.00 heard in the slow part, the first check like this",
-                "0.00 heard in the slow part, -1.5 dB from the first check like this",
-                "0.00 heard in the slow part, +1.0 dB from the first check like this",
-                "0.00 heard in the fast part, the first check like this",
+                "0.00 heard, -1.5 dB from the first check like this",
+                "0.00 heard, +1.0 dB from the first check like this",
+                "0.00 heard, the first check like this",
             ])
+    }
+
+    /// Neither the part nor how many looks there were, which would tell how early it was.
+    @Test func anEarlyTapTellsNothing() async throws {
+        module.state.withLock { $0.level = -75 }
+        await check.begin(sound, .earbuds, call: .none)
+        for step in [0, 0.1, 0.4, 1.5] {
+            clock.pass(step)
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        await check.heard()
+        clock.pass(10)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(rows.all.last == "0.00 heard, the first check like this")
+        #expect(!rows.all.contains { $0.contains("s after begin") })
+    }
+
+    /// Without a level, what iOS did isn't lost.
+    @Test func aCancelKeepsTheLooksSoFar() async throws {
+        await check.begin(sound, .earbuds, call: .none)
+        try await Task.sleep(for: .milliseconds(100))
+        await check.cancel()
+        #expect(rows.all.contains("0.00 0.0 s after begin: Headphones, input none"))
+    }
+
+    /// A row that is due from before the check would come during it or after it.
+    @Test func aLockFromBeforeTheCheckGetsNoSecondRow() async throws {
+        probe.noteLock()
+        try await wait { rows.all.contains { $0.contains("iPhone locked") } }
+        await check.begin(sound, .earbuds, call: .none)
+        clock.pass(11)
+        await probe.look()
+        await check.cancel()
+        await probe.look()
+        #expect(!rows.all.contains { $0.contains("after the lock") })
+    }
+
+    // MARK: At the wrong moment
+
+    /// Otherwise it would rise, and S4 wouldn't know.
+    @Test func aTapBeforeBeginReturnsCancelsIt() async throws {
+        let isHeld = Mutex(true)
+        let hasBegun = Mutex(false)
+        module.state.withLock {
+            $0.duringBegin = {
+                hasBegun.withLock { $0 = true }
+                while isHeld.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(2)) }
+            }
+        }
+        let begin = Task { await check.begin(sound, .earbuds, call: .none) }
+        try await wait { hasBegun.withLock { $0 } }
+        await check.heard()
+        #expect(module.state.withLock { $0.cancels } == 1)
+        isHeld.withLock { $0 = false }
+        await begin.value
+        #expect(!check.isRunning && !probe.isInCheck)
+        #expect(rows.all.contains("0.00 tapped before begin returned"))
+    }
+
+    /// The check has ended by itself, which S4 isn't told. The study sound after it has times and 10 minutes of its own.
+    @Test(arguments: [false, true]) func aStudySoundAfterACheckIsItsOwn(isLater: Bool) async throws
+    {
+        probe.beforePlay = { [check] in await check.cancel() }
+        await check.begin(sound, .earbuds, call: .none)
+        clock.pass(400)
+        await check.look()
+        if isLater {
+            probe.startLater(sound, .alone, from: "a test")
+            clock.pass(15)
+            try await wait { study.starts.withLock { $0 } == 1 }
+        } else {
+            try await probe.start(sound, .alone, from: "a test")
+        }
+        #expect(module.state.withLock { $0.cancels } == 1)
+        #expect(!check.isRunning && !probe.isInCheck)
+        rows.all = []
+        clock.pass(100)
+        probe.add("row")
+        #expect(rows.all == ["100.00 row"])
+        // A check that begins and fails doesn't make it longer.
+        module.state.withLock { $0.failure = HearingCheckError.interrupted }
+        await check.begin(sound, .earbuds, call: .none)
+        clock.pass(isLater ? 484.75 : 499.75)
+        await probe.look()
+        #expect(study.plays.withLock { $0 })
+        clock.pass(0.25)
+        await probe.look()
+        #expect(!study.plays.withLock { $0 })
+    }
+
+    /// While the check or the comparison is being ended.
+    @Test func aStopBeforeTheStudySoundIsCalledEndsItsStart() async throws {
+        probe.beforePlay = { [probe] in await probe.stop() }
+        await #expect(throws: CancellationError.self) {
+            try await probe.start(sound, .alone, from: "a test")
+        }
+        #expect(study.starts.withLock { $0 } == 0)
+        #expect(rows.all.last == "0.00 the start is dropped")
+    }
+
+    @Test func aCheckDropsAStartThatIsOnItsWay() async throws {
+        probe.startLater(sound, .alone, from: "a test")
+        await check.begin(sound, .earbuds, call: .none)
+        #expect(!probe.isCountingDown)
     }
 
     @Test func aTapWithoutALevelIsRecorded() async throws {

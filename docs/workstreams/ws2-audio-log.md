@@ -1585,6 +1585,25 @@ Verified: S4's 56 tests pass on NC-ws2 (iOS simulator), and four planted faults 
 
 Accepted: the first change from closed to open can have a longer silence than the parts before it. The trials set the length, so it should be rare, and the record shows every silence.
 
+#### Report for task 8c, round 1 (implementer, 2026-12-27)
+**No test has run on this state.** There was no build turn, so it is only type-checked.
+1. *Study sound:* both starts first end the comparison and the check, right before they call the player. A stop meanwhile drops the start. The 10 minutes count from the press of the start, whatever the rows count from.
+   A check that begins drops a start that is still on its way.
+2. *Wrong moments:* the comparison counts as running from the press of Compare, so Stop or a call ends it while the other sounds are still being ended, also a start that waits for an older one. "I hear it" before
+   `begin` has returned cancels the check.
+3. *The record:* the part stands only in the first row of a kind, only after all five looks, and never for the phone's own speaker. The looks are recorded together after the last one. If the tap comes earlier, none is,
+   because their number would tell how early. "No look for" says "a while" during a check. A lock before or during a check gets no second row.
+4. *The comparison:* an open input must have delivered samples within the last 0.5 s, right before the part and ten times a second during it. The sound goes straight to the output, divided among the channels. Each trial row
+   has channel count and sample rate. Other audio during a part is only recorded, because nobody knows yet whether iOS counts S4's own engines.
+5. *Permission:* the first question is timed before the comparison, a check or the button for the microphone asks iOS. `end()` deactivates the session also after a `prepare` that failed.
+
+**Tests of mine:** a study sound after a check that ended unnoticed (both starts, true times, 10 minutes), a stop before the player is called, a tap before `begin` returns, Stop right after Compare and during a second
+Compare, a silent input before and during a part, other audio, the level among 1, 2 and 6 channels, and the record: early tap, cancel, lock, gaps, repeated checks.
+
+**Not tested:** the real engines and inputs of the comparison, and the session after a failed `prepare`: both need the iPhone. The order in `S4StudyAudioApp`, which connects the parts, has no test either.
+
+**Checked:** type-check of S4 and its tests, normal and `-O`, and of the module with all audio tests; lint; privacy (145 files) and imports (70 files): clean.
+
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
 

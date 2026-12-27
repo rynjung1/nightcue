@@ -67,5 +67,6 @@ struct CheckScreen: View {
         }
         if !S4.comparison.message.isEmpty { Text(S4.comparison.message).foregroundStyle(.red) }
         Button("Ask for the microphone") { Task { await S4.askForMicrophone() } }
+            .disabled(check.isRunning)
     }
 }

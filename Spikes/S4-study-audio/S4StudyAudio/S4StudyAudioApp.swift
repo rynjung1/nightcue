@@ -59,6 +59,17 @@ struct S4StudyAudioApp: App {
         let probe = probe
         // And these come last.
         PhoneNotices.observe(outputs, moments) { probe.note($0) }
+        probe.beforePlay = {
+            await comparison.stop(because: "the study sound")
+            await check.cancel()
+        }
+        comparison.beforeStart = {
+            await probe.stop()
+            await check.cancel()
+            probe.beginRun()
+            // Before the comparison itself reads it.
+            await check.notePermission()
+        }
         let center = NotificationCenter.default
         _ = center.addObserver(
             forName: UIApplication.didFinishLaunchingNotification, object: nil, queue: nil
@@ -123,13 +134,14 @@ struct S4StudyAudioApp: App {
     }
 
     static func start(from origin: String) async throws {
-        await comparison.stop(because: "the study sound")
         try await probe.start(choice.sound, choice.mode, from: origin)
     }
 
     // MARK: The hearing check
 
     static func askForMicrophone() async {
+        // The first question is to be timed before anything else asks iOS.
+        await check.notePermission()
         _ = await AudioServices.shared.askForMicrophone()
         await check.notePermission()
     }
@@ -140,9 +152,6 @@ struct S4StudyAudioApp: App {
     }
 
     static func compare(_ kind: ComparisonKind) async {
-        await probe.stop()
-        await check.cancel()
-        probe.beginRun()
         await comparison.start(kind, choice.sound)
     }
 

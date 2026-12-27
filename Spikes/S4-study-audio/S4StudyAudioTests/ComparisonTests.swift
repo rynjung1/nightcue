@@ -1,4 +1,4 @@
-import Foundation
+import AVFoundation
 import NightcueCore
 import Synchronization
 import Testing
@@ -30,6 +30,8 @@ private struct PretendRandom: RandomNumberGenerator {
     var isSounding = false
     var outputs = [OutputMemory.Output(type: "Headphones", id: "secret")]
     var inputs = "none"
+    var isInputAsWanted = true
+    var format = "2 channels, 48000 Hz"
     /// How long iOS needs, in seconds.
     var openingTime = 0.2
     var prepared: [(setting: Setting, level: Double)] = []
@@ -155,8 +157,8 @@ private struct PretendRandom: RandomNumberGenerator {
         #expect(
             rows.all == [
                 "comparison: input open or closed, sig-02 at -50 dBFS, Debug build",
-                "night's session, input open: Headphones (output 1), input in use MicrophoneBuiltIn",
-                "night's session, input closed: Headphones (output 1), input in use none",
+                "night's session, input open: Headphones (output 1), input in use MicrophoneBuiltIn, 2 channels, 48000 Hz",
+                "night's session, input closed: Headphones (output 1), input in use none, 2 channels, 48000 Hz",
                 "part 1: night's session, input open, input in use MicrophoneBuiltIn, after 0.30 s of silence",
                 "part 2: night's session, input closed, input in use none, after 0.30 s of silence",
                 "part 3: night's session, input closed, input in use none, after 0.30 s of silence",
@@ -232,6 +234,60 @@ private struct PretendRandom: RandomNumberGenerator {
         #expect(rows.all.last == "comparison failed: outputsChanged")
     }
 
+    /// Pressed right after Compare, while the other sounds are still being ended.
+    @Test func aStopRightAfterTheStartEndsIt() async throws {
+        let isHeld = Mutex(true)
+        comparison.beforeStart = {
+            while isHeld.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(2)) }
+        }
+        await comparison.start(.input, sound)
+        #expect(comparison.isRunning)
+        let stop = Task { await comparison.stop(because: "the button") }
+        await Task.yield()
+        isHeld.withLock { $0 = false }
+        await stop.value
+        #expect(!comparison.isRunning && hardware.prepared.isEmpty && hardware.plays.isEmpty)
+        #expect(rows.all == ["comparison stopped by the button"])
+    }
+
+    /// Compare again, and then Stop, while the first one is being ended.
+    @Test func aStopEndsAStartThatWaitsToo() async throws {
+        hardware.duringPlay = { [comparison, sound] part in
+            guard part == 2 else { return }
+            Task { await comparison.start(.session, sound) }
+            Task { await comparison.stop(because: "the button") }
+        }
+        await comparison.start(.input, sound)
+        try await finish()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!comparison.isRunning && !comparison.isAsking && hardware.plays.count == 2)
+    }
+
+    /// Without samples nobody knows whether the input is open.
+    @Test(arguments: [true, false]) func aSilentInputEndsIt(isDuringAPart: Bool) async throws {
+        if isDuringAPart {
+            hardware.duringPlay = { [hardware] part in hardware.isInputAsWanted = part != 1 }
+        } else {
+            hardware.isInputAsWanted = false
+        }
+        await comparison.start(.input, sound)
+        try await finish()
+        #expect(hardware.plays.count == (isDuringAPart ? 1 : 0) && !hardware.isSounding)
+        #expect(rows.all.last == "comparison failed: inputSilent")
+    }
+
+    /// Only recorded, as iOS may count S4's own engines.
+    @Test func otherAudioDuringAPartIsRecorded() async throws {
+        hardware.duringPlay = { [hardware] part in hardware.isOtherAudioPlaying = part == 2 }
+        await comparison.start(.input, sound)
+        try await finish()
+        comparison.save()
+        #expect(
+            rows.all.filter { $0.contains("other audio") } == [
+                "part 2: iOS says that other audio plays"
+            ])
+    }
+
     @Test func anEngineThatStopsEndsIt() async throws {
         hardware.duringPlay = { [hardware] _ in hardware.isSounding = false }
         await comparison.start(.input, sound)
@@ -281,6 +337,27 @@ struct PartSoundTests {
         for (old, new) in zip(sound + end, (sound + end).dropFirst()) {
             #expect(abs(new - old) < 0.0021)
         }
+    }
+
+    /// Together they are as loud as one channel would be.
+    @Test(arguments: [1, 2, 6]) func theLevelIsSharedAmongTheChannels(count: Int) {
+        let part = PartSound(samples: [1], sampleRate: 1_000, level: -20)
+        part.start()
+        _ = render(part, 100)
+        let list = AudioBufferList.allocate(maximumBuffers: count)
+        let data = UnsafeMutableBufferPointer<Float>.allocate(capacity: count * 10)
+        data.initialize(repeating: 0.7)
+        defer {
+            data.deallocate()
+            free(list.unsafeMutablePointer)
+        }
+        for channel in 0..<count {
+            list[channel] = AudioBuffer(
+                mNumberChannels: 1, mDataByteSize: 40,
+                mData: data.baseAddress.map { $0 + 10 * channel })
+        }
+        ComparisonPhone.share(part, frames: 10, among: list)
+        #expect(data.allSatisfy { abs($0 - 0.1 / Float(count)) < 1e-4 })
     }
 
     @Test(arguments: [0.0, -10, 40, .infinity, .nan]) func itIsNeverLouderThanAllowed(level: Double)

@@ -83,18 +83,30 @@ final class PartSound: @unchecked Sendable {
 
     /// How long to wait for the first samples of an input or a sound, in seconds.
     private static let longestWait = 2.0
+    /// An open input that has delivered nothing for longer isn't open, in seconds.
+    private static let longestInputGap = 0.5
     /// How long a halted engine is kept, as in the module: a notice of iOS may still hold it.
     private static let retirement = 1.0
 
     private let permission: () -> Bool
     private var sound: (engine: AVAudioEngine, source: AVAudioSourceNode, part: PartSound)?
-    private var recorder: AVAudioEngine?
+    private var recorder: (engine: AVAudioEngine, last: LastSamples)?
+    /// Whether the session was activated here, or may have been.
+    private var isActive = false
 
     init(permission: @escaping () -> Bool) { self.permission = permission }
 
     var isMicrophoneAllowed: Bool { permission() }
     var isOtherAudioPlaying: Bool { AVAudioSession.sharedInstance().isOtherAudioPlaying }
     var isSounding: Bool { sound?.engine.isRunning == true }
+    var isInputAsWanted: Bool {
+        guard let recorder else { return true }
+        return recorder.engine.isRunning && recorder.last.isRecent(within: Self.longestInputGap)
+    }
+    var format: String {
+        let channels = sound?.engine.outputNode.outputFormat(forBus: 0).channelCount ?? 0
+        return "\(channels) channels, \(Int(AVAudioSession.sharedInstance().sampleRate)) Hz"
+    }
     var outputs: [OutputMemory.Output] { OutputMemory.readCurrent() }
     var inputs: String { Self.describeInputs() }
 
@@ -105,17 +117,21 @@ final class PartSound: @unchecked Sendable {
 
     func prepare(_ setting: Setting, _ sound: SignatureID, level: Double) async throws {
         halt()
+        isActive = true
         try SessionCopy.activate(setting.session)
         if setting.isInputOpen { try await openInput() }
         let rate = AVAudioSession.sharedInstance().sampleRate
-        guard let samples = SignatureCatalog.samples(for: sound, sampleRate: rate),
-            let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)
-        else { throw Failure.noSound }
+        try Task.checkCancellation()
         let engine = AVAudioEngine()
+        let channels = engine.outputNode.outputFormat(forBus: 0).channelCount
+        guard let samples = SignatureCatalog.samples(for: sound, sampleRate: rate),
+            let format = Self.format(rate, channels: channels)
+        else { throw Failure.noSound }
         let part = PartSound(samples: samples, sampleRate: rate, level: level)
         let source = Self.source(of: part, format)
         engine.attach(source)
-        engine.connect(source, to: engine.mainMixerNode, format: format)
+        // As in the module: no mixer, which could change the level.
+        engine.connect(source, to: engine.outputNode, format: format)
         self.sound = (engine, source, part)
         try engine.start()
     }
@@ -126,38 +142,66 @@ final class PartSound: @unchecked Sendable {
         guard engine.inputNode.outputFormat(forBus: 0).channelCount > 0 else {
             throw Failure.noInput
         }
-        let hasArrived = Flag()
-        Self.listen(to: engine.inputNode, hasArrived)
-        recorder = engine
+        let last = LastSamples()
+        Self.listen(to: engine.inputNode, last)
+        recorder = (engine, last)
         try engine.start()
         let end = ContinuousClock.now + .seconds(Self.longestWait)
-        while !hasArrived.isSet {
+        while !last.isRecent(within: Self.longestInputGap) {
             guard .now < end else { throw Failure.noInput }
             try await Task.sleep(for: .milliseconds(10))
         }
     }
 
-    private final class Flag: Sendable {
-        private let value = Atomic(false)
-        var isSet: Bool { value.load(ordering: .relaxed) }
-        func set() { value.store(true, ordering: .relaxed) }
+    /// When samples came last, and nothing about them.
+    private final class LastSamples: Sendable {
+        private let time = Atomic<UInt64>(0)
+        func note() { time.store(Self.now(), ordering: .relaxed) }
+        func isRecent(within seconds: Double) -> Bool {
+            let (last, now) = (time.load(ordering: .relaxed), Self.now())
+            return last > 0 && (last >= now || Double(now - last) / 1e9 <= seconds)
+        }
+        private static func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }
+    }
+
+    private static func format(_ rate: Double, channels: AVAudioChannelCount) -> AVAudioFormat? {
+        let tag: AudioChannelLayoutTag? =
+            switch channels {
+            case 0: nil
+            case 1: kAudioChannelLayoutTag_Mono
+            case 2: kAudioChannelLayoutTag_Stereo
+            default: kAudioChannelLayoutTag_DiscreteInOrder | channels
+            }
+        guard rate > 0, let tag, let layout = AVAudioChannelLayout(layoutTag: tag) else {
+            return nil
+        }
+        return AVAudioFormat(standardFormatWithSampleRate: rate, channelLayout: layout)
     }
 
     /// The samples are thrown away unread. Not on the main actor, as an audio thread calls the block.
-    private nonisolated static func listen(to input: AVAudioInputNode, _ hasArrived: Flag) {
-        input.installTap(onBus: 0, bufferSize: 4800, format: nil) { _, _ in hasArrived.set() }
+    private nonisolated static func listen(to input: AVAudioInputNode, _ last: LastSamples) {
+        input.installTap(onBus: 0, bufferSize: 4800, format: nil) { _, _ in last.note() }
     }
 
     private nonisolated static func source(
         of part: PartSound, _ format: AVAudioFormat
     ) -> AVAudioSourceNode {
         AVAudioSourceNode(format: format) { _, _, frames, list in
-            let buffers = UnsafeMutableAudioBufferListPointer(list)
-            for buffer in buffers {
-                guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
-                part.render(into: UnsafeMutableBufferPointer(start: data, count: Int(frames)))
-            }
+            share(part, frames: Int(frames), among: UnsafeMutableAudioBufferListPointer(list))
             return noErr
+        }
+    }
+
+    /// As in the module: a level means the sum of all channels, so each gets an equal part.
+    nonisolated static func share(
+        _ part: PartSound, frames: Int, among channels: UnsafeMutableAudioBufferListPointer
+    ) {
+        guard let first = channels.first?.mData?.assumingMemoryBound(to: Float.self) else { return }
+        part.render(into: UnsafeMutableBufferPointer(start: first, count: frames))
+        let share = 1 / Float(channels.count)
+        for frame in 0..<frames { first[frame] *= share }
+        for channel in channels.dropFirst() {
+            channel.mData?.assumingMemoryBound(to: Float.self).update(from: first, count: frames)
         }
     }
 
@@ -171,7 +215,8 @@ final class PartSound: @unchecked Sendable {
     }
 
     func end() {
-        let wasOn = sound != nil || recorder != nil
+        let wasOn = isActive || sound != nil || recorder != nil
+        isActive = false
         halt()
         // Not if the module may have the session by now.
         if wasOn { try? AVAudioSession.sharedInstance().setActive(false) }
@@ -186,9 +231,9 @@ final class PartSound: @unchecked Sendable {
         }
         sound = nil
         if let recorder {
-            recorder.inputNode.removeTap(onBus: 0)
-            recorder.stop()
-            retire(recorder)
+            recorder.engine.inputNode.removeTap(onBus: 0)
+            recorder.engine.stop()
+            retire(recorder.engine)
         }
         recorder = nil
     }
