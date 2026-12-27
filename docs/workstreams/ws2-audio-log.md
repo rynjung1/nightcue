@@ -24,7 +24,7 @@ iPhone is used only overnight (D1).
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
-| 7f | The study player never waits without a limit; then its pull request to main (45) | changes requested by ws0, round 2 |
+| 7f | The study player never waits without a limit; then its pull request to main (45) | changes requested, round 3, the last |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1396,6 +1396,21 @@ Open, for the check on the iPhone: how long iOS takes to tell the outputs at a r
 **Not run:** Xcode and the simulator, so also not `theReasonOfARouteChangeIsRead`, my test for the part in `PhoneAudio`. Shared and Tools/replay not repeated.
 **For the manager:** `noticesArriveAtOnce` in `PhoneAudioTests` still expects `outputsMayHaveChanged` for `oldDeviceUnavailable`. That contradicts this round, and will fail in CI.
 **Known limits:** the 40 ms include the way to another thread and back. On a very busy iPhone a harmless `oldDeviceUnavailable`, for a device that isn't the loop's own, could end the loop.
+
+#### Review of task 7f at 9df96e5: CHANGES REQUESTED, round 3, the last (2026-12-26)
+ws0's two points are met for a loop that is out. Auditor: 0 critical, 0 high, 0 medium, 4 low. The reviewer found the auditor's first point too, and calls it a narrow medium.
+1. *An answer from before the notice lets the sound out to the speaker.* A start's look has read "earbuds" and comes back late. Meanwhile they drop, and the notice gets no answer in
+   time. That leaves no trace, because no sound is out yet. Then the old answer opens the gate, and if iOS hangs once more, the sound goes on up to the limit of the start. New with round 2, which drops
+   the late answer. **Wanted:** a notice without an answer in time makes every reading that began before it count for nothing, whether a sound is out or not, also in a wait for headphones and in a move.
+   Test: `anAnswerFromBeforeTheNoticeLetsNothingOut`, fails now. The implementer's own test: the same in a move.
+2. *S4 measures what the pretend iPhone can't:* its record says for each output notice how many ms a reading of the outputs takes, started on another thread while the handler waits for it, at most 1 s.
+
+| Finding | Decision |
+| --- | --- |
+| Reviewer and auditor: perhaps iOS holds a lock while it reports a change. Then no other thread gets an answer before the handler returns, and each harmless notice ends the loop | No evidence for it. Point 2 measures it, and the check on the iPhone gets a step with a harmless notice. **The player isn't connected before that.** If it is so: read on the thread of the notice, and let another one watch the time |
+| Auditor: 40 ms and one buffer are more than 50 ms, and other reasons have 250 ms | Only if iOS doesn't answer. Logged. Owner: manager, after the measurement with S4. The comment at `longestDoubt` must not promise 50 ms: point 1's commit changes it |
+| Reviewer: a start that waits for its turn doesn't notice a loss without an answer, if the same earbuds are back by then | Solved with point 1, or the comment at `startStudy` says so. It plays in the earbuds, not from the speaker |
+| Both: `aNoticeWithoutAChangeEndsNothing` can fail by chance | Fixed by the manager: once instead of 20 times for `outputIsGone` |
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 

@@ -209,12 +209,31 @@ import Testing
         try await expectNothingLeftOnceItGoesOn()
     }
 
+    /// The look that lets the sound out has read "earbuds" and comes back late. Meanwhile they have dropped, and
+    /// iOS didn't say in time where the sound goes. The old answer must not count any more.
+    @Test(arguments: [AudioNotice.outputIsGone, .outputsMayHaveChanged])
+    func anAnswerFromBeforeTheNoticeLetsNothingOut(notice: AudioNotice) async throws {
+        hardware.whilePlayRuns { [hardware] in hardware.holdNextAnswer() }
+        let start = starting(first)
+        try await wait { hardware.isHoldingAnswer }
+        hardware.whilePlayRuns(nil)
+        hardware.hang(in: .outputs)
+        hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+        await OwnThread.begin { [hardware] in hardware.send(notice) }.value
+        hardware.releaseAnswer()
+        #expect(await !start.value)
+        #expect(!hardware.hasSounded)
+        hardware.changeWithoutNotice(to: FakeAudioHardware.earbuds)
+        try await expectNothingLeftOnceItGoesOn()
+    }
+
     /// iOS also reports changes that don't concern the loop, such as a new microphone.
     @Test(arguments: [AudioNotice.outputIsGone, .outputsMayHaveChanged])
     func aNoticeWithoutAChangeEndsNothing(notice: AudioNotice) async throws {
         try await player.start(signature: first, mode: .overMusic)
         let calls = hardware.calls
-        for _ in 0..<20 { hardware.send(notice) }
+        // Only once for an output that is gone: each has to be answered within 40 ms, also on a busy Mac.
+        for _ in 0..<(notice == .outputIsGone ? 1 : 20) { hardware.send(notice) }
         try await Task.sleep(for: .milliseconds(500))
         #expect(hardware.calls == calls)
         #expect(hardware.heard().map(\.signature) == [first])

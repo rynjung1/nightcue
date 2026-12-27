@@ -25,6 +25,7 @@ Sound sig-01, "over music", unless named. After each step: Stop. **Locked** mean
 | 1 | C2 | Start, lock, 2.5 minutes with Spotify. Then the same without music | Does it go on all the time? |
 | 1 | 15 s | "Start in 15 s", lock at once | Does it start? |
 | 1 | Shortcuts | Automation "Time of Day", 2 minutes ahead, Run Immediately, action "S4: start"; another one 2 minutes later, "S4: stop". Lock at once. First with S4 open before, then with S4 closed in the app switcher | Does it start and stop by itself? A message on the locked screen? |
+| 1 | Harmless notice | It plays, unlocked: start and pause Spotify, switch the noise control of the AirPods in Control Center, plug the cable out and in. Which of these cause a notice, the record shows | Does it go on? A pause? |
 | 2 Out of the ears | Speaker | Three tries, each with a new Start: one AirPod out; both out, into the hand; both straight from the ears into the case | Anything from the iPhone's speaker, however short? |
 | 3 iPad | A1 | AirPods in use at the iPad, iPad silent: Start. Back to the iPad, then the same by "Start in 15 s", locked at once | Where, and after how long? |
 | 3 | A2 | The iPad plays a video: Start | Heard? Does the video stop? |
@@ -34,6 +35,8 @@ Sound sig-01, "over music", unless named. After each step: Stop. **Locked** mean
 | 4 | B1 | During the call: Start. AirPods, then wired headphones | Heard? By the caller too? |
 | 5 Other headphones, if at hand | D1 | It plays: change to the other pair. Once unlocked, once locked | Goes on within about 2 s? Anything from the speaker? |
 | 5 | D2 | Bluetooth speaker connected too, AirPods into the case | Does it move to the speaker? |
+
+**Before block 2:** S4 with task 7f. Its record gives the ms that iOS took to tell the outputs at each notice. About 1 s at every notice means a lock in iOS: see task 7f, round 3.
 
 **Reading the record:** `noHeadphones` with headphones in the same row means that iOS refused the sound. In a call AirPods may appear as `BluetoothHFP`,
 which the module refuses. "10 s after the lock" is only valid without a row "no look for ..." before it. A new number doesn't prove other headphones,

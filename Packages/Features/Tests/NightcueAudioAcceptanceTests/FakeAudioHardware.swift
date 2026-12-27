@@ -65,6 +65,8 @@ final class FakeAudioHardware: AudioHardware {
     }
     private let state = Mutex(State())
     private let hanging = Mutex<Hanging?>(nil)
+    private enum Held { case next, now }
+    private let held = Mutex<Held?>(nil)
     /// One at a time, as on the audio thread.
     private let rendering = Mutex(())
 
@@ -88,7 +90,17 @@ final class FakeAudioHardware: AudioHardware {
 
     func outputs() -> Set<AudioOutput> {
         waitIfHanging(.outputs)
-        return state.withLock { $0.outputs }
+        let answer = state.withLock { $0.outputs }
+        let isHeld = held.withLock { held in
+            guard held == .next else { return false }
+            held = .now
+            return true
+        }
+        let end = ContinuousClock.now + .seconds(8)
+        while isHeld, held.withLock({ $0 == .now }), .now < end {
+            Thread.sleep(forTimeInterval: 0.005)
+        }
+        return answer
     }
 
     func activate(_ use: AudioUse) throws -> Double {
@@ -222,6 +234,11 @@ final class FakeAudioHardware: AudioHardware {
             $0 = Hanging(call: call, end: .now + .seconds(8), skips: skips, isSingle: once)
         }
     }
+
+    /// The next answer to `outputs()` is true when it is read, and comes only at `releaseAnswer`.
+    func holdNextAnswer() { held.withLock { $0 = .next } }
+    func releaseAnswer() { held.withLock { $0 = nil } }
+    var isHoldingAnswer: Bool { held.withLock { $0 == .now } }
 
     var isHanging: Bool { hanging.withLock { $0?.hasBegun == true } }
 
