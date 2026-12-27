@@ -495,7 +495,13 @@ import Testing
             try await Task.sleep(for: .milliseconds(2))
         }
         #expect(hardware.loudest > 0)
-        #expect(await player.isPlaying)
+        // The loop counts as playing only once its engine has come back for the next piece.
+        var isPlaying = false
+        for _ in 0..<1_000 where !isPlaying {
+            isPlaying = await player.isPlaying
+            if !isPlaying { try await Task.sleep(for: .milliseconds(2)) }
+        }
+        #expect(isPlaying)
         return .done
     }
 
