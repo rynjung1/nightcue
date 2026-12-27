@@ -1550,8 +1550,25 @@ of the owner and the limits pass, 86 of 86, and that test five more times. Eleve
 | Wait for steady headphones | fixed sleeps | begins anew if the machine missed the window, at most five times, then fails | 0.3 s and 0.2 s in place of 0.5 s | `anOlderAnswerLetsNothingOutWhileANoticeWaits`, `anOutdatedAnswerLetsNoMoveOut`, `aMoveBeginsItsWaitAnewAfterADoubt` |
 | A notice that is still waiting | the same | the same | it is ignored | `anOlderAnswerLetsNothingOutWhileANoticeWaits` |
 | A slow answer after a notice | the same | the same | 0.06 s in place of 0.25 s | `aSlowAnswerToAHarmlessNoticeEndsNothing` |
+| Another app is found during a check | 0.6 s | 0.6 s until the engine halts, plus the machine's measured lateness, at most 1 s | `checkInterval` 2.5 s | `anotherAppThatBeginsEndsIt` |
 
-What these tests no longer notice: a clean-up that takes up to 5 s in place of 0.2 to 0.6 s. No rule sets a limit for that; the calls themselves have theirs.
+What these tests no longer notice: a clean-up that takes up to 5 s in place of 0.2 to 0.6 s. No rule sets a limit for the clean-up itself; the calls have theirs. **Corrected after ws0's review of pull request 49:** one of these
+waits did have a rule behind it. Criterion 7 of task 8a says that another app is found "by asking at least twice a second", and `anotherAppThatBeginsEndsIt` waited 5 s or more for it.
+
+#### Review of pull request 49 at d7b6155 (ws0, 2026-12-27): CHANGES REQUESTED, small
+Audit: 0 critical, 0 high, 1 medium (a call that began before `begin`: known, open until the check with Ryan), 1 low.
+1. `anotherAppThatBeginsEndsIt`: from the moment the other app begins until the sound is silent or lost, about 0.6 s plus the measured lateness. The long wait stays for the clean-up only. Planted fault: `checkInterval` 2.5 s.
+2. Earbuds that come out just before our own activation, with the notice still waiting for its answer: an open `.outputIsGone` when the activation begins refuses the check. Test: it is sent before the activation.
+3. The steps of the sitting: auto-lock back to what it was, on each evening (manager, done).
+4. The comment of `AudioOwner`: the check doesn't play in whatever output there is, only in the phone's own or in headphones.
+**Repaired at dc47aa5,** read by the manager: all four points. A notice "output gone" that iOS didn't answer in time refuses the check too, until a newer reading. Mac, without `PhoneAudio`: 239 of 239. Three planted faults, all caught:
+`checkInterval` 2.5 s, an open notice ignored, an unanswered one ignored.
+The signed S4 stays as it is for the sitting: point 2 is a window of about 40 ms, and the sitting doesn't measure it.
+
+**Report (implementer, 2026-12-27).** Points 1, 2 and 4 are done. **No test has run,** only type-checks.
+- *Point 2:* `begin` is refused with `.outputsChanged` if an `.outputIsGone` is open when our activation begins. The same if iOS didn't answer it in time and no reading has come since: then it isn't open any more, but the loss
+  would be hidden in the same way. Test: `earbudsThatGoBeforeOurActivationEndTheBegin`, for both.
+- *Point 1:* the row is in the table above. The result of the planted fault is still missing there.
 
 ### Task 8c: the hearing check in S4, for the iPhone (handed out 2026-12-27)
 S4 only. A part of its own on S4's screen; the study part and its record stay as they are.

@@ -447,6 +447,42 @@ import Testing
         try await expectOffAndFree()
     }
 
+    /// The earbuds go after the call of `begin` and before our own activation, which may move the sound: the check must
+    /// not take the speaker for its work. iOS hasn't answered yet by then, or didn't in time.
+    @Test(arguments: [false, true]) func earbudsThatGoBeforeOurActivationEndTheBegin(
+        isTooLate: Bool
+    ) async throws {
+        try await study.start(signature: second, mode: .overMusic)
+        let look = Gate()
+        let telling = Mutex<Task<Void, Never>?>(nil)
+        let (plays, activations) = hardware.state.withLock { state in
+            // The study sound's engine halts right before the check's turn.
+            state.duringHalt = { [hardware] in
+                hardware.state.withLock {
+                    $0.outputs = [Self.speaker]
+                    $0.duringLook = { look.hold() }
+                }
+                let task = CallThread.begin { hardware.send(.outputIsGone) }
+                telling.withLock { $0 = task }
+                // Until its look has begun.
+                while hardware.state.withLock({ $0.duringLook != nil }) {
+                    Thread.sleep(forTimeInterval: 0.001)
+                }
+                if isTooLate {
+                    Thread.sleep(forTimeInterval: AudioOwner.longestDoubtAfterLoss + 0.2)
+                }
+            }
+            return (state.plays, state.activations)
+        }
+        #expect(await beginning(first).value as? HearingCheckRefusal == .outputsChanged)
+        #expect(hardware.state.withLock { $0.plays == plays && $0.activations == activations })
+        look.open()
+        await telling.withLock { $0 }?.value
+        try await expectOffAndFreeSoon()
+        // The speaker that is there now is fine for a new one.
+        #expect(await beginning(first).value == nil)
+    }
+
     /// iOS hangs in our own activation, and the outputs change meanwhile.
     @Test func aCancelEndsAnActivationThatMovesTheSound() async throws {
         let gate = Gate()
@@ -553,7 +589,14 @@ import Testing
     /// check must not go on once the other app is quiet again either.
     @Test func anotherAppThatBeginsEndsIt() async throws {
         try await check.begin(signature: first, source: .earbuds)
+        let halts = hardware.state.withLock { $0.halts.count }
         hardware.state.withLock { $0.isOtherAudioPlaying = true }
+        // It asks at least twice a second, and then fades.
+        try await expectEnd(within: 0.6) {
+            for _ in 0..<1_000 where hardware.state.withLock({ $0.halts.count }) == halts {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        }
         try await hardware.waitUntilOff()
         hardware.state.withLock { $0.isOtherAudioPlaying = false }
         #expect(hardware.isOff)
