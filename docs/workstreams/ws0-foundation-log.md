@@ -2490,9 +2490,19 @@ ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log chan
 3. Afterwards Start Night works, if nothing else is damaged, without a new start of the app.
 4. "Delete everything" is never refused or held up for good by an entry that a screen still holds, nor by a deletion that hangs: look at how `removeNight` holds the coordinator's turn, and say what happens. If it can hang for ever, limit it or log why it can't.
 5. A sleep file that can't be read at a later start of the app (accepted in 20a, looked at again here): after a deletion of tonight's record, that night must not get its cue time again only because the file is unreadable. If a file is there but can't be read, treat the cue time of the study day as lost, unless a record of that sleep can be read. No file at all still means that nothing is known. Say so if this costs an ordinary night its cues.
+   **Added 2026-12-26: a missing record counts as lost cue time.** ws1 found that a damaged record can carry a wrong date that looks real (a page of zeros reads as 2001-01-01), so `removeNight` may not see that it is tonight's. So the date doesn't decide alone: if a sleep of this study day, or one that a start now would continue, is remembered and its record is neither in the store nor in memory, a start gets no cue time.
+   A record is saved at every start of a night, so an ordinary night never loses its cues by this. Test: `aRecordDeletedUnderAWrongDateLeavesNoCues`. If an older acceptance test contradicts it, name the test before changing anything.
+   Rejected: ws1's proposal to count every damaged night as tonight's, as deleting an old one would cost tonight's cues for nothing. ws1's repair of the date (its task 2e: outside 2020 to 2100 is damaged) comes all the same, for the text on the screen.
 6. No entry, date or kind in a log, `print` or crash text. The comment at the top of `SleepKeeper` names `remember`.
 7. The runbook: never install an older build over a newer one, as it takes what it doesn't know for damaged.
 **Tests.** Five new ones in `AppDataTests`, tried on a rough solution on the Mac; three planted faults were found. Unit tests of your own: criterion 5 both ways, a second save of the note that fails after a slow reading, a removed night on a day of 23 and of 25 hours, a damaged session that is running while it is deleted.
+**Plan (implementer, 2026-12-26)**
+- *Coordinator:* `studyDay()` tells the range that a start now would read, with the nights left out if they can't be read. `removeSession(by:)` stands beside `removeNight`, so both deletions have the same turn and the same refusal.
+- *4:* a deletion runs in a task of its own. The coordinator waits 30 seconds for it at most, and `close()` ends that wait at once. Then the turn is free, and the store itself refuses to be erased while the deletion still holds it.
+- *5:* `SleepKeeper` knows whether reading failed. Then a start without a record of its sleep, or with one that was planned without cues, gets none, and the new sleep file remembers that.
+- *AppData:* first looks whether the entry is still there. Else an entry that a screen kept over "Delete everything" would write its date into the new sleep file, and cost tonight its cues.
+- *What could go wrong:* a damaged sleep file costs an ordinary night its cues, and with it every later start of that study day.
+
 **Rejected.** Naming every damaged session: Ryan would be asked to delete something that blocks nothing. Checking for a running night only in the screen: the rule belongs where the deletion is.
 **Out of scope.** The screen (ws5), damaged subjects.
 
