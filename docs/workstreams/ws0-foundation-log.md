@@ -2493,6 +2493,15 @@ Manager's run: Shared 523/523, the app's data tests on the Mac 39/39, replay 7/7
   Decided: this doesn't hold up the merge, as nothing in the app uses the player. **Before the player is connected (task 14c)** S4 measures both times on the iPhone, also locked. After `oldDeviceUnavailable` the limit plus the longest measured buffer must then fit into 50 ms. If that can't be done, or if 250 ms stay for the others, the contract has to say so: a change request for Ryan, with the measured numbers. ws0 and ws2 don't read the exception into it themselves.
   Rejected: fixing the numbers now without a measurement, as too short a limit ends a loop at a harmless notice; asking Ryan now, as the numbers that decide it are missing.
 
+- **Pull request 45 at eaaaf8f: PASS (2026-12-27).** Reviewer, on the difference to 45208a3: 4 low. Auditor: 0 critical, 0 high, 0 medium, 2 low; privacy of 32 commits clean. CI passed on that commit, and it holds main (a21c471). The medium of 45208a3 is repaired: without an answer from iOS the loop falls silent at a limit, and no older answer lets it out. A start that iOS refuses to answer throws, so the contract is kept.
+  | Point (all low) | Owner |
+  |---|---|
+  | The timer for a late machine shares Swift's threads with the player, so a block of up to 1 s could pass as lateness (review and audit) | ws2, next audio task: a timer on a thread of its own, or the fixed limit in `askingWhetherItPlaysHoldsUpNoStop` |
+  | The comment at `AudioHardware.swift:48` says that `outputs` can't block (audit) | ws2, before the hearing check or the night engine calls it |
+  | No test for a notice without an answer during a start's first look (review) | ws2, task 8a |
+  | After such a notice the 2 s for other headphones count from the limit, so up to 2.25 s (review) | ws2, together with the 50 ms: count from the notice. Before the player is connected |
+  | The limits after a notice have no allowance for a slow machine, and can fail by chance (review) | ws2, already logged there |
+
 #### Pull request 43 (ws1, task 2d) reviewed at 506a384 and merged (2026-12-26)
 ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log changed after it. ws0's reviewer: PASS, 3 low. CI passed, main equals 506a384, so no new audit of main.
 - A night whose date field has wrong bytes that still give a date is saved a second time; a second restart could then count its cue time from the old row (low): already ws1's, with its next task on the store.
