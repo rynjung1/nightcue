@@ -86,9 +86,9 @@ final class AudioOwner: Sendable {
     private static let longestGap = 0.5
     /// How often a hearing check looks for what iOS doesn't report, in seconds.
     private static let checkInterval = 0.25
-    /// A hearing check whose engine stands still for so long ends, in seconds. Otherwise nobody else could have
-    /// the audio, perhaps for hours.
-    static let longestStall = 5.0
+    /// A hearing check whose engine stands still for longer is over, in seconds. Its gate lets nothing out any more,
+    /// and the watcher gives the audio back, also if the engine never asks again.
+    static let longestStall = 1.0
 
     /// What a start remembers from the moment it was called.
     private struct Ticket {
@@ -701,7 +701,8 @@ final class AudioOwner: Sendable {
         let gate = SoundGate(
             try SoundRenderer(
                 samples: made.values, sampleRate: rate, level: level, loops: true, rise: rise),
-            until: state.withLock { $0.sound?.end })
+            until: state.withLock { $0.sound?.end },
+            longestStandstill: use == .hearingCheck ? Self.longestStall : nil)
         // The number is on record before the start, because the engine may halt during it.
         let engine = state.withLock { state in
             state.engines += 1
@@ -1006,7 +1007,9 @@ final class AudioOwner: Sendable {
             let isDisturbed = hardware.isOtherAudioPlaying()
             state.withLock { state in
                 guard let gate = state.check?.gate else { return }
-                if isDisturbed || gate.hasRunOut || !gate.wasRendered(within: Self.longestStall) {
+                if isDisturbed || gate.hasRunOut || gate.hasStoodStill
+                    || !gate.wasRendered(within: Self.longestStall)
+                {
                     state.loseSound()
                 }
             }
@@ -1031,6 +1034,7 @@ final class AudioOwner: Sendable {
             }
             let isHeard =
                 !state.isSoundOver && check.gate?.hasRunOut == false
+                && check.gate?.hasStoodStill == false
                 && check.gate?.wasRendered(within: Self.longestGap) == true
             state.loseSound()
             state.sound?.isBeingAnswered = true

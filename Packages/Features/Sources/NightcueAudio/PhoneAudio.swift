@@ -1,14 +1,6 @@
 import AVFoundation
 import Synchronization
 
-/// Why the phone's audio didn't start.
-enum PhoneAudioError: Error {
-    /// The session for this use doesn't exist yet.
-    case unsupportedUse
-    /// There is no output that could play, or no active session.
-    case noOutput
-}
-
 /// The real session and engine. Decides nothing: the rules are in `AudioOwner`.
 ///
 /// The only file that touches AVAudioSession or AVAudioEngine. No Now Playing info and no remote commands:

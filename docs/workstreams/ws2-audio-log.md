@@ -1603,6 +1603,16 @@ From ws0's audit of pull request 47 (low), and a condition of ws0 before the hea
 **Logged from the same audit:** `beginNight` must refuse after any change of the outputs since the last completed check, also there and back (task 9, manager). `aStopDuringAStartThatHangs` now reports why a start
 failed (acceptance test, this commit).
 
+#### Report for task 8d (implementer, 2026-12-27)
+**No test has run.** There was no build turn, so it is only type-checked.
+- `SoundGate` can have a longest standstill, which only a check gets: 1 s. If a piece is asked for later than that after the one before, or after the gate was let out, this piece and all after it are silent.
+- `heard()` throws `.notRunning` then, and the watcher ends the check. `longestStall` is now 1 s and not 5: the check is over by then anyway, so the audio is free sooner, also if the engine never comes back.
+- The study sound's gate has no longest standstill. `PhoneAudioError` is in `AudioHardware.swift`.
+
+**Tests of mine,** on the gate: a gap (over for good, not fading, not kept), an engine that comes too late the first time, a closed gate that may stand still, and a gate without the limit that goes on.
+
+**Checked:** type-check of the module with all audio tests, and of S4; lint: clean.
+
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
 because the app waits for it (ws0). Task 8a stays on `worktree-ws2-audio` and goes on afterwards, on top of this.

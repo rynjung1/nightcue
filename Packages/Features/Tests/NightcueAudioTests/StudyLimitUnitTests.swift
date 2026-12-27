@@ -40,19 +40,59 @@ import Testing
 
     // MARK: The gate and the clock
 
-    private func openGate(until end: ContinuousClock.Instant?) throws -> SoundGate {
+    private func openGate(
+        until end: ContinuousClock.Instant?, longestStandstill: Double? = nil, isOpen: Bool = true
+    ) throws -> SoundGate {
         let samples = [Float](repeating: 0.5, count: 48_000)
         let gate = SoundGate(
             try SoundRenderer(
                 samples: samples, sampleRate: 48_000, level: DBFS(value: 0), loops: true),
-            until: end)
-        gate.open()
+            until: end, longestStandstill: longestStandstill)
+        if isOpen { gate.open() }
         return gate
     }
     private func peak(of gate: SoundGate) -> Float {
         var buffer = [Float](repeating: 0.7, count: 480)
         buffer.withUnsafeMutableBufferPointer { gate.render(into: $0) }
         return buffer.map(abs).max() ?? 0
+    }
+
+    /// Also after a second long gap, and it never counts as fading or as kept.
+    @Test func aGateThatStoodStillIsOverForGood() throws {
+        let gate = try openGate(until: nil, longestStandstill: 0.3)
+        #expect(peak(of: gate) > 0 && peak(of: gate) > 0)
+        #expect(gate.isHeard && gate.keep())
+        Thread.sleep(forTimeInterval: 0.35)
+        for _ in 0..<5 { #expect(peak(of: gate) == 0) }
+        #expect(gate.hasStoodStill && !gate.isFading && !gate.keep())
+        #expect(!gate.wasRendered(within: 0.3), "silence isn't the sound")
+        gate.open()
+        #expect(peak(of: gate) == 0)
+    }
+
+    /// Let out, but not asked for in time.
+    @Test func aGateWhoseEngineComesTooLateIsOver() throws {
+        let gate = try openGate(until: nil, longestStandstill: 0.3)
+        Thread.sleep(forTimeInterval: 0.35)
+        #expect(peak(of: gate) == 0 && gate.hasStoodStill && !gate.isHeard)
+    }
+
+    /// Before it is let out nothing is over, however long that takes.
+    @Test func aClosedGateMayStandStill() throws {
+        let gate = try openGate(until: nil, longestStandstill: 0.3, isOpen: false)
+        #expect(peak(of: gate) == 0)
+        Thread.sleep(forTimeInterval: 0.35)
+        #expect(peak(of: gate) == 0)
+        gate.open()
+        #expect(peak(of: gate) > 0 && !gate.hasStoodStill)
+    }
+
+    /// As for the study sound.
+    @Test func aGateWithoutALongestStandstillGoesOn() throws {
+        let gate = try openGate(until: nil)
+        #expect(peak(of: gate) > 0)
+        Thread.sleep(forTimeInterval: 1.2)
+        #expect(peak(of: gate) > 0 && !gate.hasStoodStill)
     }
 
     /// As when iOS froze the app right after the gate was opened.

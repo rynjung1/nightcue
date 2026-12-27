@@ -43,6 +43,14 @@ enum AudioNotice: Equatable, Sendable {
     case servicesReset
 }
 
+/// Why the phone's audio didn't start.
+enum PhoneAudioError: Error {
+    /// The session for this use doesn't exist yet.
+    case unsupportedUse
+    /// There is no output that could play, or no active session.
+    case noOutput
+}
+
 /// The only way to the audio session and the engine. Tests use a pretend one.
 ///
 /// Every call but `observe` may block, for as long as iOS likes, so none of them belongs on the main thread.
