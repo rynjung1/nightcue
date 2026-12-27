@@ -2534,7 +2534,7 @@ Manager's run: Shared 523/523, the app's data tests on the Mac 39/39, replay 7/7
 
   Rejected: merging and logging the first point, as a loosened test is what the merge rule's review is there to stop, and the repair is one test.
 
-- **Pull request 49 at b50ab21: review PASS, audit 0 critical, 0 high, 0 medium, 3 low (2026-12-27), privacy clean. Not merged: CI failed once,** in ws0's own `nothingSingleIsDeletedDuringANight`, not in ws2's part. The test's helper got "busy" from SQLite, as the app was still writing. The helper now waits up to 5 s (this commit, not run yet: needs a build turn or CI). The failed job runs again on b50ab21; merge only if it passes.
+- **Pull request 49 at b50ab21: review PASS, audit 0 critical, 0 high, 0 medium, 3 low (2026-12-27), privacy clean. Not merged: CI failed once,** in ws0's own `nothingSingleIsDeletedDuringANight`, not in ws2's part. The test's helper got "busy" from SQLite, as the app was still writing. The helper now waits up to 5 s (as the file's other helper already did; three runs of all 39 on the Mac passed). The failed job runs again on b50ab21; merge only if it passes.
   | Point (all low), owner ws2, with its next audio task | |
   |---|---|
   | `AudioOwner.swift:1135`: an unanswered "gone" is forgotten if a newer notice gave up first | also set the flag if the outputs are unknown |
