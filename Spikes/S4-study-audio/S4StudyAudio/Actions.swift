@@ -16,7 +16,7 @@ struct StopAction: AudioPlaybackIntent {
     static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
     func perform() async throws -> some IntentResult {
-        await S4.probe.stop()
+        await S4.stopAll()
         return .result()
     }
 }

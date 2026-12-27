@@ -8,6 +8,9 @@ import Synchronization
 /// waking: until `keep` is called, every piece looks at the clock. A sound that is being heard when its time
 /// is over fades out.
 ///
+/// A sound with a longest standstill is over for good if the engine doesn't ask for it for longer than that, once it was
+/// let out: whoever listened may have put the phone away.
+///
 /// `render` belongs to the audio thread: it doesn't allocate, lock, or call anything that may wait.
 final class SoundGate: Sendable {
     private let renderer: SoundRenderer
@@ -16,6 +19,12 @@ final class SoundGate: Sendable {
     private static let longestBreak = 0.1
 
     private let isOpen = Atomic(false)
+    /// In seconds. Nil for a sound that may go on after any time.
+    private let longestStandstill: Double?
+    /// When it was let out first. 0 if it never was.
+    private let opened = Atomic<UInt64>(0)
+    /// Never cleared.
+    private let stoodStill = Atomic(false)
     /// From here on only silence comes. 0 once the sound may stay, and `isOver` once it came too late.
     private let latest: Atomic<UInt64>
     /// When the engine last asked for the open sound. 0 if it never did.
@@ -25,8 +34,12 @@ final class SoundGate: Sendable {
     private let hasSounded = Atomic(false)
     private let wasTaken = Atomic(false)
 
-    init(_ renderer: SoundRenderer, until end: ContinuousClock.Instant? = nil) {
+    init(
+        _ renderer: SoundRenderer, until end: ContinuousClock.Instant? = nil,
+        longestStandstill: Double? = nil
+    ) {
         self.renderer = renderer
+        self.longestStandstill = longestStandstill
         // Read first, so that a break between the two readings makes it earlier and not later.
         let now = Self.now()
         let left = end.map { max(0, ContinuousClock.now.duration(to: $0) / .seconds(1)) }
@@ -36,6 +49,7 @@ final class SoundGate: Sendable {
     /// The sound has begun, and no longer depends on the clock. Returns false if it was too late: either this
     /// or the end of the sound comes first, never both.
     func keep() -> Bool {
+        guard !hasStoodStill else { return false }
         let latest = latest.load(ordering: .acquiring)
         guard latest > 0 else { return true }
         guard latest != Self.isOver, Self.now() < latest else { return false }
@@ -45,7 +59,10 @@ final class SoundGate: Sendable {
     }
 
     /// Lets the sound out from now on. After `stop` nothing comes.
-    func open() { isOpen.store(true, ordering: .releasing) }
+    func open() {
+        _ = opened.compareExchange(expected: 0, desired: Self.now(), ordering: .relaxed)
+        isOpen.store(true, ordering: .releasing)
+    }
 
     /// Digital silence from the next piece on, without a fade.
     func close() { isOpen.store(false, ordering: .releasing) }
@@ -56,6 +73,9 @@ final class SoundGate: Sendable {
     /// Whether a sound that rises has ended by itself.
     var hasRunOut: Bool { renderer.hasRunOut }
 
+    /// Whether the engine came back after too long. From then on only silence comes.
+    var hasStoodStill: Bool { stoodStill.load(ordering: .acquiring) }
+
     /// Fades the sound out for good.
     func stop() { renderer.stop() }
 
@@ -65,7 +85,7 @@ final class SoundGate: Sendable {
     /// Whether a stopped sound may still be on its way out, so that a halt would click.
     var isFading: Bool {
         isOpen.load(ordering: .acquiring) && lastRequest.load(ordering: .acquiring) > 0
-            && !renderer.isFinished
+            && !renderer.isFinished && !hasStoodStill
     }
 
     /// Whether the engine has asked for the sound in the last so many seconds.
@@ -94,7 +114,14 @@ final class SoundGate: Sendable {
         let mayFade =
             hasSounded.load(ordering: .relaxed)
             && Self.isRecent(last, at: now, within: Self.longestBreak)
-        guard isOpen.load(ordering: .acquiring), !isLate || mayFade else {
+        let isOpen = isOpen.load(ordering: .acquiring)
+        if isOpen, let longestStandstill {
+            let before = max(last, opened.load(ordering: .relaxed))
+            if !Self.isRecent(before, at: now, within: longestStandstill) {
+                stoodStill.store(true, ordering: .releasing)
+            }
+        }
+        guard isOpen, !isLate || mayFade, !stoodStill.load(ordering: .relaxed) else {
             output.update(repeating: 0)
             return
         }
