@@ -61,7 +61,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 16b | Last corrections of 16a's runbook, and the comparison with ws1's changed stops | accepted at ac6d069 (round 1); the sitting waits for 7a's and Ryan's yes |
 | 20a | A night's record that is deleted because it can't be read leaves no fresh cue time for its sleep | accepted at eff9e4a and audited |
 | 20b | The app names what can't be read and blocks Start Night, and deletes one entry after Ryan confirmed it | accepted at b96349f and audited |
-| 20c | The cues stay lost also if the start after such a deletion can't write that down | handed out 2026-12-27 |
+| 20c | The cues stay lost also if the start after such a deletion can't write that down | accepted at f6970c6 and audited |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2517,6 +2517,14 @@ Closes the reviewer's low finding of 20b: a record is deleted under a wrong date
 - *Night edge cases:* full phone and closed app are this task; a flight, an evening later and a new start are tested. Also silent: a planned cue time that is no number or below 0, which gave the whole cue time before.
 - *Known gap:* if the sleep file is lost altogether and the record is deleted outside `removeNight`, nothing tells of the night, and it counts as a first start (criterion 2).
 - *Not run:* `Features-Package`, the scheme `Nightcue` (no build turn), an iPhone. The app's tests with this change have to run at the next turn.
+
+#### Task 20c: ACCEPTED at f6970c6 (2026-12-27, round 1)
+Manager's run: Shared 527/527, replay 7/7, strict lint, check-imports and check-privacy clean. Reviewer: PASS, 1 low. Auditor (3ecca01..f6970c6): 0 critical, 0 high, 0 medium, 2 low; privacy clean. Not run by hand: the app's tests and Features (no build turn); CI runs them before the merge.
+- The text for ws5 about a cue time of 0 was wrong if only a later start had 0, or if the sleep goes on past 04:00 (audit, low): corrected with this commit. The comment of `maxCueTime` in `NightCoordinator` says it too shortly: ws0, with the next task there.
+- ARCHITECTURE.md didn't name the third reason for lost cues (audit, low): corrected with this commit.
+- The known gap is wider than reported (review, low): also through `removeNight`, if the first start's sleep file wasn't saved, iOS closed the app, and the record carries a wrong date that looks real. The night then gets its cue time again, within the setting and under the ceiling. Three faults at once: accepted, ws0, nothing planned. ws1's 2e makes it rarer, as dates outside 2020 to 2100 count as damaged.
+- A unit test for a setting that goes to 0 for a second start and up again for a third (review, optional): ws0, with the next task there. Right by reading.
+- With this, ws0's point before a build that can delete entries goes on the iPhone is settled. ws1's 2e, the test on an iPhone locked since its restart, and ws5's screen remain.
 
 #### Task 20b: the app shell (handed out 2026-12-26)
 **Interface**, on `AppData`: `entriesThatBlockTheNight() async throws -> [DamagedEntry]` and `delete(_ entry: DamagedEntry) async throws`. What the coordinator has to tell for it (the study day that a start now is planned from) is the implementer's choice, in NightcueNight.
