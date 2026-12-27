@@ -352,6 +352,53 @@ import Testing
         #expect(hardware.isOff)
     }
 
+    enum Way: CaseIterable { case wait, move }
+
+    /// The cable goes just before the sound comes out in it. The answer from before comes while iOS still has time
+    /// to tell the outputs after the notice. The look after it hangs, so that nothing else would end the sound.
+    @Test(arguments: Way.allCases)
+    func anOlderAnswerLetsNothingOutWhileANoticeWaits(way: Way) async throws {
+        let speaker = AudioOutput(type: "Speaker", id: "speaker")
+        var start: Task<Bool, Never>?
+        if way == .move {
+            try await almostMove()
+        } else {
+            hardware.state.withLock { $0.outputs = [speaker] }
+            start = starting()
+            for _ in 0..<1_000 where hardware.state.withLock({ $0.plays }) == 0 {
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            hardware.state.withLock {
+                $0.outputs = [AudioOutput(type: "Headphones", id: "cable")]
+            }
+            try await Task.sleep(for: .seconds(AudioOwner.steadyTime - 0.1))
+        }
+        let (old, next) = (Gate(), Gate())
+        hardware.state.withLock { $0.duringLook = { old.hold() } }
+        await old.isReached()
+        // Long enough to have the sound let out by the answer that is held.
+        try await Task.sleep(for: .milliseconds(150))
+        hardware.state.withLock {
+            $0.outputs = [speaker]
+            $0.duringLook = { [hardware] in
+                hardware.state.withLock { $0.duringLook = { next.hold() } }
+                Thread.sleep(forTimeInterval: AudioOwner.longestDoubt + 0.05)
+            }
+        }
+        let telling = CallThread.begin { [hardware] in hardware.send(.outputsMayHaveChanged) }
+        try await Task.sleep(for: .milliseconds(20))
+        old.open()
+        await next.isReached()
+        await telling.value
+        #expect(hardware.loudest == 0)
+        next.open()
+        if let start { #expect(await !start.value) }
+        try await Task.sleep(for: .seconds(AudioOwner.longestMove))
+        #expect(hardware.loudest == 0)
+        #expect(await !player.isPlaying)
+        #expect(hardware.isOff)
+    }
+
     /// Nobody knows whether the cable was there all the time. So it has to stay for the whole time again.
     @Test func aMoveBeginsItsWaitAnewAfterADoubt() async throws {
         try await almostMove()

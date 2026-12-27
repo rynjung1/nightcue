@@ -16,12 +16,23 @@ struct SoundRise {
 
     let top: DBFS
     let slowFrom: DBFS
+    /// The same if any headphones are among the outputs: there it could be heard much earlier.
+    let slowFromInHeadphones: DBFS
 
-    /// For every sample of a loop, whether the sound is loud there.
+    /// The one to use in headphones, whatever the source is said to be.
+    var inHeadphones: SoundRise {
+        let level = DBFS(value: min(slowFrom.value, slowFromInHeadphones.value))
+        return SoundRise(top: top, slowFrom: level, slowFromInHeadphones: level)
+    }
+
+    /// For every sample of a loop, whether the sound is loud there. Nowhere if the rate makes no sense.
     static func loudParts(of samples: [Float], sampleRate: Double) -> [Bool] {
         let count = samples.count
-        let window = min(count, max(1, Int(Self.window * sampleRate)))
         guard count > 0 else { return [] }
+        guard SoundRenderer.isUsable(sampleRate) else {
+            return [Bool](repeating: false, count: count)
+        }
+        let window = min(count, max(1, Int(Self.window * sampleRate)))
         let square = { (index: Int) in Double(samples[index]) * Double(samples[index]) }
         // The sum over the window around each sample, across the end of the loop too.
         var sum = 0.0

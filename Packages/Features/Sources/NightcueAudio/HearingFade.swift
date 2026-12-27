@@ -24,7 +24,8 @@ final class HearingFade: HearingCheck {
     /// the audio, and `.notRunning` if `cancel` or another `begin` was called meanwhile.
     func begin(signature: SignatureID, source: SoundSource) async throws {
         let rise = SoundRise(
-            top: Self.top, slowFrom: DBFS(value: Self.audibleLevel(of: source)))
+            top: Self.top, slowFrom: DBFS(value: Self.audibleLevel(of: source)),
+            slowFromInHeadphones: DBFS(value: Self.audibleInEarbuds))
         try await owner.startCheck(signature, level: Self.start, rise)
     }
 

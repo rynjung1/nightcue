@@ -286,6 +286,66 @@ import Testing
         try await study.start(signature: first, mode: .overMusic)
     }
 
+    /// The check was made for the speaker, and would rise too fast in the earbuds.
+    @Test func earbudsThatJoinRightBeforeTheSoundEndIt() async throws {
+        hardware.state.withLock { state in
+            state.outputs = [Self.speaker]
+            state.duringPlay = { [hardware] in
+                hardware.state.withLock {
+                    $0.outputs.formUnion([AudioOutput(type: "BluetoothA2DPOutput", id: "earbuds")])
+                }
+            }
+        }
+        await #expect(throws: HearingCheckError.interrupted) {
+            try await check.begin(signature: first, source: .speaker(distanceMeters: 3))
+        }
+        #expect(hardware.loudest == 0)
+        try await expectOffAndFree()
+    }
+
+    /// Whoever cancels a task may start a study sound at once.
+    @Test func aCancelledTaskLeavesALaterLoopAlone() async throws {
+        let gate = Gate()
+        hardware.state.withLock { $0.duringLook = { gate.hold() } }
+        let begin = CallThread.begin { [check, first] in
+            do {
+                try await check.begin(signature: first, source: .earbuds)
+                return false
+            } catch { return error is CancellationError }
+        }
+        await gate.isReached()
+        begin.cancel()
+        try await study.start(signature: first, mode: .overMusic)
+        gate.open()
+        #expect(await begin.value)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await study.isPlaying)
+        #expect(hardware.peak() > 0)
+    }
+
+    /// The level is known before the engine and the session are gone. Between the tap and the answer about the
+    /// outputs, the check also looks after itself, which must not start the clean-up either.
+    @Test(arguments: [0, 0.3]) func aSlowCleanUpDoesNotCostTheLevel(answerTakes: Double)
+        async throws
+    {
+        try await check.begin(signature: first, source: .earbuds)
+        hardware.state.withLock {
+            $0.duringHalt = { Thread.sleep(forTimeInterval: 1.5) }
+            if answerTakes > 0 {
+                $0.duringLook = { Thread.sleep(forTimeInterval: answerTakes) }
+            }
+        }
+        let time = try await seconds {
+            let level = try await check.heard()
+            #expect(level.value >= HearingFade.start.value - 0.01)
+        }
+        #expect(time < 1)
+        #expect(owner.lastCheckedOutputs != nil)
+        #expect(hardware.peak() == 0)
+        try await Task.sleep(for: .seconds(1.5))
+        try await expectOffAndFree()
+    }
+
     /// Nobody would hear the check under it, and the level would be too high. iOS sends no notice for this. The
     /// check must not go on once the other app is quiet again either.
     @Test func anotherAppThatBeginsEndsIt() async throws {
@@ -307,7 +367,9 @@ import Testing
     /// It has just ended by itself, and the engine still runs. Nobody can have heard it now, so there is no level.
     @Test func aTapJustAfterTheEndIsRefused() async throws {
         // At the top from the start, so that its end comes soon.
-        let rise = SoundRise(top: HearingFade.start, slowFrom: HearingFade.start)
+        let rise = SoundRise(
+            top: HearingFade.start, slowFrom: HearingFade.start,
+            slowFromInHeadphones: HearingFade.start)
         try await owner.startCheck(first, level: HearingFade.start, rise)
         while !hasRested() {}
         await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
@@ -334,7 +396,9 @@ import Testing
     @Test func itRisesInLoudPartsOnlyAndEndsByItself() throws {
         let rate = 48_000
         let samples = (0..<2 * rate).map { $0 < rate ? Float(0.5) : 0.001 }
-        let rise = SoundRise(top: DBFS(value: -20), slowFrom: DBFS(value: -65))
+        let rise = SoundRise(
+            top: DBFS(value: -20), slowFrom: DBFS(value: -65),
+            slowFromInHeadphones: DBFS(value: -65))
         let sound = try SoundRenderer(
             samples: samples, sampleRate: Double(rate), level: DBFS(value: -80), loops: true,
             rise: rise)
@@ -373,5 +437,28 @@ import Testing
         #expect(loud[0] && loud[30] && loud[980] && !loud[100] && !loud[500])
         #expect(SoundRise.loudParts(of: [], sampleRate: 1_000).isEmpty)
         #expect(!SoundRise.loudParts(of: [0, 0, 0], sampleRate: 1_000).contains(true))
+    }
+
+    @Test(arguments: [Double.nan, .infinity, -.infinity, 0, -48_000, 1e300])
+    func aRateThatMakesNoSenseIsSilence(rate: Double) throws {
+        #expect(SoundRise.loudParts(of: [1, 1], sampleRate: rate) == [false, false])
+        let rise = SoundRise(
+            top: HearingFade.top, slowFrom: HearingFade.start,
+            slowFromInHeadphones: HearingFade.start)
+        let renderer = try SoundRenderer(
+            samples: [1, 1], sampleRate: rate, level: HearingFade.top, loops: true, rise: rise)
+        #expect(renderer.isFinished)
+        var output = [Float](repeating: 0.7, count: 480)
+        output.withUnsafeMutableBufferPointer { renderer.render(into: $0) }
+        #expect(output.allSatisfy { $0 == 0 })
+    }
+
+    @Test func headphonesNeverMakeItFaster() {
+        for (slowFrom, expected) in [(-46.0, -65.0), (-65, -65), (-80, -80)] {
+            let rise = SoundRise(
+                top: HearingFade.top, slowFrom: DBFS(value: slowFrom),
+                slowFromInHeadphones: DBFS(value: -65))
+            #expect(rise.inHeadphones.slowFrom.value == expected)
+        }
     }
 }

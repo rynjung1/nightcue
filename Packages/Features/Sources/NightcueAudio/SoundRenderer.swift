@@ -46,6 +46,11 @@ final class SoundRenderer: @unchecked Sendable {
     private let rendered = Atomic<UInt32>(0)
     private let ranOut = Atomic(false)
 
+    /// Whether a sample rate makes sense. Not a number doesn't.
+    static func isUsable(_ sampleRate: Double) -> Bool {
+        (1_000...1_000_000).contains(sampleRate)
+    }
+
     /// Copies `samples`, so make the sound before it is needed. One that isn't finite becomes silence,
     /// and one beyond 1 becomes 1. Without samples, or with a rate that makes no sense, the sound is
     /// silent and finished from the start.
@@ -55,7 +60,7 @@ final class SoundRenderer: @unchecked Sendable {
         samples: [Float], sampleRate: Double, level: DBFS, loops: Bool, rise: SoundRise? = nil
     ) throws {
         let gain = Levels.gain(of: try Levels.checked(level))
-        let isUsable = sampleRate.isFinite && (1_000...1_000_000).contains(sampleRate)
+        let isUsable = Self.isUsable(sampleRate)
         let longest = loops || !isUsable ? samples.count : Int(Self.longestPass * sampleRate)
         let pass = isUsable ? samples.prefix(longest) : []
         self.samples = .allocate(capacity: pass.count)
