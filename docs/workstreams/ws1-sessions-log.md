@@ -14,6 +14,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 2c | Store: a way out when it is damaged, an unfinished clean-up can be seen, one list of models | accepted at f7a9c29 and audited |
 | 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318 and audited |
 | 3c | Store: no date and no id in the system log, also when an insert is refused | accepted at c99608c and audited |
+| 2d | Store: name the nights and sessions that can't be read, and delete exactly one | accepted at 4ae26f5 and audited |
 | 2b | Store, part 2: StudySessionStore | accepted at da891e5 and audited |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
@@ -36,7 +37,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; 6d and 6e together are merged (37, as ee68434, identical to the audited commit); the last waits for 5d to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; 6d and 6e together are merged (37, as ee68434, identical to the audited commit); 6f and 7a's trial app too (40, as f05e978); the last waits for 5d to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -685,6 +686,52 @@ From the audit of task 3b, finding 1, and small points of its review.
   - `erase` is refused, with `stillOpen`, while anything outside the app has the store open, also when it finishes an erasing at opening; the store then stays closed. Nothing else opens it today (D8).
   - A store made before this task doesn't fit the new models. What happens then wasn't tried, as nothing has shipped.
 - **Cleaned up:** build files, measuring copy and stores are deleted; NC-ws1 is shut down.
+
+### Task 2d: one entry that can't be read (handed out 2026-12-25)
+**Why.** Ryan's decision, passed on by ws0 (2026-12-25): "Start Night should name the night or session that can't be read, and delete only that one after I confirm." ws0's plan is in its log, "Task 20". This task is the store's part. NightcueCore doesn't change.
+
+**Interface**, public on `NightcueStores`:
+- `damagedEntries() async throws -> [DamagedEntry]`, oldest first, those without a date last.
+- `delete(_ entry: DamagedEntry) async throws`.
+- `DamagedEntry: Identifiable, Sendable` with `kind` (`.session`, `.night`), `date: Date?` and `id`.
+
+**Criteria** (tests: `DamagedEntryAcceptanceTests`, tried on a rough solution and with seven planted faults)
+1. Only a night or a session whose content can't be decoded is named. A night of which only the field for the date is damaged is read from its content, as sessions are already, also by `nights(last:)`.
+2. `date` is a session's start or the night's `plan.night`, from the field; nil if that is damaged too or holds a stand-in.
+3. If the store can't be read, it throws and names nothing. One kind that can't be read is enough for that.
+4. `delete` looks again in the write that deletes. An entry that was changed, or can be read by now, stays, and it throws an error of its own kind. An entry that is gone already: nothing happens, no error. An entry of another store never deletes a row here.
+5. The deleted text is gone from the files, as after `deleteAll()`: noted before, cleaned after, and finished at the next opening if it was cut short. A call that deletes nothing leaves no note of its own, and never removes one that was due before.
+6. No subject, name or content in the type, in its description or dump, or in an error. A fingerprint of the content is fine.
+7. An end that the tracker had noted for a deleted session blocks nothing afterwards.
+
+**Unit tests, by the implementer:** a content that was changed but still can't be decoded; two damaged entries of the same date; a kill between the note, the deletion and the clean-up; another reader that holds up the clean-up (the entry is gone, and the error says `cleanUp`).
+
+**Out of scope:** damaged subjects and scores (Ryan hasn't decided), any deletion by itself, repairing a damaged field, no change of a stored `@Model` (D16).
+
+**Rejected:** the session's own id as the handle, as the field with it can be damaged and a night has none. Leaving out the clean-up for a single row, as its text would stay in the files.
+
+**Main risk:** a healthy entry is named, and Ryan deletes it. That also happens if a type in NightcueCore changes so that old contents no longer decode: then every old night looks damaged. **Condition for ws0 and any later change of a stored Core type:** old contents have to go on decoding, shown by a test with a stored example, before it reaches the iPhone. The example stands in `OldContentAcceptanceTests` (asked for by ws0): two nights and two sessions, made up, as fixed text in today's format. So CI refuses such a change. Subjects and scores have no such example yet; they are never offered for deletion. Owner ws1, with the next task on the store.
+
+**Plan (implementer, 2026-12-25; written beside the first version of the code, not before it)**
+- **Finding:** `DamagedEntry.swift` decodes every night and session in one read. Its `id` is the store's own number for the row plus a hash of what is stored. The entry holds the date and nothing else.
+- **Deleting:** in turn with the other deletions. Look, note the clean-up, look again and delete in one write, clean up. If nothing was deleted, a note of this call goes and an older one stays; it stays too if nobody can say whether the row is still there.
+- **Row of another store:** all rows are read and compared, as asking SwiftData for a number it doesn't know may end the app.
+- **Errors:** a new step `entryChanged` of `NightcueStoresError`.
+- **A night's damaged date field:** read from the content, with the code of the sessions.
+- **What could go wrong:** the entry might keep the store open, so that "Delete everything" is refused; a test holds one meanwhile.
+
+**Report (implementer, 2026-12-25): ready for review**
+- **Changed:** new `DamagedEntry.swift` and `DamagedEntryTests.swift`; `NightcueStores`, `StoreFile`, `NightRecord`, `SessionRecord`, `RecordCoding`; this log. No stored `@Model` has another field.
+- **Runs on NC-ws1** (iOS 26.5): `Features-Package` succeeded, 184 unit, 143 acceptance and 1 placeholder test. 20 repeats of the store suites: 960 and 220 passed. Scheme `Nightcue` succeeded, 30 and 20.
+- **Planted faults,** on the Mac: 11, of which 10 were found. Leaving out the first look is not found, as the look in the write decides; the first one only saves writing the note for nothing.
+- **Unit tests asked for:** all four are there. Also: a failed deletion, with and without an older note; an entry that is gone; odd dates; an entry that is held while everything is erased.
+- **Checks:** lint 0, `check-imports` and `check-privacy` no violations, `test_task17_privacy.py` OK. Two warnings of the compiler, both in `OldContentAcceptanceTests` (lines 52 and 82, a `#require` that is not needed).
+- **Night edge cases:** nothing here runs in the night by itself. Killed halfway, a full phone (as a write that fails) and a clean-up that is held up are covered.
+- **Not verified:** an iPhone; the time for many long nights, as each call decodes all of them. `swift test` of `Packages/Shared` and `Tools/replay` not run, as nothing there changed.
+- **Known gaps:**
+  - If only the date field of a night is damaged and that night is saved again, it gets a second row: `save` finds a night by that field. Before this task `nights(last:)` threw there, now it gives the night twice. Repairing the field was out of scope.
+  - A date field with 8 wrong bytes passes for a date, so a damaged entry could be named with a wrong one.
+  - An entry whose note was written and whose app was then killed is still there, while `wasCleanUpDueAtOpening` is true, as for `deleteAll()`.
 
 ### Task 2b: study sessions in the store (handed out 2026-12-24)
 
@@ -1406,6 +1453,8 @@ the iPhone. The extension never registers an access that gives a tracker.
 9. No Team ID in any file; signing only through the ignored `Config/Local.xcconfig`. No signed build and no install in this task.
 
 **The trials** (manager with Ryan, after the review and Ryan's OK): each action from the widget, the control and an automation, with the app closed by force and with it in the background; then with the phone locked.
+
+**Added after ws0's audit of pull request 40:** nobody knows what a stop of the audio kind does to other audio when nothing of ours plays, such as Spotify when Docs closes. So music plays first in the two steps "App closed: Stop A", from the widget and from the control, and Ryan says whether it went on. The manager says so in the sitting; the app doesn't change. If the music pauses, the stops need another way.
 
 **What the answers decide.** Stop A runs in the app everywhere: all stops become `AudioPlaybackIntent`. Stop A runs in the extension from a control: no Stop in Control Center for now, only in the widget and the app. Start doesn't run from an automation: back to the shape of S1's Start.
 
@@ -2215,6 +2264,36 @@ Verifier: green. Features-Package 287, Nightcue 32 (3 need an iPhone), 147 tests
 
 *Not verified:* everything on the iPhone, and a real suspension by iOS.
 
+### Task 2d: ACCEPTED at 4ae26f5, round 2 (2026-12-26)
+Verified at d26aa8e, which is 4ae26f5 with main (7f83da5) merged in: Shared 512, Features-Package 336, Nightcue 47 and 3 that need an iPhone, 116 tests of the store 20 times with the Mac busy: all passed. Lint, privacy and imports pass, no compiler warnings. The manager read the repairs: the three points are done, with unit tests. No report of round 2 by the implementer, whose session was waiting.
+Final audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low, no privacy finding. It also looked at the work together with ws0's `removeNight`: fits.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | low | A night whose date field is damaged but still gives a date is saved a second time. If that date is later, a second restart in one sleep could count its cue time from the old row and pass `maxCueTime`. The ceiling holds | **owner ws1, with the next task on the store:** if no row matches by the field, compare the date in the content of every row that decodes. Together with the damaged id of a session (below). Needs bytes that happen to be a date, and two restarts in one sleep |
+
+- Known gap 1 of the implementer's report is closed by repair 1. Gaps 2 and 3 stay.
+- Most likely way it is still wrong: how long `damagedEntries()` and a night's first save take after a year of long nights. Not measured; each decodes all of them.
+
+### Task 2d: CHANGES REQUESTED at ae94e2d, round 1 (2026-12-25)
+Reviewer: the seven criteria pass, no way found in which a healthy entry is named or deleted. The verifier runs on the repaired state. Paths: only ws1's. **To repair:**
+1. **`save` of a night whose date field is damaged replaces that row** (contract: "replacing any with the same `plan.night`"). If no row matches by the field, look at the rows whose field can't be read or isn't a number, by their content, and write the content; the field is put right with it. Test: `savingANightWithADamagedDateReplacesIt`. Found by the implementer, reviewer and auditor: since 2d such a night is read again, so a night started again could count its cue time from the old record and pass `maxCueTime`.
+2. **A note that failed half way doesn't stay** (criterion 5): if `noteCleanUpDue()` throws and nothing was due before, the mark goes again. A unit test with a failing sync.
+3. **Comments:** an entry whose date field is damaged too makes every range fail, not only its own. The fingerprint isn't of "all that is stored".
+
+### Audit of task 2d, ae94e2d (2026-12-25)
+0 critical, 0 high, 1 medium, 2 low. Privacy: no finding.
+
+| # | Severity | Finding | What is done |
+| --- | --- | --- | --- |
+| 1 | medium | A night is there twice after its date field was damaged, and the cue time may be counted from the old record | repair 1 above, before the merge |
+| 2 | low | A session whose id field is damaged can't be ended or answered: the tracker takes "not found" for "deleted", and the session is asked for up to 12 weeks | **owner ws1, with the next task on the store:** look it up by its content, as with the date. Minutes are lost, nothing sounds |
+| 3 | low | A note that failed half way stays | repair 2 above |
+| reviewer | low | An older build after a newer one takes contents that it doesn't know for damaged | **condition for ws0:** never install an older build over a newer one while entries can be deleted |
+| reviewer | low | The description of an entry shows its date | callers don't log it (rule 10); told ws0 |
+
+Deleting tonight's own record would give it fresh cue time: that is ws0's task 20a.
+
 ### Task 6f: ACCEPTED at 711b99e, sources at 8a23da8 (2026-12-25)
 Verifier: Shared 489, Features-Package 311, Nightcue 47 and 3 that need an iPhone, 171 tests 20 times with the Mac busy: all passed. In the built app all eight actions carry the audio protocol; the extension lists none. Lint, privacy and imports pass. Reviewer: the four criteria and the main risk pass. Paths: only ws1's.
 - The implementer's rule of 1 s is accepted: always the place would let a stop that was held up end a newer session, and always the time would leave the loop on.
@@ -2231,6 +2310,11 @@ Verifier: Shared 489, Features-Package 311, Nightcue 47 and 3 that need an iPhon
 | 3 | low | ws0's list for the install doesn't name 6f and 7a | told ws0; the order was agreed today: 7a's sitting, 6f on main, then the install |
 | 4 | low | the test above | repaired before the merge |
 | reviewer | low | A stop that was held up for seconds, but is in time, ends a session started after it. A late stop is compared only with the last start in the line | accepted: errs towards silence, or needs three calls out of order with a failed start |
+
+**From ws0's review of pull request 40 (PASS, audit 0/0/0/1), all rare:**
+1. A start that was asked for 1 to 30 s before a stop, but has its place behind it, still plays until the 2-hour limit, and the comment at `TrackerAccess` is wrong for that. The same as audit 2 above, which was accepted; ws0 asks for a repair. **Owner ws1: repaired before ws2's player is connected**, by remembering the time of the last stop, with a test and the comment. Goes with 5f, or alone if the player comes first.
+2. A stop in time can end a really newer session and save that end as confirmed: wrong data, no sound. Same repair, or logged there with a reason.
+3. The rule of 1 s looks only at the last start in the line, also if that one failed. Same.
 
 ### Task 7a: ACCEPTED at c4619dd, round 3 (2026-12-25)
 Verifier: 15 package tests, the Release build for the simulator and the unsigned one for iOS, lint, privacy and imports all pass; app and extension list the same three actions. The manager read the last diff against the five points of round 2: all done. No new audit, as it changes only texts and warnings of the checklist: the player, the actions and the project file are those of the audited 171c548. Paths: only ws1's.
