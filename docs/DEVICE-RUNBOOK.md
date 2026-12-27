@@ -16,6 +16,8 @@ Rules for every chapter
 - What is read from the phone stays on this Mac, outside the repo, and is deleted the same day. Only conclusions go into
   a log: no clock times, no list of sessions.
 - **After "STOP" nothing goes on.** Each block ends with a line in capitals. If the line is missing, that is a STOP too.
+- **Never install an older build over a newer one.** It takes for damaged what it doesn't know yet, and then offers it for
+  deletion. To go back, delete Nightcue with its data first.
 - **Not tried** marks what nobody has run yet. Remove the mark once it has worked. The rest was run on the Mac and on the
   simulator (2026-12-25, Xcode 26.6, main at 2b73f77).
 

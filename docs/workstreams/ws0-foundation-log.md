@@ -2503,6 +2503,16 @@ ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log chan
 - *AppData:* first looks whether the entry is still there. Else an entry that a screen kept over "Delete everything" would write its date into the new sleep file, and cost tonight its cues.
 - *What could go wrong:* a damaged sleep file costs an ordinary night its cues, and with it every later start of that study day.
 
+**Report (implementer, 2026-12-26).** Changed: `AppData`; in NightcueNight the coordinator, `StudyData`, `SleepKeeper`, `SleepMemory` (comment) and new `Answer`; the runbook; unit tests. All seven criteria and the addition are done.
+- *4, what happens:* `close()` ends the wait for a deletion at once, and any other call waits 30 seconds at most. After that `removalNotFinished` is thrown, and the entry may still go. A screen that holds an entry doesn't hold the store. Not covered: if a read or write inside SQLite never returned, every call to the store would hang, "Delete everything" too, as before this task. Only the app opens the file, so nobody else holds its lock.
+- *5, what it costs:* an ordinary night gets no cues if the sleep file is damaged and its first start of that study day has no record yet, and the later starts of that day neither. The same if a full phone kept the file but not the record, and the app was closed since. The file is replaced at that start, so the next study day is normal.
+- *Older tests:* no acceptance test contradicts the addition. One unit test of mine, `aMemoryWithoutItsDayUsesTheNight`, sets a sleep without a record; it now expects the note.
+- *Beyond the criteria:* an entry that isn't in the store any more is left alone, without a note.
+- *Runs:* Shared 523 of 523, the `RemovedNight` tests 20 times more; `Nightcue` on NC-ws0 26 unit and 35 acceptance tests, the three for an iPhone skipped; Tools/replay 7 of 7; lint, `check-imports`, `check-privacy` clean.
+- *Planted faults:* 14. Eleven were found at once (two of them by a test that hangs instead of failing), two more after two added tests. One changes nothing: the wrong date for `removeNight`, as the missing record now counts by itself.
+- *Night edge cases:* full phone: nothing is deleted without the note. App closed between note and deletion: the entry stays, that night has no cues. Time zone, 23 and 25 hours: tested. A running night isn't touched.
+- *Not run:* `Features-Package` (nothing changed there), `test_task6_project.py`, an iPhone.
+
 **Rejected.** Naming every damaged session: Ryan would be asked to delete something that blocks nothing. Checking for a running night only in the screen: the rule belongs where the deletion is.
 **Out of scope.** The screen (ws5), damaged subjects.
 
