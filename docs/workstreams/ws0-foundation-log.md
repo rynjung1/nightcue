@@ -2511,6 +2511,15 @@ Manager's run: Shared 523/523, the app's data tests on the Mac 39/39, replay 7/7
   2. No real night with cues before 8c has shown that check and night are equally loud, on speaker and earbuds, as the ceiling comes from the check. It stands beside CCR-10. Owner ws0, task 16.
   3. The shell doesn't read `microphonePermission` on the main thread before 8c has timed it. It asks iOS without a time limit. Owner ws0, with the connection.
 
+- **Pull request 47 (ws2, task 8a: the hearing check's rules, and a safer study player) at 343d50e: PASS (2026-12-27).** Reviewer: 4 low. Auditor (4d89fc3..343d50e): 0 critical, 0 high, 0 medium, 1 low; privacy of 17 commits clean. CI passed on that commit, and it holds main. The gap of the fourth condition above is closed for a start, a wait, a move and a check, and its test would fail without the repair. Nothing in the app reaches the hearing check.
+  | Point (all low) | Owner |
+  |---|---|
+  | An engine that stands still without a notice and then goes on lets an old check rise further, up to its top level (review). Whether iOS does that isn't known | ws2: the gate ends a check for good once its sound wasn't asked for during a set time. **Before the hearing check is connected** |
+  | Outputs that change and change back leave no trace, but `beginNight` has to refuse after any change since the check (audit) | ws2, task 9; and ws0: a case with there and back in the night engine's suite, before ws2's engine is accepted |
+  | No test for the check that nothing gets out while a notice waits (review) | ws2, with the first point |
+  | `aStopDuringAStartThatHangs(in: .activate)` failed once: probably a busy Mac, as the start gave up before the stop was called (review) | ws2: the test records the start's error, so that the next time tells |
+  | The tests of 84cc64e weren't run on the Mac when it was logged (review) | settled: CI ran them on 343d50e |
+
 #### Pull request 43 (ws1, task 2d) reviewed at 506a384 and merged (2026-12-26)
 ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log changed after it. ws0's reviewer: PASS, 3 low. CI passed, main equals 506a384, so no new audit of main.
 - A night whose date field has wrong bytes that still give a date is saved a second time; a second restart could then count its cue time from the old row (low): already ws1's, with its next task on the store.
