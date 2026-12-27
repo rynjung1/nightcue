@@ -2535,6 +2535,8 @@ Manager's run: Shared 528/528, strict lint, check-imports and check-privacy clea
 
 #### Task 30b: ACCEPTED at 66c5818 (2026-12-27, round 1), pull request 48
 Manager's run: Shared 528/528, lint and both checks clean. Reviewer: PASS, 1 low. Auditor (c508ace..66c5818): 0 critical, 0 high, 0 medium, 2 low; privacy of 13 commits clean.
+Merged as 3131237, CI passed; main equals 66c5818, which was audited. The first point's correction comes with the next pull request.
+
 | Point (all low) | Owner |
 |---|---|
 | `forgetsAChangeThatIsUndone` was also found by the new case during a call, so it no longer proved its own (audit) | ws0's manager: corrected with this commit |
