@@ -27,7 +27,7 @@ iPhone is used only overnight (D1).
 | 7f | The study player never waits without a limit; then its pull request to main (45) | **merged into main at 4d89fc3**, not connected to the app yet |
 | 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
 | 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | **accepted at 37bf0bd**; two small changes before the merge |
-| 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | handed out 2026-12-27 |
+| 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | in review at 061c271 |
 | 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1467,6 +1467,20 @@ notice, a cancel while the activation hangs and the sound moves, nine refused se
 - `microphonePermission` asks iOS on the caller's thread, without a limit, as S2 does.
 
 **For the manager:** `PhoneAudioTests.otherUsesAreRefused(.hearingCheck)` still expects a refusal. It holds only on a simulator without the permission.
+
+#### Runs of task 8b at 061c271 (manager, 2026-12-27)
+- Mac, without `PhoneAudio`: 228 of 228. Three planted faults (any output allowed, our own activation counts as a loss, a later change is ignored) were all caught.
+- NC-ws2: the 24 tests of `PhoneAudio` and `AudioServices` passed, with the permission pretended. Not run there: the rest, which ran on the Mac.
+
+#### What the researcher found for 8b and 8c (2026-12-27)
+| Question | Answer | How sure |
+| --- | --- | --- |
+| Have the outputs settled when `setActive` and `setPreferredInput` return? | Not promised. `setPreferredInput` only "requests a change"; `currentRoute` tells whether it worked (Apple's documentation) | Timing: **device test, 8c** |
+| Does output alone open the microphone? | The input node is made when it is first used, and the sign for the microphone comes with an engine whose input node was enabled (`AVAudioEngine.h`). So it shouldn't | An inference: **8c**, look for the orange dot |
+| Does the preferred input stay set, and does it matter to the study sound? | Nil clears it, and `.playback` has no inputs (`AVAudioSession.h`). Whether it stays is documented nowhere | It shouldn't matter to the study sound |
+| Can `recordPermission` block? | Documented nowhere | **8c** measures it |
+| Is `.playAndRecord` quieter than `.playback`? Does an open input change it? | No statement by Apple, no measurement found | **8c**, the main question |
+| `.defaultToSpeaker` with AirPods in | Apple contradicts itself: the header says "when no other audio route is connected", the web page "even when" headphones are in use | **8c**. If the speaker plays, the check chooses its speed by it and nothing gets louder than -20 dBFS, but the night would play in the room |
 
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
