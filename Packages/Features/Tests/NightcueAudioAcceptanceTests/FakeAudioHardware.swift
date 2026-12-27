@@ -19,6 +19,11 @@ final class FakeAudioHardware: AudioHardware {
     private struct Hanging {
         let call: HangingCall
         let end: ContinuousClock.Instant
+        /// How many of these calls still come back.
+        var skips: Int
+        /// Whether only one of them hangs.
+        let isSingle: Bool
+        var hasBegun = false
     }
     typealias Render = @Sendable (UnsafeMutableBufferPointer<Float>) -> Void
 
@@ -137,7 +142,18 @@ final class FakeAudioHardware: AudioHardware {
 
     /// `play` hangs after its engine has begun to ask for sound, the others before they do anything.
     private func waitIfHanging(_ call: HangingCall) {
-        while let hanging = hanging.withLock({ $0 }), hanging.call == call, .now < hanging.end {
+        let hangs = hanging.withLock { hanging in
+            guard let now = hanging, now.call == call, !(now.isSingle && now.hasBegun) else {
+                return false
+            }
+            guard now.skips == 0 else {
+                hanging?.skips -= 1
+                return false
+            }
+            hanging?.hasBegun = true
+            return true
+        }
+        while hangs, let hanging = hanging.withLock({ $0 }), .now < hanging.end {
             Thread.sleep(forTimeInterval: 0.005)
         }
     }
@@ -196,9 +212,14 @@ final class FakeAudioHardware: AudioHardware {
     }
 
     /// From now on this call to iOS doesn't come back, until `goOn`. After 8 s it does, so that no test hangs.
-    func hang(in call: HangingCall) {
-        hanging.withLock { $0 = Hanging(call: call, end: .now + .seconds(8)) }
+    /// The next `skips` calls still do, and with `once` only one call hangs.
+    func hang(in call: HangingCall, after skips: Int = 0, once: Bool = false) {
+        hanging.withLock {
+            $0 = Hanging(call: call, end: .now + .seconds(8), skips: skips, isSingle: once)
+        }
     }
+
+    var isHanging: Bool { hanging.withLock { $0?.hasBegun == true } }
 
     func goOn() { hanging.withLock { $0 = nil } }
 

@@ -141,6 +141,33 @@ import Testing
         }
     }
 
+    /// The first start is heard already, but isn't done. If the new one fails, the old one doesn't come back.
+    @Test(arguments: [false, true])
+    func anOvertakenStartThatIsHeardFallsSilent(newOneFails: Bool) async throws {
+        hardware.whilePlayRuns { [hardware] in
+            // The next look opens the gate.
+            hardware.hang(in: .outputs, after: 1, once: !newOneFails)
+        }
+        let old = starting(first)
+        try await wait { hardware.isHanging && hardware.hasSounded }
+        hardware.whilePlayRuns(nil)
+        let new = starting(second)
+        // Longer than the fade.
+        try await Task.sleep(for: .milliseconds(100))
+        hardware.forgetSounds()
+        #expect(isSilent)
+        if newOneFails {
+            #expect(await !new.value)
+            #expect(await !old.value)
+            try await expectNothingLeftOnceItGoesOn()
+        } else {
+            hardware.goOn()
+            #expect(await new.value)
+            #expect(await !old.value)
+            #expect(hardware.heard().map(\.signature) == [second])
+        }
+    }
+
     /// ws1's tracker asks all the time. If iOS doesn't answer, the questions must not pile up and take the
     /// threads that a stop needs.
     @Test func askingWhetherItPlaysHoldsUpNoStop() async throws {
