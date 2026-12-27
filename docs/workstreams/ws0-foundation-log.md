@@ -2536,6 +2536,8 @@ Manager's run: Shared 528/528, strict lint, check-imports and check-privacy clea
 #### Task 30b: there and back during a call (handed out 2026-12-27)
 **Criterion.** `NightAudioEngineConformance` has one more case under `engine.hearingCheckNeeded`: a completed check, an interruption begins, the output changes and changes back, the interruption ends. `beginNight` is refused, and works after a completed check. The planted fault `forgetsAnUndoneChangeDuringACall` is found, the fakes pass.
 **Accepted without a case.** A change during a night that is undone after it: an engine would have to forget it in a third way of its own, and the review of ws2's engine reads that part.
+**Plan (implementer, 2026-12-27).** First I ran `engineSuiteCatches` on the old suite: only the new fault goes unreported. One more group in `AudioConformance.swift`, on a rig of its own, in the order of the criterion.
+**Report (implementer, 2026-12-27).** Done, only in `AudioConformance.swift`. Shared 528 of 528, with the planted fault found and the fakes passing; lint, `check-imports`, `check-privacy` clean. Not run: Tools/replay (nothing it uses changed), `Features-Package`, the scheme `Nightcue`, an iPhone. Only the fakes and the planted faults have met the case, as no real night engine exists yet.
 
 #### Task 30: there and back still needs a new hearing check (handed out 2026-12-27)
 From the audit of pull request 47. The contract: `beginNight` throws `.hearingCheckNeeded` after any change of output since the last completed check. An engine that only compares the output now with that of the check would miss earbuds, speaker, earbuds. Every case of the suite changes the output only once, so it wouldn't catch that.
