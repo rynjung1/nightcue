@@ -255,6 +255,41 @@ extension StudyPlayerSuites {
             #expect(!hardware.hasSounded)
         }
 
+        enum Told: CaseIterable { case call, servicesReset, earbudsGone }
+
+        /// While our own activation moves the sound, something else happens too. That still counts. Earbuds that are
+        /// taken out have a notice of their own.
+        @Test(arguments: Told.allCases)
+        func whatElseHappensDuringTheActivationEndsIt(told: Told) async throws {
+            let notice: AudioNotice =
+                switch told {
+                case .call: .interruptionBegan
+                case .servicesReset: .servicesReset
+                case .earbudsGone: .outputIsGone
+                }
+            hardware.onceDuringActivation { [hardware] in
+                hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+                hardware.send(notice)
+            }
+            do {
+                try await check.begin(signature: first, source: .earbuds)
+                Issue.record("it began")
+            } catch {
+                if told == .earbudsGone {
+                    #expect(error as? HearingCheckRefusal == .outputsChanged)
+                } else {
+                    #expect(error as? HearingCheckError == .interrupted)
+                }
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!hardware.hasSounded)
+            #expect(isOff)
+            // The audio is free again.
+            hardware.changeWithoutNotice(to: FakeAudioHardware.earbuds)
+            try await study.start(signature: first, mode: .overMusic)
+            #expect(hardware.heard().map(\.signature) == [first])
+        }
+
         @Test func itDoesNotStartWhileAnotherAppPlays() async throws {
             hardware.playOtherAudio(true)
             await #expect(throws: HearingCheckError.interrupted) {

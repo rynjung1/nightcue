@@ -27,8 +27,8 @@ iPhone is used only overnight (D1).
 | 7f | The study player never waits without a limit; then its pull request to main (45) | **merged into main at 4d89fc3**, not connected to the app yet |
 | 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
 | 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | **accepted at 37bf0bd**; two small changes before the merge |
-| 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | in review at 061c271 |
-| 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session | to do |
+| 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | changes requested, round 1 |
+| 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
 | 11 | Device checklist, edge-case table, final audit, pull request to main | to do |
@@ -1481,6 +1481,21 @@ notice, a cancel while the activation hangs and the sound moves, nine refused se
 | Can `recordPermission` block? | Documented nowhere | **8c** measures it |
 | Is `.playAndRecord` quieter than `.playback`? Does an open input change it? | No statement by Apple, no measurement found | **8c**, the main question |
 | `.defaultToSpeaker` with AirPods in | Apple contradicts itself: the header says "when no other audio route is connected", the web page "even when" headphones are in use | **8c**. If the speaker plays, the check chooses its speed by it and nothing gets louder than -20 dBFS, but the night would play in the room |
+
+#### Review of task 8b at 061c271: CHANGES REQUESTED, round 1 (2026-12-27)
+Reviewer: criteria met but for 5, and a question on 4. Auditor (with 84cc64e): 0 critical, 0 high, 2 medium, 2 low; no privacy finding.
+1. *Criterion 5.* `PhoneAudioError.noOutput` (no output, a rate of 0, no channels) must come out as `unsuitableOutput`, not as `.interrupted`, unless a call or a reset came in between.
+2. *Criterion 5.* If the outputs changed and the engine's start throws because of it, the error is `outputsChanged`, not `.interrupted`.
+3. *Criterion 4, decided:* `.outputIsGone` during our own activation ends `begin` with `outputsChanged`. iOS names that reason for a device that went, not for a new category; if it ever comes with ours, a
+   check that has to be started again is the safe side. **Rejected:** going on in the phone's speaker, although Ryan has just taken the earbuds out. Test: `whatElseHappensDuringTheActivationEndsIt`.
+Tests of yours for 1 and 2, on the pretend iPhone.
+
+| Finding | Decision |
+| --- | --- |
+| Auditor, medium: nobody knows whether check and night are equally loud | **No real night with cues before 8c has compared the level with the input open and closed, on speaker and earbuds.** Owner: manager |
+| Auditor, medium: a check may start during a call, if iOS lets the session be activated then | 8c: `begin` while it rings and during a call that was answered. **Until then the check isn't connected to the app shell.** If it plays: refuse while a reported interruption has no reported end, with a way out if the end never comes. Owner: manager |
+| Auditor, low: S4 has no text for the microphone question, so asking would end the app | 8c, first step |
+| Reviewer: no test for the preferred microphone; `microphonePermission` has no limit | 8c looks at the input in use and times the question. ws0 is told not to read it on the main thread before that |
 
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
