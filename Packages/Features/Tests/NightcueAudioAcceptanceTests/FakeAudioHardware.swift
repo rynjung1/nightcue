@@ -74,13 +74,23 @@ final class FakeAudioHardware: AudioHardware {
     /// One at a time, as on the audio thread.
     private let rendering = Mutex(())
 
+    /// By how many seconds one that plays in real time has fallen behind in all, at most. Its sound then rises
+    /// more slowly than the module makes it rise.
+    static let longestDelay = Mutex(0.0)
+
     /// Renders about twice as fast as a real one, unless a test needs the real time. Then never faster, also
     /// after a delay.
     init(inRealTime: Bool = false) {
         let audioThread = Thread { [weak self] in
             var next = Date.now
+            var behind = 0.0
             while self?.renderByItself() != nil {
-                next = max(next + 0.01, .now)
+                next += 0.01
+                if inRealTime, next < .now {
+                    behind += Date.now.timeIntervalSince(next)
+                    Self.longestDelay.withLock { $0 = max($0, behind) }
+                }
+                next = max(next, .now)
                 if inRealTime {
                     Thread.sleep(until: next)
                 } else {
@@ -308,7 +318,11 @@ final class FakeAudioHardware: AudioHardware {
                     return count
                 }
                 let output = Self.samples(of: sound.render, frames)
-                sound.recent.withLock { $0 = ($0 + output).suffix(Int(Self.rate)) }
+                sound.recent.withLock {
+                    $0 += output
+                    // Not every time: moving a second of sound every 10 ms is too much for a slow machine.
+                    if $0.count > 2 * Int(Self.rate) { $0 = Array($0.suffix(Int(Self.rate))) }
+                }
                 let firstSound = sound.firstSound.withLock { known in
                     known = known ?? output.firstIndex { $0 != 0 }.map { first + $0 }
                     return known
@@ -344,7 +358,8 @@ final class FakeAudioHardware: AudioHardware {
             guard let sound = state.withLock({ $0.sounds.last }) else { return nil }
             let (output, end, firstSound) = rendering.withLock { _ in
                 (
-                    sound.recent.withLock { $0 }, sound.frames.withLock { $0 },
+                    Array(sound.recent.withLock { $0 }.suffix(Int(Self.rate))),
+                    sound.frames.withLock { $0 },
                     sound.firstSound.withLock { $0 }
                 )
             }

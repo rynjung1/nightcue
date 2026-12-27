@@ -1353,6 +1353,11 @@ Auditor: 0 critical, 0 high, 1 medium, 4 low, no privacy finding. Reviewer: all 
 | Auditor: a tap while the rise is still fast means that the guess in criterion 4 was too high | Task 8b: count it, or repeat the check with a lower level |
 | Reviewer: a cancelled `start` waits at most 0.8 s for its clean-up instead of until its own limit | Accepted: the sound has stopped by then |
 
+**CI at b4c88e4:** everything that ran passed but `HearingCheckTests/followsTheContract`: "expected it to keep rising, but it stayed at or below -43.8 dBFS for 3 s". On the Mac the same commit passed 209 of 209.
+Likely cause, not shown: the pretend iPhone moved a second of sound every 10 ms, fell behind on CI's machine and never catches up, so the sound rose more slowly than the suite's clock allows,
+most of all in the rests. Repair (manager): it moves the sound once a second, the suite runs in turn with the other two, and a failure now says how far the pretend iPhone was behind. If it fails
+again without a delay, the fault is in the module.
+
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
 because the app waits for it (ws0). Task 8a stays on `worktree-ws2-audio` and goes on afterwards, on top of this.

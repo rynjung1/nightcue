@@ -4,7 +4,7 @@ import Testing
 
 @testable import NightcueAudio
 
-/// One after the other: listening takes a lot of the processor, and both suites measure times.
+/// One after the other, the hearing check too: listening takes a lot of the processor, and all of them measure times.
 @Suite(.serialized) enum StudyPlayerSuites {}
 
 extension StudyPlayerSuites {
