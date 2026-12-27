@@ -4,7 +4,7 @@ import Testing
 
 @testable import NightcueAudio
 
-/// One after the other: listening takes a lot of the processor, and both suites measure times.
+/// One after the other, the hearing check too: listening takes a lot of the processor, and all of them measure times.
 @Suite(.serialized) enum StudyPlayerSuites {}
 
 extension StudyPlayerSuites {
@@ -53,7 +53,8 @@ extension StudyPlayerSuites {
         }
 
         /// The call ends within `rule` seconds. A busy machine may wake everybody late: a timer beside the call shows
-        /// by how much, and only that is allowed on top, up to 1 s.
+        /// by how much, and only that is allowed on top, up to 1 s. It has a thread of its own, so that
+        /// a player that blocks Swift's threads doesn't count as a late machine.
         private func expectEnd(
             within rule: Double, sourceLocation: SourceLocation = #_sourceLocation,
             _ call: () async -> Void
@@ -61,7 +62,7 @@ extension StudyPlayerSuites {
             let start = ContinuousClock.now
             // About when the player itself gives up.
             let due = start + .seconds(rule - 0.2)
-            let timer = Task.detached {
+            let timer = OwnThread.begin {
                 try? await Task.sleep(until: due, clock: .continuous)
                 return ContinuousClock.now - due
             }
@@ -268,6 +269,84 @@ extension StudyPlayerSuites {
             #expect(!hardware.hasSounded)
             hardware.changeWithoutNotice(to: FakeAudioHardware.earbuds)
             try await expectNothingLeftOnceItGoesOn()
+        }
+
+        /// The same, but the old answer comes while iOS still has time to answer the notice.
+        @Test func anOlderAnswerLetsNothingOutWhileANoticeWaits() async throws {
+            hardware.whilePlayRuns { [hardware] in hardware.holdNextAnswer() }
+            let start = starting(first)
+            try await wait { hardware.isHoldingAnswer }
+            hardware.whilePlayRuns(nil)
+            hardware.hang(in: .outputs)
+            hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+            let telling = OwnThread.begin { [hardware] in hardware.send(.outputsMayHaveChanged) }
+            try await wait { hardware.isHanging }
+            hardware.releaseAnswer()
+            #expect(await !start.value)
+            await telling.value
+            #expect(!hardware.hasSounded)
+            hardware.changeWithoutNotice(to: FakeAudioHardware.earbuds)
+            try await expectNothingLeftOnceItGoesOn()
+        }
+
+        /// The harmless side of the same rule: the notice is answered soon, and nothing has changed. The start goes
+        /// on with a newer look.
+        @Test func aNoticeWithoutAChangeDuringTheLastLookEndsNoStart() async throws {
+            hardware.whilePlayRuns { [hardware] in hardware.holdNextAnswer() }
+            let start = starting(first)
+            try await wait { hardware.isHoldingAnswer }
+            hardware.whilePlayRuns(nil)
+            // Only the look of the notice hangs.
+            hardware.hang(in: .outputs, once: true)
+            let telling = OwnThread.begin { [hardware] in hardware.send(.outputsMayHaveChanged) }
+            try await wait { hardware.isHanging }
+            hardware.releaseAnswer()
+            try await Task.sleep(for: .milliseconds(50))
+            hardware.goOn()
+            await telling.value
+            #expect(await start.value)
+            #expect(hardware.heard().map(\.signature) == [first])
+            #expect(await player.isPlaying)
+        }
+
+        enum NextLook: CaseIterable { case sameEarbuds, otherEarbuds, speaker, noAnswer }
+
+        /// A new subject while a loop plays. During the first look of the new start iOS says that an output is
+        /// gone, but not in time where the sound goes. The old loop ends, and the answer from before counts for
+        /// nothing. So the start looks again: it plays only if the same earbuds are still there.
+        @Test(arguments: NextLook.allCases)
+        func aStartLooksAgainAfterANoticeWithoutAnAnswer(finds next: NextLook) async throws {
+            try await player.start(signature: first, mode: .overMusic)
+            hardware.holdNextAnswer()
+            // Not `starting`, which would wait for the look.
+            let start = OwnThread.begin { [player, second] in
+                (try? await player.start(signature: second, mode: .overMusic)) != nil
+            }
+            try await wait { hardware.isHoldingAnswer }
+            hardware.hang(in: .outputs)
+            await OwnThread.begin { [hardware] in hardware.send(.outputIsGone) }.value
+            hardware.forgetSounds()
+            hardware.releaseAnswer()
+            #expect(isSilent)
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(!hardware.hasSounded, "nobody has told the outputs since the notice")
+            switch next {
+            case .sameEarbuds, .noAnswer: break
+            case .otherEarbuds: hardware.changeWithoutNotice(to: FakeAudioHardware.otherEarbuds)
+            case .speaker: hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+            }
+            if next != .noAnswer { hardware.goOn() }
+            if next == .sameEarbuds {
+                #expect(await start.value)
+                #expect(hardware.heard().map(\.signature) == [second])
+                #expect(await player.isPlaying)
+            } else {
+                await expectEnd(within: 5) { #expect(await !start.value) }
+                #expect(!hardware.hasSounded)
+                #expect(await !player.isPlaying)
+                hardware.changeWithoutNotice(to: FakeAudioHardware.earbuds)
+                try await expectNothingLeftOnceItGoesOn()
+            }
         }
 
         /// iOS also reports changes that don't concern the loop, such as a new microphone.

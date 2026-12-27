@@ -268,6 +268,7 @@ private final class MutedPhone: AudioHardware {
 
     func observe(_ handler: @escaping @Sendable (AudioNotice) -> Void) { phone.observe(handler) }
     func outputs() -> Set<AudioOutput> { present.withLock { $0 } }
+    func isOtherAudioPlaying() -> Bool { false }
     func activate(_ use: AudioUse) throws -> Double { try phone.activate(use) }
     func play(
         _ engine: Int, _ render: @escaping @Sendable (UnsafeMutableBufferPointer<Float>) -> Void

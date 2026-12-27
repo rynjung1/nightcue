@@ -35,6 +35,7 @@ final class BenchHardware: AudioHardware {
         var looks: [Set<AudioOutput>] = []
         /// Whether the engine doesn't ask for sound.
         var isStalled = false
+        var isOtherAudioPlaying = false
         /// The loudest sample that was ever rendered.
         var loudest: Float = 0
     }
@@ -80,6 +81,7 @@ final class BenchHardware: AudioHardware {
         during?()
         return outputs
     }
+    func isOtherAudioPlaying() -> Bool { state.withLock { $0.isOtherAudioPlaying } }
     func activate(_ use: AudioUse) throws -> Double {
         state.withLock { $0.duringActivation }?()
         return try state.withLock {
