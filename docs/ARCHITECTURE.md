@@ -67,6 +67,7 @@ so it is tested on the simulator.
    The NightSummary is saved at the start and again as the night goes on, so a night that iOS kills is not lost.
    A small file outside the store keeps when the last sleep was first started and which study day it belongs to (`SleepStart`), so that a later start can continue it.
    It also keeps when a night started that nobody has ended yet. If iOS closed the app during that night, an automation can't start the study sound beside someone who sleeps.
+   If the user deletes a night's record because it can't be read, the file keeps that night's date, so that this night gets no more cues.
    It is left out of backups, has the default file protection, and goes with "Delete everything".
 5. Morning: Sensing reads Health sleep stages (if a tracker such as Apple Watch wrote them);
    the final NightSummary is saved; NightTuner adjusts tomorrow's window; UI shows the report.

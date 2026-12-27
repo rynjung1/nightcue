@@ -19,7 +19,8 @@ import NightcueCore
 /// the last 3 hours. An older one is left out with its week, and nothing more than 12 weeks older is
 /// read.
 ///
-/// It waits at most 7 seconds for the player to start, 2 for it to stop and 1 for whether it plays.
+/// It waits at most 7 seconds for the player to start, 2 for it to stop and 2 for whether it plays, as
+/// it asks that twice, for 1 second each.
 /// After that the session goes on in silence, and a loop that comes later is stopped.
 ///
 /// Make only one for each store and player, and keep it for as long as the app runs. Its calls run one after the other, also while the player

@@ -2,6 +2,7 @@ import Foundation
 import NightcueCore
 import NightcueSessions
 import NightcueTestSupport
+import Synchronization
 import Testing
 
 private let nine = Date(timeIntervalSince1970: 1_700_000_000)
@@ -117,6 +118,29 @@ private actor Door {
         #expect(await player.isPlaying)
         #expect(try await today().first { $0.id == session.id }?.end == nil)
         try await access.stop(app: nil)
+    }
+
+    /// The 30 seconds of the access that the app makes, to the second. The clock moves only here.
+    @Test(arguments: [29, 30]) func aTapWaits30SecondsForTheStores(seconds: Int) async throws {
+        let door = Door()
+        let passed = Mutex(Duration.zero)
+        let access = TrackerAccess(uptime: { [uptime] in uptime() + passed.withLock { $0 } }) {
+            [tracker] in
+            await door.pass()
+            return tracker
+        }
+        let start = Task { try await access.start(app: .googleDocs, mode: .overMusic) }
+        await door.waitForSomeone()
+        passed.withLock { $0 = .seconds(seconds) }
+        await door.open()
+        if seconds < 30 {
+            _ = try await start.value
+        } else {
+            await #expect(throws: TrackerAccessError.tooLate) { try await start.value }
+        }
+        #expect(await player.isPlaying == (seconds < 30))
+        #expect(try await today().count == (seconds < 30 ? 1 : 0))
+        await player.stop()
     }
 
     /// The app's own screen may say more than an action on a locked phone.

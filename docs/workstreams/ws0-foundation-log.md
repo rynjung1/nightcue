@@ -58,6 +58,9 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 14 | App Intents reach the real StudySoundPlayer, with the 2-hour limit shown on a locked iPhone; the extension hosts ws1's widget and control | waits for ws1 and ws2 |
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
 | 16a | Device runbook: the actions from Shortcuts on the locked iPhone | accepted at 40022b5 (round 2); the sitting waits for ws1's 6f and Ryan's yes |
+| 16b | Last corrections of 16a's runbook, and the comparison with ws1's changed stops | accepted at ac6d069 (round 1); the sitting waits for 7a's and Ryan's yes |
+| 20a | A night's record that is deleted because it can't be read leaves no fresh cue time for its sleep | accepted at eff9e4a and audited |
+| 20b | The app names what can't be read and blocks Start Night, and deletes one entry after Ryan confirmed it | after 20a and ws1's part |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2401,6 +2404,108 @@ The next CI run failed on a time limit of ws0's store suite, see task 12e, crite
 - `swift test`: Packages/Shared 489 of 489 with warnings as errors, Tools/replay 7 of 7. Strict lint, `check-imports.sh`, `check-privacy.sh` pass, and so does the source check in `test_task6_project.py`, run alone.
 - **App tests on the Mac: two of the manager's hang with 6e,** `aStartThatHangsOutlivesNoDeletionUnseen` and `aLoopThatComesAfterItsSessionIsSilenced`, also past their time limit. ws1's limits count on `uptime` now, and that of `Bench` stands still, so a player that never answers is waited for without end. On the phone the clock goes on. With `uptime: { .now + .seconds(clock.now.timeIntervalSince(begin.0)) }` in a scratch copy, 38 of 39 pass, three runs; the last one needs the real UIKit.
 - Not run: `xcodebuild`.
+
+### Task 20: one night or session that can't be read (2026-12-25)
+**Ryan's decision (2026-12-25):** "Start Night should name the night or session that can't be read, and delete only that one after I confirm." Nothing is ever deleted by itself, and never more than one entry for one confirmation.
+**Three parts, no change of NightcueCore**
+- **ws1, the store:** finds the damaged entries, and deletes exactly one. Proposed on `NightcueStores`: `damagedEntries() async throws -> [DamagedEntry]` and `delete(_ entry: DamagedEntry) async throws`; `DamagedEntry` is `Identifiable` and `Sendable`, with `kind` (`.session`, `.night`) and `date: Date?` (a session's start, a night's `plan.night`; nil if nobody can tell). Rules:
+  only an entry whose content can't be decoded counts. One of which only the field for finding is damaged is read from its content, as sessions are already and nights not yet, and isn't offered. If the store itself can't be read (locked, full, damaged as a whole), it throws and names nothing. `delete` looks again, and changes nothing if the entry has changed or can be read now.
+- **ws0, the coordinator (20a)** and **the app shell (20b).**
+- **ws5, the screen:** names the entry with its kind and date, never a subject, says what is lost, and asks. The brief has it.
+  **ws1's answer (its task 2d, spec at 2c217f7):** names and rules stay. `delete` throws an error of its own if the entry has changed or can be read now, and does nothing if it is gone. If the clean-up fails it throws with the step `cleanUp`, but the entry is gone. A deletion that is cut short sets `wasCleanUpDueAtOpening`, so no text may then speak of "Delete everything": 20b asks `damagedEntries()` again.
+  **Condition for ws0, before any change of a stored type in NightcueCore:** contents that no longer decode would make every old night look damaged and be offered for deletion. So a stored example of today's content, as fixed text, has to go on being read. ws1 is asked to add that test for a session and a night with 2d, so that CI refuses such a change by itself.
+**Not decided by Ryan, so not offered: a damaged subject.** Start Night stays refused then, as today. Asked when the screen is built.
+
+#### Task 20a: a deleted record leaves no fresh cue time
+**Why.** The cue time that a sleep has left is counted from its record. If that record is deleted, the next start of the same night would get the whole cue time again, up to 30 minutes more beside someone who sleeps.
+**Interface.** `NightCoordinator.removeNight(_ night: Date?, by delete: @Sendable () async throws -> Void) async throws`. `night` is the record's `plan.night`, nil if nobody can tell.
+**Criteria**
+1. After it, every start that would have shared that record gets no cue time: the same sleep, and any other in its study day, such as the night after a nap. The night itself starts, with noise and record. Later days aren't touched. A night that nobody can date counts as the present one.
+2. That is kept in the sleep file, also over a new start of the app, more starts, and the end of a night. A file of today's version can still be read. It holds no more than a date.
+3. First the note, then the deletion. If the note can't be written, nothing is deleted and it throws. If the deletion throws, that error comes through; the note may stay.
+4. In its turn with every other call. While a night runs it throws `NightAudioError.alreadyRunning`, after `close()` `.closed`, and deletes nothing. If Start Night is open, a later start must count with it too.
+5. An older night that shares nothing with the present one costs tonight no cue time.
+**Tests.** `RemovedNightTests` (7), tried by the manager on a rough solution. Unit tests of your own: criterion 4's last sentence, a sleep over 04:00, a sleep file without the new field, a memory that hangs.
+**Rejected.** Refusing to delete tonight's record: Ryan wants to get rid of it, and Start Night would stay refused until 04:00. Guessing the used cue time: nobody knows it.
+
+**Plan (implementer, 2026-12-25)**
+- `SleepStart` gets one more date, `removedNight`: the latest night whose record was deleted. Every later sleep takes it along. `NightcueCore` isn't touched.
+- `StudyData` decides what it means: no cue time if that night is the sleep's own, lies in its study day, or is a later one that has begun. A new sleep of that day takes the deleted record's date, as it would have with the record.
+- If the sleep of that night isn't remembered (its save failed, or the file was damaged), a start up to 12 hours after the end of its study day goes on with it. Nobody knows then when it began.
+- `SleepKeeper` writes the note in its line of writes, and says whether it was written. It gives up after 10 seconds, so a file that hangs can't block Start Night for ever.
+- New error `NightCoordinatorError.removalNotRemembered`, for a note that failed or hung.
+- *What could go wrong:* a second deletion of an older night must not take the place of tonight's date. A date in the future is wrong, so it counts as the present night.
+
+**Report (implementer, 2026-12-25).** Changed: `NightCoordinator`, `SleepKeeper`, `SleepMemory`, `StudyData`, `StudyDay`, `Tonight`; new `RemovedNightUnitTests` (13). Done as planned.
+- Beyond the criteria: the start after a lost sleep memory (third point of the plan). Without it, a damaged sleep file and a damaged record together gave a restart after 04:00 the whole cue time again.
+- *Runs:* Shared 509 of 509, Tools/replay 7 of 7 (before the last two tests were added), strict lint, `check-imports` and `check-privacy` clean. The two `RemovedNight` files 10 times in a row: passed (also before those two).
+- *Planted faults:* 12. Nine were found at once, two more by the two added tests. One changes nothing: writing the note before a waiting end, as both writes hold the whole sleep.
+- *Night edge cases:* full storage: nothing is deleted (test). App closed between note and deletion: the record is still there, the night has no cues. Time zone: tested with a nap before a flight. The running night isn't touched.
+- *Not run:* the app and Features builds and tests (no build turn), an iPhone.
+- *Known gaps:* a sleep file that can't be read at the next start of the app loses the note too, and the night gets its cue time again. A deletion that hangs holds up Start Night, as a store that hangs does today. If the deletion fails, that night has no cues although its record is there. After a lost sleep memory, a nap before 16:00 the next day can get no cues.
+
+#### Task 20a, review of 7c4c8e4: CHANGES REQUESTED, round 2 (2026-12-25)
+Manager's run: 509/509, the new tests 5 more times. Reviewer: 1 medium, 2 low. Auditor (221671b..7c4c8e4): 0 critical, 0 high, 0 medium, 4 low; privacy clean.
+**To change**
+1. Criterion 1, `StudyData.sleepThatGoesOn`, the last lines: after a nap whose record is deleted and a flight, the next evening gets no cues. Past 18:00 here it can't be that sleep any more. Test: `aDeletedNapTakesNothingFromTheNextEvening`, red now.
+2. Criterion 1, same place: after a flight, a start before `end` that already lies in another study day gets the whole cue time. Test: `aFlightDoesNotBringTheCuesBack`, red now.
+3. Criterion 3, `SleepKeeper.write(noted:)`: if an older, slow reading comes back while the note is saved, the note is lost in memory, yet the deletion goes ahead, and the next write removes it from the file. Delete only if the note is also kept in memory. Unit test: one reading that hangs, one that throws.
+4. The comment of `removeNight`: after `removalNotRemembered` and after a cancellation the night may be without cues too.
+5. A unit test with a finite date far outside every calendar, such as 1e300: no crash, as the date comes from a damaged record.
+**Accepted, with owner**
+- A nap whose record was deleted, with no night that day: a first start from 04:00 to 16:00 the next day gets no cues. It can't be told from a night whose start couldn't be saved. Silence is the safe side. ws0, nothing planned.
+- If the sleep file can't be read at a later start of the app, the note is lost and that night can get its cue time again, at most 30 minutes and under the ceiling. Needs two faults at once. ws0: looked at again with 20b, before anything in the app calls `removeNight`.
+- A deletion that hangs holds up Start Night and also "Delete everything": 20b.
+- The date of the deleted night stays in the sleep file: now in ARCHITECTURE.md. It goes with "Delete everything".
+- An entry without a date, or with one in the future, costs tonight's cues: now in ws5's brief.
+
+**Plan, round 2 (implementer, 2026-12-25).** 1 and 2: the start counts as the deleted night if that night lies before today's study day, less than 12 hours have passed since the end of its own, and it isn't 18:00 here yet. 3: if what is known changed while the note was saved, the note is made again from that and saved again, within the same 10 seconds. 5: a date more than 100 years away counts as none, before any calendar sees it.
+
+**Report, round 2.** All five are done as planned, 4 in the comment of `removeNight`.
+- Shared 512 of 512. The `RemovedNight` tests 10 times more: 23 of 23 each time.
+- Each repair taken out again: 1 and 2 are found by the manager's new tests, 3 by `aSlowReadingDoesNotLoseTheNote`, 5 by `aDateThatCanNotBeRightIsThePresentNight`. For 5, those absurd dates didn't crash without the repair either, but some gave the night its cue time again.
+- Not run: Tools/replay in this round, the app and Features builds, an iPhone, Linux.
+
+#### Task 20a, round 2: ACCEPTED at eff9e4a (2026-12-26)
+Manager's run: Shared 512/512, Tools/replay 7/7, strict lint, check-imports and check-privacy clean. Reviewer: PASS, no findings. Auditor (221671b..eff9e4a): 0 critical, 0 high, 0 medium, 1 low; privacy clean. Not run: an iPhone.
+- The comment at the top of `SleepKeeper` doesn't name `remember`, which makes its caller wait for up to 10 seconds (audit, low): ws0, with 20b. Only a comment, so not worth another round.
+- No test for a slow reading followed by a second save that fails, nor for a removed night on a day of 23 or 25 hours (review, audit): ws0, unit tests with 20b. Right by reading.
+- For 20b: a night is deleted only through `removeNight`, never by calling ws1's `delete` alone; a test has to show it. A damaged record whose date field gives a wrong but believable older date would leave tonight its cue time: needs both fields damaged at once, accepted.
+
+#### Task 20b: the app shell (written in outline)
+`AppData` gives the entries that block Start Night (sessions of the study day in question, nights among the last 365, and those without a date), and deletes one: a night through `removeNight`, a session in turn with the tracker, never while a night runs. An older damaged session blocks nothing and isn't offered. Tests by the manager once ws1's names are on main.
+
+### Pull request 41 (task 16b, documents only): audit at 688570d (2026-12-25)
+0 critical, 0 high, 0 medium, 2 low, both in the runbook's words and corrected by the manager after the merge: the sitting also waits for the music check, and a session that is much too long can mean that iOS never said that Docs was closed. The music check stands in ws1's log for 7a's sitting (on its branch).
+
+### Task 16b, round 1 at ac6d069: ACCEPTED (2026-12-25)
+Read by the manager: the three points are done, the expected results fit 6f, and Apple's real tools ran the blocks that need no iPhone. `test_task6_project.py` 11 of 11 on f05e978.
+
+### Pull request 40 (ws1, tasks 6f and 7a): review and audit at 41567e5 (2026-12-25)
+Merged as f05e978. Main is 41567e5 with the documents of pull request 39 (bd0fc2c), which shares no file with it; both were audited, so that covers the merge.
+Review PASS, 3 low; audit of 2b73f77..41567e5: 0 critical, 0 high, 0 medium, 1 low. Pull request 39 changes only documents and shares no file.
+| Source | Point | Owner |
+|---|---|---|
+| audit | Not known: what a stop of the audio kind does to other apps' music if nothing of ours plays | ws1, in 7a's sitting: music on first, in two steps. If it pauses, the stops need another way, and Nightcue isn't installed before |
+| audit | The real player's `stop()` always runs in an app that iOS started only for a stop | ws2's brief has the rule now: it never activates the audio session |
+| review 1 | A start asked for 1 to 30 s before a stop, but placed behind it, leaves its loop on | ws1, before ws2's player is connected (task 14) |
+| review 2, 3 | A stop in time can confirm the end of a newer session; the 1-second rule knows only the last start | ws1, logged; silence only |
+
+### Task 16b: last corrections of the runbook, before the sitting (written 2026-12-25)
+Waits for ws1's 6f on main. **Nothing of Nightcue is installed before ws1's sitting with 7a's trial app:** if a stop of the audio kind doesn't run there, the stops change again, and Ryan would have to set up the automations twice. The expected results are compared with it, and with these three (audit of 3bacbab..7f8bad8: the seven old points are settled, 0 critical, 0 high, 0 medium, 3 low). Owner: the implementer.
+1. The break since the last session in whole seconds, not cut to a tenth of a minute, and 120 in the tables: 122 seconds would look like a broken rule.
+2. The clean-up removes only its own worktree (`git worktree remove --force "$W/src"`), not `prune`, which also touches the records of others.
+3. The first block of part C is marked as not tried in this form, then tried once with Apple's tools, without installing. And "close the window" at the end of part F.
+
+**Plan (implementer, 2026-12-25):** only `docs/DEVICE-RUNBOOK.md`. The condition at its start names ws1's sitting instead of 6f. The query gives whole seconds, and the tables say 120. The clean-up uses `git worktree remove` for its own folder. Then parts A, C (first block) and F run from the file with Apple's tools, on main, and `test_task6_project.py` in the same copy.
+
+**Report (implementer, 2026-12-25).** Only `docs/DEVICE-RUNBOOK.md`.
+- *Compared with 6f:* the expected results stay. Its new rule concerns a start and a stop within 1 second, and the trials keep at least 20 seconds between them. The start of the chapter now waits for ws1's sitting with 7a's trial app.
+- *1:* seconds since the last session, rounded up: 120.4 shows as 121 and exactly 120 as 120, so the table's "more than 120" agrees with ws1's rule. Tried on a made-up store.
+- *2:* the clean-up removes only `$W/src`. Tried beside another worktree whose folder was away: git still knew it afterwards.
+- *3:* parts A, C (first block) and F ran from the file, in `zsh -f -i`, with Apple's tools on f05e978: READY, and the signature, `get-task-allow` and the build number agree, without `-allowProvisioningUpdates`. So that block needs no mark. "Close the window" stands after the clean-up.
+- `test_task6_project.py` on f05e978: 11 of 11, no study action in the widget extension.
+- *Not tried:* the blocks for the iPhone (B, C second block, the copy in E). They keep their marks.
 
 ### Task 16a, round 2 at 40022b5: ACCEPTED (2026-12-25)
 Read by the manager against the six points; the implementer ran all blocks in `zsh -f -i` with stand-ins for Apple's tools, in order and with faults. Ryan runs every block, not only those that read. Open as before: Apple's real tools with the changed blocks, and everything on the iPhone; the blocks say STOP if they don't fit.
