@@ -221,6 +221,40 @@ extension StudyPlayerSuites {
 
         // MARK: Its start
 
+        /// Over AirPlay or in a car the sound comes late, so the level would be too high. Task 8b.
+        @Test(arguments: [
+            ["AirPlay"], ["CarAudio"], ["HDMIOutput"], ["BluetoothHFP"], ["SomethingNew"],
+            ["Speaker", "BluetoothA2DPOutput"], [],
+        ])
+        func itPlaysOnlyWhereTheLevelCounts(types: [String]) async throws {
+            hardware.changeWithoutNotice(to: Set(types.map { AudioOutput(type: $0, id: $0) }))
+            await #expect(throws: HearingCheckRefusal.unsuitableOutput) {
+                try await check.begin(signature: first, source: .earbuds)
+            }
+            #expect(!hardware.hasSounded)
+            #expect(isOff)
+            hardware.changeWithoutNotice(to: FakeAudioHardware.earbuds)
+            try await study.start(signature: first, mode: .overMusic)
+            #expect(hardware.heard().map(\.signature) == [first])
+        }
+
+        /// The night's session may send the sound elsewhere. That is no reason to give up, but every later change is.
+        @Test func itsOwnActivationMayMoveTheSound() async throws {
+            hardware.onceDuringActivation { [hardware] in
+                hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+                _ = OwnThread.begin { hardware.send(.outputsMayHaveChanged) }
+            }
+            try await check.begin(signature: first, source: .earbuds)
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(hardware.hasSounded)
+            #expect(hardware.soundCount == 1)
+            hardware.change(to: FakeAudioHardware.earbuds)
+            await #expect(throws: HearingCheckError.notRunning) { try await check.heard() }
+            hardware.forgetSounds()
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!hardware.hasSounded)
+        }
+
         @Test func itDoesNotStartWhileAnotherAppPlays() async throws {
             hardware.playOtherAudio(true)
             await #expect(throws: HearingCheckError.interrupted) {
