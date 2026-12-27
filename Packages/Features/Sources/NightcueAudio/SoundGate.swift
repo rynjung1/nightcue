@@ -137,5 +137,5 @@ final class SoundGate: Sendable {
 
     /// In nanoseconds, on a clock that never jumps and goes on while the phone sleeps, like
     /// `ContinuousClock`.
-    private static func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }
+    static func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }
 }

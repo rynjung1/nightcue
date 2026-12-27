@@ -30,7 +30,10 @@ iPhone is used only overnight (D1).
 | 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | **accepted at 790f8ec**, not connected before 8c |
 | 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | S4 accepted, app code of 2af5dd9; the check with Ryan is open |
 | 8d | A check that stood still never goes on | **accepted at e812d75** |
-| 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
+| 9a | The night's sound: pink noise and one cue at a time, ceiling, fades. Only the calculation, no session and no microphone | accepted 2026-12-27, code of 722d9f5 |
+| 9b | The night on the pretend iPhone: begin and end, cues, refusals, silence at every disturbance | accepted 2026-12-27, code of 95715d9 |
+| 9b2 | Microphone levels and both streams on the pretend iPhone; the type becomes the `NightAudioEngine` | to do |
+| 9c | The same on the real iPhone: session, microphone, permission | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
 | 11 | Device checklist, edge-case table, final audit, pull request to main | to do |
 
@@ -1562,10 +1565,10 @@ Audit: 0 critical, 0 high, 1 medium (a call that began before `begin`: known, op
 `checkInterval` 2.5 s, an open notice ignored, an unanswered one ignored.
 The signed S4 stays as it is for the sitting: point 2 is a window of about 40 ms, and the sitting doesn't measure it.
 
-**Report (implementer, 2026-12-27).** Points 1, 2 and 4 are done. **No test has run,** only type-checks.
+**Report (implementer, 2026-12-27), written before the results above.** Points 1, 2 and 4 are done. At that time no test had run, only type-checks.
 - *Point 2:* `begin` is refused with `.outputsChanged` if an `.outputIsGone` is open when our activation begins. The same if iOS didn't answer it in time and no reading has come since: then it isn't open any more, but the loss
   would be hidden in the same way. Test: `earbudsThatGoBeforeOurActivationEndTheBegin`, for both.
-- *Point 1:* the row is in the table above. The result of the planted fault is still missing there.
+- *Point 1:* the row is in the table above. Its result was missing then, and is there now.
 
 ### Task 8c: the hearing check in S4, for the iPhone (handed out 2026-12-27)
 S4 only. A part of its own on S4's screen; the study part and its record stay as they are.
@@ -1712,6 +1715,217 @@ Logged, not repaired, owner manager (S4 is deleted after the sitting):
 
 **Audit at 955c13c (2026-12-27):** 0 critical, 0 high, 2 medium, 3 low. Both repairs of round 3 are closed, S4's code stays. All five were about the steps of the sitting and are corrected there: automations deleted right after
 their block, and S4 on the first evening if there are two; a check during a call is cancelled before hanging up; which rules hold only for blocks 1 to 5; the source for the speaker; what "frozen" and a lock when face down mean.
+
+### Task 9a: the night's sound (handed out 2026-12-27)
+**Goal.** One place calculates everything that sounds at night. No cue can be louder than the ceiling there, whatever the code around it does: the second guard of CLAUDE.md, rule 6. No session, no engine, no microphone.
+
+**Interface** (internal, for the acceptance tests)
+```swift
+enum PinkNoise {
+    /// A loop whose loudest second, at any position and across its end, is at `level`; at most at -30 dBFS.
+    static func loop(level: DBFS, sampleRate: Double) throws -> [Float]
+}
+final class NightSound: Sendable {
+    /// `noise` as it is to sound; nil for a night without noise. Throws `.invalidLevel` for a bad ceiling.
+    init(noise: [Float]?, sampleRate: Double, ceiling: DBFS) throws
+    /// Replaces a cue that sounds. Throws `.invalidLevel` for a bad level, and then changes nothing.
+    func play(_ samples: [Float], level: DBFS) throws
+    var ceiling: DBFS { get }
+    /// Never raises it. Returns the new one. Throws `.invalidCeilingReduction` as the contract says.
+    func lowerCeiling(byDecibels decibels: Double) throws -> DBFS
+    func stopCues()
+    /// For the rest of this object's life.
+    func stopNoise()
+    /// Whether the last piece had a cue in it that wasn't over, also a cue at -160 dBFS.
+    var isCueSounding: Bool { get }
+    /// Audio thread.
+    func render(into output: UnsafeMutableBufferPointer<Float>)
+}
+```
+
+**Acceptance criteria**
+1. *Ceiling.* A cue above the ceiling plays at the ceiling. A lower ceiling holds for a cue that already sounds, after at most 10 ms of rendered sound. The audio thread itself applies the ceiling, so that a `play` and a `lowerCeiling` at the
+   same time, in any order, never let a louder sample out. It never rises, also after many reductions from several threads: each of them counts. It stops at -160.
+2. *One cue.* It sounds once, at most 5 s. A new one replaces it: the old one fades out in 10 ms, and only then does the new one begin. After `stopCues` it is silent within 10 ms and never comes back, also if `play` and `stopCues` meet:
+   what `stopCues` has found is over, and a `play` that begins after it returned sounds.
+3. *Noise.* Never above -30 dBFS, whatever is asked for. Fades in and out, no click where the loop begins again. After `stopNoise` silent within 10 ms, for good. Cues go on without it, and starting or stopping a cue doesn't change the noise.
+4. *Bad values.* NaN, infinite or above 0: refused as the contract says, and nothing changes. A finite level below -160 counts as -160. Bad samples and rates become silence, and every sample that comes out is finite and within -1 to 1.
+5. *No click.* No jump that a 10 ms fade wouldn't make: at the start, the end, a stop, a replacement and a lower ceiling.
+6. *Audio thread.* `render` doesn't allocate, free memory, lock or wait. That includes the old cue's samples: they are let go on another thread.
+7. *`isCueSounding`* is false from the piece after the cue's end, without a tail.
+
+**Acceptance tests** (manager, `NightSoundTests`, on rendered samples): `aCueIsNeverLouderThanTheCeiling`, `aSoundingCueDropsWithTheCeiling`, `theCeilingNeverRises`, `reductionsFromManyThreadsAllCount`, `aCueEndsByItself`,
+`aNewCueWaitsForTheOldOne`, `stoppedCuesNeverComeBack`, `playAndStopThatMeet`, `noiseIsNeverAbove30`, `theNoiseHasNoSeam`, `cuesDoNotTouchTheNoise`, `noiseStaysOffForGood`, `badValuesChangeNothing`, `nothingClicks`,
+`theCueIsReportedAsLongAsItSounds`.
+
+**Out of scope.** Session, engine, microphone, events, `cuesBlocked`, which outputs. The hearing check and the study sound don't change.
+**Main risk.** The handover of a cue to the audio thread: a race there could let a cue out at the wrong level, or a stopped one.
+**Decided.** `SoundRenderer` stays the only place where a level becomes sound; `NightSound` uses it for the cue. The ceiling is read once for each piece, on the audio thread, right before the gain.
+**Rejected.** An `AVAudioPlayerNode` for each sound with the mixer's volume: its level changes can't be tested sample by sample, and two nodes could sound together. A ceiling that is only applied in `play`: a cue that sounds
+wouldn't follow it.
+
+#### Report for task 9a (implementer, 2026-12-27)
+**No test has run.** There was no build turn, so it is only type-checked. The interface is the one of the spec.
+- *Handover:* `play` puts the cue into an atomic slot, and whoever swaps it out has it: the audio thread, or a later call. All cues stay in a list under a lock that the audio thread never takes. It only notes the number of the
+  cue it is through with, and a later `play` or `stopCues` frees that one. So a cue that is over stays in memory until then, or until the end of the night's sound.
+- *Ceiling:* `SoundRenderer.render` has a new limit for the gain, 1 for all others. `NightSound` works in parts of 10 ms and reads the ceiling for each part, not once for a whole piece: iOS may ask for more than 10 ms at once.
+  A new cue doesn't wait for the next piece either.
+- *Noise:* `PinkNoise` is that of S2 with one channel and the module's levels. `NightSound` also turns down noise that is above -30 dBFS, so "as it is to sound" has this one exception.
+
+**Tests of mine:** when a cue is let go; many calls at once while a thread renders; a replacement within one long piece; the limit in the renderer; a cue at -160; noise that is too loud, and quiet noise that stays as it is; bad rates.
+
+**Not shown:** that `render` never allocates or frees is by reading only. The channels aren't decided here: the level is that of one, and two that iOS adds up would be louder (9b).
+**Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
+#### Review of task 9a at c161da4: CHANGES REQUESTED, round 1 (2026-12-27)
+Reviewer: PASS, one low gap in the code, several in the tests. Auditor: 0 critical, 0 high, 1 medium, 2 low. No way was found for a cue above the ceiling, a stopped cue or two cues at once. Both differences from the spec
+are accepted: the ceiling is read every 10 ms, and `NightSound` turns down noise that is too loud.
+1. **A cue that is overtaken never sounds.** `play` copies the sound before it takes the lock, so one that is on its way at `stopCues` still sounds afterwards. Criterion 2 allowed that; it no longer does. New in the interface:
+   `newTurn() -> Int`, taken by the caller when it is asked for a cue, and `@discardableResult play(_:level:turn: Int? = nil) throws -> Int?`. It returns the cue's number, or nil, without a sound, if there was a stop or a newer
+   turn since. Without `turn` it takes one on entry. `latestStartedCue: Int?` is the number of the cue that has begun to sound last, for "`play` returns when the cue starts" in 9b.
+2. **The second guard for the noise:** no sample above the highest level times `highestCrest`, and for a loop shorter than a second the RMS counts over a real second, with its repetitions.
+3. **After a halt** a `NightSound` isn't used again: say so in its comment. 9b makes a new one.
+
+New acceptance tests: `aCueThatWasOvertakenNeverSounds`, `loudMomentsInTheNoiseAreTurnedDown`, `theNoiseFadesInAndOut`; `reductionsFromManyThreadsAllCount` and `theCueIsReportedAsLongAsItSounds` check more.
+Logged: that `render` never allocates, locks or frees is by reading (reviewer, auditor, manager) and the thread sanitizer; a check of allocations on an optimized build belongs to 9c (manager).
+
+**For 9b, from the audit:** the check of night, blocked state and stop is one step with the turn. After each halt a new `NightSound` with the *lowered* ceiling, also if `lowerCeiling` comes meanwhile, and without noise after an
+interruption or a change. No `play` while no engine renders; a cue that hasn't started in time is stopped before `play` throws. `cuePlaying` covers the whole 100 ms window, and is false after a halt. Decide whether the engine holds
+the ceiling to -20 itself. **For 9c:** one path to the output, without a mixer; noise and sounds for the real rate, again after a change; the last reference is let go off the audio thread; a stop within 50 ms includes iOS's buffer.
+
+#### Report for task 9a, round 1 (implementer, 2026-12-27)
+**No test has run on this state,** only type-checks.
+1. *Turns:* `newTurn`, `play(_:level:turn:)` and `latestStartedCue` as in the review. Two things that the review doesn't say: a turn is good for one cue only, because the number also tells which cue's memory may be freed; and a
+   `play` without a turn that throws for its level takes none, so it doesn't end a cue that is on its way. A cue that was stopped before it began, or without samples, never counts as started or as sounding.
+2. *Noise:* single moments are cut off at the highest level times `highestCrest`. The RMS counts over a real second, with the repetitions of a shorter loop.
+3. *After a halt:* the comment says why a `NightSound` isn't used again.
+
+**Tests of mine:** a turn used twice and wrong turns; a bad level that takes no turn; a new turn that leaves the present cue alone; a cue that was stopped first; a loop of 0.6 s.
+**Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
+#### Review of task 9a at 722d9f5: ACCEPTED (2026-12-27)
+All three points of round 1 are closed. Auditor on 0e71f22..722d9f5: 0 critical, 0 high, 0 medium, 0 low. The manager read the change; no second reviewer.
+- On the Mac, module of 722d9f5 with the tests of 5cd2a39: 75 of 75 (36 of the night's sound, 39 others). Thread sanitizer on the 36: two runs, no warnings.
+- The suites of the owner, the study sound, its limits, the hearing check and its fade (199 tests) passed with the module of c161da4 and were not repeated: since then only the flag `hasBegun` came into the code they use. CI repeats
+  them with the next PR.
+- Planted faults at c161da4: ceiling ignored, reduction halved, old cue goes on, noise too loud, sum not limited: caught. "No blend at the noise's seam" was not caught; a real click at the seam, planted at 722d9f5, was.
+- Planted faults at 722d9f5: `stopCues` forgets turns, an older turn is allowed, peaks of the noise allowed: caught. With the older turn allowed the test run also ended without its summary, probably a crash; not looked into.
+- Open: a new turn doesn't end a cue that `play` accepted but that hasn't begun. It sounds until the newer `play` replaces it. Accepted, because one cue at a time still holds; the comment of `newTurn` should say so (implementer, with 9b).
+
+**Also for 9b:** turns start at 0 in each `NightSound`, so a call keeps the object together with its turn; test: a new night begins before an old `play` goes on. The wait for a start has a limit, and ends also when a higher number has
+started. A cue without samples never starts.
+
+### Task 9b: a night on the pretend iPhone (handed out 2026-12-27)
+**Goal.** `NightSound` plays through the one `AudioOwner`, with the refusals of the contract, and everything that disturbs the night makes it silent. Split from the old 9b, which was too large: microphone and streams are 9b2.
+
+**Interface** (internal, for the acceptance tests)
+```swift
+final class NightPlayer: Sendable {
+    init(owner: AudioOwner)
+    func beginNight(source: SoundSource, noiseLevel: DBFS, ceiling: DBFS) async throws
+    func play(signature: SignatureID, level: DBFS) async throws
+    func lowerCeiling(byDecibels decibels: Double) async throws -> DBFS
+    func stopCues() async
+    func endNight() async
+}
+```
+**Acceptance criteria**
+1. *Begin.* Ends the study sound, activates `.night`, and returns once the noise is being rendered. Refuses in this order: `.alreadyRunning` (also while another `beginNight` is still on its way; nothing about that night changes),
+   `.hearingCheckNeeded`, `.invalidLevel`. It ends a hearing check that runs, as the brief says. *(Corrected in round 1. Before: it throws and leaves the check alone.)* If it throws, nothing plays, the audio is given back and no night is in progress. It gives up after 4.5 s, also if iOS hangs,
+   and nothing of it is heard later. The noise is at most at -30, the ceiling at most at -20, the highest level a check can return.
+2. *`.hearingCheckNeeded`:* if no check was answered since the app started; if the outputs have changed since the last answer, with or without a night, also if they are back by now; after `.outputIsGone`, whatever the readings say; after a
+   notice that iOS didn't answer in time; and if the outputs after our own activation aren't those of the check. Speaker and receiver count as one device while nothing of ours is active, because our own session switches between
+   them. Only an answered check lifts it.
+3. *Play.* Refuses in the order `.notRunning`, `.cuesBlocked`, `.invalidLevel`. Returns once its own cue has begun, after 2 s at the latest, otherwise it stops that cue and throws. Checking the night and the block, and handing over the
+   cue, are one step. A `play` that a stop, a disturbance, a newer `play`, the end of the night or of its task overtakes throws and is never heard, also not in the next night. An unknown signature throws and changes nothing.
+4. *Ceiling.* As the contract says, also while cues are blocked. It holds for the rest of the night.
+5. *Disturbances:* outputs changed, an interruption, a services reset, an engine that halts. Before the notice returns, cue and noise are ending, and both are silent after 10 ms of rendered sound. Then cues are blocked and the noise is off
+   for the rest of the night, which is still in progress. A notice without a change does nothing. If iOS doesn't tell the outputs within the limits of the owner, that counts as a change.
+6. *An engine that stands still for more than 1 s:* its cue never goes on.
+7. *End.* Silent at once and all given back, also if a `beginNight` is on its way: that one throws. Returns after 0.8 s at the latest. Harmless without a night. A new night has nothing of the old one: no block, no ceiling, no cue.
+8. *The rest.* No study sound and no hearing check during a night. Study sound and hearing check behave as before. No call to the hardware on the main thread, and none while a lock is held.
+
+**Acceptance tests** (manager, `NightPlayerTests`): one group for each criterion, on rendered samples, with hanging calls, notices inside of calls, and calls that meet.
+
+**Out of scope.** Microphone, `events()`, `micLevels()`, the shared conformance suite (9b2 and 10). *Coming back after a disturbance is task 10:* until then cues stay blocked after an interruption too, which is stricter than the contract, and a
+night can't begin while iOS refuses the audio. The real iPhone (9c). `AudioServices` doesn't change: nothing in the app can begin a night yet.
+**Main risk.** A cue that is handed over just as the block or the end of the night comes, and sounds afterwards.
+**Decided.** The night is a claim of the owner, which stays the only place that hears notices and starts engines. How the owner tells the night is the implementer's choice, but the block takes effect on the thread of the notice.
+The errors the contract doesn't name (overtaken, too slow, audio in use) stay internal, as with the study sound.
+**Rejected.** An observer of its own for the night: two places would decide what a change is, and one could still play. Trusting the caller about the check: after a new start of the app nobody knows whether the output is the same.
+Holding the ceiling to the level of the last answer: the contract lets the caller choose, and ws4 plans with it; -20 is enough as a second guard.
+
+#### Report for task 9b (implementer, 2026-12-27)
+**No test has run,** neither the manager's nor mine. There was no build turn, so it is only type-checked.
+- *The night in the owner:* one record from the call of `beginNight` to its end. Notices disturb it on their own thread, under the owner's lock. `play` looks at night and block and hands the cue over under the same lock.
+- *A cue* either begins or is cancelled, decided by one atomic step. So whoever gives a cue up knows for sure whether it was heard. `play` gives up after 1.8 s, to stay within the 2.
+- *`.hearingCheckNeeded`:* the owner counts changes of the outputs. A check is valid while the count is the one at the tap. Speaker and receiver are one device, except during a night, where every difference counts.
+- *`NightGate`* (new) is silent until the outputs after our own activation are known, and ends a cue after a standstill of more than 1 s. The noise goes on then, and later cues sound.
+
+**Choices the spec leaves open**
+1. `.outputIsGone` during a night always disturbs it, also if the outputs look the same (as in the manager's test).
+2. A `beginNight` that is refused for the check or a level still ends the study sound: "if it throws, nothing plays". It leaves everything alone for `.alreadyRunning` and while a check runs.
+3. A notice without an answer in time needs a new check and disturbs the night, also if a newer reading has found the same outputs. The study sound goes on in that case.
+
+**Tests of mine:** `NightPlayerUnitTests`, and two in `NightSoundUnitTests` for the cue's one step and for dropped cues.
+**Not known:** whether iOS names other outputs while no session of ours is active, apart from speaker and receiver. Then every check would be void at once. For the iPhone (9c).
+**Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
+#### Review of task 9b at bce02b5: CHANGES REQUESTED, round 1 (2026-12-27)
+Reviewer: not passed, one medium gap, two gaps in the tests. Auditor: 0 critical, 0 high, 2 medium, 3 low. Mac, without `PhoneAudio`: 304 of 305; the thread sanitizer reports no race in the 67 tests of the night. Seven planted faults, all caught:
+no block, no silence at a disturbance, "output gone" ignored, no limit at -20, speaker and receiver as two, a late cue not cancelled, a standstill ignored.
+1. **A change is a change, also if it is known late or not reported (criteria 2 and 5).** (a) In `compare`, an old answer that proves a change voids the check but doesn't disturb the night that has begun meanwhile. (b) `play` hands a cue over
+   while a notice still waits for its answer: it waits for that, within its 1.8 s. (c) `play` also reads the outputs itself, with a limit, before the hand-over: iOS moves the sound before it says so. A change found there disturbs the night, and
+   `play` throws `.cuesBlocked`.
+2. **The reason of a refusal gets lost (criterion 2).** `playNight` calls `silence`, which sets `isOver`, and so the waiting `beginNight` throws `.cancelled` before the real reason arrives. Caught by `ourOwnActivationMustNotMoveTheSound`.
+3. **A night ends a hearing check that runs (criterion 1, corrected).** Criterion and brief contradicted each other, a mistake of the manager's. If an earlier check is still valid, the night begins; otherwise `.hearingCheckNeeded`, and the check is over
+   too.
+4. **After a standstill the noise stays off too (criterion 6),** until task 10 brings it back: iOS may have frozen the app while the earbuds were taken out. Cues may go on, because `play` looks at the outputs itself.
+
+New acceptance tests: `aLateAnswerDisturbsTheNight`, `noCueBeginsWhileANoticeWaits`, `aNoticeWithoutAChangeOnlyDelaysACue`, `aCueFindsAChangeThatNobodyReported`, `aNightEndsACheckThatRuns`, `aCheckThatNobodyAnsweredEndsWithARefusal`,
+`theNoiseStaysOffAfterAStandstill`, `anEngineThatHaltsDuringItsStartIsNoticed`, `lateNewsOfAnOldEngineDoesNothing`, `noCallKeepsTheMainThread` (the pretend iPhone now also counts looks at the outputs).
+Confirmed: `.outputIsGone` always disturbs the night; a refused `beginNight` also ends the study sound; a notice without an answer in time disturbs the night and needs a new check.
+
+**Logged, with owner:**
+- A call or an alarm that was reported *before* `beginNight` (auditor, medium): if iOS lets our session activate, the night would play over it. Task 10 (implementer) remembers an open interruption and begins blocked and without noise, as the
+  contract says, with a way out if its end is never reported. **Until then the night isn't connected to the app.**
+- Our own deactivation after the tap may bring a notice that iOS answers late, or other outputs, and void every check. To the safe side, but then no night could begin. Device check in 9c (manager).
+- An app that only mixes with ours isn't looked for at night: device check in 9c (manager).
+
+#### Report for task 9b, round 1 (implementer, 2026-12-27)
+**No test has run on this state,** only type-checks. PR 49's repairs are merged in a commit of their own (155da86), both changes in `handle` kept.
+1. *Changes:* an old answer that proves a change disturbs the night too. `play` reads the outputs before the hand-over, and reads them again as long as any notice waits for its answer. If iOS doesn't tell them within 1 s, it throws and the
+   night goes on.
+2. *Reason:* a night that fails is taken off the record without `isOver`, so the caller hears the real reason. `isOver` is set only by the end of the night, a cancelled task and a call that has thrown.
+3. *Hearing check:* a night ends one that runs or is on its way, also if it is refused then. `.alreadyRunning` changes nothing.
+4. *Standstill:* the audio thread cuts off the noise for good, together with the cues. Later cues sound.
+
+**Tests of mine:** a cue without an answer about the outputs, a cue after a standstill, the reason of iOS twenty times, a night that ends a check on its way.
+**Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
+#### Review of task 9b at 97711bf: round 2, small repairs (2026-12-27)
+All four points of round 1 are closed (auditor, and the manager by reading). Auditor: 0 critical, 0 high, 0 medium, 3 low. Mac, without `PhoneAudio`: 318 of 318; thread sanitizer: no race in the 79 tests of the night. Six planted faults: five
+caught. "A cue doesn't wait for an open notice" was not, because the cue's own look covered it: new test `aCueWaitsForAnOlderAnswer`. Confirmed: if iOS doesn't tell the outputs within 1 s, `play` throws `.tooSlow` and the night goes on.
+1. **No hand-over on an old look (criterion 5).** iOS may freeze the app between the answer and the hand-over. In the locked step: look again if the look began 1 s ago or more. Test by the implementer, or by reading if it can't be brought about.
+2. **No check while a night is on its way (criterion 8).** `playCheck` refuses if a night is on record. New test: `aCheckDuringABeginIsRefused`.
+3. **No begin without its noise (criterion 1).** If the gate was cut off by a standstill before the begin is done, `beginNight` throws.
+4. From ws0's review of pull request 49: an unanswered `.outputIsGone` is forgotten if a newer notice gave up first, because `lastReading` is higher by then. Set the flag also if `outputs` is empty.
+
+Accepted (ws0): a check can be refused although nothing changed for it; a second tap works. Accepted (manager): an `endNight` during the clean-up of a failed `beginNight` returns at once; nothing is heard, and the next night waits for the
+clean-up.
+
+#### Report for task 9b, round 2 (implementer, 2026-12-27)
+**No test has run on this state,** only type-checks. All four repairs are done.
+1. *Old look:* `handOver` looks again if its look began 1 s ago or more. **By reading only:** the pretend iPhone can delay an answer, but not the time between the answer and the locked step.
+2. *Check:* `playCheck` refuses if a night is on record.
+3. *Standstill during the begin:* `beginNight` throws `.silentEngine`. Test: `aStandstillDuringTheBeginRefusesTheNight`.
+4. *Lost output:* the flag is also set if `outputs` is empty. **By reading only:** the older notice has to give up after the newer one although its time ends first. Only a delayed thread does that.
+
+**Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
+#### Review of task 9b at 95715d9: ACCEPTED (2026-12-27)
+All four repairs of round 2 are in; the manager read them. Mac, without `PhoneAudio`: 321 of 321; thread sanitizer: no race in the 82 tests of the night. Three planted faults, all caught: an open notice ignored, a check during a begin let in, a
+begin without its noise. **Without a test, by reading only:** the hand-over on an old look (repair 1), and an unanswered "output gone" after a newer notice gave up (repair 4). The pretend iPhone can't bring either about.
 
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
