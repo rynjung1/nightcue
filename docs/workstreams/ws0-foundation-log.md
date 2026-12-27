@@ -2484,6 +2484,8 @@ Manager's run: Shared 523/523, the app's data tests on the Mac 39/39, replay 7/7
 - **What still stands before a build that can delete entries goes on the iPhone:** the point above, ws1's task 2e, a test on an iPhone locked since its restart, and ws5's screen with the confirmation.
 
 - Pull request 44 merged as 3ecca01 (2026-12-26), CI passed. Main's code equals b96349f, which was audited.
+- **Pull request 45 (ws2, the study player) at 45208a3: CHANGES REQUESTED (2026-12-26).** Reviewer: 1 medium, 2 low. Auditor, on a trial merge with 3ecca01: 0 critical, 0 high, 1 medium, the same; privacy of 146 commits clean; merging alone changes nothing in the app.
+  The gap: when the outputs change, the player asks iOS for them without a limit and silences the loop only after the answer. If iOS hangs there, the loop could go on from the phone's speaker. That iOS does so isn't shown. Owner ws2, before the merge. Rejected: merging and logging it, as nothing uses the player yet: it breaks the contract, and the repair is small.
 - **ws2's study player (pull request 45) isn't connected to the app, also after its merge, before all three:** the check with Ryan on the iPhone; ws1's tracker no longer relies on a single false from `isPlaying` (ws1's task 6h, spec at 1436051); ws1's repair of a start that comes behind its stop (6g). Owner ws0, task 14c.
 
 #### Pull request 43 (ws1, task 2d) reviewed at 506a384 and merged (2026-12-26)
