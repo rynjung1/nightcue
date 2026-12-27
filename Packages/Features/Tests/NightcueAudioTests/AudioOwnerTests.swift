@@ -29,6 +29,8 @@ final class BenchHardware: AudioHardware {
         var duringLook: (@Sendable () -> Void)?
         var failingPlays = 0
         var failingActivations = 0
+        /// What every activation throws.
+        var activationError: (any Error)?
         /// Whether an engine was started over another.
         var hadTwoEngines = false
         /// What the next looks at the outputs find, before `outputs`.
@@ -85,6 +87,7 @@ final class BenchHardware: AudioHardware {
     func activate(_ use: AudioUse) throws -> Double {
         state.withLock { $0.duringActivation }?()
         return try state.withLock {
+            if let error = $0.activationError { throw error }
             if $0.failingActivations > 0 {
                 $0.failingActivations -= 1
                 throw AudioRefusal.silentEngine

@@ -1,5 +1,6 @@
 import Foundation
 import NightcueCore
+import Synchronization
 import Testing
 
 @testable import NightcueAudio
@@ -105,7 +106,11 @@ import Testing
             }
         }
         hardware.state.withLock { $0.duringPlay = happens }
-        #expect(await beginning(first).value as? HearingCheckError == .interrupted)
+        let error = await beginning(first).value
+        switch event {
+        case .call, .servicesReset: #expect(error as? HearingCheckError == .interrupted)
+        case .earbudsGone, .halt: #expect(error as? HearingCheckRefusal == .outputsChanged)
+        }
         #expect(hardware.loudest == 0)
         try await expectOffAndFree()
     }
@@ -286,17 +291,128 @@ import Testing
         try await study.start(signature: first, mode: .overMusic)
     }
 
-    /// Fast to about -45 dBFS only from the phone's own speaker. A hands-free headset or a car isn't on the list of
-    /// headphones, and a new type isn't on any list: they rise as slowly as earbuds do.
+    /// Everything that is neither only headphones nor only the phone itself is refused before an engine starts.
     @Test(arguments: [
-        (["Speaker"], true), (["Receiver"], true), (["BluetoothA2DPOutput"], false),
-        (["BluetoothHFP"], false), (["CarAudio"], false), (["AirPlay"], false),
-        (["Something new"], false), (["Speaker", "CarAudio"], false),
+        ["BluetoothHFP"], ["CarAudio"], ["AirPlay"], ["HDMIOutput"], ["Something new"], [],
+        ["Speaker", "CarAudio"], ["Speaker", "BluetoothA2DPOutput"], ["Headphones", "AirPlay"],
     ])
-    func onlyTheOwnSpeakerRisesFast(types: [String], isFast: Bool) async throws {
+    func otherOutputsAreRefused(types: [String]) async throws {
         hardware.state.withLock {
             $0.outputs = Set(types.map { AudioOutput(type: $0, id: $0) })
         }
+        #expect(await beginning(first).value as? HearingCheckRefusal == .unsuitableOutput)
+        #expect(hardware.state.withLock { $0.plays } == 0)
+        try await expectOffAndFree()
+    }
+
+    /// The app shell explains it. An error of iOS itself still means that it refuses the audio.
+    @Test func aMissingPermissionIsToldApart() async throws {
+        hardware.state.withLock { $0.activationError = HearingCheckRefusal.microphoneNotAllowed }
+        #expect(await beginning(first).value as? HearingCheckRefusal == .microphoneNotAllowed)
+        #expect(hardware.state.withLock { $0.plays } == 0)
+        hardware.state.withLock { $0.activationError = CocoaError(.featureUnsupported) }
+        #expect(await beginning(first).value as? HearingCheckError == .interrupted)
+        hardware.state.withLock { $0.activationError = nil }
+        try await expectOffAndFree()
+    }
+
+    // MARK: Our own activation
+
+    private static let earbuds = AudioOutput(type: "BluetoothA2DPOutput", id: "earbuds")
+    private static let cable = AudioOutput(type: "Headphones", id: "cable")
+    enum Told: CaseIterable { case notAtAll, during, tooLate }
+
+    /// The session moves the sound. The check plays where it is afterwards, and rises as fast as fits there.
+    @Test(arguments: [[Self.speaker], [Self.earbuds], [Self.cable]], Told.allCases)
+    func ourOwnActivationMayMoveTheSound(to outputs: Set<AudioOutput>, told: Told) async throws {
+        let isSpeaker = outputs == [Self.speaker]
+        hardware.state.withLock {
+            $0.outputs = isSpeaker ? [Self.earbuds] : [Self.speaker]
+            $0.duringActivation = { [hardware] in
+                hardware.state.withLock {
+                    $0.outputs = outputs
+                    if told == .tooLate {
+                        $0.duringLook = {
+                            Thread.sleep(forTimeInterval: AudioOwner.longestDoubt + 0.05)
+                        }
+                    }
+                }
+                if told != .notAtAll { hardware.send(.outputsMayHaveChanged) }
+            }
+        }
+        try await check.begin(signature: first, source: .speaker(distanceMeters: 3))
+        // The same outputs once more are no change.
+        hardware.send(.outputsMayHaveChanged)
+        _ = hardware.samples(4 * 134_400)
+        let level = try await check.heard().value
+        #expect(isSpeaker ? level > -56 : level < -56, "\(level)")
+        #expect(owner.lastCheckedOutputs == outputs)
+    }
+
+    /// A notice of our activation still waits for its answer when iOS has told us the outputs.
+    @Test func aNoticeOfOurActivationMayBeSlow() async throws {
+        let telling = Mutex<Task<Void, Never>?>(nil)
+        hardware.state.withLock {
+            $0.duringActivation = { [hardware] in
+                hardware.state.withLock {
+                    $0.outputs = [Self.cable]
+                    $0.duringLook = { Thread.sleep(forTimeInterval: 0.15) }
+                }
+                let task = CallThread.begin { hardware.send(.outputsMayHaveChanged) }
+                telling.withLock { $0 = task }
+                // Until its look has begun.
+                while hardware.state.withLock({ $0.duringLook != nil }) {
+                    Thread.sleep(forTimeInterval: 0.001)
+                }
+            }
+        }
+        try await check.begin(signature: first, source: .earbuds)
+        await telling.withLock { $0 }?.value
+        _ = try await check.heard()
+        #expect(owner.lastCheckedOutputs == [Self.cable])
+    }
+
+    /// Our activation moves the sound, and later something else does, also if no notice says so.
+    @Test(arguments: [true, false]) func aLaterChangeEndsTheBegin(isTold: Bool) async throws {
+        hardware.state.withLock {
+            $0.duringActivation = { [hardware] in
+                hardware.state.withLock { $0.outputs = [Self.cable] }
+            }
+            $0.duringPlay = { [hardware] in
+                hardware.state.withLock { $0.outputs = [Self.earbuds] }
+                if isTold { hardware.send(.outputsMayHaveChanged) }
+            }
+        }
+        #expect(await beginning(first).value as? HearingCheckRefusal == .outputsChanged)
+        #expect(hardware.loudest == 0)
+        try await expectOffAndFree()
+    }
+
+    /// iOS hangs in our own activation, and the outputs change meanwhile.
+    @Test func aCancelEndsAnActivationThatMovesTheSound() async throws {
+        let gate = Gate()
+        hardware.state.withLock { $0.duringActivation = { gate.hold() } }
+        let begin = beginning(first)
+        await gate.isReached()
+        hardware.state.withLock { $0.outputs = [Self.speaker] }
+        hardware.send(.outputIsGone)
+        let time = await seconds {
+            await check.cancel()
+            #expect(await begin.value as? HearingCheckError == .notRunning)
+        }
+        #expect(time < 1)
+        gate.open()
+        try await expectOffAndFreeSoon()
+        #expect(hardware.loudest == 0)
+    }
+
+    /// Fast to about -45 dBFS only from the phone's own speaker.
+    @Test(arguments: [
+        ("Speaker", true), ("Receiver", true), ("BluetoothA2DPOutput", false),
+        ("Headphones", false),
+    ])
+    func onlyTheOwnSpeakerRisesFast(type: String, isFast: Bool) async throws {
+        hardware.state.withLock { $0.outputs = [AudioOutput(type: type, id: type)] }
         try await check.begin(signature: first, source: .speaker(distanceMeters: 3))
         // Four times through the loop: about -51 dBFS if it is fast, and -61 if it isn't.
         _ = hardware.samples(4 * 134_400)
@@ -315,7 +431,7 @@ import Testing
                 }
             }
         }
-        await #expect(throws: HearingCheckError.interrupted) {
+        await #expect(throws: HearingCheckRefusal.outputsChanged) {
             try await check.begin(signature: first, source: .speaker(distanceMeters: 3))
         }
         #expect(hardware.loudest == 0)

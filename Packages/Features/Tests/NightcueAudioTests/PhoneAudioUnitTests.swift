@@ -38,6 +38,20 @@ import Testing
         center.post(name: .AVAudioEngineConfigurationChange, object: engine)
     }
 
+    /// Nothing is changed, and nobody is asked.
+    @Test(arguments: [MicrophonePermission.notAsked, .denied])
+    func aCheckWithoutPermissionTouchesNothing(permission: MicrophonePermission) throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.ambient)
+        let before = PhoneAudio.microphonePermission()
+        let phone = PhoneAudio(notifications: NotificationCenter(), permission: { permission })
+        #expect(throws: HearingCheckRefusal.microphoneNotAllowed) {
+            try phone.activate(.hearingCheck)
+        }
+        #expect(session.category == .ambient)
+        #expect(PhoneAudio.microphonePermission() == before)
+    }
+
     /// Only this one reason says that an output is gone. Any other, and none, is still a change.
     @Test func theReasonOfARouteChangeIsRead() {
         func post(_ info: [AnyHashable: Any]?) -> [AudioNotice] {

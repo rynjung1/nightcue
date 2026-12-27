@@ -161,8 +161,8 @@ final class AudioOwner: Sendable {
         let signature: SignatureID
         let level: DBFS
         var rise: SoundRise?
-        /// Whether it rises in a way that fits only the phone's own speaker.
-        var isForOwnSpeaker = false
+        /// Of a check: the outputs right after our own activation. Only in these it may come out.
+        var settledOutputs: Set<AudioOutput>?
         var ticket: Ticket
         /// Whether it waits for headphones, behind a closed gate.
         var isWaiting: Bool
@@ -677,8 +677,15 @@ final class AudioOwner: Sendable {
         try checkSound()
         let use = state.withLock { $0.sound?.ticket.use ?? .study }
         let rate: Double
+        if use == .hearingCheck {
+            // Our own activation may move the sound, which is no loss.
+            try state.withLock { state in
+                if state.isSoundOver { throw AudioRefusal.cancelled }
+                state.sound?.ticket.losses = .max
+            }
+        }
         do { rate = try hardware.activate(use) } catch { return try tryAgainLater(after: error) }
-        _ = look()
+        if use == .hearingCheck { try settleOutputs() } else { _ = look() }
         try checkSound()
         if made?.rate != rate {
             made = SignatureCatalog.samples(for: signature, sampleRate: rate).map { (rate, $0) }
@@ -686,11 +693,8 @@ final class AudioOwner: Sendable {
         guard let made else { throw AudioRefusal.unknownSound }
         let rise = state.withLock { state -> SoundRise? in
             guard let rise = state.sound?.rise else { return nil }
-            // The outputs decide, not only the source that was picked: the earbuds may still be in. Everything
-            // but the phone's own speaker counts as headphones, also a type that isn't known, or no answer.
-            let isForOwnSpeaker = Self.areBuiltIn(state.outputs)
-            state.sound?.isForOwnSpeaker = isForOwnSpeaker
-            return isForOwnSpeaker ? rise : rise.inHeadphones
+            // The outputs decide, not only the source that was picked: the earbuds may still be in.
+            return Self.areBuiltIn(state.sound?.settledOutputs ?? []) ? rise : rise.inHeadphones
         }
         let gate = SoundGate(
             try SoundRenderer(
@@ -708,6 +712,32 @@ final class AudioOwner: Sendable {
         try checkSound()
         do { try hardware.play(engine) { gate.render(into: $0) } } catch {
             try tryAgainLater(after: error)
+        }
+    }
+
+    /// Takes the outputs that are there after our own activation as those of the check. From here on every change
+    /// ends it. Throws if it may not play in them.
+    private func settleOutputs() throws {
+        while true {
+            let (doubts, reading) = state.withLock { ($0.doubts, $0.beginReading()) }
+            let answer = hardware.outputs()
+            let outputs = try state.withLock { state -> Set<AudioOutput>? in
+                _ = state.see(answer, reading: reading)
+                if state.isSoundOver { throw AudioRefusal.cancelled }
+                // The activation brings notices with it. One that still waits for its answer, or got none in time,
+                // needs a newer look.
+                if state.isOutdated || (state.outputs.isEmpty && state.doubts != doubts) {
+                    return nil
+                }
+                state.sound?.ticket.losses = state.losses
+                state.sound?.settledOutputs = state.outputs
+                return state.outputs
+            }
+            guard let outputs else { continue }
+            guard Self.areBuiltIn(outputs) || Self.areHeadphones(outputs) else {
+                throw HearingCheckRefusal.unsuitableOutput
+            }
+            return
         }
     }
 
@@ -768,17 +798,18 @@ final class AudioOwner: Sendable {
         }
     }
 
-    /// Lets the sound out, if these are headphones, or any outputs for a check, nothing has changed since they
-    /// were seen, and it isn't too late. iOS may have frozen the app in between.
+    /// Lets the sound out, if these are headphones, or the settled outputs of a check, nothing has changed since
+    /// they were seen, and it isn't too late. iOS may have frozen the app in between.
     private func open(for outputs: Set<AudioOutput>, breaks: Int? = nil) -> Opening {
         state.withLock { state in
             // Nothing comes out before a look that began after the last notice.
             if state.isOutdated { return .needsNewerLook }
-            guard state.check != nil ? !outputs.isEmpty : Self.areHeadphones(outputs),
+            guard
+                state.check != nil
+                    ? state.sound?.settledOutputs == outputs : Self.areHeadphones(outputs),
                 state.outputs == outputs, !state.isSoundOver,
                 breaks ?? state.breaks == state.breaks, let gate = state.sound?.gate,
-                state.sound?.needsEngine == false, let end = state.sound?.end, .now < end,
-                state.sound?.isForOwnSpeaker == false || Self.areBuiltIn(outputs)
+                state.sound?.needsEngine == false, let end = state.sound?.end, .now < end
             else { return .refused }
             state.sound?.isWaiting = false
             state.sound?.ticket.losses = state.losses
@@ -932,11 +963,19 @@ final class AudioOwner: Sendable {
 
     /// What the contract calls it.
     private func reason(of error: any Error, _ ticket: Ticket) -> any Error {
-        if error is CancellationError || error is HearingCheckError { return error }
+        if error is CancellationError || error is HearingCheckError || error is HearingCheckRefusal
+        {
+            return error
+        }
         switch error as? AudioRefusal {
         case .cancelled:
-            let isReplaced = state.withLock { ticket.number < $0.checks }
-            return isReplaced ? HearingCheckError.notRunning : .interrupted
+            let (isReplaced, isInterrupted) = state.withLock {
+                (ticket.number < $0.checks, ticket.interruptions < $0.interruptions)
+            }
+            if isReplaced { return HearingCheckError.notRunning }
+            // An engine that iOS halts belongs here too: it does so when the outputs change.
+            return isInterrupted
+                ? HearingCheckError.interrupted : HearingCheckRefusal.outputsChanged
         case .some: return error
         // iOS refuses the audio during a call, also one that it hasn't reported.
         case nil: return HearingCheckError.interrupted

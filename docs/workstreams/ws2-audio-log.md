@@ -1437,6 +1437,37 @@ differ, the check has to open the input too.
 | AirPlay, car, HDMI | Refused: the sound comes late, so the level would be too high | Allowing it with a larger margin: nobody knows how late |
 | A tap while the rise is still fast | `heard()` returns the level as the contract says. 8c counts such taps, and the guess is lowered if there are any | Throwing the level away: not in the contract |
 
+#### Plan for task 8b (implementer, 2026-12-27)
+`PhoneAudio.activate(.hearingCheck)` looks at the permission first, then sets up the night's session, in a function that the night will use too. Losses don't count while our own activation runs; right after it
+the owner looks once more, and those outputs decide whether the check may play, how fast it rises, and what counts as a change. New public errors in `HearingCheckRefusal`; the permission and the check are in
+`AudioServices`.
+
+#### Report for task 8b (implementer, 2026-12-27)
+**No test has run on this code.** There was no build turn, so it is only type-checked.
+
+**What it does**
+- *Session (1):* `PhoneAudio.activateForNight` has S2's category, mode, options, 10 ms wish and preferred built-in microphone. The night will call it too. The study sound sets its own session at every start.
+- *Microphone (2):* `AudioServices.microphonePermission` and `askForMicrophone()`. `activate(.hearingCheck)` looks at the permission before it changes anything. The check never touches `inputNode`.
+- *Outputs (3) and our own activation (4):* losses don't count while our activation runs. Right after it the owner reads the outputs, again if a notice is still open or got no answer. These settled outputs decide
+  whether the check may play and how fast it rises. The gate opens only in them, and any change from then on ends `begin`.
+- *Errors (5):* `HearingCheckRefusal`: `microphoneNotAllowed`, `unsuitableOutput`, `outputsChanged`. The third is an addition: such a change was `.interrupted` before, which now stands only for another app,
+  a call, a services reset or a refusal by iOS. An engine that iOS halts during `begin` counts as `outputsChanged` too, although the reason isn't known.
+- *Limits (7):* permission and input are asked inside `activate`, on the owner's queue, so the limits of 8a cover them.
+
+**Tests of mine:** outputs moved by our activation (three outputs; without a notice, with one, with one that iOS answers too late), a notice still open after the activation, a later change with and without a
+notice, a cancel while the activation hangs and the sound moves, nine refused sets of outputs, the errors, and on the simulator that without permission the category stays as it was. Two older tests of mine expect
+`outputsChanged` now. `onlyTheOwnSpeakerRisesFast` lost the outputs that are now refused.
+
+**Checked:** type-check of the module with all audio tests, and of S4; lint; privacy (139 files) and imports (70 files): clean.
+
+**Not verified, for the iPhone (8c)**
+- Whether iOS has moved the sound by the time `setActive` and `setPreferredInput` return. If it does so later, or halts the engine for it, `begin` ends with `outputsChanged`.
+- Whether iOS plays through `.playAndRecord` at the same level with and without an open input, and whether starting only an output there opens none.
+- Whether the preferred input stays set after the check, and whether that matters to the study sound.
+- `microphonePermission` asks iOS on the caller's thread, without a limit, as S2 does.
+
+**For the manager:** `PhoneAudioTests.otherUsesAreRefused(.hearingCheck)` still expects a refusal. It holds only on a simulator without the permission.
+
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
 because the app waits for it (ws0). Task 8a stays on `worktree-ws2-audio` and goes on afterwards, on top of this.

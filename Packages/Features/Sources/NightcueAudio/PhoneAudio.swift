@@ -49,6 +49,7 @@ final class PhoneAudio: AudioHardware {
 
     private let state = Mutex(State())
     private let connect: Connect
+    private let permission: @Sendable () -> MicrophonePermission
     private let notifications: NotificationCenter
     private let observers = Mutex<[Observer]>([])
     private let retired = DispatchQueue(label: "nightcue.audio.retired", qos: .utility)
@@ -57,10 +58,14 @@ final class PhoneAudio: AudioHardware {
         notifications: NotificationCenter = .default,
         connect: @escaping Connect = {
             try PhoneAudio.connect($0, to: $1, sampleRate: $2, channels: $3)
+        },
+        permission: @escaping @Sendable () -> MicrophonePermission = {
+            PhoneAudio.microphonePermission()
         }
     ) {
         self.notifications = notifications
         self.connect = connect
+        self.permission = permission
         // Without a queue, a notice runs on the thread that posts it, before the post returns.
         observe(AVAudioSession.routeChangeNotification) { _, notification in
             let reason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
@@ -120,16 +125,51 @@ final class PhoneAudio: AudioHardware {
     func isOtherAudioPlaying() -> Bool { AVAudioSession.sharedInstance().isOtherAudioPlaying }
 
     func activate(_ use: AudioUse) throws -> Double {
-        guard use == .study else { throw PhoneAudioError.unsupportedUse }
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .default, options: .mixWithOthers)
-        // A wish. With longer buffers a stop is only heard a little later.
-        try? session.setPreferredIOBufferDuration(Self.bufferDuration)
-        try session.setActive(true)
+        switch use {
+        case .study:
+            try session.setCategory(.playback, mode: .default, options: .mixWithOthers)
+            // A wish. With longer buffers a stop is only heard a little later.
+            try? session.setPreferredIOBufferDuration(Self.bufferDuration)
+            try session.setActive(true)
+        case .hearingCheck:
+            // Before anything is changed.
+            guard permission() == .granted else { throw HearingCheckRefusal.microphoneNotAllowed }
+            try activateForNight(session)
+        case .night: throw PhoneAudioError.unsupportedUse
+        }
         let rate = session.sampleRate
         guard rate > 0 else { throw PhoneAudioError.noOutput }
         state.withLock { $0.sampleRate = rate }
         return rate
+    }
+
+    /// The one place for the session of the night and of the hearing check, which only says something about the
+    /// night if both are the same. As tried out in S2.
+    private func activateForNight(_ session: AVAudioSession) throws {
+        // Without HFP, so that Bluetooth earbuds stay an output and the phone's microphone is used.
+        try session.setCategory(
+            .playAndRecord, mode: .default,
+            options: [.mixWithOthers, .allowBluetoothA2DP, .defaultToSpeaker])
+        try? session.setPreferredIOBufferDuration(Self.bufferDuration)
+        try session.setActive(true)
+        if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
+            // A wish too: another microphone is better than none.
+            try? session.setPreferredInput(builtIn)
+        }
+    }
+
+    static func microphonePermission() -> MicrophonePermission {
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted: .granted
+        case .undetermined: .notAsked
+        default: .denied
+        }
+    }
+
+    static func askForMicrophone() async -> MicrophonePermission {
+        _ = await AVAudioApplication.requestRecordPermission()
+        return microphonePermission()
     }
 
     func play(
