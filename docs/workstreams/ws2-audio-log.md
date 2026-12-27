@@ -30,7 +30,7 @@ iPhone is used only overnight (D1).
 | 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | **accepted at 790f8ec**, not connected before 8c |
 | 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | S4 accepted, app code of 2af5dd9; the check with Ryan is open |
 | 8d | A check that stood still never goes on | **accepted at e812d75** |
-| 9a | The night's sound: pink noise and one cue at a time, ceiling, fades. Only the calculation, no session and no microphone | changes requested, round 1 |
+| 9a | The night's sound: pink noise and one cue at a time, ceiling, fades. Only the calculation, no session and no microphone | accepted 2026-12-27, code of 722d9f5 |
 | 9b | NightAudioEngine on the pretend iPhone: begin and end, refusals, microphone levels, streams, "a night's calls end with it" | to do |
 | 9c | The same on the real iPhone: session, microphone, permission | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1784,6 +1784,18 @@ the ceiling to -20 itself. **For 9c:** one path to the output, without a mixer; 
 
 **Tests of mine:** a turn used twice and wrong turns; a bad level that takes no turn; a new turn that leaves the present cue alone; a cue that was stopped first; a loop of 0.6 s.
 **Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
+#### Review of task 9a at 722d9f5: ACCEPTED (2026-12-27)
+All three points of round 1 are closed. Auditor on 0e71f22..722d9f5: 0 critical, 0 high, 0 medium, 0 low. The manager read the change; no second reviewer.
+- On the Mac, module of 722d9f5 with the tests of 5cd2a39: 75 of 75 (36 of the night's sound, 39 others). Thread sanitizer on the 36: two runs, no warnings.
+- The suites of the owner, the study sound, its limits, the hearing check and its fade (199 tests) passed with the module of c161da4 and were not repeated: since then only the flag `hasBegun` came into the code they use. CI repeats
+  them with the next PR.
+- Planted faults at c161da4: ceiling ignored, reduction halved, old cue goes on, noise too loud, sum not limited: caught. "No blend at the noise's seam" was not caught; a real click at the seam, planted at 722d9f5, was.
+- Planted faults at 722d9f5: `stopCues` forgets turns, an older turn is allowed, peaks of the noise allowed: caught. With the older turn allowed the test run also ended without its summary, probably a crash; not looked into.
+- Open: a new turn doesn't end a cue that `play` accepted but that hasn't begun. It sounds until the newer `play` replaces it. Accepted, because one cue at a time still holds; the comment of `newTurn` should say so (implementer, with 9b).
+
+**Also for 9b:** turns start at 0 in each `NightSound`, so a call keeps the object together with its turn; test: a new night begins before an old `play` goes on. The wait for a start has a limit, and ends also when a higher number has
+started. A cue without samples never starts.
 
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
