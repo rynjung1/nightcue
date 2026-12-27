@@ -150,6 +150,19 @@ import Testing
 
     // MARK: Its end
 
+    /// "Across the room" is chosen, but the AirPods are still in. Then it can be heard much earlier, and a rise
+    /// that is still fast makes the tap come too late: the level for the night would be too high.
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func headphonesThatAreInSlowItDown(areIn: Bool) async throws {
+        if !areIn { hardware.changeWithoutNotice(to: FakeAudioHardware.speaker) }
+        let curve = try await rise(of: first, .speaker(distanceMeters: 3))
+        let reached = { (level: Double) in curve.firstIndex { ($0.gain ?? -160) >= level } }
+        let start = try #require(reached(-64))
+        let end = try #require(reached(-50))
+        let seconds = Double(end - start) / 100
+        #expect(areIn ? seconds >= 13.9 / 1.6 : seconds < 13.9 / 1.6)
+    }
+
     enum End: CaseIterable {
         case cancel, headphonesGone, otherHeadphones, call, engineHalted, servicesReset, otherAudio
     }
@@ -252,6 +265,26 @@ import Testing
         #expect(hardware.soundCount == 1)
         _ = try await check.heard()
         try await study.start(signature: first, mode: .overMusic)
+    }
+
+    /// iOS is slow to tell the outputs, the check is cancelled meanwhile, and a study session begins.
+    @Test func aCancelledBeginLeavesALaterLoopAlone() async throws {
+        hardware.holdNextAnswer()
+        let begin = OwnThread.begin { [check, first] in
+            (try? await check.begin(signature: first, source: .earbuds)) != nil
+        }
+        let end = ContinuousClock.now + .seconds(2)
+        while !hardware.isHoldingAnswer, .now < end {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(hardware.isHoldingAnswer)
+        await check.cancel()
+        try await study.start(signature: first, mode: .overMusic)
+        hardware.releaseAnswer()
+        #expect(await !begin.value)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(hardware.heard().map(\.signature) == [first])
+        #expect(await study.isPlaying)
     }
 
     /// End Night and the study sound would wait for a call that never returns.

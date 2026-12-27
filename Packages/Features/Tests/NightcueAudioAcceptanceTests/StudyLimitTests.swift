@@ -271,6 +271,24 @@ extension StudyPlayerSuites {
             try await expectNothingLeftOnceItGoesOn()
         }
 
+        /// The same, but the old answer comes while iOS still has time to answer the notice.
+        @Test func anOlderAnswerLetsNothingOutWhileANoticeWaits() async throws {
+            hardware.whilePlayRuns { [hardware] in hardware.holdNextAnswer() }
+            let start = starting(first)
+            try await wait { hardware.isHoldingAnswer }
+            hardware.whilePlayRuns(nil)
+            hardware.hang(in: .outputs)
+            hardware.changeWithoutNotice(to: FakeAudioHardware.speaker)
+            let telling = OwnThread.begin { [hardware] in hardware.send(.outputsMayHaveChanged) }
+            try await wait { hardware.isHanging }
+            hardware.releaseAnswer()
+            #expect(await !start.value)
+            await telling.value
+            #expect(!hardware.hasSounded)
+            hardware.changeWithoutNotice(to: FakeAudioHardware.earbuds)
+            try await expectNothingLeftOnceItGoesOn()
+        }
+
         enum NextLook: CaseIterable { case sameEarbuds, otherEarbuds, speaker, noAnswer }
 
         /// A new subject while a loop plays. During the first look of the new start iOS says that an output is
