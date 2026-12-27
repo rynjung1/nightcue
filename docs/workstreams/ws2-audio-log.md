@@ -31,7 +31,7 @@ iPhone is used only overnight (D1).
 | 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | S4 accepted, app code of 2af5dd9; the check with Ryan is open |
 | 8d | A check that stood still never goes on | **accepted at e812d75** |
 | 9a | The night's sound: pink noise and one cue at a time, ceiling, fades. Only the calculation, no session and no microphone | accepted 2026-12-27, code of 722d9f5 |
-| 9b | The night on the pretend iPhone: begin and end, cues, refusals, silence at every disturbance | changes requested, round 2 |
+| 9b | The night on the pretend iPhone: begin and end, cues, refusals, silence at every disturbance | accepted 2026-12-27, code of 95715d9 |
 | 9b2 | Microphone levels and both streams on the pretend iPhone; the type becomes the `NightAudioEngine` | to do |
 | 9c | The same on the real iPhone: session, microphone, permission | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1922,6 +1922,10 @@ clean-up.
 4. *Lost output:* the flag is also set if `outputs` is empty. **By reading only:** the older notice has to give up after the newer one although its time ends first. Only a delayed thread does that.
 
 **Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
+#### Review of task 9b at 95715d9: ACCEPTED (2026-12-27)
+All four repairs of round 2 are in; the manager read them. Mac, without `PhoneAudio`: 321 of 321; thread sanitizer: no race in the 82 tests of the night. Three planted faults, all caught: an open notice ignored, a check during a begin let in, a
+begin without its noise. **Without a test, by reading only:** the hand-over on an old look (repair 1), and an unanswered "output gone" after a newer notice gave up (repair 4). The pretend iPhone can't bring either about.
 
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
