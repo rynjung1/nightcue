@@ -1358,6 +1358,30 @@ Likely cause, not shown: the pretend iPhone moved a second of sound every 10 ms,
 most of all in the rests. Repair (manager): it moves the sound once a second, the suite runs in turn with the other two, and a failure now says how far the pretend iPhone was behind. If it fails
 again without a delay, the fault is in the module.
 
+#### Report for task 8a, round 1 (implementer, 2026-12-27)
+1. *Speed:* it is chosen when the sound is made, from the outputs of that moment. With any headphones among them, or with unknown outputs, it rises slowly from the lower of the two levels.
+   If headphones join between that and the opening, `begin` throws `.interrupted`, and nothing is heard.
+2. *A cancelled `begin`:* "still wanted" and the claim are one step under one lock. That holds for `cancel`, a newer `begin` and a cancelled task.
+3. *Older answers:* nothing comes out while a notice waits whose reading is newer than the outputs on record. A direct start and a `begin` look again within their limit; a wait and a move go
+   on waiting.
+4. *`heard()`:* the outputs, then the question for another app, then the clean-up, and it waits for that only within its 0.8 s. The check's own watcher leaves the clean-up to it.
+5. *Sample rate:* one rule for renderer and rise. With a rate that makes no sense the sound is silent.
+
+**Own tests:** `earbudsThatJoinRightBeforeTheSoundEndIt`, `headphonesNeverMakeItFaster`, `aCancelledTaskLeavesALaterLoopAlone`, `anOlderAnswerLetsNothingOutWhileANoticeWaits` (a wait and a move),
+`aSlowCleanUpDoesNotCostTheLevel`, `aRateThatMakesNoSenseIsSilence`.
+
+**Checked on the Mac, without `PhoneAudio`,** with the pretend iPhone of f002930
+- All audio tests: 218 of 218, once each normally, next to 8 busy loops, and with `-O`. The manager's three new tests pass.
+- 7 planted faults: all caught.
+- All audio tests and S4 type-check. Lint, privacy and import checks: clean.
+
+**One failure that I can't explain:** in the first run of the check and limit tests, with the pretend iPhone before f002930, `aStopDuringAStartThatHangs(in: .activate)` failed: the start hadn't
+called `activate` after 2 s. It hasn't come back: 4 runs alone, 7 with the same neighbours (5 of them under load), and the 3 complete runs. The study start's code up to `activate` is the same as at
+b4c88e4. A guess, not shown: a start gives up after 1 s if its first look gets no thread, and other suites ran at the same time.
+
+**Not run:** Xcode and the simulator, so also not the tests of `PhoneAudio`. Shared and Tools/replay not repeated.
+**Known gaps:** as in the report before. `heard()` still gives no level if iOS takes longer than 0.4 s for the outputs or 0.8 s in all for both answers.
+
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
 because the app waits for it (ws0). Task 8a stays on `worktree-ws2-audio` and goes on afterwards, on top of this.
