@@ -30,7 +30,7 @@ iPhone is used only overnight (D1).
 | 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | **accepted at 790f8ec**, not connected before 8c |
 | 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | S4 accepted, app code of 2af5dd9; the check with Ryan is open |
 | 8d | A check that stood still never goes on | **accepted at e812d75** |
-| 9a | The night's sound: pink noise and one cue at a time, ceiling, fades. Only the calculation, no session and no microphone | handed out 2026-12-27 |
+| 9a | The night's sound: pink noise and one cue at a time, ceiling, fades. Only the calculation, no session and no microphone | changes requested, round 1 |
 | 9b | NightAudioEngine on the pretend iPhone: begin and end, refusals, microphone levels, streams, "a night's calls end with it" | to do |
 | 9c | The same on the real iPhone: session, microphone, permission | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1758,6 +1758,22 @@ wouldn't follow it.
 
 **Not shown:** that `render` never allocates or frees is by reading only. The channels aren't decided here: the level is that of one, and two that iOS adds up would be louder (9b).
 **Checked:** type-check of the module with all audio tests; lint, privacy, imports: clean.
+
+#### Review of task 9a at c161da4: CHANGES REQUESTED, round 1 (2026-12-27)
+Reviewer: PASS, one low gap in the code, several in the tests. Auditor: 0 critical, 0 high, 1 medium, 2 low. No way was found for a cue above the ceiling, a stopped cue or two cues at once. Both differences from the spec
+are accepted: the ceiling is read every 10 ms, and `NightSound` turns down noise that is too loud.
+1. **A cue that is overtaken never sounds.** `play` copies the sound before it takes the lock, so one that is on its way at `stopCues` still sounds afterwards. Criterion 2 allowed that; it no longer does. New in the interface:
+   `newTurn() -> Int`, taken by the caller when it is asked for a cue, and `@discardableResult play(_:level:turn: Int? = nil) throws -> Int?`. It returns the cue's number, or nil, without a sound, if there was a stop or a newer
+   turn since. Without `turn` it takes one on entry. `latestStartedCue: Int?` is the number of the cue that has begun to sound last, for "`play` returns when the cue starts" in 9b.
+2. **The second guard for the noise:** no sample above the highest level times `highestCrest`, and for a loop shorter than a second the RMS counts over a real second, with its repetitions.
+3. **After a halt** a `NightSound` isn't used again: say so in its comment. 9b makes a new one.
+
+New acceptance tests: `aCueThatWasOvertakenNeverSounds`, `loudMomentsInTheNoiseAreTurnedDown`, `theNoiseFadesInAndOut`; `reductionsFromManyThreadsAllCount` and `theCueIsReportedAsLongAsItSounds` check more.
+Logged: that `render` never allocates, locks or frees is by reading (reviewer, auditor, manager) and the thread sanitizer; a check of allocations on an optimized build belongs to 9c (manager).
+
+**For 9b, from the audit:** the check of night, blocked state and stop is one step with the turn. After each halt a new `NightSound` with the *lowered* ceiling, also if `lowerCeiling` comes meanwhile, and without noise after an
+interruption or a change. No `play` while no engine renders; a cue that hasn't started in time is stopped before `play` throws. `cuePlaying` covers the whole 100 ms window, and is false after a halt. Decide whether the engine holds
+the ceiling to -20 itself. **For 9c:** one path to the output, without a mixer; noise and sounds for the real rate, again after a change; the last reference is let go off the audio thread; a stop within 50 ms includes iOS's buffer.
 
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
