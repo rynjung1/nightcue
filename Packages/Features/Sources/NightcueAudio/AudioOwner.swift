@@ -44,7 +44,7 @@ struct AudioClaim: Sendable {
 /// don't bring it back: taking them out for a moment is how one stops a sound. Nor does the loop go to
 /// Bluetooth or USB from another kind of headphones: that could be a loudspeaker in the room or in a dock.
 ///
-/// The hearing check plays in whatever output there is, and any change of it ends the check for good. It has the
+/// The hearing check plays only in the phone's own output or only in headphones, and any change ends it for good. It has the
 /// claim for as long as its sound is on record: both begin and end in one block on `queue`.
 final class AudioOwner: Sendable {
     /// A stop halts the engine after this long, in seconds, even if the fade was never rendered.
@@ -219,8 +219,13 @@ final class AudioOwner: Sendable {
         var interruptions = 0
         /// Grows whenever headphones go.
         var losses = 0
-        /// The notices that are still waiting for the outputs: when they came, and the numbers of their readings.
-        var openNotices: [(arrival: ContinuousClock.Instant, reading: Int)] = []
+        /// The notices that are still waiting for the outputs: when they came, the numbers of their readings, and
+        /// whether they said that an output is gone.
+        var openNotices: [(arrival: ContinuousClock.Instant, reading: Int, isGone: Bool)] = []
+        /// Whether one that said so got no answer in time, until a newer reading.
+        var isGoneWithoutAnswer = false
+        /// Whether an output is said to be gone, and nobody knows yet which.
+        var mayHaveLostOutput: Bool { isGoneWithoutAnswer || openNotices.contains(where: \.isGone) }
         /// Whether `outputs` may be from before such a notice.
         var isOutdated: Bool { openNotices.contains { $0.reading > lastReading } }
         /// The outputs as last seen by a start or a notice. Empty while nobody knows them.
@@ -331,6 +336,7 @@ final class AudioOwner: Sendable {
             if AudioOwner.isLoss(from: old, to: new) { losses += 1 }
             outputs = new
             doubted = []
+            isGoneWithoutAnswer = false
             // Without a fade, which others would hear. Also if a stop is just fading out.
             if !AudioOwner.areHeadphones(new), sound?.outputs != new { sound?.gate?.close() }
             // A sound that plays also stops for headphones that join its own.
@@ -682,7 +688,8 @@ final class AudioOwner: Sendable {
         if use == .hearingCheck {
             // Our own activation may move the sound, which is no loss.
             try state.withLock { state in
-                if state.isSoundOver { throw AudioRefusal.cancelled }
+                // But earbuds that went just before would be hidden by it.
+                if state.isSoundOver || state.mayHaveLostOutput { throw AudioRefusal.cancelled }
                 state.sound?.ticket.losses = .max
             }
         }
@@ -1115,7 +1122,7 @@ final class AudioOwner: Sendable {
             let arrival = ContinuousClock.now
             let reading = state.withLock { state in
                 let reading = state.beginReading()
-                state.openNotices.append((arrival, reading))
+                state.openNotices.append((arrival, reading, isGone))
                 // iOS says this of a device that went, not of a new category. Perhaps the earbuds were taken out.
                 if isGone, state.sound?.isActivating == true { state.loseSound() }
                 return reading
@@ -1124,7 +1131,10 @@ final class AudioOwner: Sendable {
             let isLost = state.withLock { state in
                 // After the sound was lost by it, if it was.
                 defer { state.openNotices.removeAll { $0.reading == reading } }
-                guard let outputs else { return state.loseOutputs(reading: reading) }
+                guard let outputs else {
+                    if isGone, reading > state.lastReading { state.isGoneWithoutAnswer = true }
+                    return state.loseOutputs(reading: reading)
+                }
                 return state.see(outputs, reading: reading)
             }
             guard isLost else { return }
