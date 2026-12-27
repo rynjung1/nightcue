@@ -2512,6 +2512,8 @@ Manager's run: Shared 523/523, the app's data tests on the Mac 39/39, replay 7/7
   3. The shell doesn't read `microphonePermission` on the main thread before 8c has timed it. It asks iOS without a time limit. Owner ws0, with the connection.
 
 - **Pull request 47 (ws2, task 8a: the hearing check's rules, and a safer study player) at 343d50e: PASS (2026-12-27).** Reviewer: 4 low. Auditor (4d89fc3..343d50e): 0 critical, 0 high, 0 medium, 1 low; privacy of 17 commits clean. CI passed on that commit, and it holds main. The gap of the fourth condition above is closed for a start, a wait, a move and a check, and its test would fail without the repair. Nothing in the app reaches the hearing check.
+  Merged as c508ace; main equals 343d50e, which was audited.
+
   | Point (all low) | Owner |
   |---|---|
   | An engine that stands still without a notice and then goes on lets an old check rise further, up to its top level (review). Whether iOS does that isn't known | ws2: the gate ends a check for good once its sound wasn't asked for during a set time. **Before the hearing check is connected** |
