@@ -27,6 +27,8 @@ final class FakeAudioHardware: AudioHardware {
         let engine: Int
         let render: Render
         let frames = Mutex(0)
+        /// The frame at which it was first more than digital silence.
+        let firstSound = Mutex<Int?>(nil)
         init(_ engine: Int, _ render: @escaping Render) {
             self.engine = engine
             self.render = render
@@ -236,7 +238,7 @@ final class FakeAudioHardware: AudioHardware {
         return sum
     }
 
-    private func renderEach(frames: Int) -> [(first: Int, output: [Float])] {
+    private func renderEach(frames: Int) -> [(first: Int, output: [Float], firstSound: Int?)] {
         rendering.withLock { _ in
             let sounds = state.withLock { $0.sounds }
             let parts = sounds.map { sound in
@@ -244,9 +246,14 @@ final class FakeAudioHardware: AudioHardware {
                     defer { count += frames }
                     return count
                 }
-                return (first, Self.samples(of: sound.render, frames))
+                let output = Self.samples(of: sound.render, frames)
+                let firstSound = sound.firstSound.withLock { known in
+                    known = known ?? output.firstIndex { $0 != 0 }.map { first + $0 }
+                    return known
+                }
+                return (first: first, output: output, firstSound: firstSound)
             }
-            for (sound, part) in zip(sounds, parts) where part.1.contains(where: { $0 != 0 }) {
+            for (sound, part) in zip(sounds, parts) where part.output.contains(where: { $0 != 0 }) {
                 state.withLock {
                     $0.hasSounded = true
                     $0.enginesHeard.insert(sound.engine)
@@ -268,11 +275,13 @@ final class FakeAudioHardware: AudioHardware {
 
     /// What is heard now, in half a second: each signature with its gain.
     func heard() -> [Heard] {
-        renderEach(frames: Int(0.5 * Self.rate)).compactMap { first, output in
+        renderEach(frames: Int(0.5 * Self.rate)).compactMap { first, output, firstSound in
             // Leave out the soft start.
             let output = Array(output.dropFirst(1_000))
             guard output.contains(where: { $0 != 0 }) else { return nil }
-            return Heard.recognise(output, expectedAt: first + 1_000)
+            return Heard.recognise(
+                output, expectedAt: first + 1_000,
+                sinceItBegan: firstSound.map { first + 1_000 - $0 })
         }
     }
 }
@@ -291,11 +300,37 @@ struct Heard {
             SignatureCatalog.samples(for: id, sampleRate: FakeAudioHardware.rate).map { (id, $0) }
         }
 
-    /// `position` is where a loop would be that began with the engine. One that is somewhere else is searched.
-    static func recognise(_ output: [Float], expectedAt position: Int) -> Heard {
+    /// The energy of all samples before each one, in a loop that is played twice.
+    private static let energies: [SignatureID: [Double]] = Dictionary(
+        uniqueKeysWithValues: sounds.map { id, samples in
+            var sum = 0.0
+            var sums = [0.0]
+            sums.reserveCapacity(2 * samples.count + 1)
+            for sample in samples + samples {
+                sum += Double(sample) * Double(sample)
+                sums.append(sum)
+            }
+            return (id, sums)
+        })
+
+    /// `position` is where a loop would be that began with the engine, and `age` is how many frames ago it was
+    /// first heard. One that is somewhere else is searched, which takes much longer.
+    static func recognise(
+        _ output: [Float], expectedAt position: Int, sinceItBegan age: Int? = nil
+    ) -> Heard {
         for (id, samples) in sounds {
-            let fit = fit(output[...], samples, at: position)
-            if fit.error < 0.001 { return Heard(signature: id, gain: fit.gain, isSteady: true) }
+            var places = [position]
+            if let age {
+                let silent = samples.firstIndex { $0 != 0 } ?? 0
+                // The first samples may be too quiet to come through.
+                places += (-4...4).map { max(0, silent + $0 + age) }
+            }
+            for place in places {
+                let fit = fit(output[...], samples, at: place)
+                if fit.error < 0.001 {
+                    return Heard(signature: id, gain: fit.gain, isSteady: true)
+                }
+            }
         }
         // The loudest piece: a signature is almost silent in places, where any would fit.
         let length = min(4_800, output.count)
@@ -305,7 +340,7 @@ struct Heard {
         let piece = output[(loudest ?? 0)..<(loudest ?? 0) + length]
         var best: (error: Double, id: SignatureID, samples: [Float], position: Int)?
         for (id, samples) in sounds {
-            let position = bestPosition(of: Array(piece), in: samples)
+            let position = bestPosition(of: Array(piece), in: samples, id)
             let error = fit(piece, samples, at: position).error
             if error < best?.error ?? 0.01 { best = (error, id, samples, position) }
         }
@@ -316,7 +351,7 @@ struct Heard {
         let count = best.samples.count
         let start = ((best.position - piece.startIndex) % count + count) % count
         // A tone that comes twice fits in two places. All of the output fits in one, if it is steady.
-        for start in [start, bestPosition(of: output, in: best.samples)] {
+        for start in [start, bestPosition(of: output, in: best.samples, best.id)] {
             let all = fit(output[...], best.samples, at: start)
             if all.error < 0.001 {
                 return Heard(signature: best.id, gain: all.gain, isSteady: true)
@@ -331,7 +366,7 @@ struct Heard {
     }
 
     private static func energy(_ piece: ArraySlice<Float>) -> Double {
-        piece.reduce(0) { $0 + Double($1) * Double($1) }
+        vDSP.sumOfSquares(vDSP.floatToDouble(piece))
     }
 
     /// The gain that explains the output best, and the part of its energy that is left over.
@@ -339,31 +374,35 @@ struct Heard {
         _ output: ArraySlice<Float>, _ samples: [Float], at position: Int
     ) -> (gain: Double, error: Double) {
         var (both, own, all) = (0.0, 0.0, 0.0)
-        for (index, value) in output.enumerated() {
-            let sample = Double(samples[(position + index) % samples.count])
-            both += sample * Double(value)
-            own += sample * sample
-            all += Double(value) * Double(value)
+        var (rest, place) = (output, position % samples.count)
+        // One stretch for each time the loop begins again.
+        while !rest.isEmpty {
+            let length = min(rest.count, samples.count - place)
+            let part = vDSP.floatToDouble(rest.prefix(length))
+            let sample = vDSP.floatToDouble(samples[place..<place + length])
+            both += vDSP.dot(sample, part)
+            own += vDSP.sumOfSquares(sample)
+            all += vDSP.sumOfSquares(part)
+            rest = rest.dropFirst(length)
+            place = 0
         }
         guard own > 0, all > 0 else { return (0, 1) }
         return (both / own, 1 - both * both / own / all)
     }
 
     /// Where in the loop the piece fits best.
-    private static func bestPosition(of piece: [Float], in samples: [Float]) -> Int {
+    private static func bestPosition(
+        of piece: [Float], in samples: [Float], _ id: SignatureID
+    ) -> Int {
+        guard let sums = energies[id] else { return 0 }
         let looped = samples + (0..<piece.count).map { samples[$0 % samples.count] }
-        let products = vDSP.correlate(looped, withKernel: piece)
-        var energy = looped.prefix(piece.count).reduce(0.0) { $0 + Double($1) * Double($1) }
-        var best = (score: 0.0, position: 0)
-        for position in samples.indices {
-            let product = Double(products[position])
-            if product > 0, energy > 1e-9, product * product / energy > best.score {
-                best = (product * product / energy, position)
-            }
-            let (old, new) = (Double(looped[position]), Double(looped[position + piece.count]))
-            energy += new * new - old * old
-        }
-        return best.position
+        let count = samples.count
+        let products = vDSP.floatToDouble(vDSP.correlate(looped, withKernel: piece).prefix(count))
+        let own = vDSP.subtract(sums[piece.count..<piece.count + count], sums[0..<count])
+        // Its square with its sign, so that the opposite of the sound doesn't count.
+        let squares = vDSP.multiply(products, vDSP.absolute(products))
+        let scores = vDSP.divide(squares, vDSP.threshold(own, to: 1e-9, with: .clampToThreshold))
+        return Int(vDSP.indexOfMaximum(scores).0)
     }
 }
 
