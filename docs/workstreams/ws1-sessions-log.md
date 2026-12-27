@@ -15,6 +15,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318 and audited |
 | 3c | Store: no date and no id in the system log, also when an insert is refused | accepted at c99608c and audited |
 | 2d | Store: name the nights and sessions that can't be read, and delete exactly one | accepted at 4ae26f5 and audited |
+| 2e | Store: a damaged page of the file, wrong dates, a damaged id | written 2026-12-26; handed out after 6g. No build in which entries can be deleted goes on the iPhone before it |
 | 2b | Store, part 2: StudySessionStore | accepted at da891e5 and audited |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
@@ -38,7 +39,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 8b | Setup content for GoodNotes on the iPad | proposed; waits for trial 10 |
 | 9a | The real store with a full disk, on the simulator | accepted at c1c29df |
 | 9b | The real store on Ryan's iPhone: file protection, backup mark, saving while locked | proposed; needs Ryan's OK to install |
-| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; 6d and 6e together are merged (37, as ee68434, identical to the audited commit); 6f and 7a's trial app too (40, as f05e978); 2d is in pull request 43; the last waits for 5d to 7 and 9b |
+| 9 | Pull requests to main: the first with store, rules and tracker, after 5c; the second with the rest | the first is merged (pull request 22, 2026-12-24); 5b alone is merged (24), 5e too (25); 6a goes alone; 6d and 6e together are merged (37, as ee68434, identical to the audited commit); 6f and 7a's trial app too (40, as f05e978); 2d too (43, identical to 506a384); the last waits for 5d to 7 and 9b |
 
 Specs are written one at a time, when a task is handed out.
 
@@ -733,6 +734,19 @@ From the audit of task 3b, finding 1, and small points of its review.
   - If only the date field of a night is damaged and that night is saved again, it gets a second row: `save` finds a night by that field. Before this task `nights(last:)` threw there, now it gives the night twice. Repairing the field was out of scope.
   - A date field with 8 wrong bytes passes for a date, so a damaged entry could be named with a wrong one.
   - An entry whose note was written and whose app was then killed is still there, while `wasCleanUpDueAtOpening` is true, as for `deleteAll()`.
+
+### Task 2e: what a damaged file really looks like (written 2026-12-26; handed out after 6g)
+**Why.** ws0's condition from its review of pull request 43: a test that damages a page inside the file, and no build in which entries can be deleted on the iPhone before that. The manager's trial with it, on the Mac, for each page of a small store: no healthy entry was ever named, and a kind that can't be read makes the call throw. **But it found a fault:** a long night lies on pages of its own, with the date field at their end. Damage there takes both, and eight zeros read as 2001-01-01. So the night is named with a wrong date, tonight's record passes for an old one, and ws0's `removeNight` would not see that it is tonight's.
+
+**Criteria**
+1. `DamagedPageAcceptanceTests` passes (switched off until this task): for each page of the file, filled with zeros or with 0x5A, either the call throws, or it names only entries whose content is damaged, each with its real date or none.
+2. A date field that gives a date which can't be true counts as damaged, everywhere a date is read for finding or for `date`. Proposed: true means from 2020 to 2100. A healthy entry with such a date in its content stays readable, with that date.
+3. A night whose field gives a wrong but believable date is found by its content when it is saved again (audit of 2d, 1).
+4. A session whose id field is damaged can be ended and answered, by the id in its content (audit of 2d, 2).
+5. Subjects and scores get stored examples too, as `OldContentAcceptanceTests` has for nights and sessions.
+
+**Rejected:** a checksum in each row, as it changes the stored model (D16).
+The tests for 3 to 5 are written by the manager at the hand-out.
 
 ### Task 2b: study sessions in the store (handed out 2026-12-24)
 
