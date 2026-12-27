@@ -27,8 +27,8 @@ iPhone is used only overnight (D1).
 | 7f | The study player never waits without a limit; then its pull request to main (45) | **merged into main at 4d89fc3**, not connected to the app yet |
 | 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
 | 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | **accepted at 37bf0bd**; two small changes before the merge |
-| 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | changes requested, round 1 |
-| 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | to do |
+| 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | **accepted at 790f8ec**, not connected before 8c |
+| 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | handed out 2026-12-27 |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
 | 11 | Device checklist, edge-case table, final audit, pull request to main | to do |
@@ -1511,6 +1511,37 @@ another error).
 
 **Known gap:** if iOS sends `.outputIsGone` only after the owner has read the settled outputs, and they already are the phone's speaker, the check goes on there. The decision covers only our own activation, and the
 contract says that a notice without a change has no effect.
+
+#### Task 8b, round 1, at 790f8ec: ACCEPTED (2026-12-27)
+- The manager read the difference; all three points are done. Mac, without `PhoneAudio`: 231 of 231. Three planted faults, one for each point, were all caught.
+- `PhoneAudio` itself hasn't changed since its tests passed on NC-ws2. CI runs everything once this is pushed.
+- Known gap, accepted: if iOS reports earbuds as gone only after the owner has read the phone's speaker as the settled output, the check goes on there. It begins at -80 dBFS, and Ryan has the phone in his hand.
+  **Rejected:** letting `.outputIsGone` end every `begin`: by the contract a notice without a change has no effect.
+
+### Task 8c: the hearing check in S4, for the iPhone (handed out 2026-12-27)
+S4 only. A part of its own on S4's screen; the study part and its record stay as they are.
+
+**Goal.** One sitting with Ryan answers what no source could: is the evening's level worth something at night?
+
+**What S4 can do**
+1. *Check:* start the module's real `hearingCheck` with a sound and a source, "I hear it", cancel. It asks for the microphone with a button of its own; S4 gets a true text for that question.
+2. *What iOS did:* the outputs right after `begin` returned, and 0.1, 0.5, 2 and 5 s later; every notice with its reason; the input in use; how long the first and the later questions for the permission took;
+   the error, if `begin` throws. Port types only.
+3. *Same loudness:* a signature at a fixed soft level in exactly the night's session, while an input is opened and closed every 5 s, six times. The input's samples are thrown away: no file, no level kept.
+   The screen shows only "part 1, 2, 3…", so that Ryan can say in which part it got louder or quieter without knowing which is which. The record holds the order. The same once more against the study
+   sound's session, which the night doesn't use, to know how large a difference sounds.
+4. *During a call:* the same check button. The record says whether `begin` worked while it rang and while a call was on.
+
+**Acceptance criteria**
+1. The four parts above. The module's code isn't changed for S4. If something isn't reachable, ask first.
+2. Privacy: the record holds no names, ids or clock times, and **not the level that Ryan heard**: only whether the tap came in the fast or the slow part of the rise, and by how many dB repeated checks
+   differ. The screen may show the level. Nothing from the microphone is stored or shown.
+3. No sound is louder than -20 dBFS, and everything stops with Stop, with a call, and by itself after 10 minutes at the latest.
+4. Tests for the texts of the record and for the order in part 3. S4's old tests still pass.
+
+**Out of scope.** Measuring loudness in dB, the volume buttons, a whole night. **Main risk.** Ears are a poor meter: a difference below about 1 to 2 dB may go unnoticed. If Ryan is unsure, the Mac's microphone
+can compare the speaker's loudness, after asking him.
+**Rejected:** measuring with the iPhone's own microphone: with the input closed there is nothing to measure.
 
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
