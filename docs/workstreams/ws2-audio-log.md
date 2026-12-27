@@ -24,7 +24,7 @@ iPhone is used only overnight (D1).
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
-| 7f | The study player never waits without a limit; then its pull request to main (45) | code passed review and audit at abc9132; open: CI, S4 in a build turn |
+| 7f | The study player never waits without a limit; then its pull request to main (45) | accepted at abc9132, once CI is green on the final commit |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1349,15 +1349,16 @@ Pull request 45 is a draft; its CI builds with Xcode for the first time. Reviewe
 **Not run:** Xcode and the simulator, so also not the tests on the real engine, S4's tests and its Release build. Tools/replay not repeated.
 **Known limits:** as in the first report. New: if iOS needs more than 0.4 s to tell the outputs, `isPlaying` says false though the loop plays.
 
-#### Review of task 7f at abc9132, round 1 (2026-12-26): review and audit passed
-Not accepted yet: CI on the final commit, S4's tests and S4's Release build are missing. Manager's run on the Mac without `PhoneAudio`: 161 of 161. CI on e9d8a98: compiled with
+#### Review of task 7f at abc9132, round 1 (2026-12-26): ACCEPTED, once CI is green on the final commit
+After the audited abc9132 only acceptance tests and this log changed. At 21a541e, on NC-ws2: S4's tests 23 of 23, and S4 builds as a Release build (unsigned). Manager's run on the Mac without `PhoneAudio`: 161 of 161. CI on e9d8a98: compiled with
 Xcode; `followsTheContract` failed, because the pretend iPhone was too slow there (faster since 1953b53). Reviewer: pass, no unmet criterion. Auditor: 0 critical, 0 high, 1 medium, 1 low.
 
 | Finding | Decision |
 | --- | --- |
-| Auditor, medium: `isPlaying` is false when iOS is slow to tell the outputs, and during a move of up to 2 s. A single false costs a session of Docs or Quizlet its confirmed end, or, when Ryan corrects the subject, the sound | Owner: ws1, told 2026-12-26: ask again after a little more than 2 s before relying on a false. **The player isn't connected to the app before that is settled.** Rejected: only a second look in this module, which doesn't cover a move |
+| Auditor, medium: `isPlaying` is false when iOS is slow to tell the outputs, and during a move of up to 2 s. A single false costs a session of Docs or Quizlet its confirmed end, or, when Ryan corrects the subject, the sound | Owner: ws1, told 2026-12-26: ask again after a little more than 2 s before relying on a false. **The player isn't connected to the app before that is settled.** It is ws1's task 6h, after 6g, which is a condition too (ws0). The check on the iPhone is the third. Rejected: only a second look in this module, which doesn't cover a move |
 | Reviewer, low: if the audio thread ends a late sound in the instant in which it is confirmed, `isPlaying` says true for a silent loop | Logged. Owner: implementer, with task 8a, which changes the same gate. Microseconds wide, and it is silent, not loud |
 | Reviewer: no test of a start that is heard already when a newer one is called | `anOvertakenStartThatIsHeardFallsSilent`, added by the manager |
+| Second reviewer, on that test (21a541e): it missed a sound that is silenced only after the new start has looked for the outputs, and could fail by chance on a slow machine | Both fixed by the manager. It fails with each of two planted faults: silenced after the look, never silenced |
 | Auditor, low: S4's 10-minute stop trusts `isPlaying` | Logged. S4 is thrown away after the check on the iPhone, and deleted that evening |
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)

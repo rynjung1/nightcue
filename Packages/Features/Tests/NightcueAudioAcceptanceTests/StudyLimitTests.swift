@@ -151,9 +151,13 @@ import Testing
         let old = starting(first)
         try await wait { hardware.isHanging && hardware.hasSounded }
         hardware.whilePlayRuns(nil)
-        let new = starting(second)
-        // Longer than the fade.
-        try await Task.sleep(for: .milliseconds(100))
+        // Not `starting`, which waits until the new start has stopped looking for the outputs, up to 1 s.
+        let new = Task { [player, second] in
+            (try? await player.start(signature: second, mode: .overMusic)) != nil
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        // The rest of the fade, if the audio thread had no turn.
+        _ = hardware.render(seconds: 0.05)
         hardware.forgetSounds()
         #expect(isSilent)
         if newOneFails {
