@@ -2511,6 +2511,12 @@ Closes the reviewer's low finding of 20b: a record is deleted under a wrong date
 **Tests.** Two new ones in `RemovedNightTests`, both red now; with a rough solution all 525 of Shared pass. Unit tests of your own: criterion 3 after a flight, and a record whose cue time is no number.
 **Out of scope.** The app, the screens, ws1's store.
 **Plan (implementer, 2026-12-27).** First I ran the two new tests on the old code: both red. In `StudyData.read`, a record of this sleep counts as lost cue time unless its planned cue time is more than 0 (so also if it is no number); without a record, only an unreadable file does, as before. The note is then set by the code that is there. Comments: `StudyData`, `removedNight`, `startNight`, and `maxCueTime` of the coordinator's `init`, where the price belongs too. Two unit tests: the lost note over a flight, and a cue time that is no number or below 0. *What could go wrong:* the note must not reach the next study day in another time zone; the flight test covers that.
+**Report (implementer, 2026-12-27).** All four criteria are done. Changed: the one condition in `StudyData`; comments there, in `SleepMemory` and `NightCoordinator`; two unit tests.
+- *Runs:* Shared 527 of 527 (the 525, and two of mine), Tools/replay 7 of 7; lint, `check-imports`, `check-privacy` clean.
+- *Planted faults:* five versions of the condition, all found: the old one, `<= 0` (lets a value through that is no number), an unreadable file that counts for nothing, a missing record that always counts, and a record that always counts.
+- *Night edge cases:* full phone and closed app are this task; a flight, an evening later and a new start are tested. Also silent: a planned cue time that is no number or below 0, which gave the whole cue time before.
+- *Known gap:* if the sleep file is lost altogether and the record is deleted outside `removeNight`, nothing tells of the night, and it counts as a first start (criterion 2).
+- *Not run:* `Features-Package`, the scheme `Nightcue` (no build turn), an iPhone. The app's tests with this change have to run at the next turn.
 
 #### Task 20b: the app shell (handed out 2026-12-26)
 **Interface**, on `AppData`: `entriesThatBlockTheNight() async throws -> [DamagedEntry]` and `delete(_ entry: DamagedEntry) async throws`. What the coordinator has to tell for it (the study day that a start now is planned from) is the implementer's choice, in NightcueNight.

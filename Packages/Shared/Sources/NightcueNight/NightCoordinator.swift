@@ -110,7 +110,7 @@ public actor NightCoordinator {
     ///   - studyData: What a night is planned from, and where its record is saved.
     ///   - planner: Makes the plan.
     ///   - maxCueTime: The user's setting for the cue time of a night, in seconds. It can only lower the
-    ///     plan's own.
+    ///     plan's own. After a night that was planned with 0, a higher one counts from the next study day on.
     ///   - clock: Tells which day it is.
     ///   - sleepMemory: Where the last sleep is remembered, so that a later start can continue it, and whether
     ///     its night is still open.
@@ -238,7 +238,9 @@ public actor NightCoordinator {
     /// Every start is planned from the study data as it is now. Less than 12 hours after the first start of
     /// the last sleep it continues that sleep, unless that was a nap before 18:00 and it is past 18:00 now. A
     /// sleep belongs to the study day it began in, and all sleeps of a study day share one record and one cue
-    /// time: this night gets what the earlier cues have left, and with none left it starts all the same.
+    /// time: this night gets what the earlier cues have left, and with none left it starts all the same. It gets
+    /// none if the record was deleted or may have been. A record that was planned without cues counts as such,
+    /// also if only the user's setting was 0: raising that counts from the next study day on.
     ///
     /// - Throws ``NightCoordinatorError/closed`` after ``close()``, also if that comes meanwhile and early enough.
     ///   If it comes in the last moment, this returns, but the night is ended all the same.
