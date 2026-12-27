@@ -2504,6 +2504,8 @@ Manager's run: Shared 523/523, the app's data tests on the Mac 39/39, replay 7/7
   | After such a notice the 2 s for other headphones count from the limit, so up to 2.25 s (review) | ws2, together with the 50 ms: count from the notice. Before the player is connected |
   | The limits after a notice have no allowance for a slow machine, and can fail by chance (review) | ws2, already logged there |
 
+- **A fourth condition before the study player is connected (task 14c): ws2's task 8a on main** (reported by ws2, 2026-12-27). While a notice still waits for its answer, an answer from before it can let a starting sound out, up to 0.25 s on the phone's speaker. Main's player (4d89fc3) has this gap, and our review and audit of pull request 45 didn't find it. Nothing in the app uses the player. 8a repairs it; its review here checks exactly this case, with its test. Owner ws2, then ws0.
+
 #### Pull request 43 (ws1, task 2d) reviewed at 506a384 and merged (2026-12-26)
 ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log changed after it. ws0's reviewer: PASS, 3 low. CI passed, main equals 506a384, so no new audit of main.
 - A night whose date field has wrong bytes that still give a date is saved a second time; a second restart could then count its cue time from the old row (low): already ws1's, with its next task on the store.
