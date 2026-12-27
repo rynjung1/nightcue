@@ -28,7 +28,7 @@ iPhone is used only overnight (D1).
 | 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
 | 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | **accepted at 37bf0bd**; two small changes before the merge |
 | 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | **accepted at 790f8ec**, not connected before 8c |
-| 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | changes requested, round 2 |
+| 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | two last repairs, round 3 |
 | 8d | A check that stood still never goes on | review and audit passed at e812d75, tests still to run |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1633,6 +1633,19 @@ without a level; a cancel, a tap and a stop that overtake the start, each also w
 **Known:** the notices during a check have no time either, so how soon after `begin` iOS reports something can only be told from the looks of a cancelled check. If the app wasn't looking for more than 2 s, the record says so without a number.
 
 **Checked:** type-check of S4 and its tests, normal and `-O`; lint; privacy and imports: clean.
+
+#### Review of task 8c at 5b1d69b: two last repairs, round 3 (2026-12-27)
+By reading only. Reviewer: PASS, four low notes. Auditor: 0 critical, 0 high, 2 medium, 2 low. Repaired before S4 goes on the iPhone:
+1. **No tap ever writes looks**, also not one that gets no level: the looks that are missing would tell roughly when it came. Looks come only from a check that was cancelled or that S4 ended after 10 minutes. This corrects the
+   manager's rule of round 2, which had allowed them after a tap that throws.
+2. **A standstill between the parts ends the comparison (criterion 3):** more than 10 s in a trial or in the silence before a part. During a part, the 1 s counts from look to look and not only the wait. Test: a clock that
+   jumps in `prepare`, once in a trial and once before a part.
+
+Logged, not repaired, owner manager (S4 is deleted after the sitting):
+- A lock during a check hints that the tap came late. For the sitting, auto-lock is set to "Never"; it goes into the steps.
+- Two checks begun quickly one after the other can swap on the way to the module. In the sitting Ryan waits for "The sound rises". The same goes for a start pressed while Stop still waits, and for an older study
+  start when the newest one fails: silence, or a sound that Stop and the 10 minutes still end.
+- The end of the comparison by a call has no test, and a comparison begun during a call isn't refused by S4. Both are checked in the sitting.
 
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
