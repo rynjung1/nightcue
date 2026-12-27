@@ -59,7 +59,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 15 | The app shell's actions for ws5's screens | waits for ws5 |
 | 16a | Device runbook: the actions from Shortcuts on the locked iPhone | accepted at 40022b5 (round 2); the sitting waits for ws1's 6f and Ryan's yes |
 | 16b | Last corrections of 16a's runbook, and the comparison with ws1's changed stops | accepted at ac6d069 (round 1); the sitting waits for 7a's and Ryan's yes |
-| 20a | A night's record that is deleted because it can't be read leaves no fresh cue time for its sleep | round 2 |
+| 20a | A night's record that is deleted because it can't be read leaves no fresh cue time for its sleep | accepted at eff9e4a and audited |
 | 20b | The app names what can't be read and blocks Start Night, and deletes one entry after Ryan confirmed it | after 20a and ws1's part |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
@@ -2465,6 +2465,12 @@ Manager's run: 509/509, the new tests 5 more times. Reviewer: 1 medium, 2 low. A
 - Shared 512 of 512. The `RemovedNight` tests 10 times more: 23 of 23 each time.
 - Each repair taken out again: 1 and 2 are found by the manager's new tests, 3 by `aSlowReadingDoesNotLoseTheNote`, 5 by `aDateThatCanNotBeRightIsThePresentNight`. For 5, those absurd dates didn't crash without the repair either, but some gave the night its cue time again.
 - Not run: Tools/replay in this round, the app and Features builds, an iPhone, Linux.
+
+#### Task 20a, round 2: ACCEPTED at eff9e4a (2026-12-26)
+Manager's run: Shared 512/512, Tools/replay 7/7, strict lint, check-imports and check-privacy clean. Reviewer: PASS, no findings. Auditor (221671b..eff9e4a): 0 critical, 0 high, 0 medium, 1 low; privacy clean. Not run: an iPhone.
+- The comment at the top of `SleepKeeper` doesn't name `remember`, which makes its caller wait for up to 10 seconds (audit, low): ws0, with 20b. Only a comment, so not worth another round.
+- No test for a slow reading followed by a second save that fails, nor for a removed night on a day of 23 or 25 hours (review, audit): ws0, unit tests with 20b. Right by reading.
+- For 20b: a night is deleted only through `removeNight`, never by calling ws1's `delete` alone; a test has to show it. A damaged record whose date field gives a wrong but believable older date would leave tonight its cue time: needs both fields damaged at once, accepted.
 
 #### Task 20b: the app shell (written in outline)
 `AppData` gives the entries that block Start Night (sessions of the study day in question, nights among the last 365, and those without a date), and deletes one: a night through `removeNight`, a session in turn with the tracker, never while a night runs. An older damaged session blocks nothing and isn't offered. Tests by the manager once ws1's names are on main.
