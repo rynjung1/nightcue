@@ -175,7 +175,8 @@ final class AudioOwner: Sendable {
         /// The headphones it plays in, or any outputs for a check. Nil until the gate opens.
         var outputs: Set<AudioOutput>?
         var isLost = false
-        /// When it was lost, if it was playing by then, or moving and already let out.
+        /// When it was lost, if it was playing by then, or moving and already let out. If a notice told it, when
+        /// that came, and not when iOS had answered.
         var lostAt: ContinuousClock.Instant?
         /// Whether its engine halted while it waited.
         var needsEngine = false
@@ -212,6 +213,8 @@ final class AudioOwner: Sendable {
         var interruptions = 0
         /// Grows whenever headphones go.
         var losses = 0
+        /// When the notices came that are still waiting for the outputs.
+        var openNotices: [ContinuousClock.Instant] = []
         /// The outputs as last seen by a start or a notice. Empty while nobody knows them.
         var outputs: Set<AudioOutput> = []
         /// Those from before a notice that got no answer in time, until a newer reading.
@@ -275,7 +278,7 @@ final class AudioOwner: Sendable {
             if let sound, !sound.isLost, !sound.ticket.isCheck,
                 sound.hasStarted || (sound.isMoving && !sound.isWaiting)
             {
-                self.sound?.lostAt = .now
+                self.sound?.lostAt = openNotices.min() ?? .now
             }
             sound?.isLost = true
             sound?.gate?.stop()
@@ -997,10 +1000,19 @@ final class AudioOwner: Sendable {
         case .outputsMayHaveChanged, .outputIsGone:
             let isGone = notice == .outputIsGone
             let limit = isGone ? Self.longestDoubtAfterLoss : Self.longestDoubt
-            let end = ContinuousClock.now + .seconds(limit)
-            let reading = state.withLock { $0.beginReading() }
-            let outputs = outputs(until: end)
+            let arrival = ContinuousClock.now
+            let reading = state.withLock { state in
+                state.openNotices.append(arrival)
+                return state.beginReading()
+            }
+            let outputs = outputs(until: arrival + .seconds(limit))
             let isLost = state.withLock { state in
+                // After the sound was lost by it, if it was.
+                defer {
+                    if let index = state.openNotices.firstIndex(of: arrival) {
+                        state.openNotices.remove(at: index)
+                    }
+                }
                 guard let outputs else { return state.loseOutputs(reading: reading) }
                 return state.see(outputs, reading: reading)
             }

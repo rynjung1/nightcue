@@ -45,7 +45,8 @@ enum AudioNotice: Equatable, Sendable {
 
 /// The only way to the audio session and the engine. Tests use a pretend one.
 ///
-/// Every call but `observe` and `outputs` may block, so none of them belongs on the main thread.
+/// Every call but `observe` may block, for as long as iOS likes, so none of them belongs on the main thread.
+/// Whoever must not wait for `outputs` asks on another thread, with a limit.
 protocol AudioHardware: Sendable {
     /// Calls `handler` for every notice, on any thread.
     func observe(_ handler: @escaping @Sendable (AudioNotice) -> Void)

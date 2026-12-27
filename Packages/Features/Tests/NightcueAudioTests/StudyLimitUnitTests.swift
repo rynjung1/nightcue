@@ -387,6 +387,28 @@ import Testing
         #expect(await player.isPlaying)
     }
 
+    /// The 2 s count from the notice, not from the answer, or from the end of the wait for one. The cable is there
+    /// long enough only just after them.
+    @Test(arguments: [AudioOwner.longestDoubt - 0.05, AudioOwner.longestDoubt + 0.05])
+    func theTimeOfAMoveCountsFromTheNotice(answerTakes delay: Double) async throws {
+        try await player.start(signature: sound, mode: .overMusic)
+        hardware.state.withLock {
+            $0.outputs = [AudioOutput(type: "Speaker", id: "speaker")]
+            $0.duringLook = { Thread.sleep(forTimeInterval: delay) }
+        }
+        let arrival = ContinuousClock.now
+        await CallThread.begin { [hardware] in hardware.send(.outputsMayHaveChanged) }.value
+        #expect(await !player.isPlaying)
+        hardware.forgetSounds()
+        try await Task.sleep(
+            until: arrival + .seconds(AudioOwner.longestMove - AudioOwner.steadyTime),
+            clock: .continuous)
+        hardware.state.withLock { $0.outputs = [AudioOutput(type: "Headphones", id: "cable")] }
+        try await Task.sleep(for: .seconds(1))
+        #expect(hardware.loudest == 0 && hardware.isOff)
+        #expect(await !player.isPlaying)
+    }
+
     enum Look: CaseIterable { case first, last }
 
     /// The start has asked iOS where it would play, and before the answer comes, a notice gets none in time. That
@@ -419,6 +441,54 @@ import Testing
         #expect(await start.value == (late == .same))
         #expect(await player.isPlaying == (late == .same))
         #expect((hardware.loudest > 0) == (late == .same))
+    }
+
+    /// From now on a notice comes during every look, and gets no answer in time.
+    private static func doubtEveryLook(_ hardware: BenchHardware) {
+        hardware.state.withLock {
+            $0.duringLook = { [weak hardware] in
+                guard let hardware else { return }
+                hardware.state.withLock {
+                    // The look for the notice.
+                    $0.duringLook = { [weak hardware] in
+                        if let hardware { doubtEveryLook(hardware) }
+                        Thread.sleep(forTimeInterval: AudioOwner.longestDoubt + 0.05)
+                    }
+                }
+                hardware.send(.outputsMayHaveChanged)
+            }
+        }
+    }
+
+    /// It looks again and again, but not for longer than a start may take.
+    @Test(arguments: Look.allCases) func aStartDoesNotLookForever(look: Look) async throws {
+        if look == .first {
+            Self.doubtEveryLook(hardware)
+        } else {
+            hardware.state.withLock {
+                $0.duringPlay = { [weak hardware] in
+                    if let hardware { Self.doubtEveryLook(hardware) }
+                }
+            }
+        }
+        let call = ContinuousClock.now
+        let start = CallThread.begin { [player, sound] in
+            (try? await player.start(signature: sound, mode: .overMusic)) != nil
+        }
+        #expect(await !start.value)
+        #expect(ContinuousClock.now - call < .seconds(5))
+        #expect(hardware.loudest == 0)
+        #expect(await !player.isPlaying)
+        // It has given up for good, and iOS answers again.
+        hardware.state.withLock {
+            $0.duringPlay = nil
+            $0.duringLook = nil
+        }
+        try await Task.sleep(for: .seconds(0.7))
+        hardware.state.withLock { $0.duringLook = nil }
+        #expect(hardware.loudest == 0 && hardware.isOff)
+        try await player.start(signature: sound, mode: .overMusic)
+        #expect(await player.isPlaying)
     }
 
     /// As when a microphone is plugged in while iOS is a little slow.
