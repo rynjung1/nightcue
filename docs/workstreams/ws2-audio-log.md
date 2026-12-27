@@ -30,7 +30,9 @@ iPhone is used only overnight (D1).
 | 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | **accepted at 790f8ec**, not connected before 8c |
 | 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | S4 accepted, app code of 2af5dd9; the check with Ryan is open |
 | 8d | A check that stood still never goes on | **accepted at e812d75** |
-| 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
+| 9a | The night's sound: pink noise and one cue at a time, ceiling, fades. Only the calculation, no session and no microphone | handed out 2026-12-27 |
+| 9b | NightAudioEngine on the pretend iPhone: begin and end, refusals, microphone levels, streams, "a night's calls end with it" | to do |
+| 9c | The same on the real iPhone: session, microphone, permission | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
 | 11 | Device checklist, edge-case table, final audit, pull request to main | to do |
 
@@ -1695,6 +1697,54 @@ Logged, not repaired, owner manager (S4 is deleted after the sitting):
 
 **Audit at 955c13c (2026-12-27):** 0 critical, 0 high, 2 medium, 3 low. Both repairs of round 3 are closed, S4's code stays. All five were about the steps of the sitting and are corrected there: automations deleted right after
 their block, and S4 on the first evening if there are two; a check during a call is cancelled before hanging up; which rules hold only for blocks 1 to 5; the source for the speaker; what "frozen" and a lock when face down mean.
+
+### Task 9a: the night's sound (handed out 2026-12-27)
+**Goal.** One place calculates everything that sounds at night. No cue can be louder than the ceiling there, whatever the code around it does: the second guard of CLAUDE.md, rule 6. No session, no engine, no microphone.
+
+**Interface** (internal, for the acceptance tests)
+```swift
+enum PinkNoise {
+    /// A loop whose loudest second, at any position and across its end, is at `level`; at most at -30 dBFS.
+    static func loop(level: DBFS, sampleRate: Double) throws -> [Float]
+}
+final class NightSound: Sendable {
+    /// `noise` as it is to sound; nil for a night without noise. Throws `.invalidLevel` for a bad ceiling.
+    init(noise: [Float]?, sampleRate: Double, ceiling: DBFS) throws
+    /// Replaces a cue that sounds. Throws `.invalidLevel` for a bad level, and then changes nothing.
+    func play(_ samples: [Float], level: DBFS) throws
+    var ceiling: DBFS { get }
+    /// Never raises it. Returns the new one. Throws `.invalidCeilingReduction` as the contract says.
+    func lowerCeiling(byDecibels decibels: Double) throws -> DBFS
+    func stopCues()
+    /// For the rest of this object's life.
+    func stopNoise()
+    /// Whether the last piece had a cue in it that wasn't over, also a cue at -160 dBFS.
+    var isCueSounding: Bool { get }
+    /// Audio thread.
+    func render(into output: UnsafeMutableBufferPointer<Float>)
+}
+```
+
+**Acceptance criteria**
+1. *Ceiling.* A cue above the ceiling plays at the ceiling. A lower ceiling holds for a cue that already sounds, after at most 10 ms of rendered sound. The audio thread itself applies the ceiling, so that a `play` and a `lowerCeiling` at the
+   same time, in any order, never let a louder sample out. It never rises, also after many reductions from several threads: each of them counts. It stops at -160.
+2. *One cue.* It sounds once, at most 5 s. A new one replaces it: the old one fades out in 10 ms, and only then does the new one begin. After `stopCues` it is silent within 10 ms and never comes back, also if `play` and `stopCues` meet:
+   what `stopCues` has found is over, and a `play` that begins after it returned sounds.
+3. *Noise.* Never above -30 dBFS, whatever is asked for. Fades in and out, no click where the loop begins again. After `stopNoise` silent within 10 ms, for good. Cues go on without it, and starting or stopping a cue doesn't change the noise.
+4. *Bad values.* NaN, infinite or above 0: refused as the contract says, and nothing changes. A finite level below -160 counts as -160. Bad samples and rates become silence, and every sample that comes out is finite and within -1 to 1.
+5. *No click.* No jump that a 10 ms fade wouldn't make: at the start, the end, a stop, a replacement and a lower ceiling.
+6. *Audio thread.* `render` doesn't allocate, free memory, lock or wait. That includes the old cue's samples: they are let go on another thread.
+7. *`isCueSounding`* is false from the piece after the cue's end, without a tail.
+
+**Acceptance tests** (manager, `NightSoundTests`, on rendered samples): `aCueIsNeverLouderThanTheCeiling`, `aSoundingCueDropsWithTheCeiling`, `theCeilingNeverRises`, `reductionsFromManyThreadsAllCount`, `aCueEndsByItself`,
+`aNewCueWaitsForTheOldOne`, `stoppedCuesNeverComeBack`, `playAndStopThatMeet`, `noiseIsNeverAbove30`, `theNoiseHasNoSeam`, `cuesDoNotTouchTheNoise`, `noiseStaysOffForGood`, `badValuesChangeNothing`, `nothingClicks`,
+`theCueIsReportedAsLongAsItSounds`.
+
+**Out of scope.** Session, engine, microphone, events, `cuesBlocked`, which outputs. The hearing check and the study sound don't change.
+**Main risk.** The handover of a cue to the audio thread: a race there could let a cue out at the wrong level, or a stopped one.
+**Decided.** `SoundRenderer` stays the only place where a level becomes sound; `NightSound` uses it for the cue. The ceiling is read once for each piece, on the audio thread, right before the gain.
+**Rejected.** An `AVAudioPlayerNode` for each sound with the mixer's volume: its level changes can't be tested sample by sample, and two nodes could sound together. A ceiling that is only applied in `play`: a cue that sounds
+wouldn't follow it.
 
 ### Task 8d: a check that stood still never goes on (2026-12-27)
 From ws0's audit of pull request 47 (low), and a condition of ws0 before the hearing check is connected.
