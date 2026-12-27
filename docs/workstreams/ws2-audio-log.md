@@ -1519,6 +1519,10 @@ contract says that a notice without a change has no effect.
 - Known gap, accepted: if iOS reports earbuds as gone only after the owner has read the phone's speaker as the settled output, the check goes on there. It begins at -80 dBFS, and Ryan has the phone in his hand.
   **Rejected:** letting `.outputIsGone` end every `begin`: by the contract a notice without a change has no effect.
 
+#### CI on pull request 49 at f1f7700: one test failed (2026-12-27)
+`HearingFadeTests/theLatestBeginWins`: the level at the tap was above -79 dBFS. The rise goes 5 dB/s, so the test allows only 0.2 s between the sound's beginning and the tap, and it ran as the suite's first on a busy machine.
+All other tests passed. No fault in the module found: the old `begin` was held before its sound, and each sound has a gate of its own. To repair in the test: compare the level with the time that really passed.
+
 ### Task 8c: the hearing check in S4, for the iPhone (handed out 2026-12-27)
 S4 only. A part of its own on S4's screen; the study part and its record stay as they are.
 
