@@ -400,4 +400,127 @@ private final class Bench {
             try await coordinator.prepare()
         }
     }
+
+    // MARK: One entry that can't be read
+
+    /// Makes the content of every session, or every night, unreadable.
+    private func damage(_ table: String, in bench: Bench) throws {
+        try Connection(bench.database).run("UPDATE \(table) SET ZCONTENT = x'07'")
+    }
+
+    /// Its loop plays on until it is stopped, and then nothing of it is left.
+    @Test(.timeLimit(.minutes(1))) func aDamagedSessionThatRunsCanGo() async throws {
+        let bench = Bench()
+        let subject = try await bench.saveASubject()
+        let tracker = try await bench.data.tracker()
+        let session = try await tracker.start(app: .googleDocs, mode: .alone)
+        try await tracker.confirm(subject: subject.id, for: session.id)
+        try damage("ZSESSIONRECORD", in: bench)
+        let entries = try await bench.data.entriesThatBlockTheNight()
+        #expect(entries.map(\.kind) == [.session])
+        try await bench.data.delete(try #require(entries.first))
+        #expect(bench.player.playing != nil)
+        // The store doesn't know it any more. Whether that is an error doesn't matter here, only that it is over.
+        try? await tracker.stop(app: .googleDocs)
+        #expect(bench.player.playing == nil)
+        #expect(try await bench.data.entriesThatBlockTheNight().isEmpty)
+        try await bench.startNight()
+        try await bench.data.coordinator().endNight()
+        let next = try await tracker.start(app: .googleDocs, mode: .alone)
+        #expect(next.id != session.id)
+    }
+
+    /// Start Night opens with the damaged session still running.
+    @Test(.timeLimit(.minutes(1))) func startNightWorksAfterItsDamagedSessionIsGone() async throws {
+        let bench = Bench()
+        _ = try await bench.data.tracker().start(app: .googleDocs, mode: .alone)
+        try damage("ZSESSIONRECORD", in: bench)
+        await #expect(throws: NightCoordinatorError.studyDataUnreadable) {
+            try await bench.data.coordinator().prepare()
+        }
+        for entry in try await bench.data.entriesThatBlockTheNight() {
+            try await bench.data.delete(entry)
+        }
+        try await bench.startNight()
+        #expect(try await bench.data.coordinator().plan?.maxCueTime == 1_800)
+        try await bench.data.coordinator().endNight()
+    }
+
+    /// Without a date nobody knows its day, so it makes every reading fail, also weeks later.
+    @Test(.timeLimit(.minutes(1))) func aSessionWithoutADateIsNamedToo() async throws {
+        let bench = Bench()
+        _ = try await bench.data.tracker().start(app: .googleDocs, mode: .alone)
+        try await bench.data.tracker().stop(app: .googleDocs)
+        try Connection(bench.database).run(
+            "UPDATE ZSESSIONRECORD SET ZCONTENT = x'07', ZSTART = x'07'")
+        bench.clock.advance(by: 30 * 24 * 3_600)
+        await #expect(throws: NightCoordinatorError.studyDataUnreadable) {
+            try await bench.data.coordinator().prepare()
+        }
+        let entries = try await bench.data.entriesThatBlockTheNight()
+        #expect(entries.count == 1 && entries.first?.date == nil)
+        try await bench.data.delete(try #require(entries.first))
+        try await bench.startNight()
+        try await bench.data.coordinator().endNight()
+    }
+
+    /// A screen still shows the entry after everything was deleted. It holds up nothing, and a late tap leaves nothing
+    /// of it in the new data.
+    @Test(.timeLimit(.minutes(1))) func anEntryFromBeforeTheDeletionDoesNothing() async throws {
+        let bench = Bench()
+        try await bench.startNight()
+        try await bench.data.coordinator().endNight()
+        try damage("ZNIGHTRECORD", in: bench)
+        let entry = try #require(try await bench.data.entriesThatBlockTheNight().first)
+        try await bench.data.deleteEverything()
+        try await bench.expectEmpty()
+        try await bench.data.delete(entry)
+        #expect(
+            !FileManager.default.fileExists(atPath: bench.folder.appending(path: "sleep").path))
+        try await bench.startNight()
+        #expect(try await bench.data.coordinator().plan?.maxCueTime == 1_800)
+        // During a night it is refused all the same.
+        await #expect(throws: NightAudioError.alreadyRunning) { try await bench.data.delete(entry) }
+        try await bench.data.coordinator().endNight()
+    }
+
+    /// Something else holds the store's file, so the deletion of the entry has to wait.
+    @Test(.timeLimit(.minutes(1))) func everythingCanGoWhileOneEntryIsBeingDeleted() async throws {
+        let bench = Bench()
+        try await bench.startNight()
+        try await bench.data.coordinator().endNight()
+        try damage("ZNIGHTRECORD", in: bench)
+        let entry = try #require(try await bench.data.entriesThatBlockTheNight().first)
+        var other: Connection? = try Connection(bench.database)
+        try other?.run("BEGIN IMMEDIATE")
+        let data = bench.data
+        let one = Task { try await data.delete(entry) }
+        try await Task.sleep(for: .milliseconds(300))
+        let everything = Task { try await data.deleteEverything() }
+        try await Task.sleep(for: .milliseconds(300))
+        try other?.run("ROLLBACK")
+        other = nil
+        _ = await one.result
+        try await everything.value
+        try await bench.expectEmpty()
+    }
+
+    /// Only the file of the sleep is damaged, and tonight's record was deleted before.
+    @Test(.timeLimit(.minutes(1))) func aDamagedSleepFileDoesNotBringTheCuesBack() async throws {
+        let bench = Bench()
+        try await bench.startNight()
+        try await bench.data.coordinator().endNight()
+        try damage("ZNIGHTRECORD", in: bench)
+        let entry = try #require(try await bench.data.entriesThatBlockTheNight().first)
+        try await bench.data.delete(entry)
+        try Data("{".utf8).write(to: bench.folder.appending(path: "sleep/sleep.json"))
+        let next = AppData(folder: bench.folder, parts: bench.parts)
+        let coordinator = try await next.coordinator()
+        try await coordinator.prepare()
+        try await coordinator.hearingCheck.begin(signature: sigA, source: .earbuds)
+        _ = try await coordinator.hearingCheck.heard()
+        try await coordinator.startNight(noiseLevel: DBFS(value: -50))
+        #expect(await coordinator.plan?.maxCueTime == 0)
+        await coordinator.endNight()
+    }
 }

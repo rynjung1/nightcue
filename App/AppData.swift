@@ -56,6 +56,47 @@ actor AppData {
     /// The scores of the self-checks.
     func selfChecks() async throws -> any SelfCheckStore { try await open().stores.selfChecks }
 
+    // MARK: One entry that can't be read
+
+    /// Every entry that can't be read and because of which no night can start now: the nights, the sessions of the study
+    /// day that it would be planned from, and those without a date. Oldest first, those without a date last. Changes
+    /// nothing.
+    ///
+    /// Throws if the store can't be opened or read, so an empty list means that nothing of this is damaged. Ask again after
+    /// each deletion: once the nights can be read, it may be another study day.
+    func entriesThatBlockTheNight() async throws -> [DamagedEntry] {
+        let opened = try await open()
+        let entries = try await opened.stores.damagedEntries()
+        guard entries.contains(where: { $0.kind == .session }) else { return entries }
+        let day = await opened.coordinator.studyDay()
+        return entries.filter { entry in
+            entry.kind == .night || entry.date.map { day.contains($0) } ?? true
+        }
+    }
+
+    /// Deletes this one entry for good. Call it only once the user has confirmed this very entry. After a night's record
+    /// that night gets no more cues, see `NightCoordinator.removeNight`.
+    ///
+    /// Does nothing if the entry isn't in the store any more, or not as it was: ask for the entries again afterwards.
+    ///
+    /// Throws `NightAudioError.alreadyRunning`, and deletes nothing, while a night runs. Otherwise throws what the
+    /// coordinator and the store throw. After an error the entry may be gone all the same.
+    func delete(_ entry: DamagedEntry) async throws {
+        let opened = try await open()
+        let stores = opened.stores
+        if await opened.coordinator.isNightRunning { throw NightAudioError.alreadyRunning }
+        // A screen may have kept it, even while everything was deleted. Its date must not cost tonight the cues then.
+        guard try await stores.damagedEntries().contains(where: { $0.id == entry.id }) else {
+            return
+        }
+        switch entry.kind {
+        case .night:
+            try await opened.coordinator.removeNight(entry.date) { try await stores.delete(entry) }
+        case .session:
+            try await opened.coordinator.removeSession { try await stores.delete(entry) }
+        }
+    }
+
     // MARK: Delete everything
 
     /// Ends a night that runs, stops every sound, and removes everything Nightcue has kept. Call it only when the user

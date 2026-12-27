@@ -355,7 +355,9 @@ func aMemoryWithoutItsDayUsesTheNight(_ dayStart: Date?) async throws {
     #expect(night.planner.sessions.withLock { $0.count } == 1)
     let whole = SleepStart(
         night: sleep.night, start: ten, dayStart: ten - 18 * hour, dayEnd: ten + 6 * hour,
-        openNight: ten + 6.5 * hour)
+        openNight: ten + 6.5 * hour,
+        // Its record isn't there.
+        removedNight: sleep.night)
     #expect(night.memory.sleep.withLock { $0 } == whole)
 }
 
