@@ -1461,6 +1461,24 @@ On `ws2-audio-player`, S4 only. **Goal.** The record shows whether 40 ms and 250
 with whether the loop stopped.
 **Rejected:** S4's waiting observer in front of the player's, which would delay the silence by up to 1 s.
 
+#### Report for task 7g (implementer, 2026-12-27)
+- *The moment:* `NoticeMoments` is made in `S4.prepare` before the player. It only notes the time of each output notice. It never waits, and asks iOS nothing.
+- *The row* ends with "<n> ms after the notice, outputs read elsewhere in <n> ms". The first number runs until S4's own reading begins. If the moment is missing: "moment of the notice missing".
+- *Two notices close together* are told apart by the notice object itself, which every observer gets from the notification center. If the observers are called in the wrong order, the row says
+  that the moment is missing.
+- *No answer within 1 s:* the row says "outputs not read elsewhere within 1000 ms". That handler asks iOS nothing more, so this row has the reason and both times, but not the outputs.
+- The comment that nothing had read the outputs before is gone. The player and its tests are unchanged.
+
+**Checked**
+- On the Mac, before the new rule about build copies, with a stand-in for `AVAudioSession`: 26 of 26 of S4's tests, three times. All but `theAppUsesThePlayerOfTheModule`, which needs the module.
+- After that I rewrote `twoNoticesKeepTheirTimes`, because its first version could hardly notice swapped times. **The new version has only been type-checked, never run.**
+- 4 planted faults, before that rewrite. Two were noticed: asking iOS again before the row of a hang (the test then hung), and counting the reading in the first time. For the two that swap
+  the times I have no clear result.
+- S4 and its tests type-check. Lint, privacy and import checks: clean.
+
+**Not run:** Xcode, the simulator and the Release build. So it isn't shown yet that iOS hands every observer the same notice object, as the Mac does; if not, every row would say that the moment
+is missing, and `aRowHasTheShareOfThePlayerAndTheReading` fails on the simulator.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:

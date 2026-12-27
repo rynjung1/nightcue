@@ -355,38 +355,140 @@ struct PhoneNoticesTests {
         #expect(text(.AVAudioEngineConfigurationChange, [:]).contains("engine configuration"))
     }
 
-    @Test func theReadingInANoticeIsTimed() throws {
-        let text = PhoneNotices.describeReading { Thread.sleep(forTimeInterval: 0.05) }
-        let parts = text.split(separator: " ")
-        #expect(text.hasPrefix("outputs read elsewhere in ") && text.hasSuffix(" ms"))
-        #expect(try #require(Double(parts[parts.count - 2])) >= 50)
-        // As if iOS held a lock until the notice returns.
-        let lock = NSLock()
-        let blocked = lock.withLock {
-            PhoneNotices.describeReading(limit: 0.1) { lock.withLock {} }
+    // MARK: How long after an output notice
+
+    /// On a center of its own, where iOS sends nothing. `player` stands for what `PhoneAudio` does in between.
+    private func observe(
+        marksMoments: Bool = true, limit: Double = 1, player: @escaping @Sendable (UInt) -> Void,
+        read: @escaping @Sendable () -> Void = {}
+    ) -> (center: NotificationCenter, rows: Rows) {
+        let (center, rows) = (NotificationCenter(), Rows())
+        let moments = NoticeMoments(marksMoments ? center : NotificationCenter())
+        _ = center.addObserver(
+            forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil
+        ) {
+            player($0.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0)
         }
-        #expect(blocked == "outputs not read elsewhere within 100 ms")
+        PhoneNotices.observe(
+            OutputMemory(), moments, center: center, limit: limit, read: read
+        ) { rows.add($0) }
+        return (center, rows)
     }
 
-    /// Only the notices about the outputs, each once.
-    @Test func eachOutputNoticeSaysHowLongTheReadingTook() {
-        let rows = Mutex<[String]>([])
-        PhoneNotices.observe(OutputMemory()) { row in rows.withLock { $0.append(row) } }
-        let center = NotificationCenter.default
-        // Marked by the reason, as iOS may send some of its own.
+    private final class Rows: Sendable {
+        private let all = Mutex<[String]>([])
+        func add(_ row: String) { all.withLock { $0.append(row) } }
+        var now: [String] { all.withLock { $0 } }
+    }
+
+    private static let gone = AVAudioSession.RouteChangeReason.oldDeviceUnavailable
+    private static let new = AVAudioSession.RouteChangeReason.newDeviceAvailable
+
+    private static func post(
+        _ reason: AVAudioSession.RouteChangeReason, to center: NotificationCenter
+    ) {
         center.post(
             name: AVAudioSession.routeChangeNotification, object: nil,
-            userInfo: [
-                AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.wakeFromSleep
-                    .rawValue
-            ])
+            userInfo: [AVAudioSessionRouteChangeReasonKey: reason.rawValue])
+    }
+
+    /// The number before `text`.
+    private func milliseconds(_ row: String, _ text: String) throws -> Double {
+        let end = try #require(row.range(of: " ms\(text)")).lowerBound
+        return try #require(Double(row[..<end].split(separator: " ").last ?? ""))
+    }
+
+    @Test func aRowHasTheShareOfThePlayerAndTheReading() throws {
+        let (center, rows) = observe(
+            player: { _ in Thread.sleep(forTimeInterval: 0.1) },
+            read: { Thread.sleep(forTimeInterval: 0.05) })
+        Self.post(Self.gone, to: center)
         center.post(name: .AVAudioEngineConfigurationChange, object: nil)
-        let all = rows.withLock { $0 }
-        let routes = all.filter { $0.hasPrefix("NOTICE route, wake, ") }
-        #expect(routes.count == 1)
-        #expect(routes.first?.contains(", outputs ") == true)
-        #expect(routes.first?.hasSuffix(" ms") == true)
-        #expect(all.contains("NOTICE engine configuration changed"))
+        #expect(rows.now.count == 2)
+        let row = try #require(rows.now.first)
+        #expect(row.hasPrefix("NOTICE route, old device gone, no output to "))
+        #expect(try (100..<1_000).contains(milliseconds(row, " after the notice")))
+        #expect(row.contains(", outputs read elsewhere in ") && row.hasSuffix(" ms"))
+        #expect(try (50..<1_000).contains(milliseconds(row + " end", " end")))
+        #expect(rows.now.last == "NOTICE engine configuration changed")
+    }
+
+    enum Second: CaseIterable { case insideTheFirst, doneBeforeTheFirst, outlastsTheFirst }
+
+    /// The second comes 0.3 s after the first, which the player still handles then.
+    @Test(arguments: Second.allCases) func twoNoticesKeepTheirTimes(second: Second) async throws {
+        let isDue = DispatchSemaphore(value: 0)
+        let inner = Mutex<(@Sendable () -> Void)?>(nil)
+        let (center, rows) = observe(player: { reason in
+            guard reason == Self.gone.rawValue else {
+                if second == .outlastsTheFirst { Thread.sleep(forTimeInterval: 0.6) }
+                return
+            }
+            Thread.sleep(forTimeInterval: 0.3)
+            isDue.signal()
+            inner.withLock { $0 }?()
+            Thread.sleep(forTimeInterval: 0.3)
+        })
+        if second == .insideTheFirst {
+            inner.withLock { $0 = { Self.post(Self.new, to: center) } }
+            Self.post(Self.gone, to: center)
+        } else {
+            await withTaskGroup { group in
+                group.addTask { await Self.onAThread { Self.post(Self.gone, to: center) } }
+                group.addTask {
+                    await Self.onAThread {
+                        isDue.wait()
+                        Self.post(Self.new, to: center)
+                    }
+                }
+            }
+        }
+        #expect(rows.now.count == 2)
+        let last = try #require(rows.now.last)
+        #expect(last.contains("new device") == (second == .outlastsTheFirst))
+        let newRow = try #require(rows.now.first { $0.contains("new device") })
+        let goneRow = try #require(rows.now.first { $0.contains("old device gone") })
+        // With the time of the other one it would be 0.3 s more or less.
+        let newTime = try milliseconds(newRow, " after the notice")
+        #expect(second == .outlastsTheFirst ? (600..<800).contains(newTime) : newTime < 200)
+        #expect(try milliseconds(goneRow, " after the notice") >= 600)
+    }
+
+    private static func onAThread(_ body: @escaping @Sendable () -> Void) async {
+        await withCheckedContinuation { done in
+            DispatchQueue.global().async {
+                body()
+                done.resume()
+            }
+        }
+    }
+
+    @Test func aMissingMomentIsSaid() throws {
+        let (center, rows) = observe(marksMoments: false, player: { _ in })
+        Self.post(Self.gone, to: center)
+        let row = try #require(rows.now.first)
+        #expect(row.contains(", moment of the notice missing, outputs read elsewhere in "))
+    }
+
+    /// As if iOS held a lock until the notice returns.
+    @Test func aReadingThatHangsHasItsRowMeanwhile() throws {
+        let lock = NSLock()
+        let isRead = DispatchSemaphore(value: 0)
+        let (center, rows) = observe(limit: 0.1, player: { _ in }) {
+            lock.withLock {}
+            isRead.signal()
+        }
+        lock.lock()
+        Self.post(Self.gone, to: center)
+        let row = rows.now.first
+        #expect(isRead.wait(timeout: .now()) == .timedOut, "it still hangs")
+        lock.unlock()
+        #expect(isRead.wait(timeout: .now() + 5) == .success)
+        #expect(rows.now.count == 1)
+        let text = try #require(row)
+        #expect(text.hasPrefix("NOTICE route, old device gone, "))
+        #expect(try milliseconds(text, " after the notice") < 100)
+        #expect(text.hasSuffix(", outputs not read elsewhere within 100 ms"))
     }
 }
 
