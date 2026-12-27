@@ -39,15 +39,16 @@ public struct StudyData: Sendable {
         var history: [NightSummary]
         /// The record of this night so far, of this sleep or an earlier one in the same study day.
         var record: NightSummary?
-        /// The record of this night was deleted, so nobody knows how much cue time is left.
+        /// The record of this night was deleted, or may have been, so nobody knows how much cue time is left. Also
+        /// true if its record was planned without cues.
         var isCueTimeLost: Bool
     }
 
     /// Reads all of it, or throws: a part that can't be read is never taken for an empty one.
     ///
     /// - Parameters:
-    ///   - isUnreadable: Whether the sleep memory is there but can't be read. Then this night's record may have
-    ///     been deleted without anyone knowing it now.
+    ///   - isUnreadable: Whether the sleep memory is there but can't be read. Then a night without a record may
+    ///     have had one that was deleted.
     ///   - history: The earlier nights, oldest first. They can tell which sleep this is.
     func read(
         at time: Date, calendar: Calendar, remembered: SleepStart?, isUnreadable: Bool,
@@ -70,8 +71,10 @@ public struct StudyData: Sendable {
                 (last.night == sleep.night || day.contains(last.night))
                     && !history.contains { $0.plan.night == last.night }
             } ?? false
-        // A record that was planned without cues can be the one after a deletion.
-        let mayBeGone = isUnreadable && !((record?.plan.maxCueTime ?? 0) > 0)
+        // A record that was planned without cues can be the one after a deletion, whose note was lost. It looks the
+        // same if the user had set the cue time to 0. Then raising it counts from the next study day on. `>` is
+        // false for a value that is no number.
+        let mayBeGone = record.map { !($0.plan.maxCueTime > 0) } ?? isUnreadable
         if isRecordGone || mayBeGone, !isCueTimeLost() {
             // Also for the later starts, which find the memory and a record again.
             sleep.removedNight = sleep.night

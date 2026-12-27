@@ -386,6 +386,51 @@ private func waitUntil(_ isTrue: () async -> Bool) async throws {
         #expect(try await App().night(1) == 1_800)
     }
 
+    /// The record went under a wrong date in Toronto, and the start after it could write no note. In London the same
+    /// sleep still gets nothing. The next evening there is normal, also after a new start of the app.
+    @Test(arguments: [false, true]) func aLostNoteAndAFlightCostOneNight(_ isNewStart: Bool)
+        async throws
+    {
+        let toronto = try #require(TimeZone(identifier: "America/Toronto"))
+        let london = try #require(TimeZone(identifier: "Europe/London"))
+        let first = App()
+        first.zone.withLock { $0 = toronto }
+        #expect(try await first.night(4) == 1_800)
+        try await first.remove(tonight - 1_000 * hour, at: 5)
+        let file = first.sleep.withLock { $0 }
+
+        let second = App(file, nights: first.nights)
+        second.zone.withLock { $0 = toronto }
+        second.isFull.withLock { $0 = true }
+        #expect(try await second.night(5.5) == 0)
+        #expect(second.sleep.withLock { $0 } == file, "nothing was written down")
+
+        let third = App(file, nights: first.nights)
+        third.zone.withLock { $0 = london }
+        #expect(try await third.night(13) == 0)
+        #expect(third.sleep.withLock { $0?.removedNight } == ten, "18:00 in Toronto")
+
+        let next = isNewStart ? App(third.sleep.withLock { $0 }, nights: first.nights) : third
+        next.zone.withLock { $0 = london }
+        #expect(try await next.night(23) == 1_800)
+    }
+
+    /// A record whose planned cue time makes no sense tells nothing about what was used.
+    @Test(arguments: [TimeInterval.nan, -1, 0]) func aCueTimeThatIsNoneCountsAsLost(
+        _ planned: TimeInterval
+    ) async throws {
+        let app = App()
+        var plan = DatedPlanner().plan(
+            night: tonight, sessions: [], subjects: [], history: [], ceiling: ceiling)
+        plan.maxCueTime = planned
+        try await app.nights.save(
+            NightSummary(
+                plan: plan, lightsOut: ten, sleepOnset: nil, cues: [], stops: [], healthStages: []))
+        #expect(try await app.night(1) == 0)
+        #expect(app.sleep.withLock { $0?.removedNight } == tonight)
+        #expect(try await app.night(24) == 1_800)
+    }
+
     /// Deleting an older record replaces the unreadable file, which may have named tonight.
     @Test(arguments: [1, 7]) func anOlderNightDoesNotHideWhatCouldNotBeRead(_ hours: Double)
         async throws
