@@ -358,7 +358,7 @@ final class FakeAudioHardware: AudioHardware {
         return (SignatureID(rawValue: "unknown"), [], 0, [])
     }
 
-    /// The sound of now with the gain it has reached.
+    /// The sound of now with the gain it has reached, or nil if nothing sounds.
     func soundingNow() async -> SoundingSound? {
         guard let (id, samples, start, output) = await recent() else { return nil }
         // The last 10 ms in which the signature itself isn't silent.
@@ -367,6 +367,8 @@ final class FakeAudioHardware: AudioHardware {
                 abs(samples[(start + piece + $0) % samples.count]) > 0.01
             }
             guard isClear else { continue }
+            // It has ended, and only its engine still runs for a moment.
+            if output[piece..<piece + 480].allSatisfy({ $0 == 0 }) { return nil }
             let gain = Heard.gain(of: output[piece..<piece + 480], samples, at: start + piece)
             return SoundingSound(
                 signature: id, level: DBFS(value: gain > 0 ? 20 * log10(gain) : -160))

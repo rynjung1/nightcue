@@ -26,7 +26,7 @@ iPhone is used only overnight (D1).
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
 | 7f | The study player never waits without a limit; then its pull request to main (45) | **merged into main at 4d89fc3**, not connected to the app yet |
 | 7g | S4 measures how long iOS needs to tell the outputs, from the notice on | **accepted at 8a8325e** |
-| 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | handed out 2026-12-24 |
+| 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | in review at 9c13449 |
 | 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices`; device test | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
