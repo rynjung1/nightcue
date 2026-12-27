@@ -360,7 +360,7 @@ struct PhoneNoticesTests {
     /// On a center of its own, where iOS sends nothing. `player` stands for what `PhoneAudio` does in between.
     private func observe(
         marksMoments: Bool = true, limit: Double = 1, player: @escaping @Sendable (UInt) -> Void,
-        read: @escaping @Sendable () -> Void = {}
+        read: @escaping @Sendable () -> [OutputMemory.Output] = { [] }
     ) -> (center: NotificationCenter, rows: Rows) {
         let (center, rows) = (NotificationCenter(), Rows())
         let moments = NoticeMoments(marksMoments ? center : NotificationCenter())
@@ -399,14 +399,22 @@ struct PhoneNoticesTests {
     }
 
     @Test func aRowHasTheShareOfThePlayerAndTheReading() throws {
+        let reads = Mutex(0)
         let (center, rows) = observe(
             player: { _ in Thread.sleep(forTimeInterval: 0.1) },
-            read: { Thread.sleep(forTimeInterval: 0.05) })
+            read: {
+                reads.withLock { $0 += 1 }
+                Thread.sleep(forTimeInterval: 0.05)
+                return [.init(type: "PretendOutput", id: "hidden-1")]
+            })
         Self.post(Self.gone, to: center)
         center.post(name: .AVAudioEngineConfigurationChange, object: nil)
         #expect(rows.now.count == 2)
         let row = try #require(rows.now.first)
-        #expect(row.hasPrefix("NOTICE route, old device gone, no output to "))
+        // The outputs of just that reading, and no other. The numbers begin with those that iOS has now.
+        #expect(row.hasPrefix("NOTICE route, old device gone, no output to PretendOutput (output "))
+        #expect(!row.contains("hidden-1"))
+        #expect(reads.withLock { $0 } == 1)
         #expect(try (100..<1_000).contains(milliseconds(row, " after the notice")))
         #expect(row.contains(", outputs read elsewhere in ") && row.hasSuffix(" ms"))
         #expect(try (50..<1_000).contains(milliseconds(row + " end", " end")))
@@ -477,6 +485,7 @@ struct PhoneNoticesTests {
         let (center, rows) = observe(limit: 0.1, player: { _ in }) {
             lock.withLock {}
             isRead.signal()
+            return []
         }
         lock.lock()
         Self.post(Self.gone, to: center)
@@ -486,7 +495,10 @@ struct PhoneNoticesTests {
         #expect(isRead.wait(timeout: .now() + 5) == .success)
         #expect(rows.now.count == 1)
         let text = try #require(row)
+        // The reason and the two times. Outputs could only come from another question to iOS.
         #expect(text.hasPrefix("NOTICE route, old device gone, "))
+        #expect(text.split(separator: ", ").count == 4)
+        #expect(!text.contains(" to ") && !text.contains("(output ") && !text.contains("no output"))
         #expect(try milliseconds(text, " after the notice") < 100)
         #expect(text.hasSuffix(", outputs not read elsewhere within 100 ms"))
     }

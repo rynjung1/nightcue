@@ -24,10 +24,15 @@ final class OutputMemory: Sendable {
     }
 
     /// The outputs of now.
-    func describeCurrent() -> String { describe(AVAudioSession.sharedInstance().currentRoute) }
+    func describeCurrent() -> String { describe(Self.readCurrent()) }
 
-    func describe(_ route: AVAudioSessionRouteDescription?) -> String {
-        describe(route?.outputs.map { Output(type: $0.portType.rawValue, id: $0.uid) } ?? [])
+    /// Asks iOS.
+    static func readCurrent() -> [Output] {
+        outputs(of: AVAudioSession.sharedInstance().currentRoute)
+    }
+
+    static func outputs(of route: AVAudioSessionRouteDescription?) -> [Output] {
+        route?.outputs.map { Output(type: $0.portType.rawValue, id: $0.uid) } ?? []
     }
 }
 
@@ -91,9 +96,7 @@ enum PhoneNotices {
     static func observe(
         _ memory: OutputMemory, _ moments: NoticeMoments, center: NotificationCenter = .default,
         limit: Double = 1,
-        read: @escaping @Sendable () -> Void = {
-            _ = AVAudioSession.sharedInstance().currentRoute.outputs
-        },
+        read: @escaping @Sendable () -> [OutputMemory.Output] = OutputMemory.readCurrent,
         note: @escaping @Sendable (String) -> Void
     ) {
         // The first ones get the first numbers.
@@ -105,15 +108,16 @@ enum PhoneNotices {
             let wait =
                 moment.map { "\(milliseconds(begin - $0)) ms after the notice" }
                 ?? "moment of the notice missing"
-            let time = timeReading(limit: limit, read)
-            guard let time else {
-                // Nothing here asks iOS after that, not even where the sound goes now. It could hang as well,
-                // and then there would be no row.
+            // The only question to iOS in here. Another one could hang, and then there would be no row, and
+            // the player would hear late of what comes next.
+            guard let (outputs, time) = timeReading(limit: limit, read) else {
                 let result = "outputs not read elsewhere within \(Int(limit * 1000)) ms"
                 return note("NOTICE route, \(routeReason(of: notice.userInfo)), \(wait), \(result)")
             }
             let result = "outputs read elsewhere in \(milliseconds(time)) ms"
-            note("\(text(for: notice as Notification, memory)), \(wait), \(result)")
+            note(
+                "\(text(for: notice as Notification, memory, outputs: outputs)), \(wait), \(result)"
+            )
         }
         let others = [
             AVAudioSession.interruptionNotification,
@@ -128,22 +132,27 @@ enum PhoneNotices {
             format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), time / .milliseconds(1))
     }
 
-    /// How long `read` takes on another thread while this one waits, as the player does it in a notice. Nil
-    /// without an answer in time, for example if iOS holds a lock until the notice returns.
+    /// What `read` finds on another thread while this one waits, as the player does it in a notice, and how long
+    /// that takes. Nil without an answer in time, for example if iOS holds a lock until the notice returns.
     private static func timeReading(
-        limit: Double, _ read: @escaping @Sendable () -> Void
-    ) -> Duration? {
+        limit: Double, _ read: @escaping @Sendable () -> [OutputMemory.Output]
+    ) -> (outputs: [OutputMemory.Output], time: Duration)? {
+        let answer = Mutex<[OutputMemory.Output]>([])
         let isDone = DispatchSemaphore(value: 0)
         let begin = ContinuousClock.now
         DispatchQueue.global(qos: .userInteractive).async {
-            read()
+            let outputs = read()
+            answer.withLock { $0 = outputs }
             isDone.signal()
         }
         guard isDone.wait(timeout: .now() + limit) == .success else { return nil }
-        return .now - begin
+        return (answer.withLock { $0 }, .now - begin)
     }
 
-    static func text(for notification: Notification, _ memory: OutputMemory) -> String {
+    /// `outputs` are those of now, for a notice about them. Asks iOS nothing.
+    static func text(
+        for notification: Notification, _ memory: OutputMemory, outputs: [OutputMemory.Output] = []
+    ) -> String {
         let info = notification.userInfo ?? [:]
         switch notification.name {
         case AVAudioSession.routeChangeNotification:
@@ -151,8 +160,8 @@ enum PhoneNotices {
                 info[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription
             let reason = routeReason(of: info)
             // In this order, as the old ones were there first.
-            let before = memory.describe(old)
-            return "NOTICE route, \(reason), \(before) to \(memory.describeCurrent())"
+            let before = memory.describe(OutputMemory.outputs(of: old))
+            return "NOTICE route, \(reason), \(before) to \(memory.describe(outputs))"
         case AVAudioSession.interruptionNotification:
             let type = info[AVAudioSessionInterruptionTypeKey] as? UInt
             guard type != AVAudioSession.InterruptionType.ended.rawValue else {

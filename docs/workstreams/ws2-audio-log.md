@@ -1491,6 +1491,14 @@ Reviewer: pass, all five criteria met. Auditor: 0 critical, 0 high, 1 medium, 4 
 | Auditor and reviewer, low: how to read the two times, S4 holding up the next notice, a check at the beginning that the measurement works, the buffer is only the reported one | Fixed in the session sheet |
 | Reviewer, low: time limits in tests may fail on a busy machine; two comments say more than Apple promises | Logged, not changed: throwaway app, and the rows show a missing moment |
 
+#### Report for task 7g, round 1 (implementer, 2026-12-27)
+- *One question to iOS per output notice:* the timed reading now returns the outputs, and the row uses them. `text(for:)` asks iOS nothing any more.
+- `aReadingThatHangsHasItsRowMeanwhile` now checks that the row has only the reason and the two times, and no outputs.
+- `aRowHasTheShareOfThePlayerAndTheReading` also checks that the outputs in the row are those of the timed reading, and that there was only one such reading.
+
+**Checked:** S4 and its tests type-check, also with the optimiser. Lint, privacy and import checks: clean.
+**Not run:** all of S4's tests in this state. No planted faults this time.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:
