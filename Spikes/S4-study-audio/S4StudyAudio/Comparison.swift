@@ -1,0 +1,233 @@
+import Foundation
+import NightcueCore
+import Observation
+
+/// What is the same or different between two parts.
+struct Setting: Equatable, Sendable {
+    enum Session: Sendable { case night, study }
+    var session: Session
+    var isInputOpen: Bool
+
+    var text: String {
+        switch session {
+        case .night: "night's session, input \(isInputOpen ? "open" : "closed")"
+        case .study: "study session, input closed"
+        }
+    }
+}
+
+enum ComparisonKind: String, CaseIterable {
+    /// The night's session with an open and with a closed input.
+    case input = "input open or closed"
+    /// To know how large a difference sounds: the night's session and that of the study sound.
+    case session = "night or study session"
+
+    var settings: [Setting] {
+        switch self {
+        case .input:
+            [
+                Setting(session: .night, isInputOpen: true),
+                Setting(session: .night, isInputOpen: false),
+            ]
+        case .session:
+            [
+                Setting(session: .night, isInputOpen: false),
+                Setting(session: .study, isInputOpen: false),
+            ]
+        }
+    }
+
+    /// Three pairs, each in an order of its own. So sometimes nothing changes from one part to the next.
+    func order(using random: inout some RandomNumberGenerator) -> [Setting] {
+        (0..<3).flatMap { _ in settings.shuffled(using: &random) }
+    }
+}
+
+/// What Ryan heard from one part to the next.
+enum Impression: String, CaseIterable {
+    case quieter, same, louder, unsure
+}
+
+/// The sound, the session and the input, for the comparison alone.
+@MainActor protocol ComparisonHardware: AnyObject {
+    var isMicrophoneAllowed: Bool { get }
+    var isOtherAudioPlaying: Bool { get }
+    /// Whether the engine still runs.
+    var isSounding: Bool { get }
+    var outputs: [OutputMemory.Output] { get }
+    /// Port types only.
+    var inputs: String { get }
+    /// Ends what was there. Returns with a silent sound that is ready, once the input is fully open or closed.
+    func prepare(_ setting: Setting, _ sound: SignatureID, level: Double) async throws
+    /// Lets the sound in, softly.
+    func play()
+    /// Returns once it is silent.
+    func fadeOut() async
+    /// At once.
+    func end()
+}
+
+/// Plays one sound at one level in six parts. Which part had what stays hidden until Ryan has said what he heard.
+@MainActor @Observable final class Comparison {
+    static let partLength = 5.0
+    /// Between all parts, also where nothing changes. Longer if iOS needs longer.
+    static let shortestSilence = 0.3
+    static let lookInterval = 0.1
+    /// In dBFS. Well below the limit of -20.
+    static let levelInHeadphones = -50.0
+    static let levelOnSpeaker = -35.0
+
+    enum Failure: Error {
+        case microphoneNotAllowed, otherAudio, outputsChanged, engineStopped
+    }
+
+    /// 1 to 6 while it plays.
+    private(set) var part: Int?
+    private(set) var isRunning = false
+    /// Whether it waits for what Ryan has heard. Until then the rows aren't in the record.
+    private(set) var isAsking = false
+    private(set) var message = ""
+    /// One for each step from a part to the next.
+    var impressions: [Impression] = []
+    /// Whether anything on the screen could give the order away.
+    var isHidden: Bool { isRunning || isAsking }
+
+    private let hardware: any ComparisonHardware
+    private let describe: ([OutputMemory.Output]) -> String
+    private let add: (String) -> Void
+    private let now: @Sendable () -> Double
+    private let sleep: (@Sendable (Double) async throws -> Void)?
+    private let order: (ComparisonKind) -> [Setting]
+    private var task: Task<Void, Never>?
+    private var rows: [String] = []
+    private var played: [Setting] = []
+    private var reasonToStop: String?
+
+    init(
+        hardware: any ComparisonHardware, describe: @escaping ([OutputMemory.Output]) -> String,
+        now: @escaping @Sendable () -> Double,
+        sleep: (@Sendable (Double) async throws -> Void)? = nil,
+        order: @escaping (ComparisonKind) -> [Setting] = {
+            var random = SystemRandomNumberGenerator()
+            return $0.order(using: &random)
+        },
+        add: @escaping (String) -> Void
+    ) {
+        self.hardware = hardware
+        self.describe = describe
+        self.now = now
+        self.sleep = sleep
+        self.order = order
+        self.add = add
+    }
+
+    /// The study sound and a check must be off.
+    func start(_ kind: ComparisonKind, _ sound: SignatureID) async {
+        // Again if another start was quicker.
+        while isRunning { await stop(because: "another start") }
+        save()
+        (isRunning, message, reasonToStop, played, rows) = (true, "", nil, [], [])
+        let order = order(kind)
+        task = Task {
+            do {
+                try await run(kind, sound, order)
+                hardware.end()
+                rows.append("comparison done")
+                impressions = Array(repeating: .unsure, count: max(0, played.count - 1))
+                isAsking = true
+            } catch {
+                hardware.end()
+                let text =
+                    reasonToStop.map { "stopped by \($0)" } ?? "failed: \(Probe.text(for: error))"
+                message = "The comparison was \(text)"
+                rows.append("comparison \(text)")
+                write()
+            }
+            (part, isRunning) = (nil, false)
+        }
+    }
+
+    /// Silent at once. Returns when nothing of it is left.
+    func stop(because reason: String) async {
+        guard isRunning, let task else { return }
+        if reasonToStop == nil { reasonToStop = reason }
+        task.cancel()
+        hardware.end()
+        await task.value
+    }
+
+    /// Writes the order and what Ryan has heard into the record.
+    func save() {
+        guard isAsking else { return }
+        for (index, impression) in impressions.enumerated() {
+            let change =
+                played[index] == played[index + 1] ? "nothing changed" : "changed"
+            rows.append(
+                "part \(index + 1) to \(index + 2): \(change), heard: \(impression.rawValue)")
+        }
+        isAsking = false
+        write()
+    }
+
+    private func write() {
+        rows.forEach(add)
+        rows = []
+    }
+
+    private func run(_ kind: ComparisonKind, _ sound: SignatureID, _ order: [Setting]) async throws
+    {
+        guard hardware.isMicrophoneAllowed else { throw Failure.microphoneNotAllowed }
+        guard !hardware.isOtherAudioPlaying else { throw Failure.otherAudio }
+        // Once each without a sound, to know how long iOS needs. A silence that is longer only where something
+        // changes would tell where.
+        var silence = Self.shortestSilence
+        var outputs: [OutputMemory.Output] = []
+        var level = Self.levelInHeadphones
+        for setting in kind.settings {
+            let begin = now()
+            try await hardware.prepare(setting, sound, level: level)
+            try Task.checkCancellation()
+            silence = max(silence, now() - begin)
+            let new = hardware.outputs
+            rows.append("\(setting.text): \(describe(new)), input in use \(hardware.inputs)")
+            guard !new.isEmpty, outputs.isEmpty || new == outputs else {
+                throw Failure.outputsChanged
+            }
+            outputs = new
+        }
+        if RiseRule.isOwnSpeaker(outputs.map(\.type)) { level = Self.levelOnSpeaker }
+        rows.insert(
+            "comparison: \(kind.rawValue), \(sound.rawValue) at \(Int(level)) dBFS, \(Probe.build) build",
+            at: 0)
+        for (index, setting) in order.enumerated() {
+            let begin = now()
+            try await hardware.prepare(setting, sound, level: level)
+            try await wait(until: begin + silence)
+            silence = max(silence, now() - begin)
+            guard hardware.outputs == outputs else { throw Failure.outputsChanged }
+            let time = CheckProbe.number(now() - begin, digits: 2)
+            part = index + 1
+            played.append(setting)
+            rows.append(
+                "part \(index + 1): \(setting.text), input in use \(hardware.inputs), after \(time) s of silence"
+            )
+            hardware.play()
+            let end = now() + Self.partLength
+            while now() < end {
+                try await wait(until: min(end, now() + Self.lookInterval))
+                guard hardware.outputs == outputs else { throw Failure.outputsChanged }
+                guard hardware.isSounding else { throw Failure.engineStopped }
+            }
+            await hardware.fadeOut()
+            try Task.checkCancellation()
+        }
+    }
+
+    private func wait(until time: Double) async throws {
+        try Task.checkCancellation()
+        let left = time - now()
+        guard left > 0 else { return }
+        if let sleep { try await sleep(left) } else { try await Task.sleep(for: .seconds(left)) }
+        try Task.checkCancellation()
+    }
+}

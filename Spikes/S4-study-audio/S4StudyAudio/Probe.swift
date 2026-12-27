@@ -18,6 +18,10 @@ import Observation
     /// From the lock to the row with the buffer, which iOS may have made longer by then.
     static let lockDelay = 10.0
 
+    /// During a hearing check no row shows a later time than this since its begin: how long the sound rose until
+    /// the tap would tell how loud it was.
+    static let longestCheckTime = 6.0
+
     #if DEBUG
     static let build = "Debug"
     #else
@@ -30,6 +34,9 @@ import Observation
     private(set) var error: String?
     /// Whether a start in 15 s is on its way.
     var isCountingDown: Bool { countdown != nil }
+
+    /// Whether a hearing check rises.
+    var isInCheck = false
 
     private var countdown: Task<Void, Never>?
     private let player: any StudySoundPlayer
@@ -117,7 +124,8 @@ import Observation
         add("the start in \(Int(Self.delay)) s is dropped")
     }
 
-    private func beginRun() {
+    /// The count of the rows starts at 0 again.
+    func beginRun() {
         runStart = now()
         lastSign = runStart
     }
@@ -161,7 +169,10 @@ import Observation
         }
         if time - lastSign >= Self.signInterval {
             lastSign = time
-            add("still running, isPlaying \(isPlaying)" + (isPlaying ? grants() : ""))
+            // During a check, their number would tell how long it lasts.
+            if !isInCheck {
+                add("still running, isPlaying \(isPlaying)" + (isPlaying ? grants() : ""))
+            }
         }
         if let due = lockRowDue, time >= due {
             lockRowDue = nil
@@ -191,9 +202,11 @@ import Observation
         }
     }
 
-    private func add(_ text: String, at time: Double? = nil) {
+    func add(_ text: String, at time: Double? = nil) {
         // A notice from just before the start of the run may get here after it.
-        record(max(0, (time ?? now()) - runStart), text)
+        let time = max(0, (time ?? now()) - runStart)
+        guard isInCheck, time > Self.longestCheckTime else { return record(time, text) }
+        record(Self.longestCheckTime, "later in the check: \(text)")
     }
 
     private func seconds(since begin: Double) -> String {

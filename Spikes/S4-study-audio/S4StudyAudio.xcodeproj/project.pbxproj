@@ -30,6 +30,39 @@
 			isa = PBXBuildFile;
 			productRef = 54A000000000000000000082 /* NightcueCore */;
 		};
+		54A000000000000000000090 /* SignatureCatalog.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = SignatureCatalog.swift;
+			path = ../../Packages/Features/Sources/NightcueAudio/SignatureCatalog.swift;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000093 /* SignatureCatalog.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 54A000000000000000000090 /* SignatureCatalog.swift */;
+		};
+		54A000000000000000000091 /* SignatureRecipes.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = SignatureRecipes.swift;
+			path = ../../Packages/Features/Sources/NightcueAudio/SignatureRecipes.swift;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000094 /* SignatureRecipes.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 54A000000000000000000091 /* SignatureRecipes.swift */;
+		};
+		54A000000000000000000092 /* SignatureSynth.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			name = SignatureSynth.swift;
+			path = ../../Packages/Features/Sources/NightcueAudio/SignatureSynth.swift;
+			sourceTree = "<group>";
+		};
+		54A000000000000000000095 /* SignatureSynth.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 54A000000000000000000092 /* SignatureSynth.swift */;
+		};
 		54A000000000000000000001 /* S4StudyAudio.app */ = {
 			isa = PBXFileReference;
 			explicitFileType = wrapper.application;
@@ -85,6 +118,9 @@
 			children = (
 				54A000000000000000000005 /* S4StudyAudio */,
 				54A000000000000000000006 /* S4StudyAudioTests */,
+				54A000000000000000000090 /* SignatureCatalog.swift */,
+				54A000000000000000000091 /* SignatureRecipes.swift */,
+				54A000000000000000000092 /* SignatureSynth.swift */,
 				54A000000000000000000003 /* Base.xcconfig */,
 				54A000000000000000000007 /* Products */,
 			);
@@ -141,6 +177,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				54A000000000000000000093 /* SignatureCatalog.swift in Sources */,
+				54A000000000000000000094 /* SignatureRecipes.swift in Sources */,
+				54A000000000000000000095 /* SignatureSynth.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -232,6 +271,7 @@
 			buildSettings = {
 				INFOPLIST_FILE = S4StudyAudio/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "S4 Study";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "This test app opens the microphone to find out whether that changes how loud a sound is. It keeps and shows nothing of what the microphone hears.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -248,6 +288,7 @@
 			buildSettings = {
 				INFOPLIST_FILE = S4StudyAudio/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "S4 Study";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "This test app opens the microphone to find out whether that changes how loud a sound is. It keeps and shows nothing of what the microphone hears.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;

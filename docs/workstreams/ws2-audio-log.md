@@ -1543,6 +1543,31 @@ S4 only. A part of its own on S4's screen; the study part and its record stay as
 can compare the speaker's loudness, after asking him.
 **Rejected:** measuring with the iPhone's own microphone: with the input closed there is nothing to measure.
 
+#### Report for task 8c (implementer, 2026-12-27)
+**Nothing has been built or run.** There was no build turn, so S4 and its tests are only type-checked. S4's project file was changed by hand, and only its syntax was checked. The module's code is unchanged.
+
+**What S4 can do now** (second part of its screen, "Hearing check")
+1. *Check:* the module's real `hearingCheck`, with sound, source (earbuds, or a speaker at 0.5, 1 or 2 m), "I hear it" and cancel. A button of its own asks for the microphone, with a true text for the question.
+2. *What iOS did:* outputs and input 0, 0.1, 0.5, 2 and 5 s after `begin`, the notices with their reasons as before, the time for each question about the permission, whether another app plays, and the error.
+3. *Same loudness:* six parts of 5 s, three pairs, each in an order of its own. Every part begins with a new engine at the same place of the signature, after the same silence with soft edges. The silence is 0.3 s,
+   or as long as iOS needed in two silent trials before part 1. An open input has delivered samples before the part sounds. Afterwards Ryan picks quieter, same, louder or unsure for each step, and only then the
+   order goes into the record and is shown.
+4. *During a call:* Ryan picks "it rings" or "call on" before the check, because S4 can't know it. The rows of `begin` name it.
+
+**Privacy:** the level is only on the screen. No row tells how long the sound rose: the count starts at 0 again at the tap or a cancel, during a check no row shows more than 6 s, and "still running" is left out.
+**Limits:** S4's own sound is at -50 dBFS in headphones and -35 on the speaker, never above -20, and falls silent by itself after 10 s without the app. A call, a services reset, other outputs or Stop end the
+comparison. A check ends after 10 minutes. The Shortcuts action "S4: stop" now stops all of it.
+**Copies:** the rule for the fast part, both sessions and the preferred input. Tests compare them with the module's. Without a built-in microphone the test of the input is skipped and says why. The three
+signature files are compiled by reference. Inside S4 its own `SignatureCatalog` hides the module's, and a test compares their sounds.
+
+**Known gaps**
+- The orange dot for the microphone gives the order away. The screen asks Ryan to cover its top edge.
+- If iOS needs longer in a part than in both trials, that silence is longer. The row shows its length.
+- If a session moves the sound to another output, the comparison ends before any part sounds, and the record says which session did it.
+- If S4 is ended before Ryan has saved the answer, that comparison isn't in the record.
+
+**Checked:** type-check of S4 and its tests, normal and `-O`; `plutil -lint` of the project; lint; privacy (145 files) and imports (70 files): clean.
+
 ### Task 7f: the study player never waits without a limit (handed out 2026-12-25, before task 8a)
 On the branch `ws2-audio-player`: task 7e with main merged, without the hearing check. After it, the study player goes to main in a pull request of its own,
 because the app waits for it (ws0). Task 8a stays on `worktree-ws2-audio` and goes on afterwards, on top of this.
