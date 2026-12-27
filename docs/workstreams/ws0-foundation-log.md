@@ -60,7 +60,7 @@ Status: Ryan approved the Phase A plan on 2026-12-21. Phase A is done: merged in
 | 16a | Device runbook: the actions from Shortcuts on the locked iPhone | accepted at 40022b5 (round 2); the sitting waits for ws1's 6f and Ryan's yes |
 | 16b | Last corrections of 16a's runbook, and the comparison with ws1's changed stops | accepted at ac6d069 (round 1); the sitting waits for 7a's and Ryan's yes |
 | 20a | A night's record that is deleted because it can't be read leaves no fresh cue time for its sleep | accepted at eff9e4a and audited |
-| 20b | The app names what can't be read and blocks Start Night, and deletes one entry after Ryan confirmed it | after 20a and ws1's part |
+| 20b | The app names what can't be read and blocks Start Night, and deletes one entry after Ryan confirmed it | handed out |
 | 16 | Device runbook, second part: a real night and the morning after | waits for ws1 to ws5 |
 
 Full specs are written one at a time, when each task starts. Phase B is split after the tag.
@@ -2476,8 +2476,25 @@ Manager's run: Shared 512/512, Tools/replay 7/7, strict lint, check-imports and 
 - **A test run of the RemovedNight tests hung for 21 hours (found 2026-12-26):** not the committed code. It was a planted fault of round 1 (a note that is never given up), whose helper process outlived the time limit of the script. With the code of eff9e4a 30 of 30 runs finished, the longest in 0.7 s.
   If a later change breaks that time limit, `aMemoryThatHangsDeletesNothing` hangs instead of failing, as a waiting continuation doesn't react to the end of the test; then only CI's own limit ends it. Left as it is. Rejected: a cancellable wait only for the test, as it would change code that is right.
 
-#### Task 20b: the app shell (written in outline)
-`AppData` gives the entries that block Start Night (sessions of the study day in question, nights among the last 365, and those without a date), and deletes one: a night through `removeNight`, a session in turn with the tracker, never while a night runs. An older damaged session blocks nothing and isn't offered. Tests by the manager once ws1's names are on main.
+#### Pull request 43 (ws1, task 2d) reviewed at 506a384 and merged (2026-12-26)
+ws1's audit at d26aa8e: 0 critical, 0 high, 0 medium, 1 low; only ws1's log changed after it. ws0's reviewer: PASS, 3 low. CI passed, main equals 506a384, so no new audit of main.
+- A night whose date field has wrong bytes that still give a date is saved a second time; a second restart could then count its cue time from the old row (low): already ws1's, with its next task on the store.
+- A damaged entry whose date field gives a believable wrong date is named with it: accepted under 20a.
+- No test shows that a damaged page of the file makes `damagedEntries()` throw instead of naming healthy entries (low): ws1, next task on the store. **No build in which entries can be deleted goes on the iPhone before that**, nor before a device test of the same on a phone locked since its restart.
+
+#### Task 20b: the app shell (handed out 2026-12-26)
+**Interface**, on `AppData`: `entriesThatBlockTheNight() async throws -> [DamagedEntry]` and `delete(_ entry: DamagedEntry) async throws`. What the coordinator has to tell for it (the study day that a start now is planned from) is the implementer's choice, in NightcueNight.
+**Criteria**
+1. Named are: every damaged night, every damaged session that a start now would read, and every one without a date. An older damaged session blocks nothing and isn't named. Asking changes nothing. If the store can't be opened or read, it throws; an empty list means that nothing is damaged.
+2. `delete` takes exactly that entry. A night goes only through `removeNight`; no other code of the app calls ws1's `delete` for a night. While a night runs it throws `alreadyRunning` for both kinds, and deletes nothing.
+3. Afterwards Start Night works, if nothing else is damaged, without a new start of the app.
+4. "Delete everything" is never refused or held up for good by an entry that a screen still holds, nor by a deletion that hangs: look at how `removeNight` holds the coordinator's turn, and say what happens. If it can hang for ever, limit it or log why it can't.
+5. A sleep file that can't be read at a later start of the app (accepted in 20a, looked at again here): after a deletion of tonight's record, that night must not get its cue time again only because the file is unreadable. If a file is there but can't be read, treat the cue time of the study day as lost, unless a record of that sleep can be read. No file at all still means that nothing is known. Say so if this costs an ordinary night its cues.
+6. No entry, date or kind in a log, `print` or crash text. The comment at the top of `SleepKeeper` names `remember`.
+7. The runbook: never install an older build over a newer one, as it takes what it doesn't know for damaged.
+**Tests.** Five new ones in `AppDataTests`, tried on a rough solution on the Mac; three planted faults were found. Unit tests of your own: criterion 5 both ways, a second save of the note that fails after a slow reading, a removed night on a day of 23 and of 25 hours, a damaged session that is running while it is deleted.
+**Rejected.** Naming every damaged session: Ryan would be asked to delete something that blocks nothing. Checking for a running night only in the screen: the rule belongs where the deletion is.
+**Out of scope.** The screen (ws5), damaged subjects.
 
 ### Pull request 41 (task 16b, documents only): audit at 688570d (2026-12-25)
 0 critical, 0 high, 0 medium, 2 low, both in the runbook's words and corrected by the manager after the merge: the sitting also waits for the music check, and a session that is much too long can mean that iOS never said that Docs was closed. The music check stands in ws1's log for 7a's sitting (on its branch).
