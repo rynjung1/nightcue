@@ -101,6 +101,9 @@ struct NightSoundTests {
             _ = try? sound.lowerCeiling(byDecibels: 0.25)
         }
         #expect(abs(sound.ceiling.value + 60) < 0.0001)
+        // What the audio thread goes by, not only what is told.
+        try sound.play(Self.ones, level: DBFS(value: 0))
+        #expect(abs(decibels(render(sound, seconds: 0.5)[12_000]) + 60) < Self.tolerance)
     }
 
     /// Whatever comes first: once a reduction has returned, no later piece is louder, new cues included.
@@ -110,7 +113,7 @@ struct NightSoundTests {
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
                 while !isOver.isSet {
-                    try? sound.play(Self.ones, level: DBFS(value: 0))
+                    _ = try? sound.play(Self.ones, level: DBFS(value: 0))
                     await Task.yield()
                 }
             }
@@ -188,7 +191,7 @@ struct NightSoundTests {
                     if index == 0 {
                         sound.stopCues()
                     } else {
-                        try? sound.play(Self.ones, level: DBFS(value: -40))
+                        _ = try? sound.play(Self.ones, level: DBFS(value: -40))
                     }
                 }
             }
@@ -197,6 +200,30 @@ struct NightSoundTests {
         }
         _ = render(sound, seconds: 0.01)
         #expect(loudest(render(sound, seconds: 6)) == 0)
+    }
+
+    /// A cue that is still being prepared when everything is stopped, or when a newer one was asked for.
+    @Test func aCueThatWasOvertakenNeverSounds() throws {
+        let sound = try sound()
+        let stopped = sound.newTurn()
+        sound.stopCues()
+        #expect(try sound.play(Self.ones, level: DBFS(value: -40), turn: stopped) == nil)
+        #expect(loudest(render(sound, seconds: 0.2)) == 0)
+
+        let (old, new) = (sound.newTurn(), sound.newTurn())
+        let cue = try sound.play(Self.ones.map { -$0 }, level: DBFS(value: -40), turn: new)
+        #expect(cue != nil)
+        #expect(sound.latestStartedCue != cue)
+        #expect(try sound.play(Self.ones, level: DBFS(value: -40), turn: old) == nil)
+        let output = render(sound, seconds: 0.2)
+        #expect(output.allSatisfy { $0 <= 0 } && loudest(output) > 0, "the newer one goes on")
+        #expect(sound.latestStartedCue == cue)
+        // The next one has only started once the old one has faded out.
+        let next = try sound.play(Self.ones, level: DBFS(value: -40))
+        _ = render(sound, seconds: 0.005)
+        #expect(next != nil && sound.latestStartedCue == cue)
+        _ = render(sound, seconds: 0.02)
+        #expect(sound.latestStartedCue == next)
     }
 
     // MARK: Noise
@@ -220,6 +247,30 @@ struct NightSoundTests {
         let seam = abs(try #require(loop.first) - (try #require(loop.last)))
         let sorted = steps.sorted()
         #expect(seam <= sorted[sorted.count * 999 / 1_000], "as small as any other step")
+    }
+
+    /// Noise from somewhere else, with one loud moment. `NightSound` is the second guard.
+    @Test(arguments: [0.3, 0.9, 10]) func loudMomentsInTheNoiseAreTurnedDown(length: Double) throws
+    {
+        var noise = [Float](repeating: 0, count: Int(length * Self.rate))
+        for index in 0..<48 { noise[index] = 1 }
+        let sound = try NightSound(
+            noise: noise, sampleRate: Self.rate, ceiling: DBFS(value: -40))
+        let output = render(sound, seconds: 21)
+        #expect(loudest(output) <= gain(-12) * 1.01)
+        #expect(loudestSecond(output) <= -30 + 0.05)
+    }
+
+    /// Noise of ones shows its fades.
+    @Test func theNoiseFadesInAndOut() throws {
+        let noise = [Float](repeating: gain(-40), count: 48_000)
+        let sound = try NightSound(noise: noise, sampleRate: Self.rate, ceiling: DBFS(value: -40))
+        var output = [0] + render(sound, seconds: 0.5)
+        sound.stopNoise()
+        output += render(sound, seconds: 0.5)
+        #expect(output.last == 0)
+        let most = zip(output, output.dropFirst()).map { abs($1 - $0) }.max() ?? 0
+        #expect(most <= gain(-40) / 480 * 1.01)
     }
 
     @Test func cuesDoNotTouchTheNoise() throws {
@@ -317,6 +368,12 @@ struct NightSoundTests {
         _ = render(sound, seconds: 0.1)
         sound.stopCues()
         _ = render(sound, seconds: 0.02)
+        #expect(!sound.isCueSounding)
+        // In long pieces too: this one ends in the first 10 ms of 100.
+        try sound.play([Float](repeating: 1, count: 240), level: DBFS(value: level))
+        _ = render(sound, seconds: 0.1, piece: 4_800)
+        #expect(sound.isCueSounding)
+        _ = render(sound, seconds: 0.1, piece: 4_800)
         #expect(!sound.isCueSounding)
     }
 }
