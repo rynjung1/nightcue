@@ -1506,6 +1506,11 @@ Reviewer: pass, all five criteria met. Auditor: 0 critical, 0 high, 1 medium, 4 
 - Open until the check on the iPhone: whether iOS calls the observers in this order there, and gives all of them the same notice.
 - After the player's audit at 53c2e74 only S4 and docs changed. No new audit of 8a8325e: it is the repair of an audit finding in a throwaway app. The final commit of pull request 45 is reviewed and audited by ws0.
 
+#### CI at be3f960: `followsTheContract` failed, a fault of the acceptance test (2026-12-27)
+- Everything else that ran passed; app tests and builds were skipped because of it. No call of the player was too slow: three times it was the listening, `playingSignatures`, over the suite's 3 s.
+- Likely cause, from the code: the first listening also makes all nine sounds to compare with, and the three groups that failed are the first that listen, on a machine where other suites hold the processor.
+- Repair (manager): the sounds are made before, and the test waits for free threads like `StudyLimitTests`. The suite's 3 s stay. Type-checked and linted; whether it was the cause, the next CI run shows.
+
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
 **Why.** After the evening test of 2026-12-23 the iPhone held no file of any night. Found without the iPhone:

@@ -356,6 +356,9 @@ struct Heard {
             return (id, sums)
         })
 
+    /// Makes the sounds to compare with, so that no measured time includes it.
+    static func prepare() { _ = (sounds.count, energies.count) }
+
     /// `position` is where a loop would be that began with the engine, and `age` is how many frames ago it was
     /// first heard. One that is somewhere else is searched, which takes much longer.
     static func recognise(

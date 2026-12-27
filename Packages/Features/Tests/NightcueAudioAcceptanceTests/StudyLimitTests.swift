@@ -19,7 +19,9 @@ import Testing
 
     /// Other suites start at the same time and can take all of Swift's threads for a minute on a slow machine.
     /// Nothing `async` returns in time then, whoever wrote it. Waits until new tasks begin at once for 0.5 s.
-    private static func waitForFreeThreads() async throws {
+    /// The first listening also makes all sounds, which takes seconds there. So that comes before.
+    static func waitForFreeThreads() async throws {
+        Heard.prepare()
         var free = 0
         let end = ContinuousClock.now + .seconds(180)
         while free < 10, .now < end {

@@ -38,7 +38,9 @@ import Testing
         }
     }
 
-    @Test func followsTheContract() async {
+    /// The suite gives each call 3 s, listening included.
+    @Test func followsTheContract() async throws {
+        try await StudyLimitTests.waitForFreeThreads()
         let violations = await StudySoundPlayerConformance.run { Rig() }
         #expect(violations.isEmpty, "\(violations)")
     }
