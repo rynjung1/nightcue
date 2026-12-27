@@ -29,7 +29,7 @@ iPhone is used only overnight (D1).
 | 8a | HearingCheck: its rules on the pretend iPhone, with the speed guess for each sound source | **accepted at 37bf0bd**; two small changes before the merge |
 | 8b | HearingCheck: the real session, the same as the night's; is the microphone allowed; in `AudioServices` | **accepted at 790f8ec**, not connected before 8c |
 | 8c | HearingCheck in S4, and the check on the iPhone with Ryan: does the rise fit his ears, is it as loud as in the night's session, what happens during a call | two last repairs, round 3 |
-| 8d | A check that stood still never goes on | review and audit passed at e812d75, tests still to run |
+| 8d | A check that stood still never goes on | **accepted at e812d75** |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
 | 11 | Device checklist, edge-case table, final audit, pull request to main | to do |
@@ -1673,6 +1673,11 @@ From ws0's audit of pull request 47 (low), and a condition of ws0 before the hea
 
 **Review and audit at e812d75 (2026-12-27):** reviewer PASS, auditor: the gate is right. One low finding, about the manager's test: the watcher also ends a check after 1 s now, so a check without the gate's limit would have
 passed it. Repaired with `aFrozenCheckIsSilentBeforeAnybodyLooks`, where the watcher stands still too. Planted fault for the next run: a check's gate without its limit.
+
+**ACCEPTED at e812d75 (2026-12-27), tests at 0eb0c09.** Mac, without `PhoneAudio`: 238 of 238. Two planted faults were caught: a check's gate without its limit (only by the new test), and a waiting notice that is ignored.
+
+**For task 9, from ws0's audit of pull request 48 (low, manager):** earbuds that drop and are back before the first reading give two equal readings. For `beginNight`, `.outputIsGone` counts as a change since the check all the
+same. Test: both changes before the first reading.
 
 **Logged from the same audit:** `beginNight` must refuse after any change of the outputs since the last completed check, also there and back (task 9, manager). `aStopDuringAStartThatHangs` now reports why a start
 failed (acceptance test, this commit).

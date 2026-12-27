@@ -1,10 +1,10 @@
-# S4 on the iPhone, with Ryan: the finished study sound (tasks 7e to 7g)
+# S4 on the iPhone, with Ryan: the study sound and the hearing check (tasks 7e to 8d)
 
 Replaces the first session (night of 2026-12-23 to 24, with the old S4). What each case is for: ws2-audio-log.md, task 7e, "The check on the iPhone after
-it". About 45 minutes. Nobody relies on the ear alone: the manager reads S4's record by cable after each block.
+it"; for the hearing check: task 8c. About 45 minutes for blocks 1 to 5 and about 20 for blocks 6 to 8, one after the other or on two days. Nobody relies on the ear alone: the manager reads S4's record by cable after each block.
 
 ## Before
-1. Task 7g is accepted, and S4 is built from it: also for block 1. ws2 has the build turn, more than 15,728,640 KB are free, and ws1 doesn't need the iPhone.
+1. Task 8c is accepted, and S4 is built from its last commit: also for block 1. ws2 has the build turn, more than 15,728,640 KB are free, and ws1 doesn't need the iPhone.
 2. The old S4 is deleted, with its automations. No night is running in S2. If S1 is installed (ws1's lock test, about 10 minutes,
    perhaps in the same sitting), Ryan switches off its automation first, so that its sound doesn't mix with ours.
 3. Signed Release build of the accepted commit, installed by cable. No team in any file, working tree unchanged afterwards.
@@ -12,7 +12,8 @@ it". About 45 minutes. Nobody relies on the ear alone: the manager reads S4's re
 5. AirPods in, Start (iOS may put S4 to sleep if nothing plays). Lock for 30 s and unlock. The record says "unlocked", "iPhone locked", "iPhone
    unlocked". If not, the locked cases can't be judged: stop.
    The first rows with "NOTICE route" need a first time: if they say "moment of the notice missing" or 0.0 ms, the measurement doesn't work on the iPhone. Stop.
-6. AirPods in the ears whenever a sound starts. iPhone at Ryan's normal volume.
+6. Auto-lock is set to "Never" (Settings, Display & Brightness), so that no lock by itself falls into a check. Afterwards back to what it was.
+7. AirPods in the ears whenever a sound starts. iPhone at Ryan's normal volume.
 
 **Stop at once** if the study sound comes from the iPhone's speaker. Note it, and don't go on to the next block.
 
@@ -37,6 +38,27 @@ Sound sig-01, "over music", unless named. After each step: Stop. **Locked** mean
 | 5 Other headphones, if at hand | D1 | It plays: change to the other pair. Once unlocked, once locked | Goes on within about 2 s? Anything from the speaker? |
 | 5 | D2 | Bluetooth speaker connected too, AirPods into the case | Does it move to the speaker? |
 
+## Blocks of the hearing check
+A quiet room, no Spotify, no video, nothing else plays. Part "Hearing check", sound sig-01. Ryan says nothing about the level he sees, and nobody writes it down.
+After "Begin a check" he waits for "The sound rises" before he taps anything.
+
+| Block | Case | Step | Ryan reports |
+| --- | --- | --- | --- |
+| 6 The check | Permission | Before anything else: "Ask for the microphone", allow | - |
+| 6 | Outputs | AirPods in: begin a check, count slowly to 10, Cancel. Again with "speaker, 1 m" and the AirPods in the case. Once more with "speaker, 1 m" and the AirPods in the ears | From where did it come? |
+| 6 | The rise | AirPods in: begin, tap "I hear it" at the first sound. Three times. Then the same with the iPhone at 1 m on the bed, AirPods in the case | Did it come gently, or was it suddenly there? Was there time to tap? |
+| 7 Same loudness | Input | AirPods in: "input open or closed", Compare, put the iPhone face down. Answer at the end, then Save. Twice. The same twice through the speaker, always from the same place | From each part to the next: quieter, same, louder, unsure. Also clicks |
+| 7 | Session | The same with "night or study session", once with AirPods, once through the speaker | The same |
+| 8 Calls | It rings | "it rings": begin a check while it rings, don't answer | Anything heard? |
+| 8 | Call on | "call on": answer, begin a check during the call. Then Compare during the call | Heard? By the caller too? |
+| 8 | A call comes | Compare, and the call comes during it | Silent at once, and does it stay silent? |
+
+**Reading it.** An iPhone that doesn't lie face down shows the orange dot, and the order with it: such a comparison doesn't count. Where the record says "nothing changed" and Ryan heard a change, that shows how far his
+answers can be trusted. "Other audio plays" in every part means that iOS counts S4's own engines. The two settings must have the same outputs, channels and rate.
+If Ryan hears a difference between the input open and closed, the loudness isn't settled: ask him whether the Mac's microphone may compare it, before any night with cues.
+
+**For ws0 and ws4, from blocks 6 to 8:** how long the first and the later questions for the permission took; whether a check begins during a call; whether both settings are equally loud; how much repeated checks differ.
+
 **For ws0, from the record:** for each reason, unlocked and locked, the longest time iOS took to tell the outputs, and the longest buffer that the session *reports*. The engine may ask for longer
 pieces: if the sum comes near 50 ms, measure the real ones before deciding (task 7f, round 3).
 
@@ -60,5 +82,5 @@ about missing rows. Only conclusions go into the log.
 ## At the end, the same evening
 1. Stop. Delete the automations, if there are any, and then S4. The manager checks the app list.
 2. Results into the log. What they decide: whether the study sound may be connected to the app shell and Shortcuts, whether a start during a call has to be
-   refused, whether 3 s are enough, and whether `isPlaying` can be trusted.
+   refused, whether 3 s are enough, and whether `isPlaying` can be trusted. For the hearing check: whether it may be connected, and whether its level holds for the night.
 3. Build files deleted, the turn handed back, ws0 and ws1 told that the iPhone is free.
