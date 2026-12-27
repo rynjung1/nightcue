@@ -132,11 +132,30 @@ import Testing
         #expect(!hardware.hasSounded)
         hardware.goOn()
         #expect(await new.value)
-        _ = await old.value
+        #expect(await !old.value)
+        // Not for a moment either.
+        #expect(hardware.enginesHeard == [hardware.engine])
         for _ in 0..<4 {
             #expect(hardware.heard().map(\.signature) == [second])
             try await Task.sleep(for: .milliseconds(200))
         }
+    }
+
+    /// ws1's tracker asks all the time. If iOS doesn't answer, the questions must not pile up and take the
+    /// threads that a stop needs.
+    @Test func askingWhetherItPlaysHoldsUpNoStop() async throws {
+        try await player.start(signature: first, mode: .overMusic)
+        hardware.hang(in: .outputs)
+        let start = ContinuousClock.now
+        let questions = (0..<100).map { _ in Task { [player] in await player.isPlaying } }
+        for question in questions { #expect(await !question.value) }
+        #expect(ContinuousClock.now - start < .seconds(1))
+        let stop = ContinuousClock.now
+        await player.stop()
+        #expect(ContinuousClock.now - stop < .seconds(1))
+        hardware.forgetSounds()
+        #expect(isSilent)
+        try await expectNothingLeftOnceItGoesOn()
     }
 
     /// Docs can close while music plays in another app. iOS then starts Nightcue only for this stop.

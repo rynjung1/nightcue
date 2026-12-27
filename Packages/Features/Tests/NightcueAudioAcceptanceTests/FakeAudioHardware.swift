@@ -24,9 +24,13 @@ final class FakeAudioHardware: AudioHardware {
 
     /// A sound that was started, and how many of its frames were rendered.
     private final class Playing: Sendable {
+        let engine: Int
         let render: Render
         let frames = Mutex(0)
-        init(_ render: @escaping Render) { self.render = render }
+        init(_ engine: Int, _ render: @escaping Render) {
+            self.engine = engine
+            self.render = render
+        }
     }
 
     private struct State {
@@ -40,6 +44,7 @@ final class FakeAudioHardware: AudioHardware {
         var isStalled = false
         /// Whether anything but digital silence was rendered.
         var hasSounded = false
+        var enginesHeard: Set<Int> = []
         var isActive = false
         var haltedAt: ContinuousClock.Instant?
         var refusesActivation = false
@@ -98,7 +103,7 @@ final class FakeAudioHardware: AudioHardware {
         let during = try state.withLock { state in
             state.engine = engine
             if state.refusesPlay || !state.isActive { throw Refused() }
-            state.sounds.append(Playing(render))
+            state.sounds.append(Playing(engine, render))
             return state.duringPlay
         }
         during?()
@@ -154,6 +159,9 @@ final class FakeAudioHardware: AudioHardware {
 
     /// Whether anything but digital silence was rendered since the start of the test.
     var hasSounded: Bool { state.withLock { $0.hasSounded } }
+
+    /// The engines that rendered anything but digital silence since the start of the test.
+    var enginesHeard: Set<Int> { state.withLock { $0.enginesHeard } }
 
     /// From here on `hasSounded` counts anew.
     func forgetSounds() {
@@ -230,15 +238,19 @@ final class FakeAudioHardware: AudioHardware {
 
     private func renderEach(frames: Int) -> [(first: Int, output: [Float])] {
         rendering.withLock { _ in
-            let parts = state.withLock { $0.sounds }.map { sound in
+            let sounds = state.withLock { $0.sounds }
+            let parts = sounds.map { sound in
                 let first = sound.frames.withLock { count in
                     defer { count += frames }
                     return count
                 }
                 return (first, Self.samples(of: sound.render, frames))
             }
-            if parts.contains(where: { $0.1.contains { $0 != 0 } }) {
-                state.withLock { $0.hasSounded = true }
+            for (sound, part) in zip(sounds, parts) where part.1.contains(where: { $0 != 0 }) {
+                state.withLock {
+                    $0.hasSounded = true
+                    $0.enginesHeard.insert(sound.engine)
+                }
             }
             return parts
         }

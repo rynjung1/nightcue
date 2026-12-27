@@ -24,7 +24,7 @@ iPhone is used only overnight (D1).
 | 7c3 | S4: the music briefly lowered while the sound plays, to compare with a louder mix (D14), and three small points from the audit of 7c2 | **accepted 2026-12-23** at 005752f. Then the measuring, on an evening that Ryan chooses |
 | 7d | Headphones only (D13), `isPlaying` (CCR-11), and what 7b left open | split into 7d1 (**accepted 2026-12-24** at ee6d0c6), 7d3 (**accepted 2026-12-24** at 0629535) and 7d2 (**accepted 2026-12-24** at be78191) |
 | 7e | The finished study sound: open to the app shell, and in S4 for the check on the iPhone | **accepted 2026-12-24** at 60e6a26. Next: the check on the iPhone with Ryan (ws2-audio-s4-session.md). **The study sound isn't connected to the app shell or to Shortcuts before the check on the iPhone** |
-| 7f | The study player never waits without a limit; then its pull request to main | handed out 2026-12-25 |
+| 7f | The study player never waits without a limit; then its pull request to main | changes requested, round 1 |
 | 8 | HearingCheck, with the speed guess for each sound source | to do |
 | 9 | NightAudioEngine, part 1: noise, cues, ceiling, microphone levels, streams | to do |
 | 10 | NightAudioEngine, part 2: output changes, interruptions, microphone restart, media services reset | to do |
@@ -1314,6 +1314,22 @@ time that has passed.
   meanwhile. Each look that hangs keeps one thread until iOS answers.
 - If a start is stopped while iOS hangs, the stop comes back within 1 s, but the start itself only throws at its limit.
 - `claim` still waits without a limit (tasks 8 to 10).
+
+#### Review of task 7f at ec50abb (as merged, e9d8a98): CHANGES REQUESTED, round 1 (2026-12-26)
+Pull request 45 is a draft; its CI builds with Xcode for the first time. Reviewer: one gap, no way for sound that must not be heard. Auditor: 0 critical, 0 high, 2 medium, 2 low.
+1. *Criterion 4: an overtaken start still plays* (auditor, medium). Start A hangs in iOS, B is called, iOS answers: A is let out for a moment, and its `start` even
+   succeeds. The manager's test missed it; `anOvertakenStartNeverPlays` now fails for that reason, with `enginesHeard` on the pretend iPhone.
+2. *`isPlaying` waits without a limit* (auditor, medium), so questions of ws1's tracker can pile up and take the threads that `stop` needs. It answers within 0.5 s, false if
+   iOS doesn't tell the outputs, and never starts a new look while one is out. Test: `askingWhetherItPlaysHoldsUpNoStop`, fails now. The manager was wrong to leave it out of scope.
+3. *Criterion 1: the limit of the first look* runs on a clock that stands still while the phone sleeps (reviewer). Use `ContinuousClock`, and never later than the end of the start.
+4. *Criterion 1, your own test:* `outputs()` hangs on the queue after the gate has opened. `start` ends in time, it is silent from then on, and nothing comes back. If it is
+   simple, let it fade there instead of cutting it off.
+
+| Finding | Decision |
+| --- | --- |
+| Auditor, low: an engine that stalls without a notice and later goes on sounds again | Logged, not changed. Owner: manager, task 11. No sign yet that iOS does this. Closing the gate after every gap of 0.5 s would end the study sound for good after a mere hiccup. The record of S4 on the iPhone shows whether such gaps happen |
+| Auditor, low: the table and the runs in the log are behind | Fixed here. The runs come with the result of CI |
+| S4's tests and its Release build aren't part of CI | They need a build turn, before the merge |
 
 ### Task 3b: S2 shows that a night runs and is saved (handed out 2026-12-23)
 
