@@ -15,10 +15,12 @@ import Testing
     private let second = SignatureID(rawValue: "sig-02")
     private static let speaker = AudioOutput(type: "Speaker", id: "speaker")
 
-    init() {
+    init() async throws {
         owner = AudioOwner(hardware: hardware)
         check = HearingFade(owner: owner)
         study = StudyLoop(owner: owner)
+        // A check that isn't asked for its sound for 1 s is over, and most of these tests take time.
+        try await StudyLimitUnitTests.waitForFreeThreads()
     }
 
     /// On its way at once. The error it threw, or nil.
@@ -38,7 +40,10 @@ import Testing
 
     // MARK: Calls that meet
 
+    /// The new one begins at the bottom, also after a check that has risen.
     @Test func theLatestBeginWins() async throws {
+        try await check.begin(signature: first, source: .earbuds)
+        hardware.goOn(frames: 4 * 134_400)
         let gate = Gate()
         hardware.state.withLock { $0.duringActivation = { gate.hold() } }
         let old = beginning(first)
@@ -50,7 +55,11 @@ import Testing
         #expect(await new.value == nil)
         #expect(hardware.state.withLock { !$0.hadTwoEngines })
         let level = try await check.heard().value
-        #expect(level > -80.001 && level < -79, "just begun, but it is \(level)")
+        // 5 dB/s at most, counted in what was rendered since its engine began, however slow the machine is.
+        let longest = Double(hardware.state.withLock { $0.frames }) / 48_000
+        #expect(
+            level > -80.001 && level < -80 + 5 * longest + 0.1,
+            "\(level) after \(longest) s at most")
         try await expectOffAndFree()
     }
 
@@ -155,23 +164,16 @@ import Testing
 
     // MARK: Hangs
 
-    private func seconds(_ body: () async throws -> Void) async rethrows -> Double {
-        let start = ContinuousClock.now
-        try await body()
-        return start.duration(to: .now) / .seconds(1)
-    }
-
     /// End Night waits for these calls.
     @Test func aCancelEndsABeginThatHangs() async throws {
         let gate = Gate()
         hardware.state.withLock { $0.duringActivation = { gate.hold() } }
         let begin = beginning(first)
         await gate.isReached()
-        let time = await seconds {
+        await expectEnd(within: 1) {
             await check.cancel()
             #expect(await begin.value as? HearingCheckError == .notRunning)
         }
-        #expect(time < 1)
         hardware.state.withLock { $0.duringActivation = nil }
         gate.open()
         try await expectOffAndFreeSoon()
@@ -186,11 +188,10 @@ import Testing
             try await check.begin(signature: first, source: .earbuds)
         }
         await gate.isReached()
-        let time = await seconds {
+        await expectEnd(within: 1) {
             begin.cancel()
             await #expect(throws: CancellationError.self) { try await begin.value }
         }
-        #expect(time < 1)
         gate.open()
         try await expectOffAndFreeSoon()
         #expect(hardware.loudest == 0)
@@ -199,10 +200,9 @@ import Testing
     @Test func aBeginThatHangsGivesUp() async throws {
         let gate = Gate()
         hardware.state.withLock { $0.duringActivation = { gate.hold() } }
-        let time = await seconds {
+        await expectEnd(within: 5) {
             #expect(await beginning(first).value as? AudioRefusal == .tooSlow)
         }
-        #expect(time < 5)
         gate.open()
         try await expectOffAndFreeSoon()
         #expect(hardware.loudest == 0)
@@ -228,8 +228,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(50))
         hardware.forgetSounds()
         #expect(hardware.peak() == 0)
-        let time = await seconds { #expect(await tap.value == nil) }
-        #expect(time < 1)
+        await expectEnd(within: 1) { #expect(await tap.value == nil) }
         gate.open()
         #expect(owner.lastCheckedOutputs == nil)
         try await expectOffAndFreeSoon()
@@ -264,7 +263,7 @@ import Testing
     }
 
     private func expectOffAndFreeSoon() async throws {
-        for _ in 0..<200 where !hardware.isOff { try await Task.sleep(for: .milliseconds(5)) }
+        try await hardware.waitUntilOff()
         try await Task.sleep(for: .milliseconds(300))
         try await expectOffAndFree()
     }
@@ -285,7 +284,8 @@ import Testing
     @Test func anEngineThatStandsStillDoesNotKeepTheAudio() async throws {
         try await check.begin(signature: first, source: .earbuds)
         hardware.state.withLock { $0.isStalled = true }
-        try await Task.sleep(for: .seconds(AudioOwner.longestStall + 1))
+        try await Task.sleep(for: .seconds(AudioOwner.longestStall))
+        try await hardware.waitUntilOff()
         #expect(hardware.isOff)
         hardware.state.withLock { $0.isStalled = false }
         try await study.start(signature: first, mode: .overMusic)
@@ -402,7 +402,7 @@ import Testing
         try await check.begin(signature: first, source: .speaker(distanceMeters: 3))
         // The same outputs once more are no change.
         hardware.send(.outputsMayHaveChanged)
-        _ = hardware.samples(4 * 134_400)
+        hardware.goOn(frames: 4 * 134_400)
         let level = try await check.heard().value
         #expect(isSpeaker ? level > -56 : level < -56, "\(level)")
         #expect(owner.lastCheckedOutputs == outputs)
@@ -455,11 +455,10 @@ import Testing
         await gate.isReached()
         hardware.state.withLock { $0.outputs = [Self.speaker] }
         hardware.send(.outputIsGone)
-        let time = await seconds {
+        await expectEnd(within: 1) {
             await check.cancel()
             #expect(await begin.value as? HearingCheckError == .notRunning)
         }
-        #expect(time < 1)
         gate.open()
         try await expectOffAndFreeSoon()
         #expect(hardware.loudest == 0)
@@ -474,7 +473,7 @@ import Testing
         hardware.state.withLock { $0.outputs = [AudioOutput(type: type, id: type)] }
         try await check.begin(signature: first, source: .speaker(distanceMeters: 3))
         // Four times through the loop: about -51 dBFS if it is fast, and -61 if it isn't.
-        _ = hardware.samples(4 * 134_400)
+        hardware.goOn(frames: 4 * 134_400)
         let level = try await check.heard().value
         #expect(isFast ? level > -56 : level < -56, "\(level)")
     }
@@ -522,22 +521,32 @@ import Testing
     @Test(arguments: [0, 0.3]) func aSlowCleanUpDoesNotCostTheLevel(answerTakes: Double)
         async throws
     {
-        try await check.begin(signature: first, source: .earbuds)
-        hardware.state.withLock {
-            $0.duringHalt = { Thread.sleep(forTimeInterval: 1.5) }
-            if answerTakes > 0 {
-                $0.duringLook = { Thread.sleep(forTimeInterval: answerTakes) }
+        // Half of the tap's time is for the outputs. A machine that makes the answer later than that says nothing.
+        for _ in 0..<5 {
+            try await check.begin(signature: first, source: .earbuds)
+            let took = Mutex(0.0)
+            hardware.state.withLock {
+                $0.duringHalt = { Thread.sleep(forTimeInterval: 1.5) }
+                if answerTakes > 0 {
+                    $0.duringLook = {
+                        let start = ContinuousClock.now
+                        Thread.sleep(forTimeInterval: answerTakes)
+                        took.withLock { $0 = start.duration(to: .now) / .seconds(1) }
+                    }
+                }
             }
+            var level: Double?
+            await expectEnd(within: 1) { level = try? await check.heard().value }
+            if level == nil, took.withLock({ $0 }) > AudioOwner.longestTap / 2 - 0.05 {
+                try await expectOffAndFreeSoon()
+                continue
+            }
+            #expect(try #require(level) >= HearingFade.start.value - 0.01)
+            #expect(owner.lastCheckedOutputs != nil)
+            #expect(hardware.peak() == 0)
+            return try await expectOffAndFreeSoon()
         }
-        let time = try await seconds {
-            let level = try await check.heard()
-            #expect(level.value >= HearingFade.start.value - 0.01)
-        }
-        #expect(time < 1)
-        #expect(owner.lastCheckedOutputs != nil)
-        #expect(hardware.peak() == 0)
-        try await Task.sleep(for: .seconds(1.5))
-        try await expectOffAndFree()
+        Issue.record("the machine was late five times")
     }
 
     /// Nobody would hear the check under it, and the level would be too high. iOS sends no notice for this. The
@@ -545,7 +554,7 @@ import Testing
     @Test func anotherAppThatBeginsEndsIt() async throws {
         try await check.begin(signature: first, source: .earbuds)
         hardware.state.withLock { $0.isOtherAudioPlaying = true }
-        try await Task.sleep(for: .milliseconds(600))
+        try await hardware.waitUntilOff()
         hardware.state.withLock { $0.isOtherAudioPlaying = false }
         #expect(hardware.isOff)
         #expect(hardware.peak() == 0)

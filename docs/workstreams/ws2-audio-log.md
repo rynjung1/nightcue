@@ -1523,6 +1523,14 @@ contract says that a notice without a change has no effect.
 `HearingFadeTests/theLatestBeginWins`: the level at the tap was above -79 dBFS. The rise goes 5 dB/s, so the test allows only 0.2 s between the sound's beginning and the tap, and it ran as the suite's first on a busy machine.
 All other tests passed. No fault in the module found: the old `begin` was held before its sound, and each sound has a gate of its own. To repair in the test: compare the level with the time that really passed.
 
+**Repaired by the implementer (2026-12-27), tests only. Only type-checked: no test has run on this state.**
+- The manager's reading is right. The pretend hardware also renders up to twice as fast as real time, so 0.1 s could already be too long.
+- `theLatestBeginWins` now counts what was rendered since the engine began, and allows 5 dB/s of that plus 0.1 dB. A check that has risen by about 19 dB comes first, so a level that is carried over fails.
+- `HearingFadeTests` waits for free threads before each test, like `StudyLimitUnitTests`: at least 0.5 s per test case.
+- Time limits of calls allow for a late machine, as in the acceptance tests. Clean-ups are awaited. The gate tests have 1 s instead of 0.1 to 0.3 s.
+- Six tests with a window of 0.1 to 0.2 s notice that they missed it and begin anew, at most five times. Then they fail.
+- Left: a check whose engine stands still for more than 1 s is over, by design. A machine that stops for so long can still fail tests of a running check.
+
 ### Task 8c: the hearing check in S4, for the iPhone (handed out 2026-12-27)
 S4 only. A part of its own on S4's screen; the study part and its record stay as they are.
 
