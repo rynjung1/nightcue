@@ -15,7 +15,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 3b | Store: old change history goes at opening; what is logged when two saves collide | accepted at ae94318 and audited |
 | 3c | Store: no date and no id in the system log, also when an insert is refused | accepted at c99608c and audited |
 | 2d | Store: name the nights and sessions that can't be read, and delete exactly one | accepted at 4ae26f5 and audited |
-| 2e | Store: a damaged page of the file, wrong dates, a damaged id | written 2026-12-26; handed out after 6g. No build in which entries can be deleted goes on the iPhone before it |
+| 2e | Store: a damaged page of the file, wrong dates, a damaged id | written 2026-12-26; handed out after 6h. No build in which entries can be deleted goes on the iPhone before it |
 | 2b | Store, part 2: StudySessionStore | accepted at da891e5 and audited |
 | 3 | Store, part 3: NightLogStore and SelfCheckStore; `deleteAll()` of one store leaves the others alone | accepted at aeb6efe and audited |
 | 4a | Session rules that don't need the lock test: continuing a session, which sessions count, the subject guess | accepted at adac047 |
@@ -32,6 +32,7 @@ Status (2026-12-24): store, session rules and the tracker without the lock are b
 | 6e | The app's start and stop buttons go through `TrackerAccess`; the last gap for a late start | accepted at 9601440; sources audited at 4824bbd |
 | 6f | The stops become `AudioPlaybackIntent`, before the first install on Ryan's iPhone; small repairs of 6e | accepted at 711b99e; sources audited at 8a23da8 |
 | 6g | A start or stop that was held up acts on nothing newer than itself | handed out 2026-12-26; before ws2's player is connected |
+| 6h | One false of the player isn't believed at once | written 2026-12-26; handed out after 6g, before 2e; before ws2's player is connected |
 | 6b | App Intent: confirm a subject, hidden from Shortcuts, Siri and Spotlight | put off to task 7 (D17) |
 | 7a | Trial app: where a start and a stop run from a widget, a control and an automation | app accepted at c4619dd and audited; the trials wait for Ryan's OK |
 | 7 | Widget and Control Center control, without subject names | proposed; waits for the trials of 7a |
@@ -735,7 +736,7 @@ From the audit of task 3b, finding 1, and small points of its review.
   - A date field with 8 wrong bytes passes for a date, so a damaged entry could be named with a wrong one.
   - An entry whose note was written and whose app was then killed is still there, while `wasCleanUpDueAtOpening` is true, as for `deleteAll()`.
 
-### Task 2e: what a damaged file really looks like (written 2026-12-26; handed out after 6g)
+### Task 2e: what a damaged file really looks like (written 2026-12-26; handed out after 6h)
 **Why.** ws0's condition from its review of pull request 43: a test that damages a page inside the file, and no build in which entries can be deleted on the iPhone before that. The manager's trial with it, on the Mac, for each page of a small store: no healthy entry was ever named, and a kind that can't be read makes the call throw. **But it found a fault:** a long night lies on pages of its own, with the date field at their end. Damage there takes both, and eight zeros read as 2001-01-01. So the night is named with a wrong date, tonight's record passes for an old one, and ws0's `removeNight` would not see that it is tonight's.
 
 **Criteria**
@@ -1567,6 +1568,27 @@ the iPhone. The extension never registers an access that gives a tracker.
 **Out of scope:** the direct calls of `SessionTracker` by the screens, whose time is read on its actor; the store.
 
 **Main risk:** a start that should play is refused: Docs is closed and opened again quickly, and the times get mixed up. A start with a later time than the stop must always go on.
+
+### Task 6h: a brief false of the player (written 2026-12-26; handed out after 6g)
+**Why.** ws2's real player says false for a moment while its loop goes on: if iOS needs more than 0.4 s to tell the outputs, and for up to 2 s while the loop moves to other headphones. The contract allows both. ws2 hasn't measured how often. Read and shown by tests: one false at a stop leaves the end of a Docs or Quizlet session unconfirmed; one false at a change of the subject stops the loop, and the new sound doesn't start. Found by the manager besides: two checks in a row that each get one false make the session count as silent for good.
+
+**Criteria** (tests: `BriefSilenceAcceptanceTests`, tried on a rough solution; take `.disabled` away)
+1. If the player says false where the answer decides something, it is asked again until it says true, or until about 2.5 s have passed. True within that time counts as if it had been the first answer. This holds for a stop, a change of the subject and a check.
+2. The time of the end is that of the first look, not of the last answer.
+3. A loop that is gone stays gone: the end isn't confirmed, and no sound starts with another subject.
+4. Nobody asks again where the answer changes nothing: a session on paper, one without a loop, one that is lost already, a late stop, Start Night, the overview.
+5. The asking ends also if `uptime` stands still or the player hangs, after 10 s at most.
+6. The limit of 30 s for a start of the new subject's sound holds as before, counted from the call.
+
+**Why a later true is good evidence:** by the contract a loop that has stopped comes back by itself only after a change of headphones, and in its turn no other call can start one.
+
+**Rejected:** asking once more after a little over 2 s, as ws2 suggested: with one slow answer the sound would go on for 2 s after the app was closed, instead of about half a second. Stopping the sound first: then nobody can tell any more whether it was playing. Believing the last check instead: earbuds taken out since then would pass for a confirmed end.
+
+**Unit tests, by the implementer:** true at the last question; the time of the end with a clock that goes on; a player that hangs on each question; a late stop asks once.
+
+**Out of scope:** the player; `PatientPlayer`'s own limits.
+
+**Main risk:** a stop now takes up to about 2.5 s longer if the sound is really gone, and a start behind it waits as long.
 
 ### Task 5f: small repairs of the tracker (not handed out; goes with 5d)
 0. From the audit of 6a: a stop that worked reports an unrelated older end that can't be saved. It should throw only for the end it made itself, as its documentation says.
